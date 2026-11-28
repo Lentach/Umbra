@@ -265,13 +265,14 @@ class MessagingProvider extends ChangeNotifier {
   /// run; [_claimWaiter] refuses such a row, so it is never sealed or sent.
   final Set<String> _userDeletedTempIds = {};
 
-  /// Friends whose address changed under their pinned identity (a handoff
-  /// stored, a key change settled), each with [_boxSendSeq] as it stood when
-  /// it was noted: the pump re-sends the own rows they never confirmed
-  /// once, when the gate is open and nothing waits
+  /// Friends with a device whose address was stored again under their
+  /// UNCHANGED pinned identity (a handoff stored), each device with
+  /// [_boxSendSeq] as it stood when it was noted: the pump re-sends the own
+  /// rows that device never confirmed, to that device alone, once, when the
+  /// gate is open and nothing waits
   /// (`messaging_provider.box_resend.dart`). RAM only: a restart has no new
   /// address to hand it.
-  final Map<int, int> _boxResendDue = {};
+  final Map<int, Map<int, int>> _boxResendDue = {};
 
   /// Counts own box sends as they START sealing, and the number each wire
   /// id got once a friend device took it. A row whose number is above its
@@ -626,18 +627,22 @@ class MessagingProvider extends ChangeNotifier {
   @visibleForTesting
   Random boxOwedRandom = Random.secure();
 
-  /// The one timer of that wait; null when none runs.
+  /// The one timer of that wait: set for the earliest moment an entry is
+  /// due; null when none runs.
   Timer? _boxOwedTimer;
 
   /// `peer|wire` of every confirmation owed this process whose wait has not
-  /// ended: the attempts of a box ready or a pump kick leave them alone.
-  final Set<String> _boxOwedWaiting = {};
-
-  /// Something was owed since the last drain end: that end starts the wait.
-  bool _boxOwedUnscheduled = false;
+  /// ended, with the moment it ends: null until the drain it was taken in
+  /// ends, which gives the whole batch ONE moment. The attempts of a box
+  /// ready or a pump kick leave them alone.
+  final Map<String, DateTime?> _boxOwedDue = {};
 
   /// Peers whose owed confirmations are being sent now: a second try waits.
   final Set<int> _boxOwedFlushing = {};
+
+  /// Peers asked for while their flush was running: flushed once more when
+  /// it ends.
+  final Set<int> _boxOwedRerun = {};
 
   /// `peer|wire` of every peer box message named in a `rcpt r` this
   /// process, in flight or taken: never named twice at once, and left out
@@ -1172,11 +1177,6 @@ class MessagingProvider extends ChangeNotifier {
     _boxLists.reset();
     _staleViewsAnswered.clear();
     _cancelBoxOwedTimer();
-    // What this account owes its friends' senders names their messages: it
-    // must not wait for the next account on this device.
-    if (signedOut != null) {
-      _encryptionProvider?.clearBoxOwedDelivered(signedOut).ignore();
-    }
     _boxReadReported.clear();
     _boxSeenMarked.clear();
     _boxTypingSentAt.clear();

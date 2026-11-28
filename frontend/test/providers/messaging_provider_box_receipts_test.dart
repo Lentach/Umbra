@@ -109,6 +109,9 @@ class _Outbox implements BoxOutbox {
 
   /// While set, the box refuses every `send`.
   bool refuseAll = false;
+
+  /// While set, a `send` is recorded and then waits for it: a slow box.
+  Completer<void>? hold;
   int _next = kFirstLocalMessageId + 500;
 
   @override
@@ -131,6 +134,7 @@ class _Outbox implements BoxOutbox {
     BoxSendMode? mode,
   }) async {
     delivered.add((to: to, frame: BoxFrame.decode(body)!, mode: mode));
+    await hold?.future;
     return refuseAll ? BoxSendOutcome.failed : BoxSendOutcome.taken;
   }
 
@@ -882,12 +886,90 @@ void main() {
       },
     );
 
-    test('sign-out forgets what was owed', () {
+    test('sign-out keeps what was owed: its neighbours stay too, the record '
+        'belongs to the account, and the next sign-in sends it', () {
       inFakeTime((clock) {
         switchOn = false;
         settle(clock, () => fromBob('hi', wire: _wire(1)));
         provider.clearAll();
         clock.elapse(const Duration(seconds: 1));
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed[2]!.keys, [_wire(1)]);
+      });
+    });
+
+    test('a later drain keeps its own delay: the timer of an earlier one '
+        'does not release it', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(1 << 30); // 45 s
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider.onBoxReadsIdle(); // due 45 s from now
+        clock.elapse(const Duration(seconds: 43));
+        provider.boxOwedRandom = _FixedRandom(0); // 2 s
+        settle(clock, () => fromBob('m2', wire: _wire(2)));
+        provider.onBoxReadsIdle(); // due about 45.05 s after the first
+        clock.elapse(const Duration(milliseconds: 1970));
+
+        expect(outbox.delivered, hasLength(2), reason: 'the first batch only');
+        for (final sent in outbox.delivered) {
+          expect(envelopeOf(sent)['w'], [_wire(1)]);
+        }
+
+        outbox.delivered.clear();
+        clock.elapse(const Duration(milliseconds: 200));
+        expect(outbox.delivered, hasLength(2), reason: 'then its own moment');
+        for (final sent in outbox.delivered) {
+          expect(envelopeOf(sent)['w'], [_wire(2)]);
+        }
+      });
+    });
+
+    test('a confirmation released while a flush for that friend is running '
+        'goes when that flush ends, not at the next trigger', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(0); // 2 s
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider.onBoxReadsIdle();
+        outbox.hold = Completer<void>(); // a slow box
+        provider.boxOwedRandom = _FixedRandom(8000); // 10 s
+        settle(clock, () => fromBob('m2', wire: _wire(2)));
+        provider.onBoxReadsIdle();
+
+        clock.elapse(const Duration(seconds: 3));
+        expect(outbox.delivered, hasLength(2), reason: 'the first flush runs');
+        clock.elapse(const Duration(seconds: 12)); // the second is released
+        expect(outbox.delivered, hasLength(2), reason: 'still waiting');
+
+        outbox.delivered.clear();
+        outbox.hold!.complete();
+        outbox.hold = null;
+        clock.elapse(const Duration(seconds: 1));
+
+        expect(outbox.delivered, hasLength(2));
+        for (final sent in outbox.delivered) {
+          expect(envelopeOf(sent)['w'], [_wire(2)]);
+        }
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed, isEmpty);
+      });
+    });
+
+    test('the friendship ending drops what was owed to that friend: nothing '
+        'is sent to him later', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(0);
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider
+          ..onBoxReadsIdle()
+          ..onFriendshipEnded(2);
+        clock.elapse(const Duration(seconds: 60));
+
+        expect(outbox.delivered, isEmpty);
         var owed = <int, Map<String, int>>{};
         settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
         expect(owed, isEmpty);

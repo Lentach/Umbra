@@ -289,6 +289,7 @@ extension MessagingBoxSend on MessagingProvider {
     required String content,
     required String tempId,
     required String sendToken,
+    required int seq,
     Map<String, String?>? linkPreview,
     String messageType = 'TEXT',
     int? ttl,
@@ -302,9 +303,6 @@ extension MessagingBoxSend on MessagingProvider {
     String? mediaThumbHash,
   }) async {
     _boxInFlight.add(tempId);
-    // Numbered when sealing starts: a row sealed after an address change
-    // was sealed for the addresses held now (`_boxResendDue`).
-    final seq = ++_boxSendSeq;
     try {
       if (_peersAllPaused(route, recipientId, tempId)) return false;
       final enc = _encryptionProvider!;
@@ -362,6 +360,10 @@ extension MessagingBoxSend on MessagingProvider {
           break;
       }
       final frames = sealed.frames;
+      // The identity this message is sealed for: the one the permit stood
+      // under (the session's, on a first pin), read now, before any await.
+      final sealedFor =
+          sealed.permit?.identity ?? enc.accountAnchorSync(recipientId);
       final localId = await route.outbox.nextLocalId();
       if (localId == null) {
         _e2eFlowLog('BOX_SEND_NO_LOCAL_ID', {'tempId': tempId});
@@ -460,7 +462,11 @@ extension MessagingBoxSend on MessagingProvider {
         linkPreviewImage: preview?['img'],
       );
       enc.cacheDecryption(localId, sent);
-      await _persistDecryptedContent(sent, writtenHere: true);
+      await _persistDecryptedContent(
+        sent,
+        writtenHere: true,
+        sealedFor: sealedFor,
+      );
       if (await enc.recordExists(localId) == true) {
         // A peer device took it and our copy is stored: no longer a message
         // that did not go out (decision 104).

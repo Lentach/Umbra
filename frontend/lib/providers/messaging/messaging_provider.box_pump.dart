@@ -68,14 +68,16 @@ extension MessagingBoxPump on MessagingProvider {
 
   /// A state change that may open the gate for [friend]: its pump looks
   /// again. Synchronous and cheap; a kick while the pump runs makes it look
-  /// once more when it is done. [addressChanged]: a NEW or re-tagged address
-  /// of the friend was stored under his pinned identity, or a key change
-  /// settled — the pump then also re-sends what he never confirmed, once
-  /// ([_resendUnconfirmed]); no other kick does.
-  void kickSendPump(int friend, {bool addressChanged = false}) {
+  /// once more when it is done. [addressChangedDevice]: that device of the
+  /// friend had an address stored again under his UNCHANGED pinned identity
+  /// (a handoff stored): the pump then also re-sends to that device what it
+  /// never confirmed, once ([_resendUnconfirmed]); no other kick does.
+  void kickSendPump(int friend, {int? addressChangedDevice}) {
     final own = _currentUserId;
     if (own == null || _isDisposed) return;
-    if (addressChanged) _boxResendDue[friend] = _boxSendSeq;
+    if (addressChangedDevice != null) {
+      _markBoxResend(friend, {addressChangedDevice: _boxSendSeq});
+    }
     // The gate may have opened for a confirmation owed to this friend too.
     _attemptOwedBoxDelivered(peer: friend);
     final key = (own, friend);
@@ -504,7 +506,9 @@ extension MessagingBoxPump on MessagingProvider {
   /// The friendship with [friend] ended: everything that waited for it (the
   /// loaded rows, RAM-only attachments and the stored records of its chats,
   /// [conversationIds] adding chats already taken off the list) becomes an
-  /// ordinary failed row, the person's to delete or retry.
+  /// ordinary failed row, the person's to delete or retry. What is owed to
+  /// the friend (arrival confirmations, a re-send mark) goes too: a later
+  /// friendship, perhaps under a new identity, must not be sent it.
   Future<void> _endWaitingOfFriend(
     int friend,
     Iterable<int> conversationIds,
@@ -512,6 +516,10 @@ extension MessagingBoxPump on MessagingProvider {
     final own = _currentUserId;
     final enc = _encryptionProvider;
     if (own == null) return;
+    _boxResendDue.remove(friend);
+    _boxOwedDue.removeWhere((k, _) => k.startsWith('$friend|'));
+    _armBoxOwedTimer();
+    if (enc != null) unawaited(enc.dropBoxOwedOfPeer(own, friend));
     final ids = <int>{
       ...conversationIds,
       for (final c in [...?_conversationsProvider?.conversations])

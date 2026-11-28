@@ -249,10 +249,12 @@ extension MessagingDecrypt on MessagingProvider {
 
   /// [writtenHere]: this device just SENT [decrypted] (own box message): its
   /// record names this device as the writer, which is what lets the re-send
-  /// of unconfirmed rows tell it from a sibling's sent copy.
+  /// of unconfirmed rows tell it from a sibling's sent copy. [sealedFor]: the
+  /// friend's pinned identity it was sealed for (re-send invariant).
   Future<void> _persistDecryptedContent(
     MessageModel decrypted, {
     bool writtenHere = false,
+    String? sealedFor,
   }) async {
     if (decrypted.content == kDecryptionFailedLabel ||
         decrypted.content == kEncryptionNotInitializedLabel) {
@@ -272,6 +274,8 @@ extension MessagingDecrypt on MessagingProvider {
       'senderId': decrypted.senderId,
       if (writtenHere && _encryptionProvider != null)
         PlaintextRecordCodec.writtenHereKey: _encryptionProvider!.ownDeviceId,
+      if (writtenHere && sealedFor != null)
+        PlaintextRecordCodec.sealedForKey: sealedFor,
       // Nor its quote (E18a).
       if (decrypted.replyTo != null) 'replyTo': decrypted.replyTo!.toJson(),
       // Nor its reactions: plain emoji, kept only here (item 4, E19d).

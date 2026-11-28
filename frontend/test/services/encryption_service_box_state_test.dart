@@ -259,17 +259,48 @@ void main() {
       expect(await service.boxOwedDelivered(7), isEmpty);
     });
 
-    test('"delete all local history" and a sign-out remove the row', () async {
+    test('"delete all local history" removes the row', () async {
       await service.oweBoxDelivered(1, 2, 'w1');
       final result = await service.clearDecryptedContentCache();
       expect(result.failedKeys, isEmpty);
       expect(await service.boxOwedDelivered(1), isEmpty);
       expect((await service.contentKv).containsKey('e2e_1_boxowed_v1'), isFalse);
+    });
 
-      await service.oweBoxDelivered(1, 2, 'w2');
-      await service.clearBoxOwedDelivered(1);
-      expect(await service.boxOwedDelivered(1), isEmpty);
-      expect((await service.contentKv).containsKey('e2e_1_boxowed_v1'), isFalse);
+    test('what a peer is owed goes when the friendship ends; the others '
+        'stay', () async {
+      await service.oweBoxDelivered(1, 2, 'w1');
+      await service.oweBoxDelivered(1, 3, 'w3');
+      await service.dropBoxOwedOfPeer(1, 2);
+      final owed = await service.boxOwedDelivered(1);
+      expect(owed.containsKey(2), isFalse);
+      expect(owed[3]!.keys, ['w3']);
+    });
+
+    test('a drain of many messages is ONE write of the record, and every '
+        'entry is in it', () async {
+      final kv = _RefusingKv(await service.contentKv);
+      service.debugSetContentKv(kv);
+      kv.writes.clear();
+
+      await Future.wait([
+        for (var i = 0; i < 20; i++) service.oweBoxDelivered(1, 2, 'w$i'),
+      ]);
+
+      expect(kv.writes.where((k) => k == 'e2e_1_boxowed_v1'), hasLength(1));
+      expect((await service.boxOwedDelivered(1))[2], hasLength(20));
+    });
+
+    test('an entry owed while a write runs is written too, and read back '
+        'after it', () async {
+      final first = service.oweBoxDelivered(1, 2, 'a');
+      final second = service.oweBoxDelivered(1, 2, 'b');
+      await first;
+      final third = service.oweBoxDelivered(1, 3, 'c');
+      await Future.wait([second, third]);
+      final owed = await service.boxOwedDelivered(1);
+      expect(owed[2]!.keys, unorderedEquals(['a', 'b']));
+      expect(owed[3]!.keys, ['c']);
     });
 
     test('an unreadable row reads as empty and the next write replaces it',
@@ -382,28 +413,45 @@ void main() {
       expect(row.containsKey('2:wa') || row.containsKey('2:wb'), isFalse);
     });
 
-    test('the snapshot an import or a catch-up reads holds both kinds', () async {
+    test('the snapshot an import or a catch-up reads holds the deletes for '
+        'everyone ONLY: what the person destroyed here alone is theirs to '
+        'bring back', () async {
       await hold(service, a, 2, 'wa');
       await service.tombstoneDestroyed([a]);
       await service.addBoxTombstone((senderId: 2, wireId: 'we'));
       final snapshot = await service.boxTombstoneSnapshot();
-      expect(snapshot((senderId: 2, wireId: 'wa')), isTrue);
+      expect(snapshot((senderId: 2, wireId: 'wa')), isFalse);
       expect(snapshot((senderId: 2, wireId: 'we')), isTrue);
       expect(snapshot((senderId: 2, wireId: 'other')), isFalse);
+      expect(
+        await service.boxTombstoned((senderId: 2, wireId: 'wa')),
+        isTrue,
+        reason: 'a late box copy is still dropped',
+      );
     });
 
-    test('"delete all local history" tombstones what it destroys', () async {
+    test('"delete all local history" writes NO tombstone and leaves no '
+        'residue of who wrote to us', () async {
       await hold(service, a, 2, 'wa');
       await hold(service, b, 1, 'wb');
       await service.clearDecryptedContentCache();
       expect(
-        await service.boxTombstoneOf((senderId: 2, wireId: 'wa')),
-        BoxTombstone.local,
+        (await service.contentKv).containsKey('e2e_1_boxdel_v1'),
+        isFalse,
       );
-      expect(await service.boxTombstoned((senderId: 1, wireId: 'wb')), isFalse);
+      expect(await service.boxTombstoned((senderId: 2, wireId: 'wa')), isFalse);
     });
 
-    test('the record cap evicting a peer box message tombstones it first',
+    test('"delete all local history" leaves the deletes for everyone as '
+        'they were and adds nothing', () async {
+      await service.addBoxTombstone((senderId: 2, wireId: 'we'));
+      final before = await tombstoneRow();
+      await hold(service, a, 2, 'wa');
+      await service.clearDecryptedContentCache();
+      expect(await tombstoneRow(), before);
+    });
+
+    test('the record cap evicting a peer box message writes no tombstone',
         () async {
       final limited = EncryptionService(decryptedContentCacheLimit: 2);
       await limited.initialize(
@@ -415,13 +463,13 @@ void main() {
       await hold(limited, b, 2, 'wb');
       await hold(limited, c, 2, 'wc');
 
-      expect(
-        await limited.boxTombstoneOf((senderId: 2, wireId: 'wa')),
-        BoxTombstone.local,
-        reason: 'the lowest id went',
-      );
+      expect(await limited.boxTombstoned((senderId: 2, wireId: 'wa')), isFalse);
       expect(await limited.boxTombstoned((senderId: 2, wireId: 'wb')), isFalse);
       expect(await limited.boxTombstoned((senderId: 2, wireId: 'wc')), isFalse);
+      expect(
+        (await limited.contentKv).containsKey('e2e_1_boxdel_v1'),
+        isFalse,
+      );
     });
   });
 
@@ -448,6 +496,31 @@ void main() {
       final record = (await service.localMessageRecords(10))[id]!;
       expect(record['content'], 'again');
       expect(record['wh'], 3, reason: 'first write wins');
+    });
+
+    test('the identity a row was sealed for stays on the record through an '
+        'edit or a tick update, and a later write never replaces it',
+        () async {
+      const id = kFirstLocalMessageId + 8;
+      await service.saveDecryptedContent(
+        id,
+        {'content': 'one', 'senderId': 1, 'sf': 'idk-old'},
+        conversationId: 10,
+        wire: (senderId: 1, wireId: 'w8'),
+      );
+      await service.saveDecryptedContent(
+        id,
+        {'content': 'edited', 'senderId': 1},
+        conversationId: 10,
+      );
+      await service.saveDecryptedContent(
+        id,
+        {'content': 'again', 'senderId': 1, 'sf': 'idk-new'},
+        conversationId: 10,
+      );
+      final record = (await service.localMessageRecords(10))[id]!;
+      expect(record['content'], 'again');
+      expect(record['sf'], 'idk-old', reason: 'first write wins');
     });
   });
 }

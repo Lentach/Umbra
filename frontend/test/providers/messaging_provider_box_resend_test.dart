@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -16,10 +17,13 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/box_send_harness.dart';
 
 /// Honest ticks, C3 (0.2.113): when the friend's address changes under his
-/// pinned identity, the own rows his app never confirmed are sent again,
-/// through the same pump and gate, once. Rows are seeded straight into the
-/// record store so their age, writer and timer are exact; the G8 test goes
-/// the whole way through a real send and a real receipt.
+/// pinned identity, the own rows his app never confirmed are sent again, to
+/// the device that changed it, through the same pump and gate, once. A row
+/// goes again only to the identity it was sealed for, only when it is newer
+/// than the newest row his app confirmed, and at most [kBoxResendCap] of
+/// them. Rows are seeded straight into the record store so their age,
+/// writer, identity and timer are exact; the G8 test goes the whole way
+/// through a real send and a real receipt.
 
 /// The friend's gate as a switch, over the scripted box.
 class _GateOutbox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
@@ -48,11 +52,30 @@ class _GateOutbox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
   }) => uploadMedia(to, framed);
 }
 
-/// Inbound frames decrypt to [inbound] (a receipt from Bob).
+/// Inbound frames decrypt to [inbound] (a receipt from Bob). The friend's
+/// pinned identity is [anchor]: moving it is what an accepted key does.
 class _Enc extends ScriptedSendEncryption {
   _Enc(super.store);
 
   String inbound = '{}';
+
+  /// The pinned account identity of Bob (2); null: none pinned yet.
+  String? anchor = 'idk-old';
+
+  /// Taken by the NEXT read of the waiting list and waited for there: a send
+  /// parked between reading its route and sealing.
+  Completer<void>? nextWaitingHold;
+
+  @override
+  String? accountAnchorSync(int peerId) => peerId == 2 ? anchor : null;
+
+  @override
+  Future<Map<String, Map<String, dynamic>>> boxUnsentWaiting(int userId) async {
+    final hold = nextWaitingHold;
+    nextWaitingHold = null;
+    await hold?.future;
+    return super.boxUnsentWaiting(userId);
+  }
 
   @override
   Future<String> decrypt(
@@ -164,24 +187,30 @@ void main() {
   ];
 
   /// A box message record, as the store holds it. [wh]: the device that
-  /// wrote it (our own is 1); [tick]: how far a receipt moved it.
+  /// wrote it (our own is 1); [stamped]: it names the identity it was
+  /// sealed for, [sf] (default the friend's pinned one now); [tick]: how far
+  /// a receipt moved it.
   Future<int> seed(
     String content, {
     required DateTime at,
     int sender = 1,
     int? wh,
+    bool stamped = true,
+    String? sf,
     String? tick,
     int? ttl,
     String? wire,
     Map<String, dynamic> extra = const {},
   }) async {
     final id = nextRecord++;
+    final seal = stamped ? sf ?? encryption.anchor : null;
     await h.encryption.store.saveDecryptedContent(
       id,
       {
         'content': content,
         'senderId': sender,
         'wh': ?wh,
+        'sf': ?seal,
         'tick': ?tick,
         ...extra,
       },
@@ -195,9 +224,19 @@ void main() {
 
   DateTime ago(Duration d) => DateTime.now().subtract(d);
 
-  /// The friend's address changed: the pump looks again, as the wiring does.
-  Future<void> addressChanged() async {
-    provider.kickSendPump(2, addressChanged: true);
+  /// The newest own row his app confirmed: the proof it is alive, which
+  /// every re-send needs. Older than every row a test seeds.
+  Future<int> proof() => seed(
+    'confirmed',
+    at: ago(const Duration(days: 40)),
+    wh: 1,
+    tick: 'delivered',
+  );
+
+  /// Device [device] of the friend stored an address again: the pump looks
+  /// again, as the wiring does.
+  Future<void> addressChanged({int device = 1}) async {
+    provider.kickSendPump(2, addressChangedDevice: device);
     await settle();
   }
 
@@ -224,6 +263,7 @@ void main() {
     );
     provider.refreshBoxDeviceLists();
     await h.pump();
+    await proof();
     await typed('hello');
     final first = sentEnvelopes();
     expect(first, hasLength(2), reason: 'a peer frame and a sent copy');
@@ -236,7 +276,8 @@ void main() {
     final emitted = [...h.emitted];
     outbox.delivered.clear();
 
-    // The friend's app was wiped: his handoff brings a new queue.
+    // The friend's app was wiped: his handoff brings a new queue (his
+    // identity is the same).
     h.outbox.addresses[2] = {1: _newAddress};
     await addressChanged();
 
@@ -289,6 +330,7 @@ void main() {
 
   test('only an address change re-sends: a plain kick, a finished list '
       'refresh and box ready send nothing', () async {
+    await proof();
     await seed('quiet', at: ago(const Duration(hours: 1)), wh: 1);
     provider
       ..kickSendPump(2)
@@ -302,8 +344,73 @@ void main() {
     expect(sentWords(), ['quiet']);
   });
 
+  group('a row goes again only to the identity it was sealed for', () {
+    /// Rows written before the friend's key changed: one stamped with the
+    /// old identity, one from before the stamp existed.
+    Future<void> rowsBeforeTheChange() async {
+      await proof();
+      await seed('before the change', at: ago(const Duration(hours: 2)), wh: 1);
+      await seed(
+        'before the stamp existed',
+        at: ago(const Duration(hours: 2)),
+        wh: 1,
+        stamped: false,
+      );
+    }
+
+    test('an accepted new key: nothing written before it goes again, a row '
+        'written after it does', () async {
+      await rowsBeforeTheChange();
+      encryption.anchor = 'idk-new'; // the key was accepted: the anchor moved
+      await typed('after');
+      expect(rowOf('after').deliveryStatus, MessageDeliveryStatus.sent);
+      outbox.delivered.clear();
+
+      await addressChanged(); // his handoff under the new identity
+
+      expect(sentWords(), ['after']);
+    });
+
+    test('the same after a restart between the accept and the handoff',
+        () async {
+      await rowsBeforeTheChange();
+      encryption.anchor = 'idk-new';
+      await typed('after');
+      provider.dispose();
+      provider = h.provider = h.newProvider()..boxSiblings = _Link();
+      h.bob([1]);
+      await h.pump();
+      outbox.delivered.clear();
+
+      await addressChanged();
+
+      expect(sentWords(), ['after']);
+    });
+
+    test('with the identity the row was sealed for no longer pinned, even a '
+        'row the friend never confirmed stays where it went, however often '
+        'his address changes', () async {
+      await rowsBeforeTheChange();
+      encryption.anchor = 'idk-new';
+      await addressChanged();
+      await addressChanged();
+      expect(outbox.delivered, isEmpty);
+    });
+
+    test('a row sent while no identity was pinned is never re-sent', () async {
+      await proof();
+      encryption.anchor = null;
+      await typed('first contact');
+      encryption.anchor = 'idk-old';
+      outbox.delivered.clear();
+      await addressChanged();
+      expect(outbox.delivered, isEmpty);
+    });
+  });
+
   test("a sibling's sent copy, a row with no writer and a row another device "
       'wrote are never re-sent', () async {
+    await proof();
     final at = ago(const Duration(hours: 1));
     await seed('copy from my other device', at: at, wh: 3);
     await seed('written before 0.2.113', at: at);
@@ -313,6 +420,7 @@ void main() {
   });
 
   test('a row with a disappearing timer is never re-sent', () async {
+    await proof();
     final at = ago(const Duration(hours: 1));
     await seed('fleeting', at: at, wh: 1, ttl: 3600);
     await seed('lasting', at: at, wh: 1);
@@ -320,8 +428,9 @@ void main() {
     expect(sentWords(), ['lasting']);
   });
 
-  test('at most 200 rows go: the NEWEST 200, oldest first', () async {
-    for (var i = 0; i < 205; i++) {
+  test('at most 64 rows go: the NEWEST 64, oldest first', () async {
+    await proof();
+    for (var i = 0; i < 70; i++) {
       await seed(
         'm$i',
         at: ago(const Duration(hours: 5)).add(Duration(minutes: i)),
@@ -330,13 +439,32 @@ void main() {
     }
     await addressChanged();
     final words = sentWords();
-    expect(words, hasLength(200));
-    expect(words.first, 'm5');
-    expect(words.last, 'm204');
-    expect(words, [for (var i = 5; i < 205; i++) 'm$i']);
+    expect(kBoxResendCap, 64);
+    expect(words, hasLength(64));
+    expect(words.first, 'm6');
+    expect(words.last, 'm69');
+    expect(words, [for (var i = 6; i < 70; i++) 'm$i']);
   });
 
-  group('only rows newer than the last proof his app was alive', () {
+  test('only the device whose address changed gets the rows: the other '
+      'device of the friend is left alone, and a later change of it sends to it',
+      () async {
+    h.bob([1, 2]);
+    encryption.sessions.add((2, 2));
+    await h.pump();
+    await proof();
+    await seed('held by both', at: ago(const Duration(hours: 1)), wh: 1);
+
+    await addressChanged(device: 2);
+    expect(outbox.delivered.map((d) => d.$1.sid), ['sid-2']);
+    expect(sentWords(), ['held by both']);
+
+    outbox.delivered.clear();
+    await addressChanged();
+    expect(outbox.delivered.map((d) => d.$1.sid), ['sid-1']);
+  });
+
+  group('only rows newer than the newest row his app confirmed', () {
     test('the newest own row he confirmed', () async {
       await seed('old', at: ago(const Duration(hours: 5)), wh: 1);
       await seed(
@@ -350,24 +478,19 @@ void main() {
       expect(sentWords(), ['after']);
     });
 
-    test('else the newest message he sent us', () async {
-      await seed('old', at: ago(const Duration(hours: 5)), wh: 1);
-      await seed('from bob', at: ago(const Duration(hours: 4)), sender: 2);
-      await seed('after', at: ago(const Duration(hours: 3)), wh: 1);
-      await addressChanged();
-      expect(sentWords(), ['after']);
-    });
-
-    test('with neither, nothing older than 30 days', () async {
+    test('with none confirmed nothing goes: not for what he sent us, not '
+        'for a recent row, not for an old one', () async {
       await seed('ancient', at: ago(const Duration(days: 31)), wh: 1);
-      await seed('recent', at: ago(const Duration(days: 29)), wh: 1);
+      await seed('from bob', at: ago(const Duration(hours: 4)), sender: 2);
+      await seed('recent', at: ago(const Duration(hours: 3)), wh: 1);
       await addressChanged();
-      expect(sentWords(), ['recent']);
+      expect(outbox.delivered, isEmpty);
     });
   });
 
   test('an edited row goes with its words as the record holds them now',
       () async {
+    await proof();
     await seed(
       'the edited words',
       at: ago(const Duration(minutes: 20)),
@@ -388,6 +511,7 @@ void main() {
       'mediaKey': ?key,
       'mediaIv': 'iv',
     };
+    await proof();
     await seed(
       '',
       at: ago(const Duration(days: 20)),
@@ -424,6 +548,7 @@ void main() {
 
   test('a failed re-send changes nothing visible; the next address change '
       'tries again', () async {
+    await proof();
     await typed('hello');
     final before = [...provider.messages];
     outbox.delivered.clear();
@@ -442,6 +567,7 @@ void main() {
 
   test('the gate closed: nothing is written, and the one re-send goes when '
       'it opens (no lookup)', () async {
+    await proof();
     await seed('held', at: ago(const Duration(hours: 1)), wh: 1);
     final lookups = [...encryption.forcedFetches, ...encryption.fetches];
     final emitted = [...h.emitted];
@@ -464,6 +590,7 @@ void main() {
 
   test('nothing overtakes a waiting row: it goes first, then the re-send',
       () async {
+    await proof();
     outbox.closed = true;
     await typed('waiting');
     expect(rowOf('waiting').waitingToSend, isTrue);
@@ -473,5 +600,34 @@ void main() {
     await addressChanged();
 
     expect(sentWords(), ['waiting', 'unconfirmed']);
+  });
+
+  test('a send that read its route before the handoff went to the OLD '
+      'address: it goes again to the new one (its number was taken before '
+      'the route)', () async {
+    await proof();
+    final hold = encryption.nextWaitingHold = Completer<void>();
+    provider.sendMessage('racing');
+    await h.pump(); // it read the old address and waits for the list
+    outbox.closed = true;
+    outbox.addresses[2] = {1: _newAddress};
+    provider.kickSendPump(2, addressChangedDevice: 1);
+    await h.pump();
+    expect(outbox.delivered, isEmpty, reason: 'the gate is closed: it waits');
+
+    outbox.closed = false;
+    hold.complete();
+    await settle();
+    expect(
+      outbox.delivered.map((d) => d.$1.sid),
+      ['sid-1'],
+      reason: 'sealed for the address it read',
+    );
+
+    outbox.delivered.clear();
+    provider.kickSendPump(2);
+    await settle();
+    expect(sentWords(), ['racing']);
+    expect(outbox.delivered.single.$1.sid, 'sid-new');
   });
 }

@@ -4307,10 +4307,12 @@ class EncryptionService {
       final record = <String, dynamic>{
         ...data,
         // First write wins, like the wire stamp: an edit or a tick update
-        // re-persists the row without it.
-        if (existing?[PlaintextRecordCodec.writtenHereKey] != null)
-          PlaintextRecordCodec.writtenHereKey:
-              existing![PlaintextRecordCodec.writtenHereKey],
+        // re-persists the row without them.
+        for (final key in const [
+          PlaintextRecordCodec.writtenHereKey,
+          PlaintextRecordCodec.sealedForKey,
+        ])
+          if (existing?[key] != null) key: existing![key],
         if (conversationId != null)
           _metaConversationId: conversationId
         else if (existing?[_metaConversationId] != null)
@@ -4539,14 +4541,6 @@ class EncryptionService {
     }
     var removed = 0;
     final failed = <String>{};
-
-    // Every peer box message this wipe destroys is tombstoned first, as a
-    // local destruction (honest ticks): a late copy is dropped, and still
-    // confirmed. The ids are the box records the store holds now.
-    final wiredBox = await _peerBoxWiresOf(userId, await storedMessageIds());
-    if (wiredBox.isNotEmpty) {
-      await _writeBoxTombstones(userId, wiredBox, local: true);
-    }
 
     // Ids whose plaintext this wipe destroyed, so they can be marked retired
     // below. Collected as we go, because after the sweep the keys are gone and
@@ -5057,9 +5051,12 @@ class EncryptionService {
   // Two kinds share the row (honest ticks, 0.2.113): a POSITIVE stamp is a
   // delete-for-everyone (every stamp 0.2.112 wrote), a NEGATIVE one (`-ms`)
   // a peer's message this device alone destroyed — deleted for me, a
-  // cleared chat, an ended friendship, its timer, the 30-day rule, the
-  // record cap. A later copy of either is dropped; only the second kind
-  // still owes its sender the arrival confirmation ([BoxTombstone]).
+  // cleared chat, an ended friendship, its timer, the 30-day rule. NOT
+  // written by "delete all local messages" nor by the record cap (a wipe
+  // leaves no list of who wrote to us; the cap path stays cheap). A late
+  // copy of either kind is dropped; only the second still owes its sender
+  // the arrival confirmation ([BoxTombstone]); only the first is honoured
+  // by a history import and a sibling's catch-up ([boxTombstoneSnapshot]).
 
   static const int _boxTombstoneCap = 5000;
   static const Duration _boxTombstoneLife = Duration(days: 30);
@@ -5088,16 +5085,19 @@ class EncryptionService {
   Future<bool> boxTombstoned(WireKey wire) async =>
       await boxTombstoneOf(wire) != null;
 
-  /// The tombstones of BOTH kinds for many wires at the cost of ONE read of
-  /// the row (a history-file import checks every record), as a membership
-  /// test: a message deleted here, for me or for everyone, is not brought
-  /// back by a file. Never tombstoned when it cannot tell.
+  /// The delete-for-everyone tombstones for many wires at the cost of ONE
+  /// read of the row (a history-file import and a sibling's catch-up check
+  /// every record), as a membership test. Only the POSITIVE stamps count:
+  /// what the person alone destroyed here (deleted for me, a cleared chat,
+  /// "delete all local messages") is theirs to bring back by a file, as on
+  /// 0.2.112; such a stamp only drops a late box copy ([boxTombstoned]).
+  /// Never tombstoned when it cannot tell.
   Future<bool Function(WireKey wire)> boxTombstoneSnapshot() async {
     final userId = _userId;
     if (userId == null) return (_) => false;
     try {
       final held = _readBoxTombstones(await _sharedPrefs, userId);
-      return (wire) => held.containsKey(_tombstoneOf(wire));
+      return (wire) => (held[_tombstoneOf(wire)] ?? 0) > 0;
     } on Object catch (_) {
       return (_) => false;
     }
@@ -5115,7 +5115,7 @@ class EncryptionService {
 
   /// The messages whose records [ids] name are about to be destroyed HERE
   /// alone (deleted for me, a cleared chat, an ended friendship, a timer,
-  /// the 30-day rule, the record cap): every PEER box message among them is
+  /// the 30-day rule): every PEER box message among them is
   /// tombstoned as a local one, so a later copy of its wire id is dropped
   /// and still confirmed. One read of the claims and ONE write of the row
   /// however many ids (a whole chat cleared). A wire already deleted for
@@ -5362,16 +5362,32 @@ class EncryptionService {
     }
   }
 
-  /// [userId] owes [peer] a `rcpt d` for [wireId], since now.
-  Future<void> oweBoxDelivered(int userId, int peer, String wireId) =>
-      _boxOwedWrite(userId, () async {
-        if (_userId != userId) return;
-        final prefs = await _sharedPrefs;
-        await _reloadPrefsForCrossContext(prefs);
-        final owed = _readBoxOwed(prefs, userId);
-        (owed[peer] ??= {})[wireId] = clock.now().millisecondsSinceEpoch;
-        await _writeBoxOwed(prefs, userId, owed);
-      });
+  /// Entries owed but not yet written, per account: a received message
+  /// does not rewrite the whole record (up to [_boxOwedCap] entries, sealed
+  /// on web) by itself. The first one queues ONE write; whatever is added
+  /// before that write runs (a drain stores many messages) goes with it.
+  final Map<int, Map<int, Map<String, int>>> _boxOwedPending = {};
+  final Map<int, Future<void>> _boxOwedBatch = {};
+
+  /// [userId] owes [peer] a `rcpt d` for [wireId], since now. Readers
+  /// ([boxOwedDelivered]) and later writes wait for the batch it joins.
+  Future<void> oweBoxDelivered(int userId, int peer, String wireId) {
+    ((_boxOwedPending[userId] ??= {})[peer] ??= {})[wireId] = clock
+        .now()
+        .millisecondsSinceEpoch;
+    return _boxOwedBatch[userId] ??= _boxOwedWrite(userId, () async {
+      unawaited(_boxOwedBatch.remove(userId));
+      final batch = _boxOwedPending.remove(userId);
+      if (batch == null || _userId != userId) return;
+      final prefs = await _sharedPrefs;
+      await _reloadPrefsForCrossContext(prefs);
+      final owed = _readBoxOwed(prefs, userId);
+      for (final MapEntry(key: peer, value: wires) in batch.entries) {
+        (owed[peer] ??= {}).addAll(wires);
+      }
+      await _writeBoxOwed(prefs, userId, owed);
+    });
+  }
 
   /// A device of [peer] took the `rcpt` naming [wireIds]: owed no more.
   Future<void> dropBoxOwedDelivered(
@@ -5391,15 +5407,16 @@ class EncryptionService {
     await _writeBoxOwed(prefs, userId, owed);
   });
 
-  /// Destroys everything [userId] owes (sign-out).
-  Future<void> clearBoxOwedDelivered(int userId) =>
+  /// [peer] is no longer a friend: what is owed to them goes, or a later
+  /// friendship (perhaps under a new identity) would be sent it.
+  Future<void> dropBoxOwedOfPeer(int userId, int peer) =>
       _boxOwedWrite(userId, () async {
+        if (_userId != userId) return;
         final prefs = await _sharedPrefs;
         await _reloadPrefsForCrossContext(prefs);
-        final key = _boxOwedKey(userId);
-        if (prefs.containsKey(key) && !await prefs.remove(key)) {
-          throw StateError('box owed clear refused');
-        }
+        final owed = _readBoxOwed(prefs, userId);
+        if (owed.remove(peer) == null) return;
+        await _writeBoxOwed(prefs, userId, owed);
       });
 
   /// The record's writes, one after another, as [_parkedWrite]. A failure
@@ -6883,16 +6900,6 @@ class EncryptionService {
     });
 
     final overflow = keys.length - _decryptedContentCacheLimit;
-    // Box records only go when the box alone passes the cap (they sort last):
-    // a peer's message evicted here is tombstoned like any local destruction,
-    // before its record goes.
-    final boxEvicted = [
-      for (final key in keys.take(overflow))
-        if (int.tryParse(key.substring(prefix.length)) case final id?
-            when id >= kFirstLocalMessageId)
-          id,
-    ];
-    if (boxEvicted.isNotEmpty) await tombstoneDestroyed(boxEvicted);
     final evicted = <int>{};
     var stillPresent = 0;
     for (final key in keys.take(overflow)) {

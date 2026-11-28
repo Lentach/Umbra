@@ -114,6 +114,15 @@ class PlaintextRecordCodec {
   /// it stays inside the sealed payload.
   static const String writtenHereKey = 'wh';
 
+  /// Which identity an own box message was SEALED FOR: the friend's pinned
+  /// account identity (base64) the send's permit was taken under, set on the
+  /// first write only and carried by every later one, like [writtenHereKey].
+  /// The re-send of unconfirmed rows goes only to the identity a row was
+  /// sealed for: a record without it (older than this stamp) is never sent
+  /// again, and once the friend's identity moved every row written before
+  /// the move stays where it went. Inside the sealed payload, not metadata.
+  static const String sealedForKey = 'sf';
+
   static const Set<String> metadataKeys = {
     conversationIdKey,
     savedAtKey,

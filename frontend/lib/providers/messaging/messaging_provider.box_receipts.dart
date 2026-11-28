@@ -43,27 +43,54 @@ const Duration _boxOwedDelayMax = Duration(seconds: 45);
 /// typing.
 extension MessagingBoxReceipts on MessagingProvider {
   /// The inbox read everything queued so far — the end of one drain: what
-  /// this device took is confirmed to its senders after a random delay of
-  /// [_boxOwedDelayMin] to [_boxOwedDelayMax] ([_flushOwedBoxDelivered]).
+  /// this device took since the last drain end is confirmed to its senders
+  /// after ONE random delay of [_boxOwedDelayMin] to [_boxOwedDelayMax]
+  /// counted from NOW ([_flushOwedBoxDelivered]). Entries of an earlier
+  /// drain keep their own, earlier moment: the delay of a batch never
+  /// shrinks because another one was released.
   void onBoxReadsIdle() {
-    if (!_boxOwedUnscheduled) return;
-    _boxOwedUnscheduled = false;
-    _scheduleBoxOwedFlush();
+    final fresh = [
+      for (final MapEntry(:key, :value) in _boxOwedDue.entries)
+        if (value == null) key,
+    ];
+    if (fresh.isEmpty) return;
+    final span = (_boxOwedDelayMax - _boxOwedDelayMin).inMilliseconds;
+    final due = clock.now().add(
+      _boxOwedDelayMin +
+          Duration(milliseconds: boxOwedRandom.nextInt(span + 1)),
+    );
+    for (final key in fresh) {
+      _boxOwedDue[key] = due;
+    }
+    _armBoxOwedTimer();
   }
 
-  /// One timer for everything owed now: it ends the wait of every entry
-  /// added so far and sends them.
-  void _scheduleBoxOwedFlush() {
-    if (_boxOwedTimer != null || _isDisposed) return;
-    final span = (_boxOwedDelayMax - _boxOwedDelayMin).inMilliseconds;
-    final delay =
-        _boxOwedDelayMin +
-        Duration(milliseconds: boxOwedRandom.nextInt(span + 1));
-    _boxOwedTimer = Timer(delay, () {
-      _boxOwedTimer = null;
-      _boxOwedWaiting.clear();
-      unawaited(_flushOwedBoxDelivered());
-    });
+  /// The one timer, set for the earliest moment any waiting entry is due;
+  /// none when nothing waits.
+  void _armBoxOwedTimer() {
+    _boxOwedTimer?.cancel();
+    _boxOwedTimer = null;
+    if (_isDisposed) return;
+    DateTime? next;
+    for (final due in _boxOwedDue.values) {
+      if (due != null && (next == null || due.isBefore(next))) next = due;
+    }
+    if (next == null) return;
+    final wait = next.difference(clock.now());
+    _boxOwedTimer = Timer(
+      wait.isNegative ? Duration.zero : wait,
+      _boxOwedTimerFired,
+    );
+  }
+
+  /// The wait of the entries now due ends and they are sent; the rest keep
+  /// waiting for their own moment.
+  void _boxOwedTimerFired() {
+    _boxOwedTimer = null;
+    final now = clock.now();
+    _boxOwedDue.removeWhere((_, due) => due != null && !due.isAfter(now));
+    _armBoxOwedTimer();
+    unawaited(_flushOwedBoxDelivered());
   }
 
   /// Stops the delay: sign-out, a fresh connect, dispose. What is owed stays
@@ -71,8 +98,8 @@ extension MessagingBoxReceipts on MessagingProvider {
   void _cancelBoxOwedTimer() {
     _boxOwedTimer?.cancel();
     _boxOwedTimer = null;
-    _boxOwedWaiting.clear();
-    _boxOwedUnscheduled = false;
+    _boxOwedDue.clear();
+    _boxOwedRerun.clear();
   }
 
   /// [msg], a peer's box message, is held here (just stored, or a copy of
@@ -84,8 +111,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     final peer = msg.senderId;
     final own = _currentUserId;
     if (wire == null || own == null || peer == own) return;
-    _boxOwedWaiting.add(_boxWireKey(peer, wire));
-    _boxOwedUnscheduled = true;
+    _boxOwedDue.putIfAbsent(_boxWireKey(peer, wire), () => null);
     unawaited(_encryptionProvider?.oweBoxDelivered(own, peer, wire));
   }
 
@@ -94,8 +120,11 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// entry leaves the record only when a device of the peer TOOK its frame;
   /// a refused or dropped one stays for the next try (box ready, a pump
   /// kick, the next own message). Entries still inside their delay
-  /// ([_boxOwedWaiting]) wait unless [includeWaiting]: an own message to
+  /// ([_boxOwedDue]) wait unless [includeWaiting]: an own message to
   /// the friend just went, so its confirmation rides in the same moment.
+  /// A peer whose flush is running when another is asked for is flushed
+  /// once more when that one ends: an entry released meanwhile is never
+  /// left for the next trigger.
   /// One named in a `rcpt r` leaves without a frame: read says it.
   Future<void> _flushOwedBoxDelivered({
     int? onlyPeer,
@@ -105,15 +134,17 @@ extension MessagingBoxReceipts on MessagingProvider {
     final enc = _encryptionProvider;
     if (own == null || enc == null || _isDisposed) return;
     if (includeWaiting && onlyPeer != null) {
-      _boxOwedWaiting.removeWhere((k) => k.startsWith('$onlyPeer|'));
-      if (_boxOwedWaiting.isEmpty) _boxOwedTimer?.cancel();
-      if (_boxOwedWaiting.isEmpty) _boxOwedTimer = null;
+      _boxOwedDue.removeWhere((k, _) => k.startsWith('$onlyPeer|'));
+      _armBoxOwedTimer();
     }
     final owed = await enc.boxOwedDelivered(own);
     for (final MapEntry(key: peer, value: wires) in owed.entries) {
       if (_currentUserId != own || _isDisposed) return;
       if (onlyPeer != null && peer != onlyPeer) continue;
-      if (!_boxOwedFlushing.add(peer)) continue;
+      if (!_boxOwedFlushing.add(peer)) {
+        _boxOwedRerun.add(peer);
+        continue;
+      }
       try {
         final named = [
           for (final MapEntry(key: wire, value: since) in wires.entries)
@@ -124,7 +155,7 @@ extension MessagingBoxReceipts on MessagingProvider {
         for (final (wire, _) in named) {
           if (_boxReadReported.contains(_boxWireKey(peer, wire))) {
             read.add(wire);
-          } else if (!_boxOwedWaiting.contains(_boxWireKey(peer, wire))) {
+          } else if (!_boxOwedDue.containsKey(_boxWireKey(peer, wire))) {
             send.add(wire);
           }
         }
@@ -140,6 +171,9 @@ extension MessagingBoxReceipts on MessagingProvider {
         }
       } finally {
         _boxOwedFlushing.remove(peer);
+        if (_boxOwedRerun.remove(peer) && _currentUserId == own && !_isDisposed) {
+          unawaited(_flushOwedBoxDelivered(onlyPeer: peer));
+        }
       }
     }
   }

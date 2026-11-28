@@ -1983,9 +1983,9 @@ class EncryptionProvider extends ChangeNotifier {
     Iterable<String> wireIds,
   ) => _encryptionService.dropBoxOwedDelivered(userId, peer, wireIds);
 
-  /// Delegates to [EncryptionService.clearBoxOwedDelivered] (honest ticks).
-  Future<void> clearBoxOwedDelivered(int userId) =>
-      _encryptionService.clearBoxOwedDelivered(userId);
+  /// Delegates to [EncryptionService.dropBoxOwedOfPeer] (honest ticks).
+  Future<void> dropBoxOwedOfPeer(int userId, int peer) =>
+      _encryptionService.dropBoxOwedOfPeer(userId, peer);
 
   /// Delegates to [EncryptionService.parkBoxAction] (item 4, E19k).
   Future<void> parkBoxAction(

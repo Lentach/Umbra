@@ -841,6 +841,11 @@ extension MessagingSend on MessagingProvider {
       // to the box (`box:<id>`, item 3 / media wiring).
       final onBox = isBoxMediaUrl(mediaUrl);
       final outbox = boxOutbox;
+      // Numbered BEFORE the addresses are read: a handoff stored later than
+      // this number may not have reached this send's route, so the re-send
+      // keeps it (`_boxResendDue`); a number taken after the read could
+      // exclude a row that was sealed for the old address.
+      final sendNumber = ++_boxSendSeq;
       final addresses = outbox?.addressesFor(recipientId) ?? const {};
       // Decision 42: the chat's setting, taken into E2E per message at its
       // send; one outside the timer sheet's range is no timer (E18b).
@@ -921,6 +926,7 @@ extension MessagingSend on MessagingProvider {
             mediaWidth: onBox ? mediaWidth : null,
             mediaHeight: onBox ? mediaHeight : null,
             mediaThumbHash: onBox ? mediaThumbHash : null,
+            seq: sendNumber,
           );
         }
       }

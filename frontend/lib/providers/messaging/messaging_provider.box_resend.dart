@@ -1,74 +1,83 @@
 part of '../messaging_provider.dart';
 
 /// At most this many rows go again per address change: the NEWEST that
-/// qualify, still sent oldest first (a friend on an old app never confirms,
-/// so every row to him is "unconfirmed" and the box send limit is finite).
-const int kBoxResendCap = 200;
+/// qualify, still sent oldest first. Well under the box's per-device queue
+/// cap (128): a re-send must never fill the queue of a device that is not
+/// reading yet, or the next real message to it is refused (E93a).
+const int kBoxResendCap = 64;
 
-/// With no proof the friend's app was ever alive, nothing older than this
-/// goes again.
-const Duration kBoxResendNoProofSpan = Duration(days: 30);
+/// One own row to send again: its record id, the record as it is now, and
+/// the friend devices whose address changed after it was sealed.
+typedef _ResendRow = ({int id, Map<String, dynamic> record, Set<int> devices});
 
-/// One own row to send again: its record id and the record as it is now.
-typedef _ResendRow = ({int id, Map<String, dynamic> record});
-
-/// The own rows of one chat that go again after [friend]'s address changed,
-/// oldest first, and how many were passed over because they cannot go
-/// (a media row whose blob is gone).
+/// The own rows of one chat that go again after an address of the friend
+/// changed, oldest first, and how many were passed over because they cannot
+/// go (a media row whose blob is gone).
 ///
-/// A row qualifies when it is still at `sent` (the record holds no
-/// `delivered`/`read` tick), THIS device wrote it ([deviceId] is the writer
-/// the record names: a sibling's sent copy and every older record name none),
-/// it has no disappearing timer, and it is newer than the last proof the
-/// friend's app was alive: the newest own row that reached `delivered` or
-/// `read`, else the newest message received from him, else [now] minus
-/// [kBoxResendNoProofSpan]. A row sealed after the address change was noted
-/// ([sentSeq] above [since]) went to the new addresses already: it is left
-/// alone.
+/// INVARIANT: a row is re-sent only to the identity it was originally sealed
+/// for. Its record names that identity ([PlaintextRecordCodec.sealedForKey],
+/// written at the send); it goes again only while that is still the
+/// friend's pinned identity [sealedFor]. A row with no such stamp, every
+/// row written before the friend's identity last changed, and every row
+/// when no identity is pinned, never goes again: accepting a new key hands
+/// over nothing written before it.
+///
+/// Beyond that a row qualifies when it is still at `sent` (the record holds
+/// no `delivered`/`read` tick), THIS device wrote it ([deviceId] is the
+/// writer the record names: a sibling's sent copy and every older record
+/// name none), it has no disappearing timer, and it is NEWER than the newest
+/// own row the friend's app confirmed (`delivered` or `read`). With no
+/// confirmed own row nothing goes: a friend whose app never confirms (an
+/// older version) is never re-sent to, so what he deleted for himself
+/// cannot come back.
+///
+/// [since] names, per friend device whose address changed, the send number
+/// at that moment: a row numbered above it ([sentSeq]) read that device's
+/// new address already, so it does not go to it again.
 ({List<_ResendRow> rows, int skipped}) _pickBoxResend({
   required Map<int, Map<String, dynamic>> records,
   required int own,
-  required int friend,
   required int deviceId,
+  required String? sealedFor,
   required DateTime now,
-  required int since,
+  required Map<int, int> since,
   required Map<String, int> sentSeq,
 }) {
+  if (sealedFor == null) return (rows: const [], skipped: 0);
   int? createdOf(Map<String, dynamic> r) =>
       r[PlaintextRecordCodec.createdAtKey] as int?;
 
-  int? ownAlive;
-  int? friendAlive;
+  int? confirmed;
   for (final r in records.values) {
     final created = createdOf(r);
-    if (created == null) continue;
+    if (created == null || r['senderId'] != own) continue;
     final tick = r[_boxTickKey];
-    if (r['senderId'] == own && (tick == 'delivered' || tick == 'read')) {
-      if (ownAlive == null || created > ownAlive) ownAlive = created;
-    } else if (r['senderId'] == friend) {
-      if (friendAlive == null || created > friendAlive) friendAlive = created;
-    }
+    if (tick != 'delivered' && tick != 'read') continue;
+    if (confirmed == null || created > confirmed) confirmed = created;
   }
-  final newerThan =
-      ownAlive ??
-      friendAlive ??
-      now.subtract(kBoxResendNoProofSpan).millisecondsSinceEpoch;
+  if (confirmed == null) return (rows: const [], skipped: 0);
 
   final picked = <_ResendRow>[];
   var skipped = 0;
   for (final MapEntry(key: id, value: r) in records.entries) {
     final created = createdOf(r);
-    if (created == null || created <= newerThan) continue;
+    if (created == null || created <= confirmed) continue;
+    if (r[PlaintextRecordCodec.sealedForKey] != sealedFor) continue;
     final wire = r[PlaintextRecordCodec.wireIdKey];
-    if (wire is String && (sentSeq[wire] ?? 0) > since) continue;
     if (r['senderId'] != own ||
         r[_boxTickKey] != null ||
         r[PlaintextRecordCodec.writtenHereKey] != deviceId ||
         r[PlaintextRecordCodec.disappearAfterKey] != null ||
-        r[PlaintextRecordCodec.wireIdKey] is! String ||
+        wire is! String ||
         r[PlaintextRecordCodec.wireSenderKey] != own) {
       continue;
     }
+    final seq = sentSeq[wire] ?? 0;
+    final devices = {
+      for (final MapEntry(key: device, value: at) in since.entries)
+        if (seq <= at) device,
+    };
+    if (devices.isEmpty) continue;
     final type = r['messageType'];
     final content = r['content'];
     if (content is! String ||
@@ -90,7 +99,7 @@ typedef _ResendRow = ({int id, Map<String, dynamic> record});
         continue;
       }
     }
-    picked.add((id: id, record: r));
+    picked.add((id: id, record: r, devices: devices));
   }
   // The newest [kBoxResendCap], then oldest first; the id breaks ties.
   picked.sort((a, b) {
@@ -106,23 +115,35 @@ typedef _ResendRow = ({int id, Map<String, dynamic> record});
 }
 
 /// The automatic re-send of unconfirmed own rows (honest ticks, C3): after
-/// the friend's address changed, what his app never confirmed is sealed
-/// again for his CURRENT addresses and sent through the same gate and route
-/// as any friend frame. Nothing here looks anything up.
+/// an address of the friend changed under his UNCHANGED pinned identity,
+/// what his app never confirmed is sealed again for the CURRENT address of
+/// the device that changed it and sent through the same gate and route as
+/// any friend frame. Nothing here looks anything up.
 extension MessagingBoxResend on MessagingProvider {
+  /// The [devices] of [friend] (device id to send number) changed their
+  /// address: the pump re-sends to them, once, the rows numbered up to that
+  /// number (those above it read the new address themselves). A later mark
+  /// of the same device stands: its address changed again.
+  void _markBoxResend(int friend, Map<int, int> devices) {
+    final due = _boxResendDue[friend] ??= {};
+    for (final MapEntry(key: device, value: seq) in devices.entries) {
+      due.update(device, (held) => held > seq ? held : seq, ifAbsent: () => seq);
+    }
+  }
+
   /// Sends [friend]'s unconfirmed rows again, oldest first, from the pump
-  /// (its gate is open and nothing waits). Same wire id, same send time,
-  /// content as the record holds it now (an edit included, though the
-  /// envelope has no field to say "edited"), peer devices only (no new sent
-  /// copy for our siblings). A row's status, place and look never change: it
-  /// stays `sent` until a receipt moves it. A failure stops the pass and
-  /// changes nothing; the next address change tries again. A refusal of the
-  /// gate, or a route that is not ready, keeps the mark so the next kick
-  /// that may open it tries again.
+  /// (its gate is open and nothing waits), each to the devices of [since]
+  /// alone. Same wire id, same send time, content as the record holds it
+  /// now (an edit included, though the envelope has no field to say
+  /// "edited"), no new sent copy for our siblings. A row's status, place
+  /// and look never change: it stays `sent` until a receipt moves it. A
+  /// failure stops the pass and changes nothing; the next address change
+  /// tries again. A refusal of the gate, or a route that is not ready,
+  /// keeps the mark so the next kick that may open it tries again.
   Future<void> _resendUnconfirmed(
     int own,
     int friend, {
-    required int since,
+    required Map<int, int> since,
   }) async {
     final enc = _encryptionProvider;
     final outbox = boxOutbox;
@@ -137,8 +158,8 @@ extension MessagingBoxResend on MessagingProvider {
     final pick = _pickBoxResend(
       records: records,
       own: own,
-      friend: friend,
       deviceId: enc.ownDeviceId,
+      sealedFor: enc.accountAnchorSync(friend),
       now: DateTime.now(),
       since: since,
       sentSeq: _boxSentSeq,
@@ -146,24 +167,24 @@ extension MessagingBoxResend on MessagingProvider {
     var sent = 0;
     var failed = 0;
     try {
-      for (final (:id, :record) in pick.rows) {
+      for (final (:id, :record, :devices) in pick.rows) {
         if (!_pumpLive(own)) return;
         if (_deletedMessageIds.contains(id)) continue;
-        switch (await _resendOne(outbox, friend, record)) {
+        switch (await _resendOne(outbox, friend, record, devices)) {
           case _ResendResult.sent:
             sent++;
           case _ResendResult.failed:
             failed++;
           case _ResendResult.notNow:
             // Nothing was sealed: the gate or the route may open later.
-            _boxResendDue.putIfAbsent(friend, () => since);
+            _markBoxResend(friend, since);
             failed++;
         }
         if (failed > 0) break;
       }
     } on Object catch (e) {
       failed++;
-      _boxResendDue.putIfAbsent(friend, () => since);
+      _markBoxResend(friend, since);
       _e2eFlowLog('BOX_RESEND_ERROR', {'error': e.runtimeType.toString()});
     }
     if (pick.rows.isNotEmpty || pick.skipped > 0) {
@@ -180,12 +201,33 @@ extension MessagingBoxResend on MessagingProvider {
     BoxOutbox outbox,
     int friend,
     Map<String, dynamic> record,
+    Set<int> devices,
   ) async {
+    final enc = _encryptionProvider;
     final addresses = outbox.addressesFor(friend);
-    if (addresses.isEmpty) return _ResendResult.notNow;
+    if (enc == null || addresses.isEmpty) return _ResendResult.notNow;
     // Peer devices only: the sent copies our siblings hold are theirs.
-    final route = await _boxRoute(friend, outbox, addresses, peerOnly: true);
-    if (route == null || route.targets.isEmpty) return _ResendResult.notNow;
+    final whole = await _boxRoute(friend, outbox, addresses, peerOnly: true);
+    if (whole == null) return _ResendResult.notNow;
+    // Only the devices whose address changed: every other one holds the
+    // row, or has it waiting in its queue, and a copy would only fill it.
+    final route = (
+      outbox: whole.outbox,
+      targets: [
+        for (final t in whole.targets)
+          if (devices.contains(t.peerDeviceId)) t,
+      ],
+      siblings: whole.siblings,
+      conversationId: whole.conversationId,
+      senderListInfo: whole.senderListInfo,
+      addressed: whole.addressed,
+    );
+    if (route.targets.isEmpty) return _ResendResult.notNow;
+    // The identity moved since the rows were picked: nothing of them goes.
+    final sealedFor = record[PlaintextRecordCodec.sealedForKey];
+    if (enc.accountAnchorSync(friend) != sealedFor) {
+      return _ResendResult.failed;
+    }
     final wire = record[PlaintextRecordCodec.wireIdKey]! as String;
     final createdMs = record[PlaintextRecordCodec.createdAtKey]! as int;
     final type = record['messageType'] as String? ?? 'TEXT';
