@@ -9,6 +9,7 @@
 
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
@@ -208,6 +209,69 @@ void main() {
         await service.parkedBoxActions(10, (senderId: 2, wireId: 'other-target')),
         isNotEmpty,
       );
+    });
+  });
+
+  group('honest ticks R2: the arrival confirmations still owed', () {
+    test('are kept per peer, and one leaves only when dropped', () async {
+      await service.oweBoxDelivered(1, 2, 'w1');
+      await service.oweBoxDelivered(1, 2, 'w2');
+      await service.oweBoxDelivered(1, 3, 'w3');
+      var owed = await service.boxOwedDelivered(1);
+      expect(owed[2]!.keys, unorderedEquals(['w1', 'w2']));
+      expect(owed[3]!.keys, ['w3']);
+
+      await service.dropBoxOwedDelivered(1, 2, ['w1']);
+      owed = await service.boxOwedDelivered(1);
+      expect(owed[2]!.keys, ['w2']);
+      expect(owed[3]!.keys, ['w3']);
+
+      await service.dropBoxOwedDelivered(1, 2, ['w2']);
+      await service.dropBoxOwedDelivered(1, 3, ['w3']);
+      expect(await service.boxOwedDelivered(1), isEmpty);
+      expect(
+        (await service.contentKv).containsKey('e2e_1_boxowed_v1'),
+        isFalse,
+      );
+    });
+
+    test('an entry older than 30 days is dropped, a younger one kept', () async {
+      await withClock(
+        Clock.fixed(DateTime.now().subtract(const Duration(days: 31))),
+        () => service.oweBoxDelivered(1, 2, 'old'),
+      );
+      await withClock(
+        Clock.fixed(DateTime.now().subtract(const Duration(days: 29))),
+        () => service.oweBoxDelivered(1, 2, 'young'),
+      );
+      final owed = await service.boxOwedDelivered(1);
+      expect(owed[2]!.keys, ['young']);
+    });
+
+    test('are read for the account the service holds, never another', () async {
+      await service.oweBoxDelivered(1, 2, 'w1');
+      expect(await service.boxOwedDelivered(7), isEmpty);
+    });
+
+    test('"delete all local history" and a sign-out remove the row', () async {
+      await service.oweBoxDelivered(1, 2, 'w1');
+      final result = await service.clearDecryptedContentCache();
+      expect(result.failedKeys, isEmpty);
+      expect(await service.boxOwedDelivered(1), isEmpty);
+      expect((await service.contentKv).containsKey('e2e_1_boxowed_v1'), isFalse);
+
+      await service.oweBoxDelivered(1, 2, 'w2');
+      await service.clearBoxOwedDelivered(1);
+      expect(await service.boxOwedDelivered(1), isEmpty);
+      expect((await service.contentKv).containsKey('e2e_1_boxowed_v1'), isFalse);
+    });
+
+    test('an unreadable row reads as empty and the next write replaces it',
+        () async {
+      await (await service.contentKv).setString('e2e_1_boxowed_v1', 'fps1:x');
+      expect(await service.boxOwedDelivered(1), isEmpty);
+      await service.oweBoxDelivered(1, 2, 'w1');
+      expect((await service.boxOwedDelivered(1))[2]!.keys, ['w1']);
     });
   });
 }

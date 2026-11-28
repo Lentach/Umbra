@@ -256,6 +256,10 @@ extension MessagingBoxStore on MessagingProvider {
       if (held == null) return false;
       if (held) {
         _e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
+        // The sender may never have got our first confirmation (lost or
+        // refused): a peer's copy owes it again. A sibling's sent copy owes
+        // nothing, nor does a message deleted for everyone (above).
+        _owedBoxDelivered(decrypted);
         return true;
       }
     }

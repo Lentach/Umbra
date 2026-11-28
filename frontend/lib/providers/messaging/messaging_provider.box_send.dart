@@ -399,6 +399,11 @@ extension MessagingBoxSend on MessagingProvider {
       // flight: local ids restart at the same base per account, so nothing of
       // this send may land in the next session's rows, cache or retries.
       if (_currentUserId != ownUserId) return true;
+      // The confirmations owed to this friend ride in the same moment
+      // (honest ticks): one burst from this device to him, not two.
+      unawaited(
+        _flushOwedBoxDelivered(onlyPeer: recipientId, includeWaiting: true),
+      );
       if (owedPeers.isNotEmpty || owedSiblings.isNotEmpty) {
         _oweBoxFrames(
           'msg|${route.conversationId}|$sendToken',

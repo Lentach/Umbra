@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/l10n.dart';
+
 /// Only [onBox] is read by the screen; anything else is a test bug.
 class _Link implements BoxFriendLink {
   bool on = false;
@@ -94,6 +96,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.receiptsAndTyping, isFalse);
     expect(tester.widget<Switch>(toggle).value, isFalse);
+  });
+
+  testWidgets('the row says it is mutual and that the arrived ticks work '
+      'without it', (tester) async {
+    link.on = true;
+    await pumpScreen(tester);
+    messaging.onBoxReady();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.text(l10n.privacyReceiptsAndTypingSubtitle),
+      ),
+      findsOneWidget,
+    );
+    final pl = lookupAppLocalizations(const Locale('pl'));
+    expect(l10n.privacyReceiptsAndTypingSubtitle, contains('both'));
+    expect(l10n.privacyReceiptsAndTypingSubtitle, contains('arrived'));
+    expect(pl.privacyReceiptsAndTypingSubtitle, contains('oboje'));
+    expect(pl.privacyReceiptsAndTypingSubtitle, contains('dotarło'));
   });
 
   testWidgets('diagnostic panel exposes filters and safe clear wording', (

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -351,6 +352,8 @@ class MessagingProvider extends ChangeNotifier {
     onReady: (_) {
       _reportShownBoxChatRead();
       unawaited(syncOwnPhoto());
+      // A confirmation the box or the gate refused earlier may go now.
+      _attemptOwedBoxDelivered();
       // The lists a send reads are verified: what waited for them may go.
       kickSendPumps();
     },
@@ -595,13 +598,28 @@ class MessagingProvider extends ChangeNotifier {
   // ---------- Box receipts and typing (slice (g), decisions 61–62) ----------
 
   /// The device-local switch (E61c), read live: `ConversationsScreen` wires
-  /// `SettingsProvider.receiptsAndTyping`. OFF: no `rcpt`/`typ` is sent and
-  /// every one received is ignored.
+  /// `SettingsProvider.receiptsAndTyping`. OFF: no `rcpt r` and no `typ` is
+  /// sent and every one received is ignored. `rcpt d` (arrived) does not
+  /// depend on it.
   bool Function() receiptsAndTyping = () => false;
 
-  /// Wire ids of each peer's box messages this device took since the inbox
-  /// last went idle: the next `rcpt d` to that peer (E61d).
-  final Map<int, Set<String>> _boxDeliveredOwed = {};
+  /// Picks the wait before a drain's arrival confirmations go out
+  /// (2 to 45 s); replaced in tests.
+  @visibleForTesting
+  Random boxOwedRandom = Random.secure();
+
+  /// The one timer of that wait; null when none runs.
+  Timer? _boxOwedTimer;
+
+  /// `peer|wire` of every confirmation owed this process whose wait has not
+  /// ended: the attempts of a box ready or a pump kick leave them alone.
+  final Set<String> _boxOwedWaiting = {};
+
+  /// Something was owed since the last drain end: that end starts the wait.
+  bool _boxOwedUnscheduled = false;
+
+  /// Peers whose owed confirmations are being sent now: a second try waits.
+  final Set<int> _boxOwedFlushing = {};
 
   /// `peer|wire` of every peer box message named in a `rcpt r` this
   /// process, in flight or taken: never named twice at once, and left out
@@ -1035,7 +1053,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxMediaBodies.clear();
       _boxLists.reset();
       _staleViewsAnswered.clear();
-      _boxDeliveredOwed.clear();
+      _cancelBoxOwedTimer();
       _boxReadReported.clear();
       _boxSeenMarked.clear();
       _boxTypingSentAt.clear();
@@ -1135,7 +1153,12 @@ class MessagingProvider extends ChangeNotifier {
     _boxMediaBodies.clear();
     _boxLists.reset();
     _staleViewsAnswered.clear();
-    _boxDeliveredOwed.clear();
+    _cancelBoxOwedTimer();
+    // What this account owes its friends' senders names their messages: it
+    // must not wait for the next account on this device.
+    if (signedOut != null) {
+      _encryptionProvider?.clearBoxOwedDelivered(signedOut).ignore();
+    }
     _boxReadReported.clear();
     _boxSeenMarked.clear();
     _boxTypingSentAt.clear();
@@ -1184,6 +1207,7 @@ class MessagingProvider extends ChangeNotifier {
     // live-decrypt-retry timer would fire past super.dispose() and notify a
     // disposed ChangeNotifier.
     onDisconnect();
+    _cancelBoxOwedTimer();
     _boxLists.reset();
     _dropBoxActionRetries();
     _boxPaused.clear();

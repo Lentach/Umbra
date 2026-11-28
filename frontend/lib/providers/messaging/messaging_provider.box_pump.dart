@@ -72,6 +72,8 @@ extension MessagingBoxPump on MessagingProvider {
   void kickSendPump(int friend) {
     final own = _currentUserId;
     if (own == null || _isDisposed) return;
+    // The gate may have opened for a confirmation owed to this friend too.
+    _attemptOwedBoxDelivered(peer: friend);
     final key = (own, friend);
     if (!_pumping.add(key)) {
       _pumpAgain.add(key);

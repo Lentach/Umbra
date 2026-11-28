@@ -3956,16 +3956,16 @@ abstract class AppLocalizations {
   /// **'Domyślnie nowe klucze są przyjmowane, a w czacie pojawia się krótka notatka. Zweryfikowane kontakty zawsze czekają na Twoją decyzję.'**
   String get settingsKeyChangeWarningsSubtitle;
 
-  /// Privacy & Safety switch (metadata-privacy decision 62, E61c): read receipts, delivered ticks and typing on chats that moved to the box. Device-local, default off.
+  /// Privacy & Safety switch (metadata-privacy decision 62, E61c): read receipts and typing on chats that moved to the box. Device-local, default off. The delivered (arrived) tick does not depend on it.
   ///
   /// In pl, this message translates to:
   /// **'Potwierdzenia odczytu i pisanie'**
   String get privacyReceiptsAndTyping;
 
-  /// One line under the switch: it is mutual (both sides must turn it on) and applies only to chats on the box (the new private delivery).
+  /// One line under the switch: it is mutual (both sides must turn it on), applies only to chats on the box (the new private delivery), and says that the delivered (arrived) double tick works without it.
   ///
   /// In pl, this message translates to:
-  /// **'Działa tylko, gdy oboje je włączycie. Dotyczy czatów przeniesionych na nowe prywatne doręczanie.'**
+  /// **'Działa tylko, gdy oboje to włączycie. Podwójna szara kreska „dotarło” działa także bez tego. Dotyczy czatów przeniesionych na nowe prywatne doręczanie.'**
   String get privacyReceiptsAndTypingSubtitle;
 
   /// Privacy & Safety switch (plan C2): GIF search, which talks to Giphy directly. Device-local, default off.

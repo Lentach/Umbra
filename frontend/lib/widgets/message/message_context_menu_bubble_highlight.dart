@@ -40,9 +40,9 @@ class MessageContextMenuBubbleHighlight extends StatelessWidget {
           deliveryIcon = Icons.access_time;
           break;
         case MessageDeliveryStatus.sent:
-        case MessageDeliveryStatus.delivered:
           deliveryIcon = Icons.check;
           break;
+        case MessageDeliveryStatus.delivered:
         case MessageDeliveryStatus.read:
           deliveryIcon = Icons.done_all;
           break;

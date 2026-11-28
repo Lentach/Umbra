@@ -1964,6 +1964,25 @@ class EncryptionProvider extends ChangeNotifier {
   Future<void> markBoxChatSeen(int conversationId, DateTime upTo) =>
       _encryptionService.markBoxChatSeen(conversationId, upTo);
 
+  /// Delegates to [EncryptionService.boxOwedDelivered] (honest ticks).
+  Future<Map<int, Map<String, int>>> boxOwedDelivered(int userId) =>
+      _encryptionService.boxOwedDelivered(userId);
+
+  /// Delegates to [EncryptionService.oweBoxDelivered] (honest ticks).
+  Future<void> oweBoxDelivered(int userId, int peer, String wireId) =>
+      _encryptionService.oweBoxDelivered(userId, peer, wireId);
+
+  /// Delegates to [EncryptionService.dropBoxOwedDelivered] (honest ticks).
+  Future<void> dropBoxOwedDelivered(
+    int userId,
+    int peer,
+    Iterable<String> wireIds,
+  ) => _encryptionService.dropBoxOwedDelivered(userId, peer, wireIds);
+
+  /// Delegates to [EncryptionService.clearBoxOwedDelivered] (honest ticks).
+  Future<void> clearBoxOwedDelivered(int userId) =>
+      _encryptionService.clearBoxOwedDelivered(userId);
+
   /// Delegates to [EncryptionService.parkBoxAction] (item 4, E19k).
   Future<void> parkBoxAction(
     int conversationId,

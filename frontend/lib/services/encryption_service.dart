@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
@@ -4579,6 +4580,8 @@ class EncryptionService {
     // holds the edited words. Queued with the park's own writes, so a park in
     // flight cannot write the row back after the sweep.
     await _parkedWrite(userId, () => sweepPrefs(_parkedBoxActionKey(userId)));
+    // Owed arrival confirmations name messages this wipe destroys.
+    await _boxOwedWrite(userId, () => sweepPrefs(_boxOwedKey(userId)));
     // The permanent accepted-key-change lines are part of the chat history.
     await forgetKeyChangeLog();
 
@@ -5250,6 +5253,142 @@ class EncryptionService {
     );
     // Refused writes answer `false`; the caller's tail records the failure.
     if (!written) throw StateError('box seen write refused');
+  }
+
+  // ── Arrival confirmations still owed (0.2.113, honest ticks R2) ─────────
+  //
+  // A peer's box message this device stored (or was handed again) owes its
+  // sender one `rcpt d`. The debt outlives the app: it is sent after a
+  // delay, and a frame no device of the peer took must be tried again.
+  // `{"<peer>": {"<wire id>": since ms}}`, pruned past the box TTL and
+  // bounded like the tombstones (newest kept). Beside them, under its own
+  // cross-context lock AND an in-process queue, sealed on web (it names
+  // peers), carried by no backup: machinery.
+
+  static const int _boxOwedCap = 5000;
+
+  String _boxOwedKey(int userId) => 'e2e_${userId}_boxowed_v1';
+
+  /// What [userId] still owes: per peer, wire id -> since (ms), within the
+  /// box TTL. Read after every write queued so far. Empty for another
+  /// account than the one this service holds, or an unreadable row.
+  Future<Map<int, Map<String, int>>> boxOwedDelivered(int userId) async {
+    await _boxOwedTail;
+    if (_userId != userId) return {};
+    try {
+      return _readBoxOwed(await _sharedPrefs, userId);
+    } on Object catch (_) {
+      return {};
+    }
+  }
+
+  /// [userId] owes [peer] a `rcpt d` for [wireId], since now.
+  Future<void> oweBoxDelivered(int userId, int peer, String wireId) =>
+      _boxOwedWrite(userId, () async {
+        if (_userId != userId) return;
+        final prefs = await _sharedPrefs;
+        await _reloadPrefsForCrossContext(prefs);
+        final owed = _readBoxOwed(prefs, userId);
+        (owed[peer] ??= {})[wireId] = clock.now().millisecondsSinceEpoch;
+        await _writeBoxOwed(prefs, userId, owed);
+      });
+
+  /// A device of [peer] took the `rcpt` naming [wireIds]: owed no more.
+  Future<void> dropBoxOwedDelivered(
+    int userId,
+    int peer,
+    Iterable<String> wireIds,
+  ) => _boxOwedWrite(userId, () async {
+    if (_userId != userId) return;
+    final prefs = await _sharedPrefs;
+    await _reloadPrefsForCrossContext(prefs);
+    final owed = _readBoxOwed(prefs, userId);
+    final ofPeer = owed[peer];
+    if (ofPeer == null) return;
+    final before = ofPeer.length;
+    wireIds.forEach(ofPeer.remove);
+    if (ofPeer.length == before) return;
+    await _writeBoxOwed(prefs, userId, owed);
+  });
+
+  /// Destroys everything [userId] owes (sign-out).
+  Future<void> clearBoxOwedDelivered(int userId) =>
+      _boxOwedWrite(userId, () async {
+        final prefs = await _sharedPrefs;
+        await _reloadPrefsForCrossContext(prefs);
+        final key = _boxOwedKey(userId);
+        if (prefs.containsKey(key) && !await prefs.remove(key)) {
+          throw StateError('box owed clear refused');
+        }
+      });
+
+  /// The record's writes, one after another, as [_parkedWrite]. A failure
+  /// is recorded, never thrown: a lost entry costs a tick, never a message.
+  Future<void> _boxOwedTail = Future<void>.value();
+
+  Future<void> _boxOwedWrite(int userId, Future<void> Function() write) {
+    final run = _boxOwedTail.then(
+      (_) =>
+          _sessionCrossContextLock('fireplace-e2e-boxowed-$userId', () async {
+            try {
+              await write();
+            } on Object catch (e) {
+              E2ePersistentDiag.record('BOX_OWED_WRITE_FAILED', {
+                'error': e.runtimeType.toString(),
+              });
+            }
+          }),
+    );
+    _boxOwedTail = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  Map<int, Map<String, int>> _readBoxOwed(ContentKv prefs, int userId) {
+    final raw = prefs.getString(_boxOwedKey(userId));
+    if (raw == null) return {};
+    // As [_readBoxTombstones]: an unsealable row is empty, and replaceable.
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return {};
+    }
+    if (decoded is! Map<String, dynamic>) return {};
+    final oldest =
+        clock.now().millisecondsSinceEpoch - _boxTombstoneLife.inMilliseconds;
+    final owed = <int, Map<String, int>>{};
+    for (final MapEntry(:key, :value) in decoded.entries) {
+      final peer = int.tryParse(key);
+      if (peer == null || value is! Map<String, dynamic>) continue;
+      final live = {
+        for (final MapEntry(key: wire, value: since) in value.entries)
+          if (since is int && since >= oldest) wire: since,
+      };
+      if (live.isNotEmpty) owed[peer] = live;
+    }
+    return owed;
+  }
+
+  Future<void> _writeBoxOwed(
+    ContentKv prefs,
+    int userId,
+    Map<int, Map<String, int>> owed,
+  ) async {
+    final newest = [
+      for (final MapEntry(key: peer, value: wires) in owed.entries)
+        for (final MapEntry(key: wire, value: since) in wires.entries)
+          (peer, wire, since),
+    ]..sort((a, b) => b.$3.compareTo(a.$3));
+    final kept = <String, Map<String, int>>{};
+    for (final (peer, wire, since) in newest.take(_boxOwedCap)) {
+      (kept['$peer'] ??= {})[wire] = since;
+    }
+    final key = _boxOwedKey(userId);
+    final written = kept.isEmpty
+        ? !prefs.containsKey(key) || await prefs.remove(key)
+        : await prefs.setString(key, jsonEncode(kept));
+    // Refused writes answer `false`; the caller's tail records the failure.
+    if (!written) throw StateError('box owed write refused');
   }
 
   // ── Box actions parked until their target lands (item 4, E19k) ──────────

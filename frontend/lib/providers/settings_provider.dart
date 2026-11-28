@@ -188,7 +188,9 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Read receipts and typing on chats that moved to the box (metadata
   /// privacy decision 62, E61c): OFF by default, and mutual — while off this
-  /// device sends none and ignores every one it receives. Device-local:
+  /// device sends no read receipt and no typing and ignores every one it
+  /// receives. NOT the arrival tick: `rcpt d` ("arrived") is sent and
+  /// honoured whatever this says (honest ticks, 0.2.113). Device-local:
   /// another device of the account keeps its own choice.
   bool _receiptsAndTyping = false;
 
