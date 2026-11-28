@@ -68,10 +68,14 @@ extension MessagingBoxPump on MessagingProvider {
 
   /// A state change that may open the gate for [friend]: its pump looks
   /// again. Synchronous and cheap; a kick while the pump runs makes it look
-  /// once more when it is done.
-  void kickSendPump(int friend) {
+  /// once more when it is done. [addressChanged]: a NEW or re-tagged address
+  /// of the friend was stored under his pinned identity, or a key change
+  /// settled — the pump then also re-sends what he never confirmed, once
+  /// ([_resendUnconfirmed]); no other kick does.
+  void kickSendPump(int friend, {bool addressChanged = false}) {
     final own = _currentUserId;
     if (own == null || _isDisposed) return;
+    if (addressChanged) _boxResendDue[friend] = _boxSendSeq;
     // The gate may have opened for a confirmation owed to this friend too.
     _attemptOwedBoxDelivered(peer: friend);
     final key = (own, friend);
@@ -101,6 +105,8 @@ extension MessagingBoxPump on MessagingProvider {
         ?_friendOfConversation(w.conversationId, own),
       for (final (o, f) in _timerOwed)
         if (o == own) f,
+      // A re-send whose gate or route was not ready waits for such a kick.
+      ..._boxResendDue.keys,
     }.forEach(kickSendPump);
   }
 
@@ -150,7 +156,16 @@ extension MessagingBoxPump on MessagingProvider {
       await _sendOwedTimer(own, friend);
       if (!_pumpLive(own)) return;
       final next = await _nextWaiter(own, friend);
-      if (!_pumpLive(own) || next == null) return;
+      if (!_pumpLive(own)) return;
+      if (next == null) {
+        // Nothing waits, so nothing can be overtaken: the rows the friend
+        // never confirmed go again, once per address change.
+        final since = _boxResendDue.remove(friend);
+        if (since != null) {
+          await _resendUnconfirmed(own, friend, since: since);
+        }
+        return;
+      }
       // The state may have moved during the read.
       if (!_gateOpenFor(friend)) return;
       switch (await _sendWaiter(own, friend, next)) {

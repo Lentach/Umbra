@@ -302,6 +302,9 @@ extension MessagingBoxSend on MessagingProvider {
     String? mediaThumbHash,
   }) async {
     _boxInFlight.add(tempId);
+    // Numbered when sealing starts: a row sealed after an address change
+    // was sealed for the addresses held now (`_boxResendDue`).
+    final seq = ++_boxSendSeq;
     try {
       if (_peersAllPaused(route, recipientId, tempId)) return false;
       final enc = _encryptionProvider!;
@@ -399,6 +402,7 @@ extension MessagingBoxSend on MessagingProvider {
       // flight: local ids restart at the same base per account, so nothing of
       // this send may land in the next session's rows, cache or retries.
       if (_currentUserId != ownUserId) return true;
+      _boxSentSeq[sendToken] = seq;
       // The confirmations owed to this friend ride in the same moment
       // (honest ticks): one burst from this device to him, not two.
       unawaited(
@@ -456,7 +460,7 @@ extension MessagingBoxSend on MessagingProvider {
         linkPreviewImage: preview?['img'],
       );
       enc.cacheDecryption(localId, sent);
-      await _persistDecryptedContent(sent);
+      await _persistDecryptedContent(sent, writtenHere: true);
       if (await enc.recordExists(localId) == true) {
         // A peer device took it and our copy is stored: no longer a message
         // that did not go out (decision 104).

@@ -517,7 +517,7 @@ extension MessagingBox on MessagingProvider {
       // refused waits as a persisted row, and the pump sends it when the
       // handoff is STORED (or any other state change opens the gate).
       enc.drainReleasedFrames(peerId).ignore();
-      kickSendPump(peerId);
+      kickSendPump(peerId, addressChanged: true);
     }
   }
 

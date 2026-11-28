@@ -2385,8 +2385,9 @@ void main() {
 
     test('RED2: two rows under the red bar go to the old queue in order; '
         'after the accept a row typed before the handoff read waits (the '
-        'address is stale), and goes to the NEW queue once it is read; the '
-        'first two are not sent again', () async {
+        'address is stale), and goes to the NEW queue once it is read, '
+        'followed by the first two once (the address changed: the friend '
+        'never got them)', () async {
       final restored = await redRestore();
       final outbox = await boxForB();
       await writeFromB('first');
@@ -2407,16 +2408,21 @@ void main() {
 
       expect(onOld(outbox), hasLength(2), reason: 'nothing more on the old');
       final frames = onNew(outbox, restored);
-      expect(frames, hasLength(1), reason: 'once, nowhere else');
-      expect(await readByRestored(restored, frames.single), contains('third'));
+      expect(frames, hasLength(3), reason: 'once each, nowhere else');
+      // The waiting row goes first (nothing overtakes it); the two rows sent
+      // under the bar follow, oldest first, as the same messages.
+      expect(await readByRestored(restored, frames[0]), contains('third'));
+      expect(await readByRestored(restored, frames[1]), contains('first'));
+      expect(await readByRestored(restored, frames[2]), contains('second'));
     });
 
     test('a REFUSED tap lets the rows that waited for the calm line go out '
         '(decision: the pinned identity is unchanged, so its queue is '
         'still current): once each, in order, to the pinned queue, and a '
         'row typed after the refusal goes at once; the later accept and '
-        'the handoff read send none of them again', () async {
-      await calmRestore();
+        'the handoff read send those three again, once, to the new queue '
+        '(the address changed)', () async {
+      final restored = await calmRestore();
       final outbox = await boxForB();
       await writeFromB('first');
       await Future<void>.delayed(const Duration(milliseconds: 2));
@@ -2439,7 +2445,12 @@ void main() {
       await pumpEventQueue();
       await reoffer(b);
 
-      expect(outbox.delivered, hasLength(3), reason: 'none sent again');
+      expect(onOld(outbox), hasLength(3), reason: 'nothing more on the old');
+      final again = onNew(outbox, restored);
+      expect(again, hasLength(3), reason: 'each sent again, once');
+      expect(await readByRestored(restored, again[0]), contains('first'));
+      expect(await readByRestored(restored, again[1]), contains('second'));
+      expect(await readByRestored(restored, again[2]), contains('third'));
     });
 
     test('RED3: never accepted: every kick, a reconnect, a list refresh '
@@ -2612,7 +2623,8 @@ void main() {
     test('KEPT2 (red): under the bar the rows are SENT to the kept sid '
         '(its tag is the pinned identity: still current), once each; after '
         'the accept a row waits until the re-announce is read and then goes '
-        'to that SAME sid, and the restored install reads it', () async {
+        'to that SAME sid, followed by the first two again (the address was '
+        're-tagged), and the restored install reads it', () async {
       b.enc.keyChangeWarnings = () => true;
       final restored = await keptRestore();
       expectRed(b);
@@ -2631,12 +2643,20 @@ void main() {
 
       await reoffer(b); // the re-announce is read: the address is re-tagged
 
-      expect(outbox.delivered, hasLength(3), reason: 'once each');
-      expect(onSid(outbox, a.sid), hasLength(3), reason: 'the SAME sid');
+      expect(outbox.delivered, hasLength(5), reason: 'third, then 1 and 2');
+      expect(onSid(outbox, a.sid), hasLength(5), reason: 'the SAME sid');
       expect(b.link.learnedIdk, await idOf(restored));
       expect(
-        await readByRestored(restored, outbox.delivered.last.$2),
+        await readByRestored(restored, outbox.delivered[2].$2),
         contains('third'),
+      );
+      expect(
+        await readByRestored(restored, outbox.delivered[3].$2),
+        contains('first'),
+      );
+      expect(
+        await readByRestored(restored, outbox.delivered[4].$2),
+        contains('second'),
       );
       // The acknowledge's own "by person" invalidation is the person's act;
       // no lookup was made for it, for a hold, a send or the pump.

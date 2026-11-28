@@ -4306,6 +4306,11 @@ class EncryptionService {
       // a CONFIRMED server clock and holds when there is none.
       final record = <String, dynamic>{
         ...data,
+        // First write wins, like the wire stamp: an edit or a tick update
+        // re-persists the row without it.
+        if (existing?[PlaintextRecordCodec.writtenHereKey] != null)
+          PlaintextRecordCodec.writtenHereKey:
+              existing![PlaintextRecordCodec.writtenHereKey],
         if (conversationId != null)
           _metaConversationId: conversationId
         else if (existing?[_metaConversationId] != null)
@@ -4534,6 +4539,14 @@ class EncryptionService {
     }
     var removed = 0;
     final failed = <String>{};
+
+    // Every peer box message this wipe destroys is tombstoned first, as a
+    // local destruction (honest ticks): a late copy is dropped, and still
+    // confirmed. The ids are the box records the store holds now.
+    final wiredBox = await _peerBoxWiresOf(userId, await storedMessageIds());
+    if (wiredBox.isNotEmpty) {
+      await _writeBoxTombstones(userId, wiredBox, local: true);
+    }
 
     // Ids whose plaintext this wipe destroyed, so they can be marked retired
     // below. Collected as we go, because after the sweep the keys are gone and
@@ -5040,6 +5053,13 @@ class EncryptionService {
   // would store and show it again. `(sender, wire id) -> ms` of every delete
   // this device applied, pruned past the box TTL and bounded like the
   // retired set. No backup carries it: it is machinery, not history.
+  //
+  // Two kinds share the row (honest ticks, 0.2.113): a POSITIVE stamp is a
+  // delete-for-everyone (every stamp 0.2.112 wrote), a NEGATIVE one (`-ms`)
+  // a peer's message this device alone destroyed — deleted for me, a
+  // cleared chat, an ended friendship, its timer, the 30-day rule, the
+  // record cap. A later copy of either is dropped; only the second kind
+  // still owes its sender the arrival confirmation ([BoxTombstone]).
 
   static const int _boxTombstoneCap = 5000;
   static const Duration _boxTombstoneLife = Duration(days: 30);
@@ -5048,23 +5068,30 @@ class EncryptionService {
 
   static String _tombstoneOf(WireKey wire) => '${wire.senderId}:${wire.wireId}';
 
-  /// Whether a delete-for-everyone of [wire] reached this device within the
-  /// box TTL. False when it cannot tell (no account, unreadable row): the
+  /// How [wire] was destroyed on this device within the box TTL; null when
+  /// it was not, or when it cannot tell (no account, unreadable row): the
   /// wire-id dedup still stands behind it for this app instance.
-  Future<bool> boxTombstoned(WireKey wire) async {
+  Future<BoxTombstone?> boxTombstoneOf(WireKey wire) async {
     final userId = _userId;
-    if (userId == null) return false;
+    if (userId == null) return null;
     try {
       final prefs = await _sharedPrefs;
-      return _readBoxTombstones(prefs, userId).containsKey(_tombstoneOf(wire));
+      final at = _readBoxTombstones(prefs, userId)[_tombstoneOf(wire)];
+      if (at == null) return null;
+      return at < 0 ? BoxTombstone.local : BoxTombstone.everyone;
     } on Object catch (_) {
-      return false;
+      return null;
     }
   }
 
-  /// [boxTombstoned] for many wires at the cost of ONE read of the row (a
-  /// history-file import checks every record): the tombstones as they are
-  /// now, as a membership test. Never tombstoned when it cannot tell.
+  /// Whether [wire] is tombstoned, of either kind ([boxTombstoneOf]).
+  Future<bool> boxTombstoned(WireKey wire) async =>
+      await boxTombstoneOf(wire) != null;
+
+  /// The tombstones of BOTH kinds for many wires at the cost of ONE read of
+  /// the row (a history-file import checks every record), as a membership
+  /// test: a message deleted here, for me or for everyone, is not brought
+  /// back by a file. Never tombstoned when it cannot tell.
   Future<bool Function(WireKey wire)> boxTombstoneSnapshot() async {
     final userId = _userId;
     if (userId == null) return (_) => false;
@@ -5082,17 +5109,54 @@ class EncryptionService {
   Future<void> addBoxTombstone(WireKey wire) async {
     final userId = _userId;
     if (userId == null) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
+    await _writeBoxTombstones(userId, [wire], local: false);
+    await _dropParkedFor(userId, wire);
+  }
+
+  /// The messages whose records [ids] name are about to be destroyed HERE
+  /// alone (deleted for me, a cleared chat, an ended friendship, a timer,
+  /// the 30-day rule, the record cap): every PEER box message among them is
+  /// tombstoned as a local one, so a later copy of its wire id is dropped
+  /// and still confirmed. One read of the claims and ONE write of the row
+  /// however many ids (a whole chat cleared). A wire already deleted for
+  /// everyone stays so. Call BEFORE the records go: the claim of a record
+  /// removed before the first scan is not in the cache.
+  Future<void> tombstoneDestroyed(Iterable<int> ids, {int? forUser}) async {
+    final userId = _userId;
+    if (userId == null || _staleAccount(forUser)) return;
+    final wires = await _peerBoxWiresOf(userId, ids);
+    if (wires.isEmpty || _userId != userId) return;
+    await _writeBoxTombstones(userId, wires, local: true);
+  }
+
+  Future<void> _writeBoxTombstones(
+    int userId,
+    List<WireKey> wires, {
+    required bool local,
+  }) async {
+    final now = clock.now().millisecondsSinceEpoch;
     final oldest = now - _boxTombstoneLife.inMilliseconds;
     await _sessionCrossContextLock('fireplace-e2e-boxdel-$userId', () async {
       try {
         final prefs = await _sharedPrefs;
         await _reloadPrefsForCrossContext(prefs);
         final kept = _readBoxTombstones(prefs, userId)
-          ..removeWhere((_, at) => at < oldest)
-          ..[_tombstoneOf(wire)] = now;
+          ..removeWhere((_, at) => at.abs() < oldest);
+        for (final wire in wires) {
+          final key = _tombstoneOf(wire);
+          // Deleted for everyone stays so: a local delete never weakens it.
+          if (local && (kept[key] ?? 0) > 0) continue;
+          kept[key] = local ? -now : now;
+        }
+        // Over the cap the local ones go first (a cleared chat must not
+        // push out a delete-for-everyone), then the oldest.
         final newest = kept.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
+          ..sort((a, b) {
+            if (a.value.isNegative != b.value.isNegative) {
+              return a.value.isNegative ? 1 : -1;
+            }
+            return b.value.abs().compareTo(a.value.abs());
+          });
         final written = await prefs.setString(
           _boxTombstoneKey(userId),
           jsonEncode({
@@ -5112,7 +5176,23 @@ class EncryptionService {
         });
       }
     });
-    await _dropParkedFor(userId, wire);
+  }
+
+  /// The `(sender, wire id)` of every PEER box message among [ids], from
+  /// the wire-id cache (which keeps a destroyed record's claim): what a
+  /// local destruction of [ids] must tombstone. None when it cannot tell.
+  Future<List<WireKey>> _peerBoxWiresOf(int userId, Iterable<int> ids) async {
+    final local = {
+      for (final id in ids)
+        if (id >= kFirstLocalMessageId) id,
+    };
+    if (local.isEmpty) return const [];
+    final claims = await _cachedWireClaims();
+    if (claims == null) return const [];
+    return [
+      for (final MapEntry(key: wire, value: holders) in claims.entries)
+        if (wire.senderId != userId && holders.any(local.contains)) wire,
+    ];
   }
 
   Map<String, int> _readBoxTombstones(ContentKv prefs, int userId) {
@@ -6803,6 +6883,16 @@ class EncryptionService {
     });
 
     final overflow = keys.length - _decryptedContentCacheLimit;
+    // Box records only go when the box alone passes the cap (they sort last):
+    // a peer's message evicted here is tombstoned like any local destruction,
+    // before its record goes.
+    final boxEvicted = [
+      for (final key in keys.take(overflow))
+        if (int.tryParse(key.substring(prefix.length)) case final id?
+            when id >= kFirstLocalMessageId)
+          id,
+    ];
+    if (boxEvicted.isNotEmpty) await tombstoneDestroyed(boxEvicted);
     final evicted = <int>{};
     var stillPresent = 0;
     for (final key in keys.take(overflow)) {
@@ -6868,6 +6958,18 @@ class EncryptionService {
         ),
     };
   }
+}
+
+/// How a box message's wire id was destroyed on this device
+/// ([EncryptionService.boxTombstoneOf]). A later copy is dropped for both.
+enum BoxTombstone {
+  /// Deleted for everyone: the copy owes its sender nothing.
+  everyone,
+
+  /// Destroyed by this device alone (deleted for me, a cleared chat, its
+  /// timer, retention, the record cap): it did arrive here, so its sender is
+  /// still owed the arrival confirmation.
+  local,
 }
 
 /// Outcome of [EncryptionService.removeDecryptedContent].

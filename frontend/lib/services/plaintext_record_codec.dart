@@ -106,6 +106,14 @@ class PlaintextRecordCodec {
   static const String wireIdKey = '_wid';
   static const String wireSenderKey = '_wsid';
 
+  /// Which device WROTE an own box message (honest ticks, R9): the device id
+  /// that sent it, set on the first write only and carried by every later
+  /// one. A sibling's sent copy, a record imported from a history file or a
+  /// catch-up, and every record older than 0.2.113 lack it or carry another
+  /// device's id; only the writing device re-sends the row. Not metadata:
+  /// it stays inside the sealed payload.
+  static const String writtenHereKey = 'wh';
+
   static const Set<String> metadataKeys = {
     conversationIdKey,
     savedAtKey,

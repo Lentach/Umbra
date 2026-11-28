@@ -668,7 +668,9 @@ class ConnectionProvider extends ChangeNotifier {
       // acks it gave under the old identity are forgotten), then the pump
       // looks again. No lookup is made for it.
       (_box?.anchorMoved(peer) ?? Future<void>.value())
-          .whenComplete(() => _messagingProvider?.kickSendPump(peer))
+          .whenComplete(
+            () => _messagingProvider?.kickSendPump(peer, addressChanged: true),
+          )
           .ignore();
     };
     _encryptionProvider?.onDeviceListInvalidated = (invalidated) {

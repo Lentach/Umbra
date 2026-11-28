@@ -745,6 +745,53 @@ void main() {
       });
     });
 
+    for (final (name, destroy) in <(String, void Function(int id))>[
+      (
+        'deleted for me',
+        (id) => provider.deleteMessage(id, forEveryone: false),
+      ),
+      ('in a chat cleared on this device', (_) => provider.clearChatHistory(10)),
+    ]) {
+      test('a copy of a message $name does not come back and is still '
+          'confirmed: it did arrive here', () {
+        inFakeTime((clock) {
+          switchOn = false;
+          provider.boxOwedRandom = _FixedRandom(0);
+          late int id;
+          settle(clock, () async => id = await fromBob('m1', wire: _wire(1)));
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          outbox.delivered.clear();
+
+          destroy(id);
+          clock.elapse(const Duration(seconds: 1));
+          // The app starts again: the wire-id claims of the destroyed record
+          // are gone with it, so only the tombstone can drop the late copy.
+          settle(clock, restart, taking: const Duration(seconds: 5));
+          provider.boxOwedRandom = _FixedRandom(0);
+          expect(provider.messages.where((m) => m.wireId == _wire(1)), isEmpty);
+
+          settle(clock, () => fromBob('m1 again', wire: _wire(1)));
+          expect(
+            provider.messages.where((m) => m.wireId == _wire(1)),
+            isEmpty,
+            reason: 'dropped, not shown again',
+          );
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent), {
+              't': 'rcpt',
+              'k': 'd',
+              'w': [_wire(1)],
+            });
+          }
+        });
+      });
+    }
+
     test(
       'what is owed survives a restart: the new app sends it once its box is '
       'ready, and the record empties when a device took the frame',

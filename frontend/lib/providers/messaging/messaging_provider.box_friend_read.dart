@@ -349,7 +349,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
         refreshBoxDeviceLists();
         notifyListeners();
         // The address changed or was re-tagged: the gate may be open now.
-        kickSendPump(userId);
+        kickSendPump(userId, addressChanged: true);
         return true;
     }
   }

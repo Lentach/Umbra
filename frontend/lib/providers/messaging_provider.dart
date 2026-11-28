@@ -70,6 +70,7 @@ part 'messaging/messaging_provider.box_media_send.dart';
 part 'messaging/messaging_provider.box_receipts.dart';
 part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_send.dart';
+part 'messaging/messaging_provider.box_resend.dart';
 part 'messaging/messaging_provider.box_pump.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
@@ -264,6 +265,21 @@ class MessagingProvider extends ChangeNotifier {
   /// run; [_claimWaiter] refuses such a row, so it is never sealed or sent.
   final Set<String> _userDeletedTempIds = {};
 
+  /// Friends whose address changed under their pinned identity (a handoff
+  /// stored, a key change settled), each with [_boxSendSeq] as it stood when
+  /// it was noted: the pump re-sends the own rows they never confirmed
+  /// once, when the gate is open and nothing waits
+  /// (`messaging_provider.box_resend.dart`). RAM only: a restart has no new
+  /// address to hand it.
+  final Map<int, int> _boxResendDue = {};
+
+  /// Counts own box sends as they START sealing, and the number each wire
+  /// id got once a friend device took it. A row whose number is above its
+  /// friend's mark was sealed for the addresses held after the change, so
+  /// the re-send leaves it alone.
+  int _boxSendSeq = 0;
+  final Map<String, int> _boxSentSeq = {};
+
   void _clearPumpState() {
     _pumping.clear();
     _pumpAgain.clear();
@@ -272,6 +288,8 @@ class MessagingProvider extends ChangeNotifier {
     _sendNeverGoes.clear();
     _userDeletedTempIds.clear();
     _timerOwed.clear();
+    _boxResendDue.clear();
+    _boxSentSeq.clear();
   }
 
   /// The `sendToken` minted per tempId: the message's wire id (spec §5.4).

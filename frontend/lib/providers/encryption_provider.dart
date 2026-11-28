@@ -1949,6 +1949,10 @@ class EncryptionProvider extends ChangeNotifier {
   Future<bool> boxTombstoned(WireKey wire) =>
       _encryptionService.boxTombstoned(wire);
 
+  /// Delegates to [EncryptionService.boxTombstoneOf] (honest ticks).
+  Future<BoxTombstone?> boxTombstoneOf(WireKey wire) =>
+      _encryptionService.boxTombstoneOf(wire);
+
   /// Delegates to [EncryptionService.addBoxTombstone] (item 4, E19g).
   Future<void> addBoxTombstone(WireKey wire) =>
       _encryptionService.addBoxTombstone(wire);
@@ -2198,6 +2202,12 @@ class EncryptionProvider extends ChangeNotifier {
       }
     }
 
+    // A peer's box message destroyed here alone is tombstoned FIRST, so a
+    // copy arriving while the purge runs is dropped, not shown again; the
+    // sender is still owed its arrival confirmation (honest ticks).
+    if (!_accountMoved(account)) {
+      await _encryptionService.tombstoneDestroyed(ids, forUser: account);
+    }
     final disk = await _encryptionService.removeDecryptedContent(
       ids,
       forUser: account,
