@@ -9,9 +9,15 @@ import '../l10n/app_localizations.dart';
 import '../providers/encryption_provider.dart';
 import '../services/device_link/identity_backup.dart';
 import '../services/recovery_phrase.dart';
+import '../services/recovery_phrase_export.dart';
 import '../theme/rpg_theme.dart';
+import '../utils/recovery_phrase_picture.dart';
 import '../widgets/glass/glass_top_bar.dart';
 import '../widgets/top_snackbar.dart';
+
+/// How long the copied words stay on the clipboard before they are taken back
+/// (only while the clipboard still holds exactly them).
+const Duration kRecoveryClipboardClear = Duration(seconds: 60);
 
 /// Recovery key enrolment (multi-device spec §6.2.1 + amendment (lxxviii)).
 ///
@@ -32,15 +38,36 @@ import '../widgets/top_snackbar.dart';
 /// flow treats that as an abort ((lxxviii) clause 4 / falsification F9), while
 /// the registration offer treats it as "later" ((lxxxiii) clause 3).
 class RecoveryKeyScreen extends StatefulWidget {
-  const RecoveryKeyScreen({super.key, this.codec, this.deferrable = false});
+  const RecoveryKeyScreen({
+    super.key,
+    this.codec,
+    this.deferrable = false,
+    this.mandatory = false,
+    this.export,
+    this.pictureRenderer,
+  });
 
   /// Test seam; production seals with the real PBKDF2 + AES-GCM pair.
   final IdentityBackupCodec? codec;
+
+  /// Test seam: where Copy and "Save as picture" hand the words. Production
+  /// uses [PlatformRecoveryPhraseExport].
+  final RecoveryPhraseExport? export;
+
+  /// Test seam: renders the words to a PNG (real drawing needs real async).
+  final Future<Uint8List> Function(List<String> words)? pictureRenderer;
 
   /// (lxxxiii) clause 1: the offer at the door shows a "Później" action.
   /// Forcing the phrase on someone who came to chat loses more users than it
   /// protects.
   final bool deferrable;
+
+  /// Lock by default (0.2.114): the registration door on a lock platform
+  /// shows the words with no "Później" and no back arrow, because the words
+  /// are what the account lock is armed with. The sign-up sequence
+  /// (`armAccountLock`) pops this with `true` only after the sealed copy is
+  /// confirmed stored.
+  final bool mandatory;
 
   @override
   State<RecoveryKeyScreen> createState() => _RecoveryKeyScreenState();
@@ -63,9 +90,18 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
 
   late final IdentityBackupCodec _codec =
       widget.codec ?? IdentityBackupCodec();
+  late final RecoveryPhraseExport _export =
+      widget.export ?? const PlatformRecoveryPhraseExport();
+  late final Future<Uint8List> Function(List<String>) _renderPicture =
+      widget.pictureRenderer ?? renderRecoveryPhrasePicture;
+
+  /// The 60 s wipe of the copied words; cancelled with the screen.
+  Timer? _clipboardTimer;
+  bool _savingPicture = false;
 
   @override
   void dispose() {
+    _clipboardTimer?.cancel();
     unawaited(_clearClipboardIfStillPhrase());
     // Not security theatre against a memory dump — just no reason to keep it
     // reachable once the screen is gone.
@@ -79,6 +115,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   /// the screen is gone they are wiped — but ONLY if the clipboard still
   /// holds exactly them: something the user copied since is theirs.
   Future<void> _clearClipboardIfStillPhrase() async {
+    _clipboardTimer?.cancel();
     final copied = _copiedPhrase;
     if (copied == null) return;
     _copiedPhrase = null;
@@ -91,6 +128,69 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
       // The platform refused the read (web without permission): leaving the
       // clipboard alone is the safe side — never wipe what cannot be checked.
     }
+  }
+
+  /// Copy: the words go through [RecoveryPhraseExport] (sensitive clip on
+  /// Android 13+), and the clipboard is taken back [kRecoveryClipboardClear]
+  /// later if it still holds exactly them — never what was copied since.
+  Future<void> _copyWords(List<String> words, AppLocalizations l10n) async {
+    // Recorded BEFORE the write: a close during the await must still find
+    // the phrase to wipe.
+    final phrase = words.join(' ');
+    _copiedPhrase = phrase;
+    _clipboardTimer?.cancel();
+    _clipboardTimer = Timer(
+      kRecoveryClipboardClear,
+      () => unawaited(_clearClipboardIfStillPhrase()),
+    );
+    await _export.copyWords(phrase);
+    if (mounted) showTopSnackBar(context, l10n.recoveryKeyCopied);
+  }
+
+  /// "Save as picture": NOTHING is rendered or written until the person
+  /// confirms the warning; Cancel is the default action and a tap outside
+  /// the dialog counts as Cancel.
+  Future<void> _savePicture(List<String> words, AppLocalizations l10n) async {
+    if (_savingPicture) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.recoveryKeySavePictureWarningTitle),
+        content: Text(l10n.recoveryKeySavePictureWarningBody),
+        actions: [
+          TextButton(
+            key: const Key('recovery-key-picture-cancel'),
+            autofocus: true,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              MaterialLocalizations.of(dialogContext).cancelButtonLabel,
+            ),
+          ),
+          TextButton(
+            key: const Key('recovery-key-picture-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.recoveryKeySavePictureConfirmAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    _savingPicture = true;
+    var saved = false;
+    try {
+      final png = await _renderPicture(words);
+      saved = await _export.savePicture(png, kRecoveryPictureFileName);
+    } on Object catch (_) {
+      saved = false;
+    } finally {
+      _savingPicture = false;
+    }
+    if (!mounted) return;
+    showTopSnackBar(
+      context,
+      saved ? l10n.recoveryKeyPictureSaved : l10n.recoveryKeyPictureFailed,
+      backgroundColor: saved ? null : Theme.of(context).colorScheme.error,
+    );
   }
 
   void _generate() => setState(() => _words = RecoveryPhrase.generate());
@@ -201,11 +301,15 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
       appBar: GlassTopBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-        ),
+        // The registration door on a lock platform cannot be postponed: no
+        // back arrow either ([RecoveryKeyScreen.mandatory]).
+        leading: widget.mandatory
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: _saving ? null : () => Navigator.of(context).pop(),
+              ),
         title: Text(
           l10n.recoveryKeyTitle,
           style: RpgTheme.bodyFont(
@@ -228,6 +332,16 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.mandatory) ...[
+              Text(
+                l10n.recoveryKeyMandatoryLine,
+                key: const Key('recovery-key-mandatory-line'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(
               l10n.recoveryKeyBackupExplainer,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -270,7 +384,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     );
     // While the phrase is being saved, leaving would hide the outcome (and a
     // late success would enrol words the user never saw confirmed).
-    return PopScope(canPop: !_saving, child: scaffold);
+    return PopScope(
+      canPop: !_saving && !widget.mandatory,
+      child: scaffold,
+    );
   }
 
   List<Widget> _wordsStep(BuildContext context, List<String> words) {
@@ -305,17 +422,25 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
       ),
       const SizedBox(height: 20),
       OutlinedButton.icon(
-        onPressed: () async {
-          // Recorded BEFORE the write: a close during the await must still
-          // find the phrase to wipe.
-          _copiedPhrase = words.join(' ');
-          await Clipboard.setData(ClipboardData(text: _copiedPhrase!));
-          if (context.mounted) {
-            showTopSnackBar(context, l10n.recoveryKeyCopied);
-          }
-        },
+        key: const Key('recovery-key-copy'),
+        onPressed: () => _copyWords(words, l10n),
         icon: const Icon(Icons.copy_outlined, size: 18),
         label: Text(l10n.recoveryKeyCopyAction),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        key: const Key('recovery-key-save-picture'),
+        onPressed: () => _savePicture(words, l10n),
+        icon: const Icon(Icons.image_outlined, size: 18),
+        label: Text(l10n.recoveryKeySavePictureAction),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        l10n.recoveryKeyAdvice,
+        key: const Key('recovery-key-advice'),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colors.onSurfaceVariant,
+        ),
       ),
       const SizedBox(height: 12),
       FilledButton(

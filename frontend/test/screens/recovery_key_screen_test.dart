@@ -6,6 +6,9 @@ import 'package:fireplace/screens/recovery_key_screen.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
+import 'package:fireplace/services/recovery_phrase_export.dart';
+import 'package:fireplace/utils/recovery_phrase_picture.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
@@ -51,6 +54,9 @@ void main() {
     void Function(String event, dynamic data)? onEmit,
     bool e2eReady = true,
     bool deferrable = false,
+    bool mandatory = false,
+    RecoveryPhraseExport? export,
+    Future<Uint8List> Function(List<String> words)? pictureRenderer,
     IdentityBackupCodec? codec,
   }) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -89,6 +95,12 @@ void main() {
                       MaterialPageRoute(
                         builder: (_) => RecoveryKeyScreen(
                           deferrable: deferrable,
+                          mandatory: mandatory,
+                          // The production export asks the Android channel
+                          // first; under test that has no handler, so the
+                          // fake (plain clipboard) stands in by default.
+                          export: export ?? _FakeExport(),
+                          pictureRenderer: pictureRenderer,
                           codec:
                               codec ??
                               IdentityBackupCodec(
@@ -541,4 +553,283 @@ void main() {
 
     expect(clipboardText, 'unrelated');
   });
+
+  Future<List<String>> generateWords(WidgetTester tester) async {
+    await tester.tap(find.text(support.l10n.recoveryKeyGenerateAction));
+    await tester.pumpAndSettle();
+    return tester
+        .widget<SelectableText>(find.byType(SelectableText))
+        .data!
+        .split(RegExp(r'\s+'));
+  }
+
+  final fakePng = Uint8List.fromList(const [137, 80, 78, 71, 1, 2]);
+
+  group('0.2.114: save as picture, safer copy, advice', () {
+    testWidgets('one advice line sits under the words: paper or a password '
+        'manager', (tester) async {
+      await pumpScreen(tester, results: <bool?>[]);
+      expect(find.byKey(const Key('recovery-key-advice')), findsNothing,
+          reason: 'no words yet, no advice');
+      await generateWords(tester);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('recovery-key-advice')))
+            .data,
+        support.l10n.recoveryKeyAdvice,
+      );
+    });
+
+    testWidgets('nothing is rendered or written before the warning is '
+        'confirmed; Cancel is the default and a tap outside is Cancel',
+        (tester) async {
+      final export = _FakeExport();
+      var rendered = 0;
+      await pumpScreen(
+        tester,
+        results: <bool?>[],
+        export: export,
+        pictureRenderer: (words) async {
+          rendered++;
+          return fakePng;
+        },
+      );
+      await generateWords(tester);
+
+      await tester.tap(find.byKey(const Key('recovery-key-save-picture')));
+      await tester.pumpAndSettle();
+      expect(find.text(support.l10n.recoveryKeySavePictureWarningBody),
+          findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const Key('recovery-key-picture-cancel')),
+            )
+            .autofocus,
+        isTrue,
+        reason: 'Cancel is the default action',
+      );
+      expect(rendered, 0, reason: 'the dialog alone renders nothing');
+      expect(export.pictures, isEmpty);
+
+      await tester.tap(find.byKey(const Key('recovery-key-picture-cancel')));
+      await tester.pumpAndSettle();
+      expect(rendered, 0);
+      expect(export.pictures, isEmpty);
+
+      await tester.tap(find.byKey(const Key('recovery-key-save-picture')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(find.text(support.l10n.recoveryKeySavePictureWarningBody),
+          findsNothing);
+      expect(rendered, 0, reason: 'a tap outside the dialog is Cancel');
+      expect(export.pictures, isEmpty);
+    });
+
+    testWidgets('confirming renders the twelve words and hands the PNG to '
+        'the system under a neutral name', (tester) async {
+      final export = _FakeExport();
+      List<String>? renderedWords;
+      await pumpScreen(
+        tester,
+        results: <bool?>[],
+        export: export,
+        pictureRenderer: (words) async {
+          renderedWords = words;
+          return fakePng;
+        },
+      );
+      final words = await generateWords(tester);
+
+      await tester.tap(find.byKey(const Key('recovery-key-save-picture')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recovery-key-picture-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(renderedWords, words);
+      expect(export.pictures, hasLength(1));
+      expect(export.pictures.single.$1, fakePng);
+      expect(export.pictures.single.$2, kRecoveryPictureFileName);
+      expect(find.text(support.l10n.recoveryKeyPictureSaved), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('a refused save says so', (tester) async {
+      final export = _FakeExport()..pictureResult = false;
+      await pumpScreen(
+        tester,
+        results: <bool?>[],
+        export: export,
+        pictureRenderer: (words) async => fakePng,
+      );
+      await generateWords(tester);
+      await tester.tap(find.byKey(const Key('recovery-key-save-picture')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recovery-key-picture-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(support.l10n.recoveryKeyPictureFailed), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('the real renderer draws a PNG from the words and the app '
+        'name only', (tester) async {
+      final words = List<String>.generate(12, (i) => 'word${i + 1}');
+      final png = (await tester.runAsync(
+        () => renderRecoveryPhrasePicture(words),
+      ))!;
+      expect(png.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10],
+          reason: 'a PNG signature');
+      expect(png.length, greaterThan(2000), reason: 'something was drawn');
+      expect(kRecoveryPictureFileName, isNot(contains(RegExp(r'\d{4}'))),
+          reason: 'no tag or date in the name');
+    });
+
+    testWidgets('the mandatory door has no later, no back arrow and no '
+        'system back', (tester) async {
+      await pumpScreen(tester, results: <bool?>[], mandatory: true);
+      expect(find.byKey(const Key('recovery-key-later')), findsNothing);
+      expect(find.byIcon(Icons.arrow_back), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(RecoveryKeyScreen), findsOneWidget);
+    });
+
+    testWidgets('Copy goes through the export seam and the clipboard is '
+        'taken back after 60 s while it still holds exactly the words',
+        (tester) async {
+      mockClipboard(tester);
+      final export = _FakeExport();
+      await pumpScreen(tester, results: <bool?>[], export: export);
+      final words = await generateWords(tester);
+      await tester.tap(find.byKey(const Key('recovery-key-copy')));
+      await tester.pump();
+      expect(export.copies, [words.join(' ')]);
+      expect(kRecoveryClipboardClear, const Duration(seconds: 60));
+
+      await tester.pump(const Duration(seconds: 59));
+      expect(clipboardText, words.join(' '), reason: 'not yet');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(clipboardText ?? '', isEmpty,
+          reason: 'the words must not stay on the clipboard for ever');
+    });
+
+    testWidgets('after 60 s something the person copied since is left alone',
+        (tester) async {
+      mockClipboard(tester);
+      await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+      await generateWords(tester);
+      await tester.tap(find.byKey(const Key('recovery-key-copy')));
+      await tester.pump();
+      clipboardText = 'a shopping list';
+
+      await tester.pump(const Duration(seconds: 61));
+      await tester.pump();
+      expect(clipboardText, 'a shopping list');
+    });
+  });
+
+  group('PlatformRecoveryPhraseExport (the Dart half of the Android channel)',
+      () {
+    const export = PlatformRecoveryPhraseExport();
+    final calls = <MethodCall>[];
+    String? clip;
+
+    void mockChannels({bool native = true, bool picture = true}) {
+      calls.clear();
+      clip = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          PlatformRecoveryPhraseExport.channel,
+          native
+              ? (call) async {
+                  calls.add(call);
+                  return call.method == 'saveImage' ? picture : null;
+                }
+              : null,
+        )
+        ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clip = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    }
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        ..setMockMethodCallHandler(PlatformRecoveryPhraseExport.channel, null)
+        ..setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    test('Android: the copy asks for a SENSITIVE clip, not a plain one',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      mockChannels();
+      await export.copyWords('alpha beta');
+      expect(calls.single.method, 'copySensitive');
+      expect((calls.single.arguments as Map)['text'], 'alpha beta');
+      expect(clip, isNull, reason: 'the plain clipboard path is not used');
+    });
+
+    test('Android without the native half falls back to the plain clip',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      mockChannels(native: false);
+      await export.copyWords('alpha beta');
+      expect(clip, 'alpha beta');
+    });
+
+    test('elsewhere the plain clipboard is used and the channel is not asked',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      mockChannels();
+      await export.copyWords('alpha beta');
+      expect(clip, 'alpha beta');
+      expect(calls, isEmpty);
+    });
+
+    test('Android: the picture goes to MediaStore through the channel',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      mockChannels();
+      final png = Uint8List.fromList(const [1, 2, 3]);
+      expect(await export.savePicture(png, 'x.png'), isTrue);
+      expect(calls.single.method, 'saveImage');
+      final args = calls.single.arguments as Map;
+      expect(args['name'], 'x.png');
+      expect(args['bytes'], png);
+    });
+
+    test('Android: a channel that says no is a failed save', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      mockChannels(picture: false);
+      expect(
+        await export.savePicture(Uint8List.fromList(const [1]), 'x.png'),
+        isFalse,
+      );
+    });
+  });
+}
+
+/// Records what the screen hands out, and when.
+class _FakeExport implements RecoveryPhraseExport {
+  final List<(Uint8List, String)> pictures = [];
+  final List<String> copies = [];
+  bool pictureResult = true;
+
+  @override
+  Future<bool> savePicture(Uint8List png, String filename) async {
+    pictures.add((png, filename));
+    return pictureResult;
+  }
+
+  @override
+  Future<void> copyWords(String text) async {
+    copies.add(text);
+    await Clipboard.setData(ClipboardData(text: text));
+  }
 }

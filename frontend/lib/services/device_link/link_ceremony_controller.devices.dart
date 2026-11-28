@@ -157,6 +157,16 @@ extension LinkCeremonyDevices on LinkCeremonyController {
     }
   }
 
+  /// No answer to the enrolment came in time: free the in-flight marker so
+  /// the person can try again (an `enableLinking` while `enrolling` is a
+  /// no-op). The same effect [onSessionLost] has on a lost socket.
+  void abandonEnrolWait() {
+    if (!_awaitingAnswer.remove('enroll') || !enrolling) return;
+    enrolling = false;
+    enrollError = 'enroll_failed';
+    notifyListeners();
+  }
+
   /// The stored DAK, or null when none is held. A read that THROWS is treated
   /// as null by the action paths (a revoke or rename then fails closed with
   /// `no_dak`); the presence check uses [_readDakOrThrow] so it can tell the

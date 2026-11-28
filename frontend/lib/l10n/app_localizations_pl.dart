@@ -2192,6 +2192,43 @@ class AppLocalizationsPl extends AppLocalizations {
       'Masz już frazę. Nowe słowa ją zastąpią — stare przestaną działać.';
 
   @override
+  String get recoveryKeySavePictureAction => 'Zapisz jako obraz';
+
+  @override
+  String get recoveryKeySavePictureWarningTitle => 'Zapisać słowa jako obraz?';
+
+  @override
+  String get recoveryKeySavePictureWarningBody =>
+      'Kto zobaczy ten obraz, przejmie Twoje konto. Galeria często kopiuje zdjęcia do chmury.';
+
+  @override
+  String get recoveryKeySavePictureConfirmAction => 'Zapisz obraz';
+
+  @override
+  String get recoveryKeyPictureSaved => 'Zapisano obraz ze słowami';
+
+  @override
+  String get recoveryKeyPictureFailed => 'Nie udało się zapisać obrazu.';
+
+  @override
+  String get recoveryKeyAdvice =>
+      'Najlepiej zapisz słowa na papierze albo w menedżerze haseł.';
+
+  @override
+  String get recoveryKeyMandatoryLine =>
+      'Te słowa blokują Twoje konto: bez nich po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.';
+
+  @override
+  String get accountLockFailedTitle => 'Konto nie jest jeszcze zablokowane';
+
+  @override
+  String get accountLockFailedBody =>
+      'Nie udało się dokończyć blokady konta. Konto działa, ale nic go jeszcze nie chroni. Spróbuj ponownie teraz albo wróć do tego później.';
+
+  @override
+  String get accountLockRetryAction => 'Spróbuj ponownie';
+
+  @override
   String get backupNudgeTitle => 'Zabezpiecz konto — utwórz 12 słów';
 
   @override

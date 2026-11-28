@@ -3776,6 +3776,72 @@ abstract class AppLocalizations {
   /// **'Masz już frazę. Nowe słowa ją zastąpią — stare przestaną działać.'**
   String get recoveryKeyReplacesExisting;
 
+  /// No description provided for @recoveryKeySavePictureAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisz jako obraz'**
+  String get recoveryKeySavePictureAction;
+
+  /// No description provided for @recoveryKeySavePictureWarningTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisać słowa jako obraz?'**
+  String get recoveryKeySavePictureWarningTitle;
+
+  /// No description provided for @recoveryKeySavePictureWarningBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Kto zobaczy ten obraz, przejmie Twoje konto. Galeria często kopiuje zdjęcia do chmury.'**
+  String get recoveryKeySavePictureWarningBody;
+
+  /// No description provided for @recoveryKeySavePictureConfirmAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisz obraz'**
+  String get recoveryKeySavePictureConfirmAction;
+
+  /// No description provided for @recoveryKeyPictureSaved.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisano obraz ze słowami'**
+  String get recoveryKeyPictureSaved;
+
+  /// No description provided for @recoveryKeyPictureFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się zapisać obrazu.'**
+  String get recoveryKeyPictureFailed;
+
+  /// No description provided for @recoveryKeyAdvice.
+  ///
+  /// In pl, this message translates to:
+  /// **'Najlepiej zapisz słowa na papierze albo w menedżerze haseł.'**
+  String get recoveryKeyAdvice;
+
+  /// No description provided for @recoveryKeyMandatoryLine.
+  ///
+  /// In pl, this message translates to:
+  /// **'Te słowa blokują Twoje konto: bez nich po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.'**
+  String get recoveryKeyMandatoryLine;
+
+  /// No description provided for @accountLockFailedTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto nie jest jeszcze zablokowane'**
+  String get accountLockFailedTitle;
+
+  /// No description provided for @accountLockFailedBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się dokończyć blokady konta. Konto działa, ale nic go jeszcze nie chroni. Spróbuj ponownie teraz albo wróć do tego później.'**
+  String get accountLockFailedBody;
+
+  /// No description provided for @accountLockRetryAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Spróbuj ponownie'**
+  String get accountLockRetryAction;
+
   /// No description provided for @backupNudgeTitle.
   ///
   /// In pl, this message translates to:

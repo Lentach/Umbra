@@ -2637,6 +2637,13 @@ class EncryptionProvider extends ChangeNotifier {
       return;
     }
     _identityUploadLocked = false;
+    // Lock by default (0.2.114): the enrolment that arms the account lock is
+    // refused `no_published_identity` until this ack, so the arming sequence
+    // waits for it ([ownIdentityPublished]).
+    if (!_ownBundleAcked) {
+      _ownBundleAcked = true;
+      notifyListeners();
+    }
     // Only an upload that actually CHANGED the stored identity produces an
     // audit row, so only that one may stamp the watermark. Stamping on every
     // routine same-identity re-upload would keep a fresh watermark alive at
@@ -3452,6 +3459,33 @@ class EncryptionProvider extends ChangeNotifier {
   bool? get hasRecoveryPhrase => _hasRecoveryPhrase;
   bool? _hasRecoveryPhrase;
 
+  /// Whether the account is LOCKED (enrolled: an `account_authorizations`
+  /// row exists), as the server last said in `ownKeyBundleStatus`. Null until
+  /// a status carried an EXPLICIT bool: the fail-closed default the identity
+  /// guard uses (absent = true) must never read as "locked" here, and never
+  /// as "not locked" either. Explicit `false` also proves this install is not
+  /// a LINKED device: linking needs the row, and the row is never dropped.
+  bool? get accountLocked => _accountLocked;
+  bool? _accountLocked;
+
+  /// The account lock was armed from this install just now; the status that
+  /// confirms it is still on its way.
+  void markAccountLocked() {
+    if (_accountLocked == true) return;
+    _accountLocked = true;
+    notifyListeners();
+  }
+
+  /// Whether the server is known to publish a key bundle for this install:
+  /// its own upload was acked in this process, or it loaded its keys from
+  /// storage and the server said a bundle exists. The enrolment that arms the
+  /// lock is refused (`no_published_identity`) before that.
+  bool get ownIdentityPublished =>
+      _ownBundleAcked ||
+      (_ownBundleExists == true && !_encryptionService.needsKeyUpload);
+  bool _ownBundleAcked = false;
+  bool? _ownBundleExists;
+
   /// Plan B7: the stored recovery key was set by a client that sent the phrase
   /// to the server in plaintext (`phrase_v1`), so it must be replaced. Null
   /// until an `ownKeyBundleStatus` carried the field (absent on an older
@@ -3609,6 +3643,16 @@ class EncryptionProvider extends ChangeNotifier {
     // server) stays UNKNOWN, and every nudge renders only on an explicit
     // false.
     var changed = false;
+    if (data is Map && data['linkingEnabled'] is bool) {
+      if (linkingEnabled != _accountLocked) {
+        _accountLocked = linkingEnabled;
+        changed = true;
+      }
+    }
+    if (exists != null && exists != _ownBundleExists) {
+      _ownBundleExists = exists;
+      changed = true;
+    }
     if (data is Map && data['hasIdentityBackup'] is bool) {
       final hasBackup = data['hasIdentityBackup'] as bool;
       if (hasBackup != _hasIdentityBackup) {
@@ -3995,6 +4039,9 @@ class EncryptionProvider extends ChangeNotifier {
     _hasIdentityBackup = null;
     _hasRecoveryPhrase = null;
     _recoveryKeyLegacy = null;
+    _accountLocked = null;
+    _ownBundleAcked = false;
+    _ownBundleExists = null;
     // The §6.2 ceremony belongs to the ACCOUNT, and this provider is a process
     // singleton reused across logins. Left standing, user A's countdown renders
     // over user B's session — with a live cancel button that emits

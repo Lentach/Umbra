@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
     private var pendingLinkFragment: String? = null
     private var linkChannel: MethodChannel? = null
     private val galleryPicker = GalleryPicker(this)
+    private val sensitiveExport = SensitiveExport(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +58,10 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "fireplace/gallery",
         ).setMethodCallHandler(galleryPicker)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "fireplace/sensitive",
+        ).setMethodCallHandler(sensitiveExport)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

@@ -25,10 +25,12 @@ import '../widgets/hex_avatar.dart';
 import '../widgets/conversation_tile.dart';
 import '../widgets/conversation_list_skeleton.dart';
 import '../widgets/main_tab_screen_header.dart';
+import '../utils/account_lock_arming.dart';
 import '../utils/backup_nudge.dart';
 import '../utils/contact_backup_prompt.dart';
 import '../utils/app_route_observer.dart';
 import '../utils/instant_opaque_route.dart';
+import '../utils/web_display_mode.dart';
 import '../widgets/alert_line.dart';
 import '../widgets/backup_nudge_line.dart';
 import '../widgets/contact_backup_password_sheet.dart';
@@ -316,12 +318,19 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   /// (lxxxiii) clause 1 + clause 4: the offer waits for an EXPLICIT
   /// `hasRecoveryPhrase: false` — never unknown, never true (an existing
   /// account reached through the lost-answer probe keeps whatever phrase it
-  /// already holds, blob or not).
+  /// already holds, blob or not). On a lock platform the offer is the
+  /// mandatory arming sequence ([_lockAtSignUp]); a plain tab keeps today's
+  /// deferrable offer and arms nothing (H4).
   void _armPhraseOffer(EncryptionProvider enc) {
     void check() {
       if (enc.hasRecoveryPhrase != false) return;
       _disarmPhraseOffer();
-      if (mounted) _openRecoveryKey(deferrable: true);
+      if (!mounted) return;
+      if (isLockPlatform()) {
+        unawaited(_lockAtSignUp(enc));
+      } else {
+        _openRecoveryKey(deferrable: true);
+      }
     }
 
     _phraseOffer = (enc, check);
@@ -348,6 +357,81 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     );
     if (saved == true || !deferrable || userId == null) return;
     settings.snoozeBackupNudge(userId).ignore();
+  }
+
+  /// Lock by default (0.2.114): on a lock platform the registration door runs
+  /// the shared arming sequence ([armAccountLock]) with the words screen in
+  /// its mandatory form — words, one confirmed, the sealed copy stored, the
+  /// first publish, then the enrolment. A failure at any step leaves the
+  /// account NOT locked, says so, and offers the retry; "Później" there ends
+  /// as an ordinary not-locked account that the next launch's screen picks
+  /// up (slice 2). Never reached on a linked device: [armAccountLock] refuses
+  /// anything but an explicitly not-locked account (H2).
+  Future<void> _lockAtSignUp(EncryptionProvider enc) async {
+    final connection = context.read<ConnectionProvider>();
+    final auth = context.read<AuthProvider>();
+    final userId = connection.currentUserId ?? auth.currentUser?.id;
+    if (userId == null) return;
+    final controller = buildLinkCeremonyController(
+      connection: connection,
+      encryption: enc,
+      auth: auth,
+      userId: userId,
+    );
+    // The enrolment answer is routed to the registered sink.
+    connection.registerProvisioningSink(controller);
+    try {
+      Future<AccountLockResult> fullRun() => armAccountLock(
+        controller: controller,
+        encryption: enc,
+        requireKnownNotLocked: true,
+        showWords: () async {
+          final saved = await Navigator.of(context).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => const RecoveryKeyScreen(mandatory: true),
+            ),
+          );
+          return mounted ? saved : null;
+        },
+      );
+      var result = await fullRun();
+      while (mounted &&
+          !result.armed &&
+          result.status != AccountLockStatus.notEligible) {
+        if (await _askLockRetry() != true || !mounted) break;
+        // Words already stored: only the tail is re-run, never new words.
+        result = result.backupStored
+            ? await enrolAfterBackup(controller: controller, encryption: enc)
+            : await fullRun();
+      }
+    } finally {
+      connection.unregisterProvisioningSink(controller);
+      controller.dispose();
+    }
+  }
+
+  Future<bool?> _askLockRetry() {
+    final l10n = AppLocalizations.of(context);
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.accountLockFailedTitle),
+        content: Text(l10n.accountLockFailedBody),
+        actions: [
+          TextButton(
+            key: const Key('account-lock-later'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.recoveryKeyLaterAction),
+          ),
+          FilledButton(
+            key: const Key('account-lock-retry'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.accountLockRetryAction),
+          ),
+        ],
+      ),
+    );
   }
 
   void _snoozeBackupNudge() {

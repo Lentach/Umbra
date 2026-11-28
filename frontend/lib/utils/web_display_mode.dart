@@ -24,3 +24,12 @@ bool isInstalledDisplayMode() =>
 /// native are unchanged by (lxxiv) and always answer false here.
 bool isWebPlatformForInstallRules() =>
     debugInstalledDisplayModeOverride != null || kIsWeb;
+
+/// Lock by default (0.2.114): the platforms where a new account is LOCKED at
+/// sign-up (enrolled, with the 12 words as the way back in). Native, or web
+/// running installed. A plain browser tab is not one: its storage is the
+/// first thing a browser clears, so there the lock stays the person's own
+/// choice ((lxxiv), "Włącz łączenie"). The ONE place this rule lives; tests
+/// force a shape with [debugInstalledDisplayModeOverride].
+bool isLockPlatform() =>
+    !isWebPlatformForInstallRules() || isInstalledDisplayMode();

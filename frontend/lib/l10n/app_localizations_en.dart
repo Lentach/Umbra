@@ -2155,6 +2155,44 @@ class AppLocalizationsEn extends AppLocalizations {
       'You already have a phrase. New words replace it — the old ones stop working.';
 
   @override
+  String get recoveryKeySavePictureAction => 'Save as picture';
+
+  @override
+  String get recoveryKeySavePictureWarningTitle =>
+      'Save the words as a picture?';
+
+  @override
+  String get recoveryKeySavePictureWarningBody =>
+      'Anyone who sees this picture can take over your account. Your gallery is often copied to the cloud.';
+
+  @override
+  String get recoveryKeySavePictureConfirmAction => 'Save picture';
+
+  @override
+  String get recoveryKeyPictureSaved => 'Picture with the words saved';
+
+  @override
+  String get recoveryKeyPictureFailed => 'Could not save the picture.';
+
+  @override
+  String get recoveryKeyAdvice =>
+      'Best kept on paper or in a password manager.';
+
+  @override
+  String get recoveryKeyMandatoryLine =>
+      'These words lock your account: without them, a lost phone means waiting 6 hours and getting new keys.';
+
+  @override
+  String get accountLockFailedTitle => 'Your account is not locked yet';
+
+  @override
+  String get accountLockFailedBody =>
+      'The account lock could not be finished. The account works, but nothing protects it yet. Try again now or come back to it later.';
+
+  @override
+  String get accountLockRetryAction => 'Try again';
+
+  @override
   String get backupNudgeTitle => 'Secure your account — create 12 words';
 
   @override

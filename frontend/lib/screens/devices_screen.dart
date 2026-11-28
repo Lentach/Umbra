@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/encryption_provider.dart';
@@ -11,6 +10,7 @@ import '../services/device_link/pending_link_code.dart';
 import '../services/device_list/device_list_canonical.dart';
 import '../theme/rpg_theme.dart';
 import '../widgets/glass/glass_top_bar.dart';
+import '../utils/account_lock_arming.dart';
 import '../utils/web_display_mode.dart';
 import '../utils/web_ios_viewport_pin.dart';
 import 'link_device_screen.dart';
@@ -52,27 +52,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final auth = context.read<AuthProvider>();
     final userId = connection.currentUserId ?? auth.currentUser?.id;
     if (userId == null) return;
-    final controller = LinkCeremonyController(
+    final controller = buildLinkCeremonyController(
+      connection: connection,
+      encryption: encryption,
+      auth: auth,
       userId: userId,
-      emit: connection.emit,
-      identity: encryption.linkGateway(),
-      adoptSession: auth.adoptProvisionedSession,
-      // (lxv)/(lxvii): the ceremony may dispose stale material — (lxiv)
-      // mismatch or a lock-refused identity. Read live at blob time — the
-      // predicate is the provider's, not a snapshot.
-      staleDisposalAuthorized: () => encryption.linkDisposesStaleMaterial,
-      reconnect: (accessToken) async {
-        // `immediate`: the reconnect debounce would defer this to a timer and
-        // return at once, so the rebind's await would resolve BEFORE the
-        // socket carries the new device — the same reason the §6.2 rebind
-        // passes it. Rate-limited by the ceremony itself, not the cooldown.
-        await connection.connect(
-          userId,
-          accessToken,
-          AppConfig.baseUrl,
-          immediate: true,
-        );
-      },
     );
     _controller = controller;
     _connection = connection;
@@ -156,28 +140,27 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   /// (lxxviii) clause 4: "Włącz łączenie" = (web: warning dialog, already
-  /// confirmed by the caller) → [LinkCeremonyDevices.mintDak] (no server
-  /// call, idempotent) → MANDATORY [RecoveryKeyScreen] (the phrase + the
-  /// sealed identity backup upload) → ONLY THEN [enableLinking], which
-  /// enrols. Backing out of the phrase screen — or its upload failing —
-  /// aborts with NOTHING enrolled (falsification F9); the minted DAK merely
-  /// waits in the Keystore for the next attempt.
+  /// confirmed by the caller) → the shared [armAccountLock] sequence (the DAK
+  /// minted, MANDATORY [RecoveryKeyScreen] with the sealed identity backup,
+  /// ONLY THEN the enrolment). Backing out of the phrase screen — or its
+  /// upload failing — aborts with NOTHING enrolled (falsification F9); the
+  /// minted DAK merely waits in the Keystore for the next attempt. A refusal
+  /// shows on the controller's `enrollError` line as before.
   Future<void> _enableLinkingWithBackup(
     LinkCeremonyController controller,
   ) async {
-    try {
-      await controller.mintDak();
-    } catch (_) {
-      // An unpersistable DAK must not walk the user through a phrase whose
-      // enrolment can only fail afterwards.
-      return;
-    }
-    if (!mounted) return;
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const RecoveryKeyScreen()),
+    final encryption = context.read<EncryptionProvider>();
+    await armAccountLock(
+      controller: controller,
+      encryption: encryption,
+      showWords: () async {
+        final saved = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(builder: (_) => const RecoveryKeyScreen()),
+        );
+        // The screen went away under the words: enrol nothing.
+        return mounted ? saved : null;
+      },
     );
-    if (saved != true || !mounted) return;
-    await controller.enableLinking(platform: linkPlatformLabel());
   }
 
   @override
