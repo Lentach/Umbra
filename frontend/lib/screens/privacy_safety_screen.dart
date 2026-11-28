@@ -236,8 +236,9 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
               title: l10n.serverStoresMetadata,
               body: l10n.serverStoresMetadataDescription,
             ),
-            // Decision 62 (E61c): receipts and typing on box chats, OFF by
-            // default and mutual; device-local. Shown only once this device
+            // Decision 62 (E61c): read receipts and typing on box chats, OFF
+            // by default and mutual; device-local (the arrival tick works
+            // without it). Shown only once this device
             // is on the box (G5 owner call, 2026-09-29): before that the
             // switch does nothing. `onBoxReady` notifies, so it appears live.
             if (context.select<MessagingProvider, bool>(

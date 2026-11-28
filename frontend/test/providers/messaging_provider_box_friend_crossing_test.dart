@@ -2442,6 +2442,123 @@ void main() {
       expect(outbox.delivered, hasLength(3), reason: 'none sent again');
     });
 
+    /// A row of B's own the friend's app confirmed, a day ago: the proof of
+    /// life every re-send needs, so only the identity bound can hold a row
+    /// back.
+    Future<void> proofFromB() => b.enc.encryptionService.saveDecryptedContent(
+      kFirstLocalMessageId + 7000,
+      {'content': 'confirmed', 'senderId': b.userId, 'tick': 'delivered'},
+      conversationId: 10,
+      createdAt: DateTime.now().subtract(const Duration(days: 1)),
+      wire: (senderId: b.userId, wireId: 'proof-wire'),
+    );
+
+    /// The restored install hands its queue again (a later handoff under the
+    /// NEW identity).
+    Future<void> handsAgain(_Side restored) async {
+      restored.link
+        ..acked = false
+        ..handedAt = null;
+      await restored.link.reconnect();
+      await pump();
+    }
+
+    /// What the restored install reads of every frame on its new queue.
+    Future<List<String>> readOnNew(SendOutbox o, _Side restored) async => [
+      for (final f in onNew(o, restored)) await readByRestored(restored, f),
+    ];
+
+    test('X1 (calm tap): a row SENT before the key of the friend changed goes to '
+        'the new queue NEVER: not by the tap, not by his handoff, and a row '
+        'written after it is re-sent only to the identity it was sealed for, '
+        'by a later handoff', () async {
+      onTheBox();
+      final outbox = await boxForB();
+      await proofFromB();
+      await writeFromB('before');
+      expect(onOld(outbox), hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      final restored = await restoreA();
+      await restored.link.restart();
+      await pump();
+      expectCalm(b);
+
+      await tap(b); // the key is accepted, his handoff is read
+
+      expect(await b.enc.boxUnsentWaiting(b.userId), isEmpty);
+      expect(onNew(outbox, restored), isEmpty, reason: 'nothing before it');
+      expect(onOld(outbox), hasLength(1), reason: 'and not again to the old');
+
+      await writeFromB('after');
+      expect(onNew(outbox, restored), hasLength(1), reason: 'sent once');
+      await handsAgain(restored);
+
+      final read = await readOnNew(outbox, restored);
+      expect(read, hasLength(2), reason: '"after" again, nothing else');
+      expect(read.every((r) => r.contains('after')), isTrue);
+      expect(read.any((r) => r.contains('before')), isFalse);
+      expect(onOld(outbox), hasLength(1));
+    });
+
+    test('X2 (red-bar accept): a row sent before the key of the friend changed '
+        'goes to the new queue never, not after the accept and not after '
+        'his handoff; the rows written after it are re-sent by a later '
+        'handoff', () async {
+      final restored = await redRestore();
+      final outbox = await boxForB();
+      await proofFromB();
+      await writeFromB('before');
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      expect(onOld(outbox), hasLength(1), reason: 'under the bar: old queue');
+
+      expect(await b.enc.acknowledgePeerIdentity(b.peerId), isTrue);
+      await b.enc.ensureSession(b.peerId, deviceId: b.peerDevice);
+      await pumpEventQueue();
+      await reoffer(b); // his handoff, under the new identity, is read
+
+      expect(onNew(outbox, restored), isEmpty, reason: 'nothing before it');
+      expect(onOld(outbox), hasLength(1));
+
+      await writeFromB('after');
+      await handsAgain(restored);
+
+      final read = await readOnNew(outbox, restored);
+      expect(read, hasLength(2));
+      expect(read.every((r) => r.contains('after')), isTrue);
+      expect(onOld(outbox), hasLength(1));
+    });
+
+    test('X3 (restart between the accept and the handoff): the row sent '
+        'before the key changed is still not sent again, and the row '
+        'written after the accept is', () async {
+      final restored = await redRestore();
+      var outbox = await boxForB();
+      await proofFromB();
+      await writeFromB('before');
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      expect(await b.enc.acknowledgePeerIdentity(b.peerId), isTrue);
+      await b.enc.ensureSession(b.peerId, deviceId: b.peerDevice);
+      await pumpEventQueue();
+
+      b.reader.dispose(); // the app restarts: RAM marks are gone
+      b.reader = newReader(b);
+      outbox = await boxForB();
+      // The new box hands out local ids from the start again: keep the next
+      // row off the id the first one holds.
+      for (var i = 0; i < 10; i++) {
+        await outbox.nextLocalId();
+      }
+      await reoffer(b);
+
+      expect(outbox.delivered, isEmpty, reason: 'nothing before it, anywhere');
+
+      await writeFromB('after');
+      await handsAgain(restored);
+      final read = await readOnNew(outbox, restored);
+      expect(read, hasLength(2));
+      expect(read.every((r) => r.contains('after')), isTrue);
+    });
+
     test('RED3: never accepted: every kick, a reconnect, a list refresh '
         'and the journal offered again send the row exactly once (to the '
         'pinned queue) and nothing again', () async {

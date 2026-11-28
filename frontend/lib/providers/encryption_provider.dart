@@ -1949,6 +1949,10 @@ class EncryptionProvider extends ChangeNotifier {
   Future<bool> boxTombstoned(WireKey wire) =>
       _encryptionService.boxTombstoned(wire);
 
+  /// Delegates to [EncryptionService.boxTombstoneOf] (honest ticks).
+  Future<BoxTombstone?> boxTombstoneOf(WireKey wire) =>
+      _encryptionService.boxTombstoneOf(wire);
+
   /// Delegates to [EncryptionService.addBoxTombstone] (item 4, E19g).
   Future<void> addBoxTombstone(WireKey wire) =>
       _encryptionService.addBoxTombstone(wire);
@@ -1963,6 +1967,25 @@ class EncryptionProvider extends ChangeNotifier {
   /// Delegates to [EncryptionService.markBoxChatSeen] (decision 73, E73a).
   Future<void> markBoxChatSeen(int conversationId, DateTime upTo) =>
       _encryptionService.markBoxChatSeen(conversationId, upTo);
+
+  /// Delegates to [EncryptionService.boxOwedDelivered] (honest ticks).
+  Future<Map<int, Map<String, int>>> boxOwedDelivered(int userId) =>
+      _encryptionService.boxOwedDelivered(userId);
+
+  /// Delegates to [EncryptionService.oweBoxDelivered] (honest ticks).
+  Future<void> oweBoxDelivered(int userId, int peer, String wireId) =>
+      _encryptionService.oweBoxDelivered(userId, peer, wireId);
+
+  /// Delegates to [EncryptionService.dropBoxOwedDelivered] (honest ticks).
+  Future<void> dropBoxOwedDelivered(
+    int userId,
+    int peer,
+    Iterable<String> wireIds,
+  ) => _encryptionService.dropBoxOwedDelivered(userId, peer, wireIds);
+
+  /// Delegates to [EncryptionService.dropBoxOwedOfPeer] (honest ticks).
+  Future<void> dropBoxOwedOfPeer(int userId, int peer) =>
+      _encryptionService.dropBoxOwedOfPeer(userId, peer);
 
   /// Delegates to [EncryptionService.parkBoxAction] (item 4, E19k).
   Future<void> parkBoxAction(
@@ -2179,6 +2202,12 @@ class EncryptionProvider extends ChangeNotifier {
       }
     }
 
+    // A peer's box message destroyed here alone is tombstoned FIRST, so a
+    // copy arriving while the purge runs is dropped, not shown again; the
+    // sender is still owed its arrival confirmation (honest ticks).
+    if (!_accountMoved(account)) {
+      await _encryptionService.tombstoneDestroyed(ids, forUser: account);
+    }
     final disk = await _encryptionService.removeDecryptedContent(
       ids,
       forUser: account,

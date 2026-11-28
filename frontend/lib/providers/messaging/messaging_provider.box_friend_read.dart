@@ -348,8 +348,9 @@ extension MessagingBoxFriendRead on MessagingProvider {
       case FriendWrite.stored:
         refreshBoxDeviceLists();
         notifyListeners();
-        // The address changed or was re-tagged: the gate may be open now.
-        kickSendPump(userId);
+        // The address changed or was re-tagged: the gate may be open now,
+        // and what that device never confirmed goes to it again.
+        kickSendPump(userId, addressChangedDevice: device);
         return true;
     }
   }

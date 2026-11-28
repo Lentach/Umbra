@@ -106,6 +106,23 @@ class PlaintextRecordCodec {
   static const String wireIdKey = '_wid';
   static const String wireSenderKey = '_wsid';
 
+  /// Which device WROTE an own box message (honest ticks, R9): the device id
+  /// that sent it, set on the first write only and carried by every later
+  /// one. A sibling's sent copy, a record imported from a history file or a
+  /// catch-up, and every record older than 0.2.113 lack it or carry another
+  /// device's id; only the writing device re-sends the row. Not metadata:
+  /// it stays inside the sealed payload.
+  static const String writtenHereKey = 'wh';
+
+  /// Which identity an own box message was SEALED FOR: the friend's pinned
+  /// account identity (base64) the send's permit was taken under, set on the
+  /// first write only and carried by every later one, like [writtenHereKey].
+  /// The re-send of unconfirmed rows goes only to the identity a row was
+  /// sealed for: a record without it (older than this stamp) is never sent
+  /// again, and once the friend's identity moved every row written before
+  /// the move stays where it went. Inside the sealed payload, not metadata.
+  static const String sealedForKey = 'sf';
+
   static const Set<String> metadataKeys = {
     conversationIdKey,
     savedAtKey,

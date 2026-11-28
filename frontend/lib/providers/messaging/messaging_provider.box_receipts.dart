@@ -21,42 +21,168 @@ const Duration _boxVoiceShown = Duration(seconds: 12);
 /// How [MessagingProvider._boxReadReported] names one peer message.
 String _boxWireKey(int peer, String wireId) => '$peer|$wireId';
 
-/// Receipts and typing of a box chat (metadata-privacy slice (g), decisions
-/// 61–62, E61a–E61f): envelopes `rcpt` and `typ` inside E2E, sent only to
-/// the live PEER devices of a box-covered friend's chat — never a sent copy
-/// to our siblings, never the old path, no retry, no failure surface —
-/// receipts `quiet` (stored, never wake a device), typing `live` (only to a
-/// socket subscribed now). All of it only while the device-local switch
-/// [MessagingProvider.receiptsAndTyping] is on; off, nothing is sent and
-/// everything received is ignored. An old-path chat keeps the server's
-/// ticks and typing.
+/// The shortest and the longest wait before the arrival confirmations of a
+/// drain go out (honest ticks, 0.2.113): a random point in between, so the
+/// box cannot pair "a message landed in my queue" with "a frame left me".
+const Duration _boxOwedDelayMin = Duration(seconds: 2);
+const Duration _boxOwedDelayMax = Duration(seconds: 45);
+
+/// Arrival confirmation, read receipts and typing of a box chat
+/// (metadata-privacy slice (g), decisions 61–62, E61a–E61f; honest ticks,
+/// 0.2.113): envelopes `rcpt` and `typ` inside E2E, sent only to the live
+/// PEER devices of a box-covered friend's chat — never a sent copy to our
+/// siblings, never the old path, no failure surface — receipts `quiet`
+/// (stored, never wake a device), typing `live` (only to a socket
+/// subscribed now).
+///
+/// `rcpt d` ("arrived": at least one device of the sender stored the
+/// message) is ALWAYS sent and honoured, whatever the switch says. Only the
+/// read receipt `rcpt r` and typing follow the device-local switch
+/// [MessagingProvider.receiptsAndTyping]: off, neither is sent and every
+/// one received is ignored. An old-path chat keeps the server's ticks and
+/// typing.
 extension MessagingBoxReceipts on MessagingProvider {
-  /// The inbox read everything queued so far — the end of one drain: one
-  /// `rcpt d` per peer naming its box messages this device took (E61d). A
-  /// message is stored once, so it is owed once; one already reported read
-  /// is not reported delivered after it.
+  /// The inbox read everything queued so far — the end of one drain: what
+  /// this device took since the last drain end is confirmed to its senders
+  /// after ONE random delay of [_boxOwedDelayMin] to [_boxOwedDelayMax]
+  /// counted from NOW ([_flushOwedBoxDelivered]). Entries of an earlier
+  /// drain keep their own, earlier moment: the delay of a batch never
+  /// shrinks because another one was released.
   void onBoxReadsIdle() {
-    if (_boxDeliveredOwed.isEmpty) return;
-    final owed = Map.of(_boxDeliveredOwed);
-    _boxDeliveredOwed.clear();
-    if (!receiptsAndTyping()) return;
-    for (final MapEntry(key: peer, value: wires) in owed.entries) {
-      _sendBoxReceipt(peer, E2eReceiptKind.delivered, [
-        for (final wire in wires)
-          if (!_boxReadReported.contains(_boxWireKey(peer, wire))) wire,
-      ]);
+    final fresh = [
+      for (final MapEntry(:key, :value) in _boxOwedDue.entries)
+        if (value == null) key,
+    ];
+    if (fresh.isEmpty) return;
+    final span = (_boxOwedDelayMax - _boxOwedDelayMin).inMilliseconds;
+    final due = clock.now().add(
+      _boxOwedDelayMin +
+          Duration(milliseconds: boxOwedRandom.nextInt(span + 1)),
+    );
+    for (final key in fresh) {
+      _boxOwedDue[key] = due;
     }
+    _armBoxOwedTimer();
   }
 
-  /// [msg], a peer's box message, is stored here: owed in the next `rcpt d`
-  /// to its sender ([onBoxReadsIdle]). A sibling's sent copy is ours and
-  /// owes nothing.
+  /// The one timer, set for the earliest moment any waiting entry is due;
+  /// none when nothing waits.
+  void _armBoxOwedTimer() {
+    _boxOwedTimer?.cancel();
+    _boxOwedTimer = null;
+    if (_isDisposed) return;
+    DateTime? next;
+    for (final due in _boxOwedDue.values) {
+      if (due != null && (next == null || due.isBefore(next))) next = due;
+    }
+    if (next == null) return;
+    final wait = next.difference(clock.now());
+    _boxOwedTimer = Timer(
+      wait.isNegative ? Duration.zero : wait,
+      _boxOwedTimerFired,
+    );
+  }
+
+  /// The wait of the entries now due ends and they are sent; the rest keep
+  /// waiting for their own moment.
+  void _boxOwedTimerFired() {
+    _boxOwedTimer = null;
+    final now = clock.now();
+    _boxOwedDue.removeWhere((_, due) => due != null && !due.isAfter(now));
+    _armBoxOwedTimer();
+    unawaited(_flushOwedBoxDelivered());
+  }
+
+  /// Stops the delay: sign-out, a fresh connect, dispose. What is owed stays
+  /// in its record.
+  void _cancelBoxOwedTimer() {
+    _boxOwedTimer?.cancel();
+    _boxOwedTimer = null;
+    _boxOwedDue.clear();
+    _boxOwedRerun.clear();
+  }
+
+  /// [msg], a peer's box message, is held here (just stored, or a copy of
+  /// one already held): owed to its sender as `rcpt d`, kept in the
+  /// account's record so the debt outlives the app. A sibling's sent copy is
+  /// ours and owes nothing.
   void _owedBoxDelivered(MessageModel msg) {
     final wire = msg.wireId;
     final peer = msg.senderId;
-    if (wire == null || peer == _currentUserId || !receiptsAndTyping()) return;
-    (_boxDeliveredOwed[peer] ??= <String>{}).add(wire);
+    final own = _currentUserId;
+    if (wire == null || own == null || peer == own) return;
+    _boxOwedDue.putIfAbsent(_boxWireKey(peer, wire), () => null);
+    unawaited(_encryptionProvider?.oweBoxDelivered(own, peer, wire));
   }
+
+  /// Sends what is owed ([onlyPeer]: that friend alone), one frame per peer
+  /// per [E2eEnvelope.maxReceiptWireIds], quiet, to its peer devices. An
+  /// entry leaves the record only when a device of the peer TOOK its frame;
+  /// a refused or dropped one stays for the next try (box ready, a pump
+  /// kick, the next own message). Entries still inside their delay
+  /// ([_boxOwedDue]) wait unless [includeWaiting]: an own message to
+  /// the friend just went, so its confirmation rides in the same moment.
+  /// A peer whose flush is running when another is asked for is flushed
+  /// once more when that one ends: an entry released meanwhile is never
+  /// left for the next trigger.
+  /// One named in a `rcpt r` leaves without a frame: read says it.
+  Future<void> _flushOwedBoxDelivered({
+    int? onlyPeer,
+    bool includeWaiting = false,
+  }) async {
+    final own = _currentUserId;
+    final enc = _encryptionProvider;
+    if (own == null || enc == null || _isDisposed) return;
+    if (includeWaiting && onlyPeer != null) {
+      _boxOwedDue.removeWhere((k, _) => k.startsWith('$onlyPeer|'));
+      _armBoxOwedTimer();
+    }
+    final owed = await enc.boxOwedDelivered(own);
+    for (final MapEntry(key: peer, value: wires) in owed.entries) {
+      if (_currentUserId != own || _isDisposed) return;
+      if (onlyPeer != null && peer != onlyPeer) continue;
+      if (!_boxOwedFlushing.add(peer)) {
+        _boxOwedRerun.add(peer);
+        continue;
+      }
+      try {
+        final named = [
+          for (final MapEntry(key: wire, value: since) in wires.entries)
+            (wire, since),
+        ]..sort((a, b) => a.$2.compareTo(b.$2));
+        final read = <String>[];
+        final send = <String>[];
+        for (final (wire, _) in named) {
+          if (_boxReadReported.contains(_boxWireKey(peer, wire))) {
+            read.add(wire);
+          } else if (!_boxOwedDue.containsKey(_boxWireKey(peer, wire))) {
+            send.add(wire);
+          }
+        }
+        if (read.isNotEmpty) await enc.dropBoxOwedDelivered(own, peer, read);
+        for (final chunk in _receiptChunks(send)) {
+          final taken = await _sendBoxSignal(
+            peer,
+            E2eEnvelope.buildReceipt(E2eReceiptKind.delivered, chunk),
+            BoxSendMode.quiet,
+          );
+          if (_currentUserId != own || _isDisposed) return;
+          if (taken) await enc.dropBoxOwedDelivered(own, peer, chunk);
+        }
+      } finally {
+        _boxOwedFlushing.remove(peer);
+        if (_boxOwedRerun.remove(peer) && _currentUserId == own && !_isDisposed) {
+          unawaited(_flushOwedBoxDelivered(onlyPeer: peer));
+        }
+      }
+    }
+  }
+
+  /// A state change that may let a refused confirmation through (box ready or
+  /// reconnected, the send pump kicked for [peer]): what is owed and past its
+  /// delay is tried again.
+  void _attemptOwedBoxDelivered({int? peer}) =>
+      unawaited(_flushOwedBoxDelivered(onlyPeer: peer));
 
   /// This device shows [conversationId] and marks it read: one `rcpt r` to
   /// the peer naming its box messages shown here that this device has not
@@ -133,6 +259,11 @@ extension MessagingBoxReceipts on MessagingProvider {
         }
         continue;
       }
+      // Read says it arrived: the confirmation owed for them is moot.
+      final own = _currentUserId;
+      if (own != null) {
+        await _encryptionProvider?.dropBoxOwedDelivered(own, peer, chunk);
+      }
       await _markBoxRead(conversationId, peer, chunk);
     }
   }
@@ -155,19 +286,6 @@ extension MessagingBoxReceipts on MessagingProvider {
       }
       await _replaceBoxRow(
         row.copyWith(deliveryStatus: MessageDeliveryStatus.read),
-      );
-    }
-  }
-
-  /// [wireIds] to [peer] as [kind] receipts; quiet (E61a).
-  void _sendBoxReceipt(int peer, E2eReceiptKind kind, List<String> wireIds) {
-    for (final chunk in _receiptChunks(wireIds)) {
-      unawaited(
-        _sendBoxSignal(
-          peer,
-          E2eEnvelope.buildReceipt(kind, chunk),
-          BoxSendMode.quiet,
-        ),
       );
     }
   }
@@ -308,8 +426,9 @@ extension MessagingBoxReceipts on MessagingProvider {
   }
 
   /// A `rcpt` or `typ` from [msg]'s sender, the peer of [msg]'s chat.
-  /// Always finished: with the switch off it is ignored, and a malformed
-  /// one is dropped whole.
+  /// Always finished: a `rcpt d` is honoured whatever the switch says (the
+  /// arrival tick is for everyone); with the switch off a `rcpt r` and a
+  /// `typ` are ignored, and a malformed one is dropped whole.
   Future<bool> _takeBoxSignal(
     MessageModel msg,
     String type,
@@ -317,12 +436,12 @@ extension MessagingBoxReceipts on MessagingProvider {
   ) async {
     void dropped(String why) =>
         _e2eFlowLog('BOX_SIGNAL_DROPPED', {'t': type, 'why': why});
-    if (!receiptsAndTyping()) {
-      dropped('switch_off');
-      return true;
-    }
     final conversationId = msg.conversationId;
     if (type == E2eEnvelope.typeTyping) {
+      if (!receiptsAndTyping()) {
+        dropped('switch_off');
+        return true;
+      }
       final typing = E2eEnvelope.parseTyping(plaintext);
       if (typing == null) {
         dropped('unreadable');
@@ -335,6 +454,10 @@ extension MessagingBoxReceipts on MessagingProvider {
     final own = _currentUserId;
     if (receipt == null || own == null) {
       dropped('unreadable');
+      return true;
+    }
+    if (receipt.kind == E2eReceiptKind.read && !receiptsAndTyping()) {
+      dropped('switch_off');
       return true;
     }
     await _takeBoxReceipt(conversationId, own, receipt);

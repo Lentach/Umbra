@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
@@ -108,6 +109,9 @@ class _Outbox implements BoxOutbox {
 
   /// While set, the box refuses every `send`.
   bool refuseAll = false;
+
+  /// While set, a `send` is recorded and then waits for it: a slow box.
+  Completer<void>? hold;
   int _next = kFirstLocalMessageId + 500;
 
   @override
@@ -130,6 +134,7 @@ class _Outbox implements BoxOutbox {
     BoxSendMode? mode,
   }) async {
     delivered.add((to: to, frame: BoxFrame.decode(body)!, mode: mode));
+    await hold?.future;
     return refuseAll ? BoxSendOutcome.failed : BoxSendOutcome.taken;
   }
 
@@ -149,6 +154,23 @@ class _Outbox implements BoxOutbox {
   @override
   Future<BoxResult<Uint8List>> downloadMedia(Uint8List id) async =>
       throw UnimplementedError();
+}
+
+/// A `Random` that always answers [value] (capped below `max`): the wait
+/// before a drain's confirmations is then exactly its shortest or longest.
+class _FixedRandom implements Random {
+  _FixedRandom(this.value);
+
+  final int value;
+
+  @override
+  int nextInt(int max) => value < max ? value : max - 1;
+
+  @override
+  bool nextBool() => false;
+
+  @override
+  double nextDouble() => 0;
 }
 
 class _Link implements BoxSiblingLink {
@@ -316,11 +338,21 @@ void main() {
   }
 
   setUp(setUpWith);
+  tearDown(() {
+    if (!provider.isDisposed) provider.dispose();
+  });
 
   List<String> events() => [for (final (e, _) in emitted) e];
 
   Map<String, dynamic> envelopeOf(_Sent sent) =>
       jsonDecode(utf8.decode(sent.frame.signal)) as Map<String, dynamic>;
+
+  /// The frames handed to the box that are `rcpt` of [kind] (`d` or `r`).
+  List<_Sent> receiptFrames(String kind) => [
+    for (final sent in outbox.delivered)
+      if (envelopeOf(sent)['t'] == 'rcpt' && envelopeOf(sent)['k'] == kind)
+        sent,
+  ];
 
   BoxInboxEntry entry({int peer = 2, int device = 1, bool viaSelf = false}) =>
       BoxInboxEntry(
@@ -453,7 +485,8 @@ void main() {
 
   group('with the switch OFF (E61c)', () {
     test(
-      'nothing is sent and every rcpt and typ received is ignored',
+      'no read receipt and no typing is sent, every rcpt r and typ received '
+      'is ignored, and a rcpt d received is honoured',
       () async {
         await fromBob('hi', wire: _wire(1));
         provider
@@ -478,6 +511,58 @@ void main() {
         expect(await bobDoes(typing(E2eTypingKind.voice, on: true)), isTrue);
         expect(provider.isPartnerTyping(10), isFalse);
         expect(provider.isPartnerRecordingVoice(10), isFalse);
+
+        // The arrival tick is for everyone: honoured with the switch off.
+        expect(
+          await bobDoes(receipt(E2eReceiptKind.delivered, [own.wireId!])),
+          isTrue,
+        );
+        expect(row(own.id)!.deliveryStatus, MessageDeliveryStatus.delivered);
+        await bobDoes(receipt(E2eReceiptKind.read, [own.wireId!]));
+        expect(row(own.id)!.deliveryStatus, MessageDeliveryStatus.delivered);
+      },
+    );
+
+    test(
+      'with the switch off on both sides exactly the delivered receipts '
+      'flow, naming only the messages this device stored',
+      () {
+        inFakeTime((clock) {
+          switchOn = false;
+          provider.boxOwedRandom = _FixedRandom(0);
+          clock.elapse(const Duration(milliseconds: 500));
+          provider.sendMessage('ours');
+          clock.elapse(const Duration(milliseconds: 500));
+          final ours = provider.messages.last;
+          expect(isLocalMessageId(ours.id), isTrue, reason: 'went over the box');
+          outbox.delivered.clear();
+
+          settle(clock, () => fromBob('hi', wire: _wire(1)));
+          settle(clock, () => fromBob('yo', wire: _wire(2)));
+          provider
+            ..markConversationRead(10)
+            ..emitTyping()
+            ..sendRecordingVoiceIndicator(2, 10, isRecording: true);
+          clock.elapse(const Duration(seconds: 60));
+          expect(outbox.delivered, isEmpty, reason: 'no drain has ended yet');
+
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expectPeerFramesOnly(BoxSendMode.quiet);
+          expect(
+            outbox.delivered.map((s) => s.to.sid),
+            unorderedEquals(['sid-1', 'sid-2']),
+          );
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent), {
+              't': 'rcpt',
+              'k': 'd',
+              'w': [_wire(1), _wire(2)],
+            });
+            expect(envelopeOf(sent)['w'], isNot(contains(ours.wireId)));
+          }
+          expect(events(), isNot(contains('typing')));
+        });
       },
     );
   });
@@ -491,57 +576,404 @@ void main() {
     test(
       "one quiet rcpt d per drain to each of Bob's live devices, batching "
       'his box messages this device took; each wire id reported once',
-      () async {
-        for (final n in [1, 2, 3]) {
-          await fromBob('m$n', wire: _wire(n));
-        }
-        expect(outbox.delivered, isEmpty, reason: 'not before the drain ends');
+      () {
+        inFakeTime((clock) {
+          showCarol();
+          provider.boxOwedRandom = _FixedRandom(0);
+          for (final n in [1, 2, 3]) {
+            settle(clock, () => fromBob('m$n', wire: _wire(n)));
+          }
+          expect(outbox.delivered, isEmpty, reason: 'not before the drain ends');
 
-        provider.onBoxReadsIdle();
-        await pump();
-        expectPeerFramesOnly(BoxSendMode.quiet);
-        expect(
-          outbox.delivered.map((s) => s.to.sid),
-          unorderedEquals(['sid-1', 'sid-2']),
-        );
-        for (final sent in outbox.delivered) {
-          expect(envelopeOf(sent), {
-            't': 'rcpt',
-            'k': 'd',
-            'w': [_wire(1), _wire(2), _wire(3)],
-          });
-        }
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expectPeerFramesOnly(BoxSendMode.quiet);
+          expect(
+            outbox.delivered.map((s) => s.to.sid),
+            unorderedEquals(['sid-1', 'sid-2']),
+          );
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent), {
+              't': 'rcpt',
+              'k': 'd',
+              'w': [_wire(1), _wire(2), _wire(3)],
+            });
+          }
 
-        outbox.delivered.clear();
-        provider.onBoxReadsIdle();
-        await pump();
-        expect(outbox.delivered, isEmpty, reason: 'nothing new was taken');
+          outbox.delivered.clear();
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 60));
+          expect(outbox.delivered, isEmpty, reason: 'nothing new was taken');
 
-        await fromBob('m4', wire: _wire(4));
-        provider.onBoxReadsIdle();
-        await pump();
-        expect(outbox.delivered, hasLength(2));
-        for (final sent in outbox.delivered) {
-          expect(envelopeOf(sent)['w'], [_wire(4)]);
-        }
+          settle(clock, () => fromBob('m4', wire: _wire(4)));
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent)['w'], [_wire(4)]);
+          }
+        });
       },
     );
 
-    test('101 taken in one drain go as frames of 100 and 1', () async {
-      for (var n = 1; n <= 101; n++) {
-        await fromBob('m$n', wire: _wire(n), turns: 15);
-      }
-      provider.onBoxReadsIdle();
-      await pump();
-      expect(outbox.delivered, hasLength(4));
-      final byDevice = <String, List<int>>{};
-      for (final sent in outbox.delivered) {
-        (byDevice[sent.to.sid] ??= []).add(
-          (envelopeOf(sent)['w'] as List).length,
+    test('101 taken in one drain go as frames of 100 and 1', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(0);
+        settle(clock, () async {
+          for (var n = 1; n <= 101; n++) {
+            await fromBob('m$n', wire: _wire(n), turns: 15);
+          }
+          return null;
+        }, taking: const Duration(seconds: 5));
+        provider.onBoxReadsIdle();
+        clock.elapse(const Duration(seconds: 3));
+        expect(outbox.delivered, hasLength(4));
+        final byDevice = <String, List<int>>{};
+        for (final sent in outbox.delivered) {
+          (byDevice[sent.to.sid] ??= []).add(
+            (envelopeOf(sent)['w'] as List).length,
+          );
+        }
+        expect(byDevice['sid-1'], unorderedEquals([100, 1]));
+        expect(byDevice['sid-2'], unorderedEquals([100, 1]));
+      });
+    });
+
+    test('the confirmation goes out no sooner than 2 s after the drain', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(0);
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider.onBoxReadsIdle();
+        clock.elapse(const Duration(milliseconds: 1990));
+        expect(outbox.delivered, isEmpty);
+        clock.elapse(const Duration(milliseconds: 100));
+        expect(outbox.delivered, hasLength(2));
+      });
+    });
+
+    test('the confirmation goes out no later than 45 s after the drain', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(1 << 30);
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider.onBoxReadsIdle();
+        clock.elapse(const Duration(milliseconds: 44900));
+        expect(outbox.delivered, isEmpty);
+        clock.elapse(const Duration(milliseconds: 200));
+        expect(outbox.delivered, hasLength(2));
+      });
+    });
+
+    test(
+      'a copy of a message already held is shown once and confirmed again '
+      '(the first confirmation may have been lost)',
+      () {
+        inFakeTime((clock) {
+          switchOn = false;
+          provider.boxOwedRandom = _FixedRandom(0);
+          settle(clock, () => fromBob('m1', wire: _wire(1)));
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          outbox.delivered.clear();
+
+          settle(clock, () => fromBob('m1 again', wire: _wire(1)));
+          expect(
+            provider.messages.where((m) => m.wireId == _wire(1)),
+            hasLength(1),
+            reason: 'not shown twice',
+          );
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent), {
+              't': 'rcpt',
+              'k': 'd',
+              'w': [_wire(1)],
+            });
+          }
+        });
+      },
+    );
+
+    test("a sibling's sent copy of our own message owes nothing", () {
+      inFakeTime((clock) {
+        switchOn = false;
+        provider.boxOwedRandom = _FixedRandom(0);
+        clock.elapse(const Duration(milliseconds: 500));
+        provider.sendMessage('ours');
+        clock.elapse(const Duration(milliseconds: 500));
+        final ours = provider.messages.last;
+        outbox.delivered.clear();
+
+        settle(
+          clock,
+          () => siblingDoes(
+            E2eEnvelope.build(
+              'ours',
+              msgId: ours.wireId,
+              sentAt: DateTime.now().toUtc(),
+              sentTo: 2,
+            ),
+          ),
         );
-      }
-      expect(byDevice['sid-1'], unorderedEquals([100, 1]));
-      expect(byDevice['sid-2'], unorderedEquals([100, 1]));
+        provider.onBoxReadsIdle();
+        clock.elapse(const Duration(seconds: 60));
+        expect(outbox.delivered, isEmpty);
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed, isEmpty);
+      });
+    });
+
+    test('a copy of a message deleted for everyone is dropped and owes nothing',
+        () {
+      inFakeTime((clock) {
+        switchOn = false;
+        provider.boxOwedRandom = _FixedRandom(0);
+        settle(
+          clock,
+          () => encryption.addBoxTombstone((senderId: 2, wireId: _wire(1))),
+        );
+        settle(clock, () => fromBob('late copy', wire: _wire(1)));
+        expect(provider.messages.where((m) => m.wireId == _wire(1)), isEmpty);
+        provider.onBoxReadsIdle();
+        clock.elapse(const Duration(seconds: 60));
+        expect(outbox.delivered, isEmpty);
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed, isEmpty);
+      });
+    });
+
+    for (final (name, destroy) in <(String, void Function(int id))>[
+      (
+        'deleted for me',
+        (id) => provider.deleteMessage(id, forEveryone: false),
+      ),
+      ('in a chat cleared on this device', (_) => provider.clearChatHistory(10)),
+    ]) {
+      test('a copy of a message $name does not come back and is still '
+          'confirmed: it did arrive here', () {
+        inFakeTime((clock) {
+          switchOn = false;
+          provider.boxOwedRandom = _FixedRandom(0);
+          late int id;
+          settle(clock, () async => id = await fromBob('m1', wire: _wire(1)));
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          outbox.delivered.clear();
+
+          destroy(id);
+          clock.elapse(const Duration(seconds: 1));
+          // The app starts again: the wire-id claims of the destroyed record
+          // are gone with it, so only the tombstone can drop the late copy.
+          settle(clock, restart, taking: const Duration(seconds: 5));
+          provider.boxOwedRandom = _FixedRandom(0);
+          expect(provider.messages.where((m) => m.wireId == _wire(1)), isEmpty);
+
+          settle(clock, () => fromBob('m1 again', wire: _wire(1)));
+          expect(
+            provider.messages.where((m) => m.wireId == _wire(1)),
+            isEmpty,
+            reason: 'dropped, not shown again',
+          );
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2));
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent), {
+              't': 'rcpt',
+              'k': 'd',
+              'w': [_wire(1)],
+            });
+          }
+        });
+      });
+    }
+
+    test(
+      'what is owed survives a restart: the new app sends it once its box is '
+      'ready, and the record empties when a device took the frame',
+      () {
+        inFakeTime((clock) {
+          switchOn = false;
+          settle(clock, () => fromBob('hi', wire: _wire(1)));
+          expect(outbox.delivered, isEmpty);
+
+          settle(clock, restart, taking: const Duration(seconds: 5));
+          expect(outbox.delivered, hasLength(2));
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent), {
+              't': 'rcpt',
+              'k': 'd',
+              'w': [_wire(1)],
+            });
+          }
+          var owed = <int, Map<String, int>>{};
+          settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+          expect(owed, isEmpty);
+        });
+      },
+    );
+
+    test(
+      'a confirmation no device took stays owed and goes again when the send '
+      'pump for that friend is kicked',
+      () {
+        inFakeTime((clock) {
+          showCarol();
+          provider.boxOwedRandom = _FixedRandom(0);
+          outbox.refuseAll = true;
+          settle(clock, () => fromBob('m1', wire: _wire(1)));
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 3));
+          expect(outbox.delivered, hasLength(2), reason: 'tried');
+          var owed = <int, Map<String, int>>{};
+          settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+          expect(owed[2]!.keys, [_wire(1)]);
+
+          outbox
+            ..refuseAll = false
+            ..delivered.clear();
+          provider.kickSendPump(2);
+          clock.elapse(const Duration(milliseconds: 200));
+          expect(outbox.delivered, hasLength(2));
+          for (final sent in outbox.delivered) {
+            expect(envelopeOf(sent)['w'], [_wire(1)]);
+          }
+          settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+          expect(owed, isEmpty);
+        });
+      },
+    );
+
+    test(
+      'a message to the friend before the wait ends carries the owed '
+      'confirmation right after it, and nothing goes at the end of the wait',
+      () {
+        inFakeTime((clock) {
+          switchOn = false;
+          provider.boxOwedRandom = _FixedRandom(1 << 30);
+          settle(clock, () => fromBob('hi', wire: _wire(1)));
+          provider.onBoxReadsIdle();
+          clock.elapse(const Duration(seconds: 5));
+          expect(outbox.delivered, isEmpty);
+
+          provider.sendMessage('reply');
+          clock.elapse(const Duration(milliseconds: 500));
+          final kinds = [
+            for (final sent in outbox.delivered)
+              if (sent.to.sid.startsWith('sid-'))
+                envelopeOf(sent)['t'] == 'rcpt' ? 'rcpt' : 'msg',
+          ];
+          expect(kinds.where((k) => k == 'msg'), hasLength(2));
+          expect(kinds.where((k) => k == 'rcpt'), hasLength(2));
+          expect(
+            kinds.indexOf('rcpt'),
+            greaterThan(kinds.indexOf('msg')),
+            reason: 'right after the message',
+          );
+
+          outbox.delivered.clear();
+          clock.elapse(const Duration(seconds: 60));
+          expect(outbox.delivered, isEmpty);
+        });
+      },
+    );
+
+    test('sign-out keeps what was owed: its neighbours stay too, the record '
+        'belongs to the account, and the next sign-in sends it', () {
+      inFakeTime((clock) {
+        switchOn = false;
+        settle(clock, () => fromBob('hi', wire: _wire(1)));
+        provider.clearAll();
+        clock.elapse(const Duration(seconds: 1));
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed[2]!.keys, [_wire(1)]);
+      });
+    });
+
+    test('a later drain keeps its own delay: the timer of an earlier one '
+        'does not release it', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(1 << 30); // 45 s
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider.onBoxReadsIdle(); // due 45 s from now
+        clock.elapse(const Duration(seconds: 43));
+        provider.boxOwedRandom = _FixedRandom(0); // 2 s
+        settle(clock, () => fromBob('m2', wire: _wire(2)));
+        provider.onBoxReadsIdle(); // due about 45.05 s after the first
+        clock.elapse(const Duration(milliseconds: 1970));
+
+        expect(outbox.delivered, hasLength(2), reason: 'the first batch only');
+        for (final sent in outbox.delivered) {
+          expect(envelopeOf(sent)['w'], [_wire(1)]);
+        }
+
+        outbox.delivered.clear();
+        clock.elapse(const Duration(milliseconds: 200));
+        expect(outbox.delivered, hasLength(2), reason: 'then its own moment');
+        for (final sent in outbox.delivered) {
+          expect(envelopeOf(sent)['w'], [_wire(2)]);
+        }
+      });
+    });
+
+    test('a confirmation released while a flush for that friend is running '
+        'goes when that flush ends, not at the next trigger', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(0); // 2 s
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider.onBoxReadsIdle();
+        outbox.hold = Completer<void>(); // a slow box
+        provider.boxOwedRandom = _FixedRandom(8000); // 10 s
+        settle(clock, () => fromBob('m2', wire: _wire(2)));
+        provider.onBoxReadsIdle();
+
+        clock.elapse(const Duration(seconds: 3));
+        expect(outbox.delivered, hasLength(2), reason: 'the first flush runs');
+        clock.elapse(const Duration(seconds: 12)); // the second is released
+        expect(outbox.delivered, hasLength(2), reason: 'still waiting');
+
+        outbox.delivered.clear();
+        outbox.hold!.complete();
+        outbox.hold = null;
+        clock.elapse(const Duration(seconds: 1));
+
+        expect(outbox.delivered, hasLength(2));
+        for (final sent in outbox.delivered) {
+          expect(envelopeOf(sent)['w'], [_wire(2)]);
+        }
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed, isEmpty);
+      });
+    });
+
+    test('the friendship ending drops what was owed to that friend: nothing '
+        'is sent to him later', () {
+      inFakeTime((clock) {
+        showCarol();
+        provider.boxOwedRandom = _FixedRandom(0);
+        settle(clock, () => fromBob('m1', wire: _wire(1)));
+        provider
+          ..onBoxReadsIdle()
+          ..onFriendshipEnded(2);
+        clock.elapse(const Duration(seconds: 60));
+
+        expect(outbox.delivered, isEmpty);
+        var owed = <int, Map<String, int>>{};
+        settle(clock, () async => owed = await encryption.store.boxOwedDelivered(1));
+        expect(owed, isEmpty);
+      });
     });
   });
 
@@ -563,7 +995,8 @@ void main() {
         expect(outbox.delivered, isEmpty);
         await restart();
         expect(row(early)!.deliveryStatus, MessageDeliveryStatus.read);
-        expect(outbox.delivered, isEmpty);
+        expect(receiptFrames('r'), isEmpty, reason: 'never reported read');
+        outbox.delivered.clear();
 
         await fromBob('m2', wire: _wire(2));
         expect(outbox.delivered, hasLength(2));
@@ -662,8 +1095,10 @@ void main() {
 
         await restart();
         expectPeerFramesOnly(BoxSendMode.quiet);
-        expect(outbox.delivered, hasLength(2));
-        for (final sent in outbox.delivered) {
+        // Arrived at the box's ready, read once the chat is shown.
+        expect(receiptFrames('d'), hasLength(2));
+        expect(receiptFrames('r'), hasLength(2));
+        for (final sent in receiptFrames('r')) {
           expect(envelopeOf(sent), {
             't': 'rcpt',
             'k': 'r',

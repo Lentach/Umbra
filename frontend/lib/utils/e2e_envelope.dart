@@ -277,7 +277,9 @@ class E2eEnvelope {
 
   /// Receipts and typing over the box (slice (g), decisions 61–62, E61b):
   /// `{t: 'rcpt', k: 'd'|'r', w: [1..100 wire ids]}` and
-  /// `{t: 'typ', k: 't'|'v', on}`. Sent only to the peer's devices.
+  /// `{t: 'typ', k: 't'|'v', on}`. Sent only to the peer's devices. `d`
+  /// (arrived) goes whatever the receipts switch says; `r` and `typ` only
+  /// while it is on.
   static const String typeReceipt = 'rcpt';
   static const String typeTyping = 'typ';
   static const String _keyKind = 'k';

@@ -289,6 +289,7 @@ extension MessagingBoxSend on MessagingProvider {
     required String content,
     required String tempId,
     required String sendToken,
+    required int seq,
     Map<String, String?>? linkPreview,
     String messageType = 'TEXT',
     int? ttl,
@@ -359,6 +360,10 @@ extension MessagingBoxSend on MessagingProvider {
           break;
       }
       final frames = sealed.frames;
+      // The identity this message is sealed for: the one the permit stood
+      // under (the session's, on a first pin), read now, before any await.
+      final sealedFor =
+          sealed.permit?.identity ?? enc.accountAnchorSync(recipientId);
       final localId = await route.outbox.nextLocalId();
       if (localId == null) {
         _e2eFlowLog('BOX_SEND_NO_LOCAL_ID', {'tempId': tempId});
@@ -399,6 +404,12 @@ extension MessagingBoxSend on MessagingProvider {
       // flight: local ids restart at the same base per account, so nothing of
       // this send may land in the next session's rows, cache or retries.
       if (_currentUserId != ownUserId) return true;
+      _boxSentSeq[sendToken] = seq;
+      // The confirmations owed to this friend ride in the same moment
+      // (honest ticks): one burst from this device to him, not two.
+      unawaited(
+        _flushOwedBoxDelivered(onlyPeer: recipientId, includeWaiting: true),
+      );
       if (owedPeers.isNotEmpty || owedSiblings.isNotEmpty) {
         _oweBoxFrames(
           'msg|${route.conversationId}|$sendToken',
@@ -451,7 +462,11 @@ extension MessagingBoxSend on MessagingProvider {
         linkPreviewImage: preview?['img'],
       );
       enc.cacheDecryption(localId, sent);
-      await _persistDecryptedContent(sent);
+      await _persistDecryptedContent(
+        sent,
+        writtenHere: true,
+        sealedFor: sealedFor,
+      );
       if (await enc.recordExists(localId) == true) {
         // A peer device took it and our copy is stored: no longer a message
         // that did not go out (decision 104).

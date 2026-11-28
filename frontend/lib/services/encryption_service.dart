@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
@@ -4305,6 +4306,13 @@ class EncryptionService {
       // a CONFIRMED server clock and holds when there is none.
       final record = <String, dynamic>{
         ...data,
+        // First write wins, like the wire stamp: an edit or a tick update
+        // re-persists the row without them.
+        for (final key in const [
+          PlaintextRecordCodec.writtenHereKey,
+          PlaintextRecordCodec.sealedForKey,
+        ])
+          if (existing?[key] != null) key: existing![key],
         if (conversationId != null)
           _metaConversationId: conversationId
         else if (existing?[_metaConversationId] != null)
@@ -4579,6 +4587,8 @@ class EncryptionService {
     // holds the edited words. Queued with the park's own writes, so a park in
     // flight cannot write the row back after the sweep.
     await _parkedWrite(userId, () => sweepPrefs(_parkedBoxActionKey(userId)));
+    // Owed arrival confirmations name messages this wipe destroys.
+    await _boxOwedWrite(userId, () => sweepPrefs(_boxOwedKey(userId)));
     // The permanent accepted-key-change lines are part of the chat history.
     await forgetKeyChangeLog();
 
@@ -5037,6 +5047,16 @@ class EncryptionService {
   // would store and show it again. `(sender, wire id) -> ms` of every delete
   // this device applied, pruned past the box TTL and bounded like the
   // retired set. No backup carries it: it is machinery, not history.
+  //
+  // Two kinds share the row (honest ticks, 0.2.113): a POSITIVE stamp is a
+  // delete-for-everyone (every stamp 0.2.112 wrote), a NEGATIVE one (`-ms`)
+  // a peer's message this device alone destroyed — deleted for me, a
+  // cleared chat, an ended friendship, its timer, the 30-day rule. NOT
+  // written by "delete all local messages" nor by the record cap (a wipe
+  // leaves no list of who wrote to us; the cap path stays cheap). A late
+  // copy of either kind is dropped; only the second still owes its sender
+  // the arrival confirmation ([BoxTombstone]); only the first is honoured
+  // by a history import and a sibling's catch-up ([boxTombstoneSnapshot]).
 
   static const int _boxTombstoneCap = 5000;
   static const Duration _boxTombstoneLife = Duration(days: 30);
@@ -5045,29 +5065,39 @@ class EncryptionService {
 
   static String _tombstoneOf(WireKey wire) => '${wire.senderId}:${wire.wireId}';
 
-  /// Whether a delete-for-everyone of [wire] reached this device within the
-  /// box TTL. False when it cannot tell (no account, unreadable row): the
+  /// How [wire] was destroyed on this device within the box TTL; null when
+  /// it was not, or when it cannot tell (no account, unreadable row): the
   /// wire-id dedup still stands behind it for this app instance.
-  Future<bool> boxTombstoned(WireKey wire) async {
+  Future<BoxTombstone?> boxTombstoneOf(WireKey wire) async {
     final userId = _userId;
-    if (userId == null) return false;
+    if (userId == null) return null;
     try {
       final prefs = await _sharedPrefs;
-      return _readBoxTombstones(prefs, userId).containsKey(_tombstoneOf(wire));
+      final at = _readBoxTombstones(prefs, userId)[_tombstoneOf(wire)];
+      if (at == null) return null;
+      return at < 0 ? BoxTombstone.local : BoxTombstone.everyone;
     } on Object catch (_) {
-      return false;
+      return null;
     }
   }
 
-  /// [boxTombstoned] for many wires at the cost of ONE read of the row (a
-  /// history-file import checks every record): the tombstones as they are
-  /// now, as a membership test. Never tombstoned when it cannot tell.
+  /// Whether [wire] is tombstoned, of either kind ([boxTombstoneOf]).
+  Future<bool> boxTombstoned(WireKey wire) async =>
+      await boxTombstoneOf(wire) != null;
+
+  /// The delete-for-everyone tombstones for many wires at the cost of ONE
+  /// read of the row (a history-file import and a sibling's catch-up check
+  /// every record), as a membership test. Only the POSITIVE stamps count:
+  /// what the person alone destroyed here (deleted for me, a cleared chat,
+  /// "delete all local messages") is theirs to bring back by a file, as on
+  /// 0.2.112; such a stamp only drops a late box copy ([boxTombstoned]).
+  /// Never tombstoned when it cannot tell.
   Future<bool Function(WireKey wire)> boxTombstoneSnapshot() async {
     final userId = _userId;
     if (userId == null) return (_) => false;
     try {
       final held = _readBoxTombstones(await _sharedPrefs, userId);
-      return (wire) => held.containsKey(_tombstoneOf(wire));
+      return (wire) => (held[_tombstoneOf(wire)] ?? 0) > 0;
     } on Object catch (_) {
       return (_) => false;
     }
@@ -5079,17 +5109,54 @@ class EncryptionService {
   Future<void> addBoxTombstone(WireKey wire) async {
     final userId = _userId;
     if (userId == null) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
+    await _writeBoxTombstones(userId, [wire], local: false);
+    await _dropParkedFor(userId, wire);
+  }
+
+  /// The messages whose records [ids] name are about to be destroyed HERE
+  /// alone (deleted for me, a cleared chat, an ended friendship, a timer,
+  /// the 30-day rule): every PEER box message among them is
+  /// tombstoned as a local one, so a later copy of its wire id is dropped
+  /// and still confirmed. One read of the claims and ONE write of the row
+  /// however many ids (a whole chat cleared). A wire already deleted for
+  /// everyone stays so. Call BEFORE the records go: the claim of a record
+  /// removed before the first scan is not in the cache.
+  Future<void> tombstoneDestroyed(Iterable<int> ids, {int? forUser}) async {
+    final userId = _userId;
+    if (userId == null || _staleAccount(forUser)) return;
+    final wires = await _peerBoxWiresOf(userId, ids);
+    if (wires.isEmpty || _userId != userId) return;
+    await _writeBoxTombstones(userId, wires, local: true);
+  }
+
+  Future<void> _writeBoxTombstones(
+    int userId,
+    List<WireKey> wires, {
+    required bool local,
+  }) async {
+    final now = clock.now().millisecondsSinceEpoch;
     final oldest = now - _boxTombstoneLife.inMilliseconds;
     await _sessionCrossContextLock('fireplace-e2e-boxdel-$userId', () async {
       try {
         final prefs = await _sharedPrefs;
         await _reloadPrefsForCrossContext(prefs);
         final kept = _readBoxTombstones(prefs, userId)
-          ..removeWhere((_, at) => at < oldest)
-          ..[_tombstoneOf(wire)] = now;
+          ..removeWhere((_, at) => at.abs() < oldest);
+        for (final wire in wires) {
+          final key = _tombstoneOf(wire);
+          // Deleted for everyone stays so: a local delete never weakens it.
+          if (local && (kept[key] ?? 0) > 0) continue;
+          kept[key] = local ? -now : now;
+        }
+        // Over the cap the local ones go first (a cleared chat must not
+        // push out a delete-for-everyone), then the oldest.
         final newest = kept.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
+          ..sort((a, b) {
+            if (a.value.isNegative != b.value.isNegative) {
+              return a.value.isNegative ? 1 : -1;
+            }
+            return b.value.abs().compareTo(a.value.abs());
+          });
         final written = await prefs.setString(
           _boxTombstoneKey(userId),
           jsonEncode({
@@ -5109,7 +5176,23 @@ class EncryptionService {
         });
       }
     });
-    await _dropParkedFor(userId, wire);
+  }
+
+  /// The `(sender, wire id)` of every PEER box message among [ids], from
+  /// the wire-id cache (which keeps a destroyed record's claim): what a
+  /// local destruction of [ids] must tombstone. None when it cannot tell.
+  Future<List<WireKey>> _peerBoxWiresOf(int userId, Iterable<int> ids) async {
+    final local = {
+      for (final id in ids)
+        if (id >= kFirstLocalMessageId) id,
+    };
+    if (local.isEmpty) return const [];
+    final claims = await _cachedWireClaims();
+    if (claims == null) return const [];
+    return [
+      for (final MapEntry(key: wire, value: holders) in claims.entries)
+        if (wire.senderId != userId && holders.any(local.contains)) wire,
+    ];
   }
 
   Map<String, int> _readBoxTombstones(ContentKv prefs, int userId) {
@@ -5250,6 +5333,159 @@ class EncryptionService {
     );
     // Refused writes answer `false`; the caller's tail records the failure.
     if (!written) throw StateError('box seen write refused');
+  }
+
+  // ── Arrival confirmations still owed (0.2.113, honest ticks R2) ─────────
+  //
+  // A peer's box message this device stored (or was handed again) owes its
+  // sender one `rcpt d`. The debt outlives the app: it is sent after a
+  // delay, and a frame no device of the peer took must be tried again.
+  // `{"<peer>": {"<wire id>": since ms}}`, pruned past the box TTL and
+  // bounded like the tombstones (newest kept). Beside them, under its own
+  // cross-context lock AND an in-process queue, sealed on web (it names
+  // peers), carried by no backup: machinery.
+
+  static const int _boxOwedCap = 5000;
+
+  String _boxOwedKey(int userId) => 'e2e_${userId}_boxowed_v1';
+
+  /// What [userId] still owes: per peer, wire id -> since (ms), within the
+  /// box TTL. Read after every write queued so far. Empty for another
+  /// account than the one this service holds, or an unreadable row.
+  Future<Map<int, Map<String, int>>> boxOwedDelivered(int userId) async {
+    await _boxOwedTail;
+    if (_userId != userId) return {};
+    try {
+      return _readBoxOwed(await _sharedPrefs, userId);
+    } on Object catch (_) {
+      return {};
+    }
+  }
+
+  /// Entries owed but not yet written, per account: a received message
+  /// does not rewrite the whole record (up to [_boxOwedCap] entries, sealed
+  /// on web) by itself. The first one queues ONE write; whatever is added
+  /// before that write runs (a drain stores many messages) goes with it.
+  final Map<int, Map<int, Map<String, int>>> _boxOwedPending = {};
+  final Map<int, Future<void>> _boxOwedBatch = {};
+
+  /// [userId] owes [peer] a `rcpt d` for [wireId], since now. Readers
+  /// ([boxOwedDelivered]) and later writes wait for the batch it joins.
+  Future<void> oweBoxDelivered(int userId, int peer, String wireId) {
+    ((_boxOwedPending[userId] ??= {})[peer] ??= {})[wireId] = clock
+        .now()
+        .millisecondsSinceEpoch;
+    return _boxOwedBatch[userId] ??= _boxOwedWrite(userId, () async {
+      unawaited(_boxOwedBatch.remove(userId));
+      final batch = _boxOwedPending.remove(userId);
+      if (batch == null || _userId != userId) return;
+      final prefs = await _sharedPrefs;
+      await _reloadPrefsForCrossContext(prefs);
+      final owed = _readBoxOwed(prefs, userId);
+      for (final MapEntry(key: peer, value: wires) in batch.entries) {
+        (owed[peer] ??= {}).addAll(wires);
+      }
+      await _writeBoxOwed(prefs, userId, owed);
+    });
+  }
+
+  /// A device of [peer] took the `rcpt` naming [wireIds]: owed no more.
+  Future<void> dropBoxOwedDelivered(
+    int userId,
+    int peer,
+    Iterable<String> wireIds,
+  ) => _boxOwedWrite(userId, () async {
+    if (_userId != userId) return;
+    final prefs = await _sharedPrefs;
+    await _reloadPrefsForCrossContext(prefs);
+    final owed = _readBoxOwed(prefs, userId);
+    final ofPeer = owed[peer];
+    if (ofPeer == null) return;
+    final before = ofPeer.length;
+    wireIds.forEach(ofPeer.remove);
+    if (ofPeer.length == before) return;
+    await _writeBoxOwed(prefs, userId, owed);
+  });
+
+  /// [peer] is no longer a friend: what is owed to them goes, or a later
+  /// friendship (perhaps under a new identity) would be sent it.
+  Future<void> dropBoxOwedOfPeer(int userId, int peer) =>
+      _boxOwedWrite(userId, () async {
+        if (_userId != userId) return;
+        final prefs = await _sharedPrefs;
+        await _reloadPrefsForCrossContext(prefs);
+        final owed = _readBoxOwed(prefs, userId);
+        if (owed.remove(peer) == null) return;
+        await _writeBoxOwed(prefs, userId, owed);
+      });
+
+  /// The record's writes, one after another, as [_parkedWrite]. A failure
+  /// is recorded, never thrown: a lost entry costs a tick, never a message.
+  Future<void> _boxOwedTail = Future<void>.value();
+
+  Future<void> _boxOwedWrite(int userId, Future<void> Function() write) {
+    final run = _boxOwedTail.then(
+      (_) =>
+          _sessionCrossContextLock('fireplace-e2e-boxowed-$userId', () async {
+            try {
+              await write();
+            } on Object catch (e) {
+              E2ePersistentDiag.record('BOX_OWED_WRITE_FAILED', {
+                'error': e.runtimeType.toString(),
+              });
+            }
+          }),
+    );
+    _boxOwedTail = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  Map<int, Map<String, int>> _readBoxOwed(ContentKv prefs, int userId) {
+    final raw = prefs.getString(_boxOwedKey(userId));
+    if (raw == null) return {};
+    // As [_readBoxTombstones]: an unsealable row is empty, and replaceable.
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return {};
+    }
+    if (decoded is! Map<String, dynamic>) return {};
+    final oldest =
+        clock.now().millisecondsSinceEpoch - _boxTombstoneLife.inMilliseconds;
+    final owed = <int, Map<String, int>>{};
+    for (final MapEntry(:key, :value) in decoded.entries) {
+      final peer = int.tryParse(key);
+      if (peer == null || value is! Map<String, dynamic>) continue;
+      final live = {
+        for (final MapEntry(key: wire, value: since) in value.entries)
+          if (since is int && since >= oldest) wire: since,
+      };
+      if (live.isNotEmpty) owed[peer] = live;
+    }
+    return owed;
+  }
+
+  Future<void> _writeBoxOwed(
+    ContentKv prefs,
+    int userId,
+    Map<int, Map<String, int>> owed,
+  ) async {
+    final newest = [
+      for (final MapEntry(key: peer, value: wires) in owed.entries)
+        for (final MapEntry(key: wire, value: since) in wires.entries)
+          (peer, wire, since),
+    ]..sort((a, b) => b.$3.compareTo(a.$3));
+    final kept = <String, Map<String, int>>{};
+    for (final (peer, wire, since) in newest.take(_boxOwedCap)) {
+      (kept['$peer'] ??= {})[wire] = since;
+    }
+    final key = _boxOwedKey(userId);
+    final written = kept.isEmpty
+        ? !prefs.containsKey(key) || await prefs.remove(key)
+        : await prefs.setString(key, jsonEncode(kept));
+    // Refused writes answer `false`; the caller's tail records the failure.
+    if (!written) throw StateError('box owed write refused');
   }
 
   // ── Box actions parked until their target lands (item 4, E19k) ──────────
@@ -6729,6 +6965,18 @@ class EncryptionService {
         ),
     };
   }
+}
+
+/// How a box message's wire id was destroyed on this device
+/// ([EncryptionService.boxTombstoneOf]). A later copy is dropped for both.
+enum BoxTombstone {
+  /// Deleted for everyone: the copy owes its sender nothing.
+  everyone,
+
+  /// Destroyed by this device alone (deleted for me, a cleared chat, its
+  /// timer, retention, the record cap): it did arrive here, so its sender is
+  /// still owed the arrival confirmation.
+  local,
 }
 
 /// Outcome of [EncryptionService.removeDecryptedContent].

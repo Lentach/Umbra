@@ -27,7 +27,9 @@ class MessageMetadataRow extends StatelessWidget {
     this.onChatSurface = false,
   });
 
-  /// One check = delivered. Two checks = read.
+  /// One tick = sent (the box took it). Two ticks in the same neutral colour
+  /// = arrived (a device of the friend stored it). Two ticks in the read
+  /// colour = read.
   /// Icon colors follow bubble luminance (see [RpgTheme.messageBubbleDeliveryTickColors]).
   Widget _buildDeliveryIcon(BuildContext context) {
     if (!isMine) return const SizedBox.shrink();
@@ -45,9 +47,9 @@ class MessageMetadataRow extends StatelessWidget {
         icon = Icons.access_time;
         break;
       case MessageDeliveryStatus.sent:
-      case MessageDeliveryStatus.delivered:
         icon = Icons.check;
         break;
+      case MessageDeliveryStatus.delivered:
       case MessageDeliveryStatus.read:
         icon = Icons.done_all;
         break;

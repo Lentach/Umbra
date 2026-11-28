@@ -634,6 +634,7 @@ void main() {
       'e2e_37_boxlists_v1',
       'e2e_37_boxdel_v1',
       'e2e_37_boxseen_v1',
+      'e2e_37_boxowed_v1',
       'e2e_37_boxlook_v1',
       'e2e_37_boxunsent_v1_temp_1760000000000_37',
     ]) {

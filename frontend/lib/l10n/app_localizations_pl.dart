@@ -2309,7 +2309,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get privacyReceiptsAndTypingSubtitle =>
-      'Działa tylko, gdy oboje je włączycie. Dotyczy czatów przeniesionych na nowe prywatne doręczanie.';
+      'Działa tylko, gdy oboje to włączycie. Podwójna szara kreska „dotarło” działa także bez tego. Dotyczy czatów przeniesionych na nowe prywatne doręczanie.';
 
   @override
   String get privacyGifSearch => 'Wyszukiwanie GIF-ów (Giphy)';

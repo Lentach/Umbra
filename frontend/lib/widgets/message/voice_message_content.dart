@@ -151,9 +151,9 @@ class VoiceMessageContent extends StatelessWidget {
         icon = Icons.access_time;
         break;
       case MessageDeliveryStatus.sent:
-      case MessageDeliveryStatus.delivered:
         icon = Icons.check;
         break;
+      case MessageDeliveryStatus.delivered:
       case MessageDeliveryStatus.read:
         icon = Icons.done_all;
         break;

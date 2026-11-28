@@ -2268,7 +2268,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get privacyReceiptsAndTypingSubtitle =>
-      'Works only when you both turn it on. Applies to chats moved to the new private delivery.';
+      'Works only when you both turn it on. The grey double tick (arrived) works without it. Applies to chats moved to the new private delivery.';
 
   @override
   String get privacyGifSearch => 'GIF search (Giphy)';

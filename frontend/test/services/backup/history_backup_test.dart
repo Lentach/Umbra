@@ -402,6 +402,43 @@ void main() {
       expect(tombstoneReads, 1);
     });
 
+    test('"delete all local messages" does not keep a history file from '
+        "bringing the peer's messages back (they are the person's to "
+        'restore), and leaves no tombstone behind', () async {
+      await enc.saveDecryptedContent(
+        x + 1,
+        {'content': 'before the wipe', 'senderId': 2},
+        conversationId: cid,
+        wire: (senderId: 2, wireId: 'wiped-wire'),
+      );
+      await enc.clearDecryptedContentCache();
+      expect(
+        (await enc.contentKv).containsKey('e2e_7_boxdel_v1'),
+        isFalse,
+        reason: 'no list of who wrote to this account is left',
+      );
+      final bytes = await file({
+        'e2e_7_decrypted_${x + 3}': jsonEncode({
+          'content': 'before the wipe',
+          '_cid': cid,
+          '_wid': 'wiped-wire',
+          '_wsid': 2,
+        }),
+      });
+
+      final counts = await service.importBytes(
+        userId: 7,
+        bytes: bytes,
+        passphrase: 'pw',
+      );
+
+      expect(counts.records, 1);
+      expect(
+        await enc.wireHolder((senderId: 2, wireId: 'wiped-wire')),
+        isNotNull,
+      );
+    });
+
     test('a file message at a live local id moves to a fresh one, and what '
         'the file names it by follows', () async {
       final bytes = await file({

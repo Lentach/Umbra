@@ -226,4 +226,79 @@ void main() {
       expect(find.text(l10n.messageEditedLabel), findsNothing);
     });
   });
+
+  group('MessageMetadataRow delivery ticks (honest ticks)', () {
+    MessageModel own(MessageDeliveryStatus status) => MessageModel(
+      id: 1,
+      content: 'hi',
+      senderId: 1,
+      senderUsername: '',
+      conversationId: 1,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      deliveryStatus: status,
+    );
+
+    Future<void> pumpRow(
+      WidgetTester tester,
+      MessageDeliveryStatus status, {
+      required bool onChatSurface,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        theme: RpgTheme.themeDataLight,
+        home: Scaffold(
+          body: MultiProvider(
+            providers: [
+              ChangeNotifierProvider(create: (_) => MessagingProvider()),
+              ChangeNotifierProvider(create: (_) => SettingsProvider()),
+            ],
+            child: MessageMetadataRow(
+              message: own(status),
+              isMine: true,
+              timeColor: Colors.grey,
+              onChatSurface: onChatSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final onChatSurface in [false, true]) {
+      testWidgets(
+        'sent is one tick, delivered two ticks in the same colour, read two '
+        'ticks in another (onChatSurface: $onChatSurface)',
+        (tester) async {
+          await pumpRow(tester, MessageDeliveryStatus.sent,
+              onChatSurface: onChatSurface);
+          expect(find.byIcon(Icons.check), findsOneWidget);
+          expect(find.byIcon(Icons.done_all), findsNothing);
+          final sentColor = tester.widget<Icon>(find.byIcon(Icons.check)).color;
+
+          await pumpRow(tester, MessageDeliveryStatus.delivered,
+              onChatSurface: onChatSurface);
+          expect(find.byIcon(Icons.check), findsNothing);
+          expect(find.byIcon(Icons.done_all), findsOneWidget);
+          final deliveredColor =
+              tester.widget<Icon>(find.byIcon(Icons.done_all)).color;
+          expect(deliveredColor, sentColor);
+
+          await pumpRow(tester, MessageDeliveryStatus.read,
+              onChatSurface: onChatSurface);
+          expect(find.byIcon(Icons.done_all), findsOneWidget);
+          expect(
+            tester.widget<Icon>(find.byIcon(Icons.done_all)).color,
+            isNot(deliveredColor),
+          );
+        },
+      );
+    }
+
+    testWidgets('sending and failed keep their own look', (
+      tester,
+    ) async {
+      await pumpRow(tester, MessageDeliveryStatus.sending, onChatSurface: false);
+      expect(find.byIcon(Icons.access_time), findsOneWidget);
+      await pumpRow(tester, MessageDeliveryStatus.failed, onChatSurface: false);
+      expect(find.byIcon(Icons.error), findsOneWidget);
+    });
+  });
 }

@@ -68,10 +68,18 @@ extension MessagingBoxPump on MessagingProvider {
 
   /// A state change that may open the gate for [friend]: its pump looks
   /// again. Synchronous and cheap; a kick while the pump runs makes it look
-  /// once more when it is done.
-  void kickSendPump(int friend) {
+  /// once more when it is done. [addressChangedDevice]: that device of the
+  /// friend had an address stored again under his UNCHANGED pinned identity
+  /// (a handoff stored): the pump then also re-sends to that device what it
+  /// never confirmed, once ([_resendUnconfirmed]); no other kick does.
+  void kickSendPump(int friend, {int? addressChangedDevice}) {
     final own = _currentUserId;
     if (own == null || _isDisposed) return;
+    if (addressChangedDevice != null) {
+      _markBoxResend(friend, {addressChangedDevice: _boxSendSeq});
+    }
+    // The gate may have opened for a confirmation owed to this friend too.
+    _attemptOwedBoxDelivered(peer: friend);
     final key = (own, friend);
     if (!_pumping.add(key)) {
       _pumpAgain.add(key);
@@ -99,6 +107,8 @@ extension MessagingBoxPump on MessagingProvider {
         ?_friendOfConversation(w.conversationId, own),
       for (final (o, f) in _timerOwed)
         if (o == own) f,
+      // A re-send whose gate or route was not ready waits for such a kick.
+      ..._boxResendDue.keys,
     }.forEach(kickSendPump);
   }
 
@@ -148,7 +158,16 @@ extension MessagingBoxPump on MessagingProvider {
       await _sendOwedTimer(own, friend);
       if (!_pumpLive(own)) return;
       final next = await _nextWaiter(own, friend);
-      if (!_pumpLive(own) || next == null) return;
+      if (!_pumpLive(own)) return;
+      if (next == null) {
+        // Nothing waits, so nothing can be overtaken: the rows the friend
+        // never confirmed go again, once per address change.
+        final since = _boxResendDue.remove(friend);
+        if (since != null) {
+          await _resendUnconfirmed(own, friend, since: since);
+        }
+        return;
+      }
       // The state may have moved during the read.
       if (!_gateOpenFor(friend)) return;
       switch (await _sendWaiter(own, friend, next)) {
@@ -487,7 +506,9 @@ extension MessagingBoxPump on MessagingProvider {
   /// The friendship with [friend] ended: everything that waited for it (the
   /// loaded rows, RAM-only attachments and the stored records of its chats,
   /// [conversationIds] adding chats already taken off the list) becomes an
-  /// ordinary failed row, the person's to delete or retry.
+  /// ordinary failed row, the person's to delete or retry. What is owed to
+  /// the friend (arrival confirmations, a re-send mark) goes too: a later
+  /// friendship, perhaps under a new identity, must not be sent it.
   Future<void> _endWaitingOfFriend(
     int friend,
     Iterable<int> conversationIds,
@@ -495,6 +516,10 @@ extension MessagingBoxPump on MessagingProvider {
     final own = _currentUserId;
     final enc = _encryptionProvider;
     if (own == null) return;
+    _boxResendDue.remove(friend);
+    _boxOwedDue.removeWhere((k, _) => k.startsWith('$friend|'));
+    _armBoxOwedTimer();
+    if (enc != null) unawaited(enc.dropBoxOwedOfPeer(own, friend));
     final ids = <int>{
       ...conversationIds,
       for (final c in [...?_conversationsProvider?.conversations])

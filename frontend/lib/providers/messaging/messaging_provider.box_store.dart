@@ -247,15 +247,29 @@ extension MessagingBoxStore on MessagingProvider {
     final enc = _encryptionProvider!;
     final wire = _wireKey(decrypted.senderId, decrypted.wireId);
     if (wire != null) {
-      // Deleted for everyone before this copy came (item 4, E19c/E19g).
-      if (await enc.boxTombstoned(wire)) {
-        _e2eFlowLog('BOX_TOMBSTONED', {'msgId': decrypted.id});
+      // Destroyed here before this copy came: deleted for everyone (item 4,
+      // E19c/E19g), or by this device alone (deleted for me, a cleared chat,
+      // its timer, retention). Either way the copy is dropped.
+      final tombstone = await enc.boxTombstoneOf(wire);
+      if (tombstone != null) {
+        _e2eFlowLog('BOX_TOMBSTONED', {
+          'msgId': decrypted.id,
+          'local': tombstone == BoxTombstone.local,
+        });
+        // A copy this device destroyed DID arrive: its sender is still owed
+        // the confirmation, or it would show "sent" for ever and be re-sent
+        // at every new address. A message deleted for everyone owes nothing.
+        if (tombstone == BoxTombstone.local) _owedBoxDelivered(decrypted);
         return true;
       }
       final held = await enc.wireHeldByOther(wire, decrypted.id);
       if (held == null) return false;
       if (held) {
         _e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
+        // The sender may never have got our first confirmation (lost or
+        // refused): a peer's copy owes it again. A sibling's sent copy owes
+        // nothing, nor does a message deleted for everyone (above).
+        _owedBoxDelivered(decrypted);
         return true;
       }
     }
