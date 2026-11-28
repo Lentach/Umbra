@@ -112,7 +112,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get devicesNotEnrolled =>
-      'Device linking is not enabled for this account yet.';
+      'This account is not locked, so devices cannot be linked to it. Turning on linking locks the account with your 12 words.';
 
   @override
   String get devicesEnableLinking => 'Enable linking';
@@ -783,7 +783,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get devicesInstallFirst =>
-      'Install Umbra as an app first (menu → Add to Home Screen).';
+      'The account lock and device linking work in the installed app. Install Umbra (menu → Add to Home Screen).';
 
   @override
   String get devicesInstallNudge =>
@@ -2094,7 +2094,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passcodeEraseWarningEnrolled =>
-      'Erases the app\'s data. Then restore with the phrase, another device, or a reset.';
+      'Erases the app\'s data. Then get the account back by typing your 12 words, from another device, or after a 6-hour wait with new keys.';
 
   @override
   String get linkScanAction => 'Scan code';
@@ -2473,4 +2473,65 @@ class AppLocalizationsEn extends AppLocalizations {
   String restoreRetentionWarning(int days) {
     return 'Messages in a backup that are older than $days days are deleted again right after the restore.';
   }
+
+  @override
+  String get secureAccountTitle => 'Secure your account';
+
+  @override
+  String get secureAccountBody =>
+      'The account lock means nobody can take over your keys with the password alone. The cost: a new phone without your 12 words waits 6 hours and gets new keys.';
+
+  @override
+  String get secureAccountStart => 'Secure your account';
+
+  @override
+  String get secureAccountHaveWords => 'I have my 12 words';
+
+  @override
+  String get secureAccountNewWords => 'Give me new words';
+
+  @override
+  String get secureAccountWordsHint => 'Type your 12 words';
+
+  @override
+  String get secureAccountKeepAction => 'Keep these words';
+
+  @override
+  String get secureAccountAgeNote =>
+      'The same words are saved again, so for 6 hours they will not shorten an account reset.';
+
+  @override
+  String get secureAccountWrongWords =>
+      'These are not the words of this account. Check them and try again.';
+
+  @override
+  String get secureAccountFetchFailed =>
+      'Could not fetch the saved copy of your keys. Check the connection and try again.';
+
+  @override
+  String get secureAccountNoCopy =>
+      'There is no saved copy of the keys these words could open. Take new words.';
+
+  @override
+  String get secureAccountStoreFailed =>
+      'Could not save the copy under your words. The account is not locked.';
+
+  @override
+  String get secureAccountDone => 'The account is locked.';
+
+  @override
+  String get secureAccountOlderCopyTitle => 'The saved copy holds older keys';
+
+  @override
+  String get secureAccountOlderCopyBody =>
+      'The words are right, but the saved copy holds different keys than this phone. If you go on, the copy is replaced by this phone\'s keys. The words stay the same.';
+
+  @override
+  String get secureAccountOlderCopyContinue => 'Replace the copy';
+
+  @override
+  String get lockNudgeTitle => 'Secure your account — turn on the lock';
+
+  @override
+  String get recoveryKeyLeaveAction => 'Go to the app';
 }

@@ -98,6 +98,21 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   /// The 60 s wipe of the copied words; cancelled with the screen.
   Timer? _clipboardTimer;
   bool _savingPicture = false;
+  bool _failed = false;
+
+  /// Null until the platform said whether the picture can be stored; the
+  /// button stays hidden until it is true (Android 9 and older: never).
+  bool? _canSavePicture;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      _export.canSavePicture().then((can) {
+        if (mounted) setState(() => _canSavePicture = can);
+      }),
+    );
+  }
 
   @override
   void dispose() {
@@ -193,7 +208,13 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     );
   }
 
-  void _generate() => setState(() => _words = RecoveryPhrase.generate());
+  void _generate() {
+    try {
+      setState(() => _words = RecoveryPhrase.generate());
+    } on Object catch (_) {
+      setState(() => _failed = true);
+    }
+  }
 
   /// "I saved the words" → the one-random-word confirm step.
   void _startConfirm() {
@@ -239,7 +260,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     } catch (_) {
       // Nothing reached the server; the phrase on screen enrolled nothing.
       if (!mounted) return;
-      setState(() => _saving = false);
+      setState(() {
+        _saving = false;
+        _failed = true;
+      });
       showTopSnackBar(
         context,
         l10n.recoveryKeySaveFailed,
@@ -271,6 +295,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
       return;
     }
     // Nothing was stored, so the phrase on screen is worthless — say so.
+    setState(() => _failed = true);
     showTopSnackBar(
       context,
       l10n.recoveryKeySaveFailed,
@@ -296,6 +321,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     // field case was a user with an older phrase on paper and twelve new
     // words on screen, no hint which one counts.
     final replacesExisting = encryption.hasRecoveryPhrase == true;
+    // The mandatory door must never trap a person: once saving failed (or E2E
+    // is not ready, so it cannot succeed) they can leave to the app, where the
+    // account is an ordinary not-locked one and the lock offer takes over.
+    final leaveOpen = widget.mandatory && (_failed || !e2eReady);
 
     final scaffold = Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -378,6 +407,14 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
               ..._confirmStep(context, confirmIndex)
             else
               ..._wordsStep(context, words),
+            if (leaveOpen) ...[
+              const SizedBox(height: 16),
+              TextButton(
+                key: const Key('recovery-key-leave'),
+                onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+                child: Text(l10n.recoveryKeyLeaveAction),
+              ),
+            ],
           ],
         ),
       ),
@@ -385,7 +422,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     // While the phrase is being saved, leaving would hide the outcome (and a
     // late success would enrol words the user never saw confirmed).
     return PopScope(
-      canPop: !_saving && !widget.mandatory,
+      canPop: !_saving && (!widget.mandatory || leaveOpen),
       child: scaffold,
     );
   }
@@ -427,13 +464,15 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
         icon: const Icon(Icons.copy_outlined, size: 18),
         label: Text(l10n.recoveryKeyCopyAction),
       ),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        key: const Key('recovery-key-save-picture'),
-        onPressed: () => _savePicture(words, l10n),
-        icon: const Icon(Icons.image_outlined, size: 18),
-        label: Text(l10n.recoveryKeySavePictureAction),
-      ),
+      if (_canSavePicture == true) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const Key('recovery-key-save-picture'),
+          onPressed: () => _savePicture(words, l10n),
+          icon: const Icon(Icons.image_outlined, size: 18),
+          label: Text(l10n.recoveryKeySavePictureAction),
+        ),
+      ],
       const SizedBox(height: 12),
       Text(
         l10n.recoveryKeyAdvice,

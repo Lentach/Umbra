@@ -22,6 +22,8 @@ import java.util.concurrent.Executors
  *    (`Pictures/Umbra`) through MediaStore, with no storage permission, on
  *    Android 10+. Older Android would need a broad storage permission the app
  *    does not hold, so it answers false instead of asking for one.
+ *  - `canSaveImage()` → Boolean. True on Android 10+ only; the words screen
+ *    hides "save as picture" when it is false.
  *  - `copySensitive({text})` → null. Plain-text clip; on Android 13+ marked
  *    `EXTRA_IS_SENSITIVE`, so the keyboard and the clipboard preview hide it.
  */
@@ -39,6 +41,7 @@ class SensitiveExport(private val activity: Activity) : MethodChannel.MethodCall
                     saveImage(bytes, name, result)
                 }
             }
+            "canSaveImage" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             "copySensitive" -> {
                 val text = call.argument<String>("text")
                 if (text == null) {

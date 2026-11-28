@@ -119,6 +119,23 @@ void main() {
     final order = events();
     expect(order, containsAllInOrder(['setRecoveryKey', 'enrollDeviceAuthority']));
     expect(order.where((e) => e == 'enrollDeviceAuthority'), hasLength(1));
+    // H5: the sequence speaks of the account and nothing else: no request
+    // names a friend, a box, a send gate or a lookup. Beyond the three events
+    // it sends itself, the enrolment makes the controller re-read the
+    // account's OWN device list (`getDeviceList`, own userId).
+    expect(
+      order,
+      everyElement(
+        isIn(const [
+          'setRecoveryKey',
+          'enrollDeviceAuthority',
+          'checkOwnKeyBundle',
+          'getDeviceList',
+        ]),
+      ),
+    );
+    final roster = emitted.firstWhere((e) => e.$1 == 'getDeviceList').$2 as Map;
+    expect(roster['userId'], userId, reason: 'only the own list of the account');
     // H1: the blob under the person's words holds identity AND the DAK that
     // the enrolment then pins.
     final blob = storedBlob!;

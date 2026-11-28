@@ -112,7 +112,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get devicesNotEnrolled =>
-      'Łączenie urządzeń nie jest jeszcze włączone dla tego konta.';
+      'To konto nie jest zablokowane, więc nie można do niego łączyć urządzeń. Włączenie łączenia blokuje konto Twoimi 12 słowami.';
 
   @override
   String get devicesEnableLinking => 'Włącz łączenie';
@@ -794,7 +794,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get devicesInstallFirst =>
-      'Najpierw zainstaluj Umbra jako aplikację (menu → Dodaj do ekranu).';
+      'Blokada konta i łączenie urządzeń działają w zainstalowanej aplikacji. Zainstaluj Umbra (menu → Dodaj do ekranu głównego).';
 
   @override
   String get devicesInstallNudge =>
@@ -2132,7 +2132,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get passcodeEraseWarningEnrolled =>
-      'Usunie dane aplikacji. Potem przywrócisz konto frazą, z innego urządzenia lub resetem.';
+      'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, z innego urządzenia albo po 6 godzinach oczekiwania z nowymi kluczami.';
 
   @override
   String get linkScanAction => 'Zeskanuj kod';
@@ -2516,4 +2516,65 @@ class AppLocalizationsPl extends AppLocalizations {
   String restoreRetentionWarning(int days) {
     return 'Wiadomości z kopii starsze niż $days dni zostaną usunięte ponownie zaraz po przywróceniu.';
   }
+
+  @override
+  String get secureAccountTitle => 'Zabezpiecz konto';
+
+  @override
+  String get secureAccountBody =>
+      'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowy telefon bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.';
+
+  @override
+  String get secureAccountStart => 'Zabezpiecz konto';
+
+  @override
+  String get secureAccountHaveWords => 'Mam swoje 12 słów';
+
+  @override
+  String get secureAccountNewWords => 'Daj mi nowe słowa';
+
+  @override
+  String get secureAccountWordsHint => 'Wpisz swoje 12 słów';
+
+  @override
+  String get secureAccountKeepAction => 'Zachowaj te słowa';
+
+  @override
+  String get secureAccountAgeNote =>
+      'Te same słowa zostaną zapisane od nowa, więc przez 6 godzin nie skrócą resetu konta.';
+
+  @override
+  String get secureAccountWrongWords =>
+      'To nie są słowa tego konta. Sprawdź je i spróbuj ponownie.';
+
+  @override
+  String get secureAccountFetchFailed =>
+      'Nie udało się pobrać zapisanej kopii kluczy. Sprawdź połączenie i spróbuj ponownie.';
+
+  @override
+  String get secureAccountNoCopy =>
+      'Nie ma zapisanej kopii kluczy, którą te słowa mogłyby otworzyć. Weź nowe słowa.';
+
+  @override
+  String get secureAccountStoreFailed =>
+      'Nie udało się zapisać kopii pod Twoimi słowami. Konto nie jest zablokowane.';
+
+  @override
+  String get secureAccountDone => 'Konto jest zablokowane.';
+
+  @override
+  String get secureAccountOlderCopyTitle => 'Zapisana kopia ma starsze klucze';
+
+  @override
+  String get secureAccountOlderCopyBody =>
+      'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym telefonie. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego telefonu. Słowa zostają te same.';
+
+  @override
+  String get secureAccountOlderCopyContinue => 'Zastąp kopię';
+
+  @override
+  String get lockNudgeTitle => 'Zabezpiecz konto — włącz blokadę';
+
+  @override
+  String get recoveryKeyLeaveAction => 'Wyjdź do aplikacji';
 }

@@ -6,7 +6,10 @@ import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/encryption_provider.dart';
+import '../services/device_link/identity_backup.dart';
 import '../services/device_link/link_ceremony_controller.dart';
+import '../services/recovery_phrase.dart';
+import 'web_display_mode.dart';
 
 /// How an attempt to arm the account lock ended. Everything but [armed]
 /// leaves the account NOT locked, and the screen says so (invariant H1).
@@ -31,6 +34,21 @@ enum AccountLockStatus {
 
   /// The server refused the enrolment, or never answered it.
   enrolFailed,
+
+  /// "Keep my words": the typed words do not open the stored copy (or are
+  /// not twelve valid words). Nothing was sent.
+  wrongWords,
+
+  /// "Keep my words": the stored copy could not be fetched (network, server).
+  /// Nothing was sent and nothing was minted.
+  fetchFailed,
+
+  /// "Keep my words": there is no stored copy these words could open.
+  noStoredCopy,
+
+  /// "Keep my words": the sealed copy under the words was not confirmed
+  /// stored, so nothing was enrolled (H1).
+  storeFailed,
 }
 
 /// The outcome of [armAccountLock] / [enrolAfterBackup].
@@ -179,6 +197,133 @@ Future<AccountLockResult> enrolAfterBackup({
     AccountLockStatus.enrolFailed,
     error: error,
     backupStored: true,
+  );
+}
+
+/// Whether the "Zabezpiecz konto" offer (item 5) may be shown at all: a lock
+/// platform, E2E up and the identity verdict settled, the server EXPLICITLY
+/// said the account is not locked (H2: a linked device only exists on a
+/// locked account), and THIS install's identity is the one the account
+/// publishes ([EncryptionProvider.ownIdentityConfirmedPublished]: the server
+/// acked this install's own upload and nothing replaced it since). A device
+/// another login re-minted fails the last test, so it never seals ITS key
+/// over the account's stored copy.
+bool lockOfferPending(EncryptionProvider encryption) =>
+    isLockPlatform() &&
+    encryption.isE2EReady &&
+    !encryption.needsDeviceLink &&
+    !encryption.identityCheckUnavailable &&
+    !encryption.awaitingIdentityVerdict &&
+    encryption.accountLocked == false &&
+    encryption.ownIdentityConfirmedPublished;
+
+/// How long the sequence waits for the server's answer to `setRecoveryKey`.
+const Duration kLockStoreWait = Duration(seconds: 6);
+
+/// "Keep my words" (item 6): the account already has words and the person
+/// types them instead of taking new ones.
+///
+/// H3: the typed words are PROVEN by opening the stored sealed copy locally
+/// BEFORE anything is uploaded. A wrong word, a copy that cannot be opened
+/// or a fetch that fails sends nothing and mints nothing (a failed fetch is
+/// [AccountLockStatus.fetchFailed], never a fall-through to new words).
+///
+/// Then, in the order of [armAccountLock]: the DAK is minted, identity + DAK
+/// are sealed under the SAME words and `setRecoveryKey` is CONFIRMED by the
+/// server (H1), and only then [enrolAfterBackup]. Re-uploading restarts the
+/// server's phrase-age clock (`createdAt`, `setRecoveryKey` in
+/// `identity-reset.service.ts`): for 6 h the words cannot shorten a reset.
+///
+/// The stored copy may hold a DIFFERENT identity than this install (the
+/// account signed in on a new install after saving its words, which minted
+/// new keys). Opening it still proves the words, but sealing replaces the old
+/// identity in the copy: [confirmReplaceCopy] is asked first and a `false`
+/// ends the run with nothing sent.
+Future<AccountLockResult> keepWordsAndArm({
+  required LinkCeremonyController controller,
+  required EncryptionProvider encryption,
+  required String typedWords,
+  required Future<bool> Function() confirmReplaceCopy,
+  IdentityBackupCodec? codec,
+  Duration publishWait = kLockPublishWait,
+  Duration enrolWait = kLockEnrolWait,
+  Duration statusWait = kLockStatusWait,
+  Duration storeWait = kLockStoreWait,
+}) async {
+  final locked = encryption.accountLocked;
+  final linked =
+      controller.listState == DeviceListState.enrolled &&
+      controller.holdsDak == false;
+  if (locked != false || linked || !encryption.ownIdentityConfirmedPublished) {
+    return const AccountLockResult(AccountLockStatus.notEligible);
+  }
+  final phrase = RecoveryPhrase.normalize(typedWords);
+  if (!RecoveryPhrase.isValid(phrase)) {
+    return const AccountLockResult(AccountLockStatus.wrongWords);
+  }
+  final answer = await encryption.requestIdentityBackup();
+  if (answer == null || (answer['exists'] != true && answer['error'] != null)) {
+    // Unknown is not "no copy": nothing is sent, nothing is minted.
+    return const AccountLockResult(AccountLockStatus.fetchFailed);
+  }
+  if (answer['exists'] != true) {
+    return const AccountLockResult(AccountLockStatus.noStoredCopy);
+  }
+  final blob = answer['blob'];
+  final salt = answer['salt'];
+  final iterations = answer['iterations'];
+  if (blob is! String || salt is! String || iterations is! int) {
+    return const AccountLockResult(AccountLockStatus.fetchFailed);
+  }
+  final backupCodec = codec ?? IdentityBackupCodec();
+  final IdentityBackupPayload opened;
+  try {
+    opened = await backupCodec.unseal(
+      blob: blob,
+      salt: salt,
+      iterations: iterations,
+      version: answer['version'] is int ? answer['version'] as int : 1,
+      phrase: phrase,
+    );
+  } on IdentityBackupWrongPhrase {
+    return const AccountLockResult(AccountLockStatus.wrongWords);
+  } on Object catch (_) {
+    return const AccountLockResult(AccountLockStatus.noStoredCopy);
+  }
+  if (!await encryption.encryptionService.backupHoldsOwnIdentity(opened) &&
+      !await confirmReplaceCopy()) {
+    return const AccountLockResult(AccountLockStatus.cancelled);
+  }
+  try {
+    await controller.mintDak();
+  } on Object catch (_) {
+    return const AccountLockResult(AccountLockStatus.mintFailed);
+  }
+  final SealedIdentityBackup sealed;
+  try {
+    final payload = await encryption.encryptionService
+        .exportIdentityForBackup();
+    sealed = await backupCodec.seal(payload, phrase);
+  } on Object catch (_) {
+    return const AccountLockResult(AccountLockStatus.storeFailed);
+  }
+  encryption
+    ..clearRecoveryKeySetResult()
+    ..setRecoveryKey(phrase, backup: sealed);
+  final stored = await _until(
+    encryption,
+    () => encryption.recoveryKeySetResult != null,
+    storeWait,
+  );
+  final storedOk = stored && encryption.recoveryKeySetResult == true;
+  encryption.clearRecoveryKeySetResult();
+  if (!storedOk) return const AccountLockResult(AccountLockStatus.storeFailed);
+  return enrolAfterBackup(
+    controller: controller,
+    encryption: encryption,
+    publishWait: publishWait,
+    enrolWait: enrolWait,
+    statusWait: statusWait,
   );
 }
 

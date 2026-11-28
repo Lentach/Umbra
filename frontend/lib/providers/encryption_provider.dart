@@ -2335,6 +2335,9 @@ class EncryptionProvider extends ChangeNotifier {
   /// Concurrent calls for the same user share one run; a different user
   /// waits its turn.
   Future<void> initializeE2E(int userId) async {
+    // A new connection proves nothing yet about which identity the account
+    // publishes; the upload ack of this pass says it again.
+    _ownIdentityConfirmed = false;
     while (true) {
       final inFlight = _e2eInitInFlight;
       if (inFlight == null) break;
@@ -2611,6 +2614,7 @@ class EncryptionProvider extends ChangeNotifier {
     // generic path returns early.
     _restoreObserveUploadAck(data);
     if (data is Map && data['success'] == false) {
+      _ownIdentityConfirmed = false;
       final error = data['error'];
       if (error == 'identity_locked') {
         // This is the dangerous case for a user who just re-minted keys after
@@ -2640,8 +2644,10 @@ class EncryptionProvider extends ChangeNotifier {
     // Lock by default (0.2.114): the enrolment that arms the account lock is
     // refused `no_published_identity` until this ack, so the arming sequence
     // waits for it ([ownIdentityPublished]).
-    if (!_ownBundleAcked) {
-      _ownBundleAcked = true;
+    final firstAck = !_ownBundleAcked;
+    _ownBundleAcked = true;
+    if (firstAck || !_ownIdentityConfirmed) {
+      _ownIdentityConfirmed = true;
       notifyListeners();
     }
     // Only an upload that actually CHANGED the stored identity produces an
@@ -3486,6 +3492,18 @@ class EncryptionProvider extends ChangeNotifier {
   bool _ownBundleAcked = false;
   bool? _ownBundleExists;
 
+  /// Whether the identity THIS install holds is the one the account publishes
+  /// right now, as far as the server has said on this connection: the server
+  /// acked this install's own key-bundle upload (it stores exactly the
+  /// uploaded identity, `upsertKeyBundle`) and no `ownIdentityReplaced` came
+  /// since. Cleared at every connect, on a refused upload and on that event.
+  /// Stricter than [ownIdentityPublished], whose stored-keys branch is also
+  /// true on a device another sign-in has replaced. The offer to lock an
+  /// existing account requires this: a replaced device must never seal ITS
+  /// identity over the account's stored copy.
+  bool get ownIdentityConfirmedPublished => _ownIdentityConfirmed;
+  bool _ownIdentityConfirmed = false;
+
   /// Plan B7: the stored recovery key was set by a client that sent the phrase
   /// to the server in plaintext (`phrase_v1`), so it must be replaced. Null
   /// until an `ownKeyBundleStatus` carried the field (absent on an older
@@ -3554,6 +3572,9 @@ class EncryptionProvider extends ChangeNotifier {
       'rejectedRaw': raw != null && raw != occurredAt,
     });
     _encryptionService.recordOwnIdentityReplaced(occurredAt);
+    // Another sign-in published a different identity: this install's key is
+    // no longer the account's ([ownIdentityConfirmedPublished]).
+    _ownIdentityConfirmed = false;
     notifyListeners();
   }
 
@@ -4041,6 +4062,7 @@ class EncryptionProvider extends ChangeNotifier {
     _recoveryKeyLegacy = null;
     _accountLocked = null;
     _ownBundleAcked = false;
+    _ownIdentityConfirmed = false;
     _ownBundleExists = null;
     // The §6.2 ceremony belongs to the ACCOUNT, and this provider is a process
     // singleton reused across logins. Left standing, user A's countdown renders

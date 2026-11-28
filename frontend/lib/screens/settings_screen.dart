@@ -29,7 +29,9 @@ import 'blocked_users_screen.dart';
 import 'devices_screen.dart';
 import 'privacy_safety_screen.dart';
 import 'recovery_key_screen.dart';
+import 'secure_account_screen.dart';
 import 'passcode_lock_screen.dart';
+import '../utils/account_lock_arming.dart';
 import '../utils/instant_opaque_route.dart';
 import 'user_card_screen.dart';
 
@@ -539,9 +541,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Consumer2<EncryptionProvider, SettingsProvider>(
                     builder: (context, enc, prefs, _) {
                       void openRecoveryKey() {
+                        // Item 5: an account that is not locked yet is led to
+                        // the lock screen, which also offers the words.
+                        final lockPending = lockOfferPending(enc);
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => const RecoveryKeyScreen(),
+                            builder: (_) => lockPending
+                                ? const SecureAccountScreen()
+                                : const RecoveryKeyScreen(),
                           ),
                         );
                       }

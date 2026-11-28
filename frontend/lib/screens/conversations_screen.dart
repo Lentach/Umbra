@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_constants.dart';
@@ -42,6 +43,7 @@ import 'devices_screen.dart';
 import 'passcode_lock_screen.dart';
 import 'invitations_screen.dart';
 import 'recovery_key_screen.dart';
+import 'secure_account_screen.dart';
 
 class ConversationsScreen extends StatefulWidget {
   final VoidCallback? onAvatarTap;
@@ -73,6 +75,13 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   EncryptionProvider? _legacyEnc;
   PasscodeProvider? _legacyPasscode;
   bool _legacyDialogOpen = false;
+
+  /// Lock by default, item 5: the offer was opened by itself in this run, so
+  /// it is not opened again until the next launch; the sign-up door holds the
+  /// offer back while it runs.
+  bool _lockOfferShown = false;
+  bool _lockDoorActive = false;
+  SettingsProvider? _lockSettings;
 
   /// The contact-backup sheet was due while the legacy dialog was, so it was
   /// held back; it is offered once the dialog (and the key screen) closes.
@@ -116,6 +125,42 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     });
   }
 
+  /// Lock by default, item 5: the "Zabezpiecz konto" screen for an existing
+  /// account that is not locked, once per launch, when nothing else is in the
+  /// way. Postponed ("Później") it stays away for [kBackupNudgeSnooze]; the
+  /// reminder line and the Settings row lead to the same screen meanwhile.
+  bool get _lockOfferDue {
+    if (!mounted || _lockOfferShown || _lockDoorActive || !widget.visible) {
+      return false;
+    }
+    // The sign-up door (armed until the first status) goes first.
+    if (_phraseOffer != null || _legacyDialogOpen || _legacyKeyDue) {
+      return false;
+    }
+    final enc = _legacyEnc;
+    final settings = _lockSettings;
+    if (enc == null || settings == null || !lockOfferPending(enc)) return false;
+    if (!settings.lockOfferLoaded) return false;
+    final postponed = settings.lockOfferPostponedAt;
+    if (postponed != null &&
+        clock.now().difference(postponed) < kBackupNudgeSnooze) {
+      return false;
+    }
+    final lock = _legacyPasscode?.state;
+    return lock != PasscodeLockState.locked &&
+        lock != PasscodeLockState.unknown;
+  }
+
+  void _maybeOfferLock() {
+    if (!_lockOfferDue) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_lockOfferDue) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      _lockOfferShown = true;
+      unawaited(_openSecureAccount());
+    });
+  }
+
   Future<void> _askToReplaceLegacyKey() async {
     final userId = context.read<AuthProvider>().currentUser!.id;
     LegacyRecoveryKeyAsked.add(userId);
@@ -154,12 +199,18 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   }
 
   @override
-  void didPopNext() => _maybeAskToReplaceLegacyKey();
+  void didPopNext() {
+    _maybeAskToReplaceLegacyKey();
+    _maybeOfferLock();
+  }
 
   @override
   void didUpdateWidget(ConversationsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.visible && !oldWidget.visible) _maybeAskToReplaceLegacyKey();
+    if (widget.visible && !oldWidget.visible) {
+      _maybeAskToReplaceLegacyKey();
+      _maybeOfferLock();
+    }
   }
 
   /// Decision 101 B's line, mirrored from `MessagingProvider.siblingToUnlink`
@@ -184,10 +235,13 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     final messaging = _messaging = context.read<MessagingProvider>();
     _siblingToUnlink = messaging.siblingToUnlink;
     _legacyEnc = context.read<EncryptionProvider>()
-      ..addListener(_maybeAskToReplaceLegacyKey);
+      ..addListener(_maybeAskToReplaceLegacyKey)
+      ..addListener(_maybeOfferLock);
     _legacyPasscode = context.read<PasscodeProvider>()
-      ..addListener(_maybeAskToReplaceLegacyKey);
-    messaging.addListener(_onMessagingForSilentLine);
+      ..addListener(_maybeAskToReplaceLegacyKey)
+      ..addListener(_maybeOfferLock);
+    _lockSettings = context.read<SettingsProvider>()
+      ..addListener(_maybeOfferLock);
     _listCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       if (messaging.isRecordingVoice) return;
@@ -249,6 +303,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
       conn.connect(userId, auth.token!, AppConfig.baseUrl);
       settings.loadBackupNudge(userId).ignore();
       settings.loadRecoveryLegacyPrompt(userId).ignore();
+      settings.loadLockOffer(userId).ignore();
       if (auth.consumeFreshRegistration()) _armPhraseOffer(enc);
       _maybeAskToReplaceLegacyKey();
       unawaited(_offerContactBackupPrompt(auth, settings, userId));
@@ -312,6 +367,9 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     PushService.webPushNeedsTap.removeListener(_onPushNeedsTap);
     _messaging.removeListener(_onMessagingForSilentLine);
     _disarmPhraseOffer();
+    _legacyEnc?.removeListener(_maybeOfferLock);
+    _legacyPasscode?.removeListener(_maybeOfferLock);
+    _lockSettings?.removeListener(_maybeOfferLock);
     super.dispose();
   }
 
@@ -323,7 +381,15 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   /// deferrable offer and arms nothing (H4).
   void _armPhraseOffer(EncryptionProvider enc) {
     void check() {
+      if (enc.hasRecoveryPhrase == true) {
+        // An existing account (the lost-answer probe): no registration door.
+        _disarmPhraseOffer();
+        return;
+      }
       if (enc.hasRecoveryPhrase != false) return;
+      // The mandatory words screen opens only once E2E can seal a copy, so it
+      // can never be stuck on a button that cannot work.
+      if (isLockPlatform() && !enc.isE2EReady) return;
       _disarmPhraseOffer();
       if (!mounted) return;
       if (isLockPlatform()) {
@@ -372,6 +438,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     final auth = context.read<AuthProvider>();
     final userId = connection.currentUserId ?? auth.currentUser?.id;
     if (userId == null) return;
+    _lockDoorActive = true;
     final controller = buildLinkCeremonyController(
       connection: connection,
       encryption: enc,
@@ -405,6 +472,8 @@ class _ConversationsScreenState extends State<ConversationsScreen>
             : await fullRun();
       }
     } finally {
+      _lockDoorActive = false;
+      _lockOfferShown = true;
       connection.unregisterProvisioningSink(controller);
       controller.dispose();
     }
@@ -443,15 +512,29 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   /// (lxxxiii) clause 3: the one muted line for an account the server
   /// EXPLICITLY reported as having no recovery phrase, or null.
   Widget? _buildBackupNudge() {
+    final enc = context.watch<EncryptionProvider>();
+    // Lock by default (item 5): an existing account that is not locked gets
+    // the same muted line, and it leads to the "Zabezpiecz konto" screen (the
+    // way back after "Później"), whatever its phrase state.
+    final lockPending = lockOfferPending(enc);
     final show = shouldShowBackupNudge(
-      hasRecoveryPhrase: context.watch<EncryptionProvider>().hasRecoveryPhrase,
+      hasRecoveryPhrase: lockPending ? false : enc.hasRecoveryPhrase,
       dismissedAt: context.watch<SettingsProvider>().backupNudgeDismissedAt,
       now: DateTime.now(),
     );
     if (!show) return null;
     return BackupNudgeLine(
-      onTap: () => _openRecoveryKey(deferrable: false),
+      title: lockPending ? AppLocalizations.of(context).lockNudgeTitle : null,
+      onTap: lockPending
+          ? () => unawaited(_openSecureAccount())
+          : () => _openRecoveryKey(deferrable: false),
       onDismiss: _snoozeBackupNudge,
+    );
+  }
+
+  Future<void> _openSecureAccount() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const SecureAccountScreen()),
     );
   }
 

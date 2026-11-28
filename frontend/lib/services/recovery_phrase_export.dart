@@ -13,6 +13,9 @@ abstract class RecoveryPhraseExport {
   /// a download). True when it was stored.
   Future<bool> savePicture(Uint8List png, String filename);
 
+  /// Whether [savePicture] can work on this device. False hides the button.
+  Future<bool> canSavePicture();
+
   /// Puts [text] on the clipboard. On Android 13+ the clip is marked
   /// sensitive, so the keyboard and the system preview do not show it.
   Future<void> copyWords(String text);
@@ -48,6 +51,28 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
     } on Object catch (_) {
       return false;
     }
+  }
+
+  /// Asked of the native side once per process: Android 9 and older cannot
+  /// store the picture without a broad storage permission the app does not
+  /// hold, so the button is hidden there rather than failing.
+  static Future<bool>? _capability;
+
+  @visibleForTesting
+  static void resetCapabilityCache() => _capability = null;
+
+  @override
+  Future<bool> canSavePicture() {
+    if (!_android) return Future<bool>.value(true);
+    return _capability ??= () async {
+      try {
+        return await channel.invokeMethod<bool>('canSaveImage') == true;
+      } on PlatformException catch (_) {
+        return false;
+      } on MissingPluginException catch (_) {
+        return false;
+      }
+    }();
   }
 
   @override

@@ -731,13 +731,100 @@ void main() {
     });
   });
 
+  group('0.2.114 follow-ups: the mandatory screen never traps; the picture '
+      'button follows the platform', () {
+    testWidgets('happy path: no "Później", no leave, no back arrow',
+        (tester) async {
+      await pumpScreen(tester, results: <bool?>[], mandatory: true);
+      expect(find.byKey(const Key('recovery-key-leave')), findsNothing);
+      expect(find.byKey(const Key('recovery-key-later')), findsNothing);
+      expect(find.byIcon(Icons.arrow_back), findsNothing);
+      await generateWords(tester);
+      expect(find.byKey(const Key('recovery-key-leave')), findsNothing);
+    });
+
+    testWidgets('a failed save opens a way out to the app', (tester) async {
+      final results = <bool?>[];
+      await pumpScreen(
+        tester,
+        results: results,
+        mandatory: true,
+        onEmit: (event, data) {
+          if (event == 'setRecoveryKey') {
+            provider.onRecoveryKeySet(const {'success': false});
+          }
+        },
+      );
+      final words = await walkToConfirm(tester);
+      await tester.enterText(
+        find.byKey(const Key('recovery-key-confirm-field')),
+        words[promptedIndex(tester)],
+      );
+      await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const Key('recovery-key-leave')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('recovery-key-leave')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RecoveryKeyScreen), findsNothing);
+      expect(results, [false]);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('E2E not ready: the person is not stuck on a dead button',
+        (tester) async {
+      final results = <bool?>[];
+      await pumpScreen(
+        tester,
+        results: results,
+        mandatory: true,
+        e2eReady: false,
+      );
+      await tester.tap(find.byKey(const Key('recovery-key-leave')));
+      await tester.pumpAndSettle();
+      expect(results, [false]);
+    });
+
+    testWidgets('a non-mandatory screen never shows the leave action',
+        (tester) async {
+      await pumpScreen(tester, results: <bool?>[], e2eReady: false);
+      expect(find.byKey(const Key('recovery-key-leave')), findsNothing);
+    });
+
+    testWidgets('API 24-28: no "save as picture" button, not a failure',
+        (tester) async {
+      await pumpScreen(
+        tester,
+        results: <bool?>[],
+        export: _FakeExport()..canSave = false,
+      );
+      await generateWords(tester);
+      expect(find.byKey(const Key('recovery-key-save-picture')), findsNothing);
+      expect(find.byKey(const Key('recovery-key-copy')), findsOneWidget);
+    });
+
+    testWidgets('where the picture can be saved the button is there',
+        (tester) async {
+      await pumpScreen(tester, results: <bool?>[]);
+      await generateWords(tester);
+      expect(
+        find.byKey(const Key('recovery-key-save-picture')),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('PlatformRecoveryPhraseExport (the Dart half of the Android channel)',
       () {
     const export = PlatformRecoveryPhraseExport();
     final calls = <MethodCall>[];
     String? clip;
 
-    void mockChannels({bool native = true, bool picture = true}) {
+    void mockChannels({
+      bool native = true,
+      bool picture = true,
+      bool canSave = true,
+    }) {
       calls.clear();
       clip = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -746,6 +833,7 @@ void main() {
           native
               ? (call) async {
                   calls.add(call);
+                  if (call.method == 'canSaveImage') return canSave;
                   return call.method == 'saveImage' ? picture : null;
                 }
               : null,
@@ -804,6 +892,41 @@ void main() {
       expect(args['bytes'], png);
     });
 
+    test('Android: the capability is asked of the native side ONCE and a '
+        'channel that says no hides the picture', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      PlatformRecoveryPhraseExport.resetCapabilityCache();
+      addTearDown(PlatformRecoveryPhraseExport.resetCapabilityCache);
+      mockChannels(canSave: false);
+      expect(await export.canSavePicture(), isFalse);
+      expect(await export.canSavePicture(), isFalse);
+      expect(calls.where((c) => c.method == 'canSaveImage'), hasLength(1));
+    });
+
+    test('Android 10+: the capability is true', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      PlatformRecoveryPhraseExport.resetCapabilityCache();
+      addTearDown(PlatformRecoveryPhraseExport.resetCapabilityCache);
+      mockChannels();
+      expect(await export.canSavePicture(), isTrue);
+    });
+
+    test('Android without the native half cannot save the picture', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      PlatformRecoveryPhraseExport.resetCapabilityCache();
+      addTearDown(PlatformRecoveryPhraseExport.resetCapabilityCache);
+      mockChannels(native: false);
+      expect(await export.canSavePicture(), isFalse);
+    });
+
+    test('elsewhere the picture can always be saved and the channel is not '
+        'asked', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      mockChannels();
+      expect(await export.canSavePicture(), isTrue);
+      expect(calls, isEmpty);
+    });
+
     test('Android: a channel that says no is a failed save', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       mockChannels(picture: false);
@@ -820,6 +943,10 @@ class _FakeExport implements RecoveryPhraseExport {
   final List<(Uint8List, String)> pictures = [];
   final List<String> copies = [];
   bool pictureResult = true;
+  bool canSave = true;
+
+  @override
+  Future<bool> canSavePicture() async => canSave;
 
   @override
   Future<bool> savePicture(Uint8List png, String filename) async {

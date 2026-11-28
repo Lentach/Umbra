@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/rpg_theme.dart';
@@ -344,6 +345,38 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_backupNudgeKey(userId), at.millisecondsSinceEpoch);
+  }
+
+  /// Lock by default (0.2.114): when "Później" was last chosen on the
+  /// "Zabezpiecz konto" screen. The twin of the nudge snooze above, kept
+  /// apart so that postponing the screen leaves the Czaty line visible as the
+  /// way back. Null = never postponed. [lockOfferLoaded] is false until
+  /// [loadLockOffer] ran, and the screen never opens by itself before that.
+  DateTime? get lockOfferPostponedAt => _lockOfferPostponedAt;
+  DateTime? _lockOfferPostponedAt;
+  bool get lockOfferLoaded => _lockOfferLoaded;
+  bool _lockOfferLoaded = false;
+
+  static String _lockOfferKey(int userId) => 'lock_offer_postponed_at_$userId';
+
+  Future<void> loadLockOffer(int userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getInt(_lockOfferKey(userId));
+    _lockOfferPostponedAt = stored == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(stored);
+    _lockOfferLoaded = true;
+    notifyListeners();
+  }
+
+  /// Keeps the screen from opening by itself for `kBackupNudgeSnooze`.
+  Future<void> postponeLockOffer(int userId, {DateTime? now}) async {
+    final at = now ?? clock.now();
+    _lockOfferPostponedAt = at;
+    _lockOfferLoaded = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_lockOfferKey(userId), at.millisecondsSinceEpoch);
   }
 
   /// Plan B7: whether this account dismissed the one-time "replace your
