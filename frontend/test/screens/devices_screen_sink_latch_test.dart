@@ -27,8 +27,11 @@ class _FakeConnectionProvider extends ConnectionProvider {
   @override
   int? get currentUserId => 7;
 
+  /// Every event the screen's controller sent, in order.
+  final List<String> emittedEvents = [];
+
   @override
-  void emit(String event, dynamic data) {}
+  void emit(String event, dynamic data) => emittedEvents.add(event);
 
   /// Every sink registered, in order.
   final List<ProvisioningEventSink> registered = [];
@@ -87,10 +90,33 @@ void main() {
     expect(connection.registered, hasLength(1));
   });
 
+  // N3. Mutation checked: drop `controller.refreshDeviceList()` from
+  // `_registerSinkWhenFree`. The list asked for at open was answered to the
+  // run's controller, so it stayed "loading" after the run.
+  testWidgets('opened mid-run, the list is asked again once the slot is '
+      'taken', (tester) async {
+    accountLockInFlight.value = true;
+    final connection = await pump(tester);
+    int asked() =>
+        connection.emittedEvents.where((e) => e == 'getDeviceList').length;
+    expect(asked(), 1);
+
+    accountLockInFlight.value = false;
+    await tester.pump();
+
+    expect(connection.registered, hasLength(1));
+    expect(asked(), 2, reason: 'the first answer went to the run');
+  });
+
   testWidgets('opened with no run in flight it registers at once',
       (tester) async {
     final connection = await pump(tester);
 
     expect(connection.registered, hasLength(1));
+    expect(
+      connection.emittedEvents.where((e) => e == 'getDeviceList'),
+      hasLength(1),
+      reason: 'no run to wait for: the one ask is enough',
+    );
   });
 }

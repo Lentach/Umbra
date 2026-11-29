@@ -33,6 +33,23 @@ class _ReadAllBreaker extends FlutterSecureStorage {
   }
 }
 
+/// The Web Lock origin two tabs share (what `adopt_rollback_test.dart` calls
+/// `_FakeOriginLocks`): [ifAvailable] refuses while [hold] has the name.
+class _OriginLocks {
+  final Set<String> held = {};
+
+  Future<void Function()> hold(String name) async {
+    held.add(name);
+    return () => held.remove(name);
+  }
+
+  Future<bool> ifAvailable(String name, Future<void> Function() action) async {
+    if (held.contains(name)) return false;
+    await action();
+    return true;
+  }
+}
+
 /// Lock by default (0.2.114), items 10 and 13, provider half: a fresh install
 /// of a NOT-locked account whose keys the server holds sealed under the 12
 /// words mints NOTHING until the person decides, and the right words keep the
@@ -493,6 +510,49 @@ void main() {
       );
       expect(provider.isE2EReady, isTrue);
     });
+
+    // N1. Mutation checked (2026-11-29): drop the same `_keepKeysBusy` early
+    // return. The P2-2 marker masks it in the tests above (the reconnect
+    // init's marker discard wipes the adopt and they still see "nothing
+    // uploaded, nothing on disk"); only a restore that then SUCCEEDS shows
+    // it: `restored`, but no keys and the screen again.
+    test('a reconnect init mid-run, then the restore IS acked: restored, '
+        'ready, identity on disk', () async {
+      onUpload = (p, upload) {
+        if (upload.containsKey('restoreSignature')) {
+          // The reconnect's socketReady init, while the answer is on its way.
+          scheduleMicrotask(() async {
+            await p.initializeE2E(userId);
+            scheduleMicrotask(
+              () => p.onKeyBundleUploaded({
+                'success': true,
+                'identityChanged': false,
+                'restored': true,
+              }),
+            );
+          });
+          return;
+        }
+        scheduleMicrotask(
+          () => p.onKeyBundleUploaded({
+            'success': true,
+            'identityChanged': false,
+          }),
+        );
+      };
+
+      final result = await provider.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(seconds: 2),
+      );
+
+      expect(result, KeepKeysResult.restored);
+      expect(provider.isE2EReady, isTrue);
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNotNull,
+      );
+    });
   });
 
   // P2-2. Mutation checked: drop `markRestoreUnsettled` after the adopt.
@@ -591,6 +651,173 @@ void main() {
         everyElement(isNot(copyIdentity)),
       );
     });
+  });
+
+  // N2. Mutation checked: drop the `_holdLink` in `markRestoreUnsettled`.
+  // Web, two tabs on ONE storage: the tab that wrote the unsettled marker
+  // holds the link lock until it settles or discards, so another tab's init
+  // can tell a live adopt from an abandoned one.
+  group('N2: the keep-keys adopt holds the link lock', () {
+    late _OriginLocks locks;
+    final lockName = 'fireplace-e2e-link-$userId';
+
+    Future<EncryptionProvider> tabOver({FlutterSecureStorage? storage}) async {
+      final service = EncryptionService(
+        linkLockHolder: locks.hold,
+        linkLockIfAvailable: locks.ifAvailable,
+      );
+      if (storage != null) service.debugSetDualStorage(DualStorage(storage));
+      final p = EncryptionProvider(service: service, backupCodec: codec())
+        ..sessionRebuildPeers = () => [5, 6];
+      wire(p);
+      await p.initializeE2E(userId);
+      return p;
+    }
+
+    Future<bool> identityOnDisk() async =>
+        await secure.read(key: 'e2e_${userId}_identity_record_v1') != null;
+
+    setUp(() => locks = _OriginLocks());
+
+    test('a second tab that inits while the first waits for its ack is '
+        'refused as check-unavailable and deletes nothing; the ack then '
+        'settles and frees the lock', () async {
+      final tab1 = await tabOver();
+      void Function()? answer;
+      onUpload = (p, upload) {
+        if (upload.containsKey('restoreSignature')) {
+          answer = () => p.onKeyBundleUploaded({
+            'success': true,
+            'identityChanged': false,
+            'restored': true,
+          });
+        }
+      };
+      final run = tab1.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(seconds: 5),
+      );
+      while (answer == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(locks.held, {lockName}, reason: 'held while the adopt is live');
+
+      final tab2 = await tabOver();
+
+      expect(tab2.isE2EReady, isFalse);
+      expect(tab2.identityCheckUnavailable, isTrue);
+      expect(recorded('LINK_UNSETTLED_HELD_ELSEWHERE'), isTrue);
+      expect(recorded('LINK_UNSETTLED_ADOPT_DISCARDED'), isFalse);
+      expect(await identityOnDisk(), isTrue, reason: 'tab 1 adopt untouched');
+
+      answer!();
+      expect(await run, KeepKeysResult.restored);
+      expect(tab1.isE2EReady, isTrue);
+      expect(await identityOnDisk(), isTrue);
+      expect(locks.held, isEmpty, reason: 'settled: the lock is free');
+    });
+
+    test('a refusal (discard) frees the lock', () async {
+      final tab1 = await tabOver();
+      var heldAtUpload = false;
+      onUpload = (p, upload) {
+        heldAtUpload = locks.held.contains(lockName);
+        scheduleMicrotask(
+          () => p.onKeyBundleUploaded({
+            'success': false,
+            'error': 'restore_refused',
+          }),
+        );
+      };
+
+      expect(
+        await tab1.restoreKeptKeys(words.join(' ')),
+        KeepKeysResult.refused,
+      );
+
+      expect(heldAtUpload, isTrue);
+      expect(locks.held, isEmpty);
+      expect(await identityOnDisk(), isFalse);
+    });
+
+    test('an undo that cannot prove the wipe (the throw) still frees the '
+        'lock, and the marker stays', () async {
+      final storage = _ReadAllBreaker();
+      final tab1 = await tabOver(storage: storage);
+      onUpload = (p, upload) {
+        storage.failReadAll = true;
+        scheduleMicrotask(
+          () => p.onKeyBundleUploaded({
+            'success': false,
+            'error': 'restore_refused',
+          }),
+        );
+      };
+
+      expect(
+        await tab1.restoreKeptKeys(words.join(' ')),
+        KeepKeysResult.refused,
+      );
+
+      expect(locks.held, isEmpty);
+      expect(await identityOnDisk(), isTrue, reason: 'not proven wiped');
+      expect(
+        await secure.read(key: 'e2e_${userId}_link_unsettled_v1'),
+        isNotNull,
+      );
+    });
+
+    test('an exception inside the run frees the lock', () async {
+      final tab1 = await tabOver();
+      onUpload = (p, upload) => throw StateError('socket gone');
+
+      await expectLater(
+        tab1.restoreKeptKeys(words.join(' ')),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(locks.held, isEmpty);
+    });
+
+    test('logout (clearAll) under a waiting run frees the lock', () async {
+      final tab1 = await tabOver();
+      onUpload = (p, upload) {}; // never answered
+      final run = tab1.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(milliseconds: 300),
+      );
+      while (uploads().isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(locks.held, {lockName});
+
+      tab1.clearAll();
+
+      expect(locks.held, isEmpty);
+      await run;
+      expect(locks.held, isEmpty);
+    });
+  });
+
+  // R1. Mutation checked: drop `_dropStashedOneTimePreKeyUpload` from the
+  // undo. A success ack that arrives after the undo (later than the 45 s
+  // wait) used to flush 20 one-time pre-keys whose private halves are gone.
+  test('an undo drops the stashed one-time pre-keys: a late ack uploads '
+      'none', () async {
+    onUpload = (p, upload) {}; // the answer is too late
+    final result = await provider.restoreKeptKeys(
+      words.join(' '),
+      ackWait: const Duration(milliseconds: 200),
+    );
+    expect(result, KeepKeysResult.failed);
+
+    provider.onKeyBundleUploaded({
+      'success': true,
+      'identityChanged': false,
+      'restored': true,
+    });
+
+    expect(events(), isNot(contains('uploadOneTimePreKeys')));
   });
 
   // Mutation: let the old-server ack be dropped (no `_owedEnrolment`), or

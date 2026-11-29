@@ -2613,7 +2613,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keepKeysNeedsLockInApp =>
-      'Your keys are kept, but the account is not locked yet, and a browser tab cannot do that. Install the app (browser menu → Install app or Add to Home Screen), then turn the lock on in Settings → Devices. Until then nobody can write to this account.';
+      'Your keys are kept, but the account is not locked yet, and a browser tab cannot do that. Install the app (browser menu → Install app or Add to Home Screen), then open Settings → Recovery key and choose \"Secure your account\". Until then nobody can write to this account.';
 
   @override
   String get keepKeysDone => 'Continue';

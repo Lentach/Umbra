@@ -2848,11 +2848,17 @@ class EncryptionService {
     _keysForUpload = null;
     needsKeyUpload = false;
     _initialized = false;
-    if (!await _wipeSignalMaterial(p)) {
-      throw StateError('discardRestoredIdentity: wipe not proven');
+    try {
+      if (!await _wipeSignalMaterial(p)) {
+        throw StateError('discardRestoredIdentity: wipe not proven');
+      }
+      await _storage.delete(key: '${p}setup_complete');
+      await _storage.delete(key: _linkUnsettledKey(userId));
+    } finally {
+      // A wipe that is not proven leaves the marker for the next start to
+      // finish; the lock must not outlive this run either way.
+      releaseRestoreHold();
     }
-    await _storage.delete(key: '${p}setup_complete');
-    await _storage.delete(key: _linkUnsettledKey(userId));
     _buildStores(p);
     E2ePersistentDiag.record('RESTORE_IDENTITY_DISCARDED', {'userId': userId});
   }
@@ -2861,20 +2867,47 @@ class EncryptionService {
   /// answer. Writes the A3-SVC-B-1 marker (the adopted public key) so that the
   /// next [initialize] discards the identity instead of loading it. Throws
   /// when no identity record can be read: the caller undoes the adopt.
+  ///
+  /// The link lock is held from BEFORE the marker exists until
+  /// [settleRestoredIdentity], [discardRestoredIdentity] or
+  /// [releaseRestoreHold], as [adoptProvisionedIdentity] does: it is the only
+  /// thing that tells another tab's [initialize] a live adopt from an
+  /// abandoned one, in storage both tabs share.
   Future<void> markRestoreUnsettled(int userId) async {
-    final pub = _identityRecordPublicKey(
-      await _storage.read(key: 'e2e_${userId}_identity_record_v1'),
-    );
-    if (pub == null) {
-      throw StateError('markRestoreUnsettled: no identity record');
+    _releaseLinkHold ??= await _holdLink(_linkLockName(userId));
+    try {
+      // Read under the lock: another tab's undo may have wiped the adopt
+      // while this one waited for it.
+      final pub = _identityRecordPublicKey(
+        await _storage.read(key: 'e2e_${userId}_identity_record_v1'),
+      );
+      if (pub == null) {
+        throw StateError('markRestoreUnsettled: no identity record');
+      }
+      await _storage.write(key: _linkUnsettledKey(userId), value: pub);
+    } on Object {
+      releaseRestoreHold();
+      rethrow;
     }
-    await _storage.write(key: _linkUnsettledKey(userId), value: pub);
   }
 
   /// P2-2: the server acknowledged the restore; the adopted identity is the
   /// install's own. A failed delete throws and leaves the marker.
-  Future<void> settleRestoredIdentity(int userId) =>
-      _storage.delete(key: _linkUnsettledKey(userId));
+  Future<void> settleRestoredIdentity(int userId) async {
+    try {
+      await _storage.delete(key: _linkUnsettledKey(userId));
+    } finally {
+      releaseRestoreHold();
+    }
+  }
+
+  /// Frees the link lock a keep-keys adopt holds, on the exits that pass
+  /// neither [settleRestoredIdentity] nor [discardRestoredIdentity] (an
+  /// exception inside the run, a logout under it). Never a running §5.1
+  /// ceremony's hold: that one ends with its own settle or discard.
+  void releaseRestoreHold() {
+    if (!_provisionalIdentityAdopted) _releaseLinkLock();
+  }
 
   /// Item 10: the restore upload was acknowledged, so the keys
   /// [adoptRestoredIdentity] minted for upload (its signed pre-key and one-time

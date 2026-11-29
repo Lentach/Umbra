@@ -305,6 +305,45 @@ void main() {
     expect(accountLockInFlight.value, isFalse);
   });
 
+  // N4. Mutation checked: drop the `takeSink()` before the retry in
+  // `_lockAtSignUp`. An open Devices screen takes the slot back at every
+  // latch release, so the second attempt's enrolment and list answers went
+  // to ITS controller and the door ended "unknown" although the server had
+  // enrolled.
+  testWidgets("N4: the door's Retry takes the sink slot back from a Devices "
+      'screen that got it at the release', (tester) async {
+    await pump(tester);
+    encryption.onKeyBundleUploaded(const {'success': true});
+    status({'linkingEnabled': false});
+    await tester.pumpAndSettle();
+    server.answersStatus = false;
+
+    wordsStored(tester);
+    await frames(tester, 3, 10000);
+    expect(find.text(support.l10n.accountLockStateUnknownTitle),
+        findsOneWidget);
+    // Devices, opened meanwhile, took the slot when the first attempt's latch
+    // released (its listener re-registers there).
+    final devices = buildLinkCeremonyController(
+      connection: connection,
+      encryption: encryption,
+      auth: _FakeAuthProvider(),
+      userId: 9,
+    );
+    addTearDown(devices.dispose);
+    connection.registerProvisioningSink(devices);
+    expect(server.controller, same(devices), reason: 'precondition');
+
+    server.answersStatus = true;
+    await tester.tap(find.byKey(const Key('account-lock-retry')));
+    await frames(tester, 10);
+
+    expect(server.enrolments, 1);
+    expect(encryption.accountLocked, isTrue,
+        reason: 'the enrolment answer reached the door, not Devices');
+    expect(accountLockInFlight.value, isFalse);
+  });
+
   testWidgets("P3-4: locked, but not with this phone's key: the dialog says "
       'so and offers no retry', (tester) async {
     await pump(tester);

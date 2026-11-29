@@ -67,6 +67,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
     _controller = controller;
     _connection = connection;
+    // Opened during an arming run: the list asked for below is answered to
+    // the run's controller, so it is asked again once the slot is ours.
+    _listOwed = accountLockInFlight.value;
     _registerSinkWhenFree();
     controller
       ..addListener(_maybeOpenPendingLink)
@@ -201,7 +204,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final controller = _controller;
     if (controller == null || accountLockInFlight.value) return;
     _connection?.registerProvisioningSink(controller);
+    if (_listOwed) {
+      _listOwed = false;
+      controller.refreshDeviceList();
+    }
   }
+
+  /// True while the first sink registration is deferred behind a run.
+  bool _listOwed = false;
 
   @override
   void dispose() {

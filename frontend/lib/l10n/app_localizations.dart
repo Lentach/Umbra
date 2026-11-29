@@ -4553,7 +4553,7 @@ abstract class AppLocalizations {
   /// No description provided for @keepKeysNeedsLockInApp.
   ///
   /// In pl, this message translates to:
-  /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem włącz blokadę w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.'**
+  /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem otwórz Ustawienia → Klucz odzyskiwania i wybierz „Zabezpiecz konto”. Dopóki to się nie stanie, nikt nie napisze do tego konta.'**
   String get keepKeysNeedsLockInApp;
 
   /// No description provided for @keepKeysDone.

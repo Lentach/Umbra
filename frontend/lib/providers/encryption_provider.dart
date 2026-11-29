@@ -4066,6 +4066,7 @@ class EncryptionProvider extends ChangeNotifier {
       _keepKeysPending = false;
       _mintWithoutWords = false;
       _keepKeysBusy = false;
+      _encryptionService.releaseRestoreHold();
       _owedEnrolment = null;
       _initEpoch++;
       _currentUserId = null;
@@ -4129,6 +4130,7 @@ class EncryptionProvider extends ChangeNotifier {
     _keepKeysPending = false;
     _mintWithoutWords = false;
     _keepKeysBusy = false;
+    _encryptionService.releaseRestoreHold();
     _owedEnrolment = null;
     _identityCheckUnavailable = false;
     // One-time pre-keys still waiting for their bundle's ack belong to the

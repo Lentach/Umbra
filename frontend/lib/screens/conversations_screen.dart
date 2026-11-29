@@ -449,8 +449,11 @@ class _ConversationsScreenState extends State<ConversationsScreen>
       auth: auth,
       userId: userId,
     );
-    // The enrolment answer is routed to the registered sink.
-    connection.registerProvisioningSink(controller);
+    // The enrolment answer is routed to the registered sink. An open Devices
+    // screen takes the slot back at every latch release, so each attempt
+    // registers again (the latch is free there).
+    void takeSink() => connection.registerProvisioningSink(controller);
+    takeSink();
     try {
       Future<AccountLockResult> fullRun() => armAccountLock(
         controller: controller,
@@ -478,6 +481,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         }
         // Words already stored: only the tail is re-run, never new words. The
         // tail asks the server for the lock state again before it sends.
+        takeSink();
         result = result.backupStored
             ? await enrolAfterBackup(controller: controller, encryption: enc)
             : await fullRun();

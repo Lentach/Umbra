@@ -115,6 +115,9 @@ extension EncryptionKeepKeys on EncryptionProvider {
     try {
       return await _restoreKeptKeys(userId, phrase, ackWait);
     } finally {
+      // Settle and discard free the link lock themselves; this covers a run
+      // that left by an exception.
+      _encryptionService.releaseRestoreHold();
       _keepKeysBusy = false;
       notifyListeners();
     }
@@ -195,6 +198,10 @@ extension EncryptionKeepKeys on EncryptionProvider {
     Future<KeepKeysResult> undo(KeepKeysResult result, String why) async {
       _e2eInitialized = false;
       _pendingRestoreUploadAck = null;
+      // The adopt's one-time pre-keys wait for this upload's ack: a success
+      // that arrives after the undo must not publish keys whose private
+      // halves are deleted here.
+      _dropStashedOneTimePreKeyUpload('keep_keys_undo');
       try {
         await _encryptionService.discardRestoredIdentity(userId);
       } on Object catch (_) {
