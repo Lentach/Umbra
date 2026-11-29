@@ -3482,6 +3482,33 @@ class EncryptionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Asks the server for the lock state and completes with the next EXPLICIT
+  /// answer (`linkingEnabled` as a bool), or null when none came within
+  /// [wait]. The cached [accountLocked] can be older than an enrolment whose
+  /// answer was lost, so the arming sequence never sends an enrolment on it:
+  /// it waits here. A reconnect during the wait is survived, because every
+  /// `socketReady` asks again ([refreshOwnAccountStatus]).
+  Future<bool?> requestAccountLockStatus(Duration wait) {
+    final waiter = Completer<bool?>();
+    _lockStatusWaiters.add(waiter);
+    final limit = Timer(wait, () {
+      if (_lockStatusWaiters.remove(waiter)) waiter.complete(null);
+    });
+    refreshOwnAccountStatus();
+    return waiter.future.whenComplete(limit.cancel);
+  }
+
+  final List<Completer<bool?>> _lockStatusWaiters = <Completer<bool?>>[];
+
+  void _answerLockStatusWaiters(bool? locked) {
+    if (_lockStatusWaiters.isEmpty) return;
+    final waiters = List<Completer<bool?>>.of(_lockStatusWaiters);
+    _lockStatusWaiters.clear();
+    for (final waiter in waiters) {
+      waiter.complete(locked);
+    }
+  }
+
   /// Whether the server is known to publish a key bundle for this install:
   /// its own upload was acked in this process, or it loaded its keys from
   /// storage and the server said a bundle exists. The enrolment that arms the
@@ -3669,6 +3696,9 @@ class EncryptionProvider extends ChangeNotifier {
         _accountLocked = linkingEnabled;
         changed = true;
       }
+    }
+    if (data is Map && data['linkingEnabled'] is bool) {
+      _answerLockStatusWaiters(linkingEnabled);
     }
     if (exists != null && exists != _ownBundleExists) {
       _ownBundleExists = exists;
@@ -4061,6 +4091,8 @@ class EncryptionProvider extends ChangeNotifier {
     _hasRecoveryPhrase = null;
     _recoveryKeyLegacy = null;
     _accountLocked = null;
+    // A status asked for the previous account answers nobody.
+    _answerLockStatusWaiters(null);
     _ownBundleAcked = false;
     _ownIdentityConfirmed = false;
     _ownBundleExists = null;
@@ -4409,6 +4441,7 @@ class EncryptionProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _answerLockStatusWaiters(null);
     _identityVerdictTimer?.cancel();
     // Only if still ours: a later provider may already have taken the seam.
     if (_revoker.onRevoke == revokeForPasscodeLock) {

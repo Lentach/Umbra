@@ -49,6 +49,22 @@ enum AccountLockStatus {
   /// "Keep my words": the sealed copy under the words was not confirmed
   /// stored, so nothing was enrolled (H1).
   storeFailed,
+
+  /// Another run of the arming sequence (the door, "Zabezpiecz konto", "keep
+  /// my words" or the Devices button) is still going: nothing was done.
+  busy,
+
+  /// The server has not said, in time, whether the account is locked (or the
+  /// own device list that would show whose key the lock holds did not
+  /// verify). NOTHING was sent: an enrolment is never sent on a state that is
+  /// unknown, because a second one over an enrolled account is refused and
+  /// used to delete this phone's key.
+  lockStateUnknown,
+
+  /// The account IS locked, but the key that locks it is not this phone's
+  /// (another install enrolled it, or this phone's key is gone). Nothing was
+  /// sent; nothing here can be fixed by trying again.
+  lockedWithoutKey,
 }
 
 /// The outcome of [armAccountLock] / [enrolAfterBackup].
@@ -78,8 +94,39 @@ const Duration kLockPublishWait = Duration(seconds: 30);
 /// How long it waits for the server's answer to the enrolment.
 const Duration kLockEnrolWait = Duration(seconds: 20);
 
-/// How long it waits for the status that settles a LOST enrolment answer.
-const Duration kLockStatusWait = Duration(seconds: 6);
+/// How long the sequence waits for an EXPLICIT answer to "is the account
+/// locked?" (before it sends anything, and after a lost enrolment answer).
+/// Long enough to span a reconnect: every `socketReady` asks again, and the
+/// answer to that completes the wait.
+const Duration kLockStatusWait = Duration(seconds: 20);
+
+/// True while ANY run of the arming sequence is going. The ONE in-flight
+/// latch: the registration door, "Zabezpiecz konto", "keep my words" and the
+/// Devices button all go through [armAccountLock] / [keepWordsAndArm] /
+/// [enrolAfterBackup], and a second caller gets [AccountLockStatus.busy]
+/// instead of a parallel run (two runs share ONE provisioning-sink slot and
+/// could send two enrolments). Screens listen to it to show progress and to
+/// hold back the entries that would start another run.
+final ValueNotifier<bool> accountLockInFlight = ValueNotifier<bool>(false);
+
+/// Test seam: a test that ends with a run still pending must not leave the
+/// latch held for the next one.
+@visibleForTesting
+void resetAccountLockLatch() => accountLockInFlight.value = false;
+
+Future<AccountLockResult> _latched(
+  Future<AccountLockResult> Function() run,
+) async {
+  if (accountLockInFlight.value) {
+    return const AccountLockResult(AccountLockStatus.busy);
+  }
+  accountLockInFlight.value = true;
+  try {
+    return await run();
+  } finally {
+    accountLockInFlight.value = false;
+  }
+}
 
 /// The ONE copy of the order of amendment (lxxviii) clause 4, used by the
 /// Devices screen's "Włącz łączenie" and by the registration door:
@@ -104,6 +151,26 @@ Future<AccountLockResult> armAccountLock({
   Duration publishWait = kLockPublishWait,
   Duration enrolWait = kLockEnrolWait,
   Duration statusWait = kLockStatusWait,
+}) => _latched(
+  () => _armAccountLock(
+    controller: controller,
+    encryption: encryption,
+    showWords: showWords,
+    requireKnownNotLocked: requireKnownNotLocked,
+    publishWait: publishWait,
+    enrolWait: enrolWait,
+    statusWait: statusWait,
+  ),
+);
+
+Future<AccountLockResult> _armAccountLock({
+  required LinkCeremonyController controller,
+  required EncryptionProvider encryption,
+  required Future<bool?> Function() showWords,
+  required bool requireKnownNotLocked,
+  required Duration publishWait,
+  required Duration enrolWait,
+  required Duration statusWait,
 }) async {
   // H2: a linked device holds an identity a primary minted and never the DAK.
   // Linking needs the row, so `accountLocked == true` covers it, and a device
@@ -126,7 +193,7 @@ Future<AccountLockResult> armAccountLock({
   if (saved != true) {
     return const AccountLockResult(AccountLockStatus.cancelled);
   }
-  return enrolAfterBackup(
+  return _enrolAfterBackup(
     controller: controller,
     encryption: encryption,
     publishWait: publishWait,
@@ -136,14 +203,38 @@ Future<AccountLockResult> armAccountLock({
 }
 
 /// The tail of [armAccountLock], run once the sealed copy is confirmed stored:
-/// wait for the first publish, enrol, and settle a lost answer by asking the
-/// server instead of enrolling twice.
+/// wait for the first publish, then ENROL ONLY ON A KNOWN "not locked".
+///
+/// Before anything is sent the server is asked, and an EXPLICIT fresh answer
+/// is awaited (the cached state can predate an enrolment whose answer was
+/// lost). Locked: nothing is sent; the lock is reported armed only when the
+/// verified device list's DAK is the one THIS install holds, else
+/// [AccountLockStatus.lockedWithoutKey]. No answer in time:
+/// [AccountLockStatus.lockStateUnknown], nothing sent. A Retry runs this
+/// again from the top, so it asks again too. The latch is shared with every
+/// other run ([accountLockInFlight]).
 Future<AccountLockResult> enrolAfterBackup({
   required LinkCeremonyController controller,
   required EncryptionProvider encryption,
   Duration publishWait = kLockPublishWait,
   Duration enrolWait = kLockEnrolWait,
   Duration statusWait = kLockStatusWait,
+}) => _latched(
+  () => _enrolAfterBackup(
+    controller: controller,
+    encryption: encryption,
+    publishWait: publishWait,
+    enrolWait: enrolWait,
+    statusWait: statusWait,
+  ),
+);
+
+Future<AccountLockResult> _enrolAfterBackup({
+  required LinkCeremonyController controller,
+  required EncryptionProvider encryption,
+  required Duration publishWait,
+  required Duration enrolWait,
+  required Duration statusWait,
 }) async {
   // The server answers `no_published_identity` to an enrolment until the first
   // key bundle is up, and at sign-up the bundle is minted seconds before.
@@ -158,10 +249,21 @@ Future<AccountLockResult> enrolAfterBackup({
       backupStored: true,
     );
   }
+  // Never enrol blind: the account may already be enrolled, by an earlier
+  // run of ours whose answer was lost, and a second enrolment would be
+  // refused as `already_enrolled`.
+  final before = await encryption.requestAccountLockStatus(statusWait);
+  if (before == null) {
+    return const AccountLockResult(
+      AccountLockStatus.lockStateUnknown,
+      backupStored: true,
+    );
+  }
+  if (before) return _lockedAccountResult(controller, encryption, statusWait);
   await controller.enableLinking(platform: linkPlatformLabel());
   if (controller.enrolling) {
     await _until(controller, () => !controller.enrolling, enrolWait);
-    // No answer came: free the marker so a retry can emit again.
+    // No answer came: free the marker so the state can be asked.
     if (controller.enrolling) controller.abandonEnrolWait();
   }
   final error = controller.enrollError;
@@ -172,30 +274,45 @@ Future<AccountLockResult> enrolAfterBackup({
       backupStored: true,
     );
   }
-  // A lost answer is not a refusal: the row may exist. Ask, never re-enrol
-  // blind (a second enrolment is `already_enrolled` and clears the DAK).
-  if (error != 'already_enrolled') {
-    encryption.refreshOwnAccountStatus();
-    final settled = await _until(
-      encryption,
-      () => encryption.accountLocked == true,
-      statusWait,
+  // A lost answer is not a refusal: the row may exist. Ask and wait for an
+  // explicit answer; never re-enrol on a guess.
+  final after = await encryption.requestAccountLockStatus(statusWait);
+  if (after == null) {
+    return AccountLockResult(
+      AccountLockStatus.lockStateUnknown,
+      error: error,
+      backupStored: true,
     );
-    if (settled) {
-      // The row exists: the lost answer was only the answer. Drop the error
-      // line a screen would render, and re-read the list.
-      controller
-        ..enrollError = null
-        ..refreshDeviceList();
-      return const AccountLockResult(
-        AccountLockStatus.armed,
-        backupStored: true,
-      );
-    }
   }
+  if (after) return _lockedAccountResult(controller, encryption, statusWait);
   return AccountLockResult(
     AccountLockStatus.enrolFailed,
     error: error,
+    backupStored: true,
+  );
+}
+
+/// The account is locked: that is "armed" only when the key it is locked
+/// with is the DAK THIS install holds (the verified own list says so). The
+/// held DAK is never deleted here, and never replaced.
+Future<AccountLockResult> _lockedAccountResult(
+  LinkCeremonyController controller,
+  EncryptionProvider encryption,
+  Duration wait,
+) async {
+  final held = await controller.confirmHeldDakEnrolled(wait);
+  if (held == true) {
+    controller.enrollError = null;
+    encryption.markAccountLocked();
+    return const AccountLockResult(
+      AccountLockStatus.armed,
+      backupStored: true,
+    );
+  }
+  return AccountLockResult(
+    held == false
+        ? AccountLockStatus.lockedWithoutKey
+        : AccountLockStatus.lockStateUnknown,
     backupStored: true,
   );
 }
@@ -237,18 +354,46 @@ const Duration kLockStoreWait = Duration(seconds: 6);
 /// The stored copy may hold a DIFFERENT identity than this install (the
 /// account signed in on a new install after saving its words, which minted
 /// new keys). Opening it still proves the words, but sealing replaces the old
-/// identity in the copy: [confirmReplaceCopy] is asked first and a `false`
+/// identity in the copy: [confirmReplaceCopy] is asked first (with `true` when
+/// this install's own key could not be read, so the copy is not said to hold
+/// OLDER keys) and a `false`
 /// ends the run with nothing sent.
 Future<AccountLockResult> keepWordsAndArm({
   required LinkCeremonyController controller,
   required EncryptionProvider encryption,
   required String typedWords,
-  required Future<bool> Function() confirmReplaceCopy,
+  required Future<bool> Function({required bool ownKeyUnreadable})
+  confirmReplaceCopy,
   IdentityBackupCodec? codec,
   Duration publishWait = kLockPublishWait,
   Duration enrolWait = kLockEnrolWait,
   Duration statusWait = kLockStatusWait,
   Duration storeWait = kLockStoreWait,
+}) => _latched(
+  () => _keepWordsAndArm(
+    controller: controller,
+    encryption: encryption,
+    typedWords: typedWords,
+    confirmReplaceCopy: confirmReplaceCopy,
+    codec: codec,
+    publishWait: publishWait,
+    enrolWait: enrolWait,
+    statusWait: statusWait,
+    storeWait: storeWait,
+  ),
+);
+
+Future<AccountLockResult> _keepWordsAndArm({
+  required LinkCeremonyController controller,
+  required EncryptionProvider encryption,
+  required String typedWords,
+  required Future<bool> Function({required bool ownKeyUnreadable})
+  confirmReplaceCopy,
+  required IdentityBackupCodec? codec,
+  required Duration publishWait,
+  required Duration enrolWait,
+  required Duration statusWait,
+  required Duration storeWait,
 }) async {
   final locked = encryption.accountLocked;
   final linked =
@@ -290,8 +435,11 @@ Future<AccountLockResult> keepWordsAndArm({
   } on Object catch (_) {
     return const AccountLockResult(AccountLockStatus.noStoredCopy);
   }
-  if (!await encryption.encryptionService.backupHoldsOwnIdentity(opened) &&
-      !await confirmReplaceCopy()) {
+  final holdsOwn = await encryption.encryptionService.backupHoldsOwnIdentity(
+    opened,
+  );
+  if (holdsOwn != true &&
+      !await confirmReplaceCopy(ownKeyUnreadable: holdsOwn == null)) {
     return const AccountLockResult(AccountLockStatus.cancelled);
   }
   try {
@@ -299,32 +447,76 @@ Future<AccountLockResult> keepWordsAndArm({
   } on Object catch (_) {
     return const AccountLockResult(AccountLockStatus.mintFailed);
   }
-  final SealedIdentityBackup sealed;
-  try {
-    final payload = await encryption.encryptionService
-        .exportIdentityForBackup();
-    sealed = await backupCodec.seal(payload, phrase);
-  } on Object catch (_) {
+  final outcome = await sealAndStoreBackup(
+    encryption: encryption,
+    codec: backupCodec,
+    phrase: phrase,
+    storeWait: storeWait,
+  );
+  if (outcome != BackupStoreOutcome.stored) {
     return const AccountLockResult(AccountLockStatus.storeFailed);
   }
-  encryption
-    ..clearRecoveryKeySetResult()
-    ..setRecoveryKey(phrase, backup: sealed);
-  final stored = await _until(
-    encryption,
-    () => encryption.recoveryKeySetResult != null,
-    storeWait,
-  );
-  final storedOk = stored && encryption.recoveryKeySetResult == true;
-  encryption.clearRecoveryKeySetResult();
-  if (!storedOk) return const AccountLockResult(AccountLockStatus.storeFailed);
-  return enrolAfterBackup(
+  return _enrolAfterBackup(
     controller: controller,
     encryption: encryption,
     publishWait: publishWait,
     enrolWait: enrolWait,
     statusWait: statusWait,
   );
+}
+
+/// How [sealAndStoreBackup] ended.
+enum BackupStoreOutcome {
+  /// The server CONFIRMED it stored verifier + sealed copy.
+  stored,
+
+  /// The copy was sent but the server refused it or never answered.
+  notStored,
+
+  /// The identity could not be exported or sealed: nothing was sent.
+  sealFailed,
+
+  /// [sealAndStoreBackup]'s `stillWanted` went false while sealing (the
+  /// screen was closed): nothing was sent.
+  abandoned,
+}
+
+/// The ONE copy of "seal the identity (+ DAK) under [phrase], send it with the
+/// verifier, and wait for the server's confirmation" (H1: nothing is armed
+/// before this returns [BackupStoreOutcome.stored]). Used by the words screen
+/// (new words) and by [keepWordsAndArm] (the same words again).
+///
+/// Enrolment and later verification must derive from byte-identical strings,
+/// so [phrase] is expected already normalised by the caller.
+Future<BackupStoreOutcome> sealAndStoreBackup({
+  required EncryptionProvider encryption,
+  required IdentityBackupCodec codec,
+  required String phrase,
+  Duration storeWait = kLockStoreWait,
+  bool Function()? stillWanted,
+}) async {
+  final SealedIdentityBackup sealed;
+  try {
+    final payload = await encryption.encryptionService
+        .exportIdentityForBackup();
+    sealed = await codec.seal(payload, phrase);
+  } on Object catch (_) {
+    return BackupStoreOutcome.sealFailed;
+  }
+  // Left during the seal (the route was closed under us): the person can no
+  // longer see this phrase, so it must not replace the one they hold.
+  if (stillWanted != null && !stillWanted()) return BackupStoreOutcome.abandoned;
+  encryption
+    ..clearRecoveryKeySetResult()
+    ..setRecoveryKey(phrase, backup: sealed);
+  final answered = await _until(
+    encryption,
+    () => encryption.recoveryKeySetResult != null,
+    storeWait,
+  );
+  final storedOk = answered && encryption.recoveryKeySetResult == true;
+  encryption.clearRecoveryKeySetResult();
+  return storedOk ? BackupStoreOutcome.stored : BackupStoreOutcome.notStored;
 }
 
 /// Builds the screen-scoped ceremony controller the arming sequence drives.

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bip39_mnemonic/bip39_mnemonic.dart' show Language;
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/screens/recovery_key_screen.dart';
@@ -7,6 +8,7 @@ import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
 import 'package:fireplace/services/recovery_phrase_export.dart';
+import 'package:fireplace/utils/recovery_clipboard_wipe.dart';
 import 'package:fireplace/utils/recovery_phrase_picture.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +45,8 @@ class _GatedCodec extends IdentityBackupCodec {
 /// the server's success. The pop contract is what F9 rides on: the devices
 /// screen calls `enableLinking` only on a `true` result.
 void main() {
+  setUp(RecoveryClipboardWipe.instance.reset);
+  tearDown(RecoveryClipboardWipe.instance.reset);
   const userId = 9;
 
   late EncryptionProvider provider;
@@ -396,7 +400,12 @@ void main() {
   /// would give; null models an empty clipboard.
   String? clipboardText;
 
+  /// What a READ of the clipboard gives: Android 10+ returns nothing to an app
+  /// that is not in the foreground, and a web page without focus throws.
+  var clipboardRead = _Read.normal;
+
   void mockClipboard(WidgetTester tester) {
+    clipboardRead = _Read.normal;
     clipboardText = null;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -406,9 +415,16 @@ void main() {
             clipboardText = (call.arguments as Map)['text'] as String?;
             return null;
           case 'Clipboard.getData':
-            return clipboardText == null
-                ? null
-                : <String, dynamic>{'text': clipboardText};
+            switch (clipboardRead) {
+              case _Read.empty:
+                return null;
+              case _Read.throws:
+                throw PlatformException(code: 'no_focus');
+              case _Read.normal:
+                return clipboardText == null
+                    ? null
+                    : <String, dynamic>{'text': clipboardText};
+            }
         }
         return null;
       },
@@ -686,6 +702,55 @@ void main() {
           reason: 'no tag or date in the name');
     });
 
+    testWidgets('the picture text is EXACTLY the app name and the twelve '
+        'numbered words', (tester) async {
+      final words = RecoveryPhrase.generate();
+      final layout = layoutRecoveryPhrasePicture(words);
+      addTearDown(layout.dispose);
+
+      expect(layout.texts, [
+        'Umbra',
+        for (var i = 0; i < 12; i++) '${i + 1}. ${words[i]}',
+      ], reason: 'nothing else is drawn: no username, tag or date');
+    });
+
+    testWidgets('the worst case never clips or overlaps a word: the longest '
+        'words of the list at the two-digit numbers', (tester) async {
+      final list = Language.english.list;
+      final longest = [...list]..sort((a, b) => b.length.compareTo(a.length));
+      expect(longest.first.length, 8, reason: "the list's longest word");
+      final cases = <String, List<String>>{
+        'the 12 longest words of the list': longest.take(12).toList(),
+        'the widest glyphs, 8 letters': List.filled(12, 'mmmmmmmm'),
+        'the shortest words': [for (final w in list.where((w) => w.length == 3).take(12)) w],
+      };
+      for (final entry in cases.entries) {
+        final layout = layoutRecoveryPhrasePicture(entry.value);
+        addTearDown(layout.dispose);
+        final canvas = Offset.zero & layout.size;
+        for (final item in layout.items) {
+          expect(item.painter.width, lessThanOrEqualTo(item.cell.width),
+              reason: '${entry.key}: "${item.text}" is wider than its cell');
+          expect(canvas.contains(item.textRect.topLeft) &&
+              canvas.contains(item.textRect.bottomRight), isTrue,
+              reason: '${entry.key}: "${item.text}" leaves the picture');
+          expect(item.cell.contains(item.textRect.topLeft) &&
+              item.cell.contains(item.textRect.bottomRight - const Offset(0.01, 0.01)), isTrue,
+              reason: '${entry.key}: "${item.text}" leaves its cell');
+        }
+        for (var i = 0; i < layout.items.length; i++) {
+          for (var j = i + 1; j < layout.items.length; j++) {
+            expect(
+              layout.items[i].cell.overlaps(layout.items[j].cell),
+              isFalse,
+              reason: '${entry.key}: cells of "${layout.items[i].text}" and '
+                  '"${layout.items[j].text}" overlap',
+            );
+          }
+        }
+      }
+    });
+
     testWidgets('the mandatory door has no later, no back arrow and no '
         'system back', (tester) async {
       await pumpScreen(tester, results: <bool?>[], mandatory: true);
@@ -728,6 +793,200 @@ void main() {
       await tester.pump(const Duration(seconds: 61));
       await tester.pump();
       expect(clipboardText, 'a shopping list');
+    });
+  });
+
+  group('P1-2: the confirm step can go back to the SAME words', () {
+    for (final mandatory in [false, true]) {
+      testWidgets('${mandatory ? "mandatory" : "normal"} screen: '
+          '"show the words again" returns to the same twelve words',
+          (tester) async {
+        await pumpScreen(tester, results: <bool?>[], mandatory: mandatory);
+        final words = await generateWords(tester);
+        await tester.tap(find.text(support.l10n.recoveryKeySavedAction));
+        await tester.pumpAndSettle();
+        // A wrong word first: the person is stuck on the confirm step.
+        await tester.enterText(
+          find.byKey(const Key('recovery-key-confirm-field')),
+          'wrongword',
+        );
+        await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+        await tester.pumpAndSettle();
+        expect(find.byType(SelectableText), findsNothing,
+            reason: 'the words are gone on the confirm step');
+
+        await tester.tap(find.byKey(const Key('recovery-key-show-again')));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<SelectableText>(find.byType(SelectableText))
+              .data!
+              .split(RegExp(r'\s+')),
+          words,
+          reason: 'the SAME words, not new ones',
+        );
+        expect(find.byKey(const Key('recovery-key-confirm-field')),
+            findsNothing);
+        expect(emitted, isEmpty);
+      });
+    }
+  });
+
+  group('P1-3: the clipboard wipe is not lost when the read cannot see it',
+      () {
+    Future<List<String>> copyWords(WidgetTester tester) async {
+      final words = await generateWords(tester);
+      await tester.tap(find.byKey(const Key('recovery-key-copy')));
+      await tester.pump();
+      expect(clipboardText, words.join(' '));
+      return words;
+    }
+
+    void background(WidgetTester tester) {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    }
+
+    void foreground(WidgetTester tester) {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    testWidgets('the 60 s timer fires while the app is in the background '
+        '(the read would be empty): the words stay tracked and the next '
+        'resume wipes them', (tester) async {
+      mockClipboard(tester);
+      await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+      await copyWords(tester);
+
+      background(tester);
+      clipboardRead = _Read.empty;
+      await tester.pump(const Duration(seconds: 61));
+      await tester.pump();
+      expect(RecoveryClipboardWipe.instance.pending, isTrue,
+          reason: 'an empty background read proves nothing');
+      expect(clipboardText, isNotEmpty);
+
+      clipboardRead = _Read.normal;
+      foreground(tester);
+      await tester.pump();
+      await tester.pump();
+
+      expect(clipboardText ?? '', isEmpty,
+          reason: 'the resume finishes the wipe the timer could not');
+      expect(RecoveryClipboardWipe.instance.pending, isFalse);
+      addTearDown(() => background(tester));
+    });
+
+    for (final mode in [_Read.empty, _Read.throws]) {
+      testWidgets('the timer fires in the foreground but the read gives '
+          '${mode.name}: nothing is forgotten, the next resume wipes',
+          (tester) async {
+        mockClipboard(tester);
+        await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+        await copyWords(tester);
+
+        clipboardRead = mode;
+        await tester.pump(const Duration(seconds: 61));
+        await tester.pump();
+        expect(RecoveryClipboardWipe.instance.pending, isTrue);
+        expect(clipboardText, isNotEmpty);
+
+        clipboardRead = _Read.normal;
+        background(tester);
+        foreground(tester);
+        await tester.pump();
+        await tester.pump();
+
+        expect(clipboardText ?? '', isEmpty);
+      });
+    }
+
+    testWidgets('the later confirm still wipes after a 60 s read that gave '
+        "nothing (the review's scenario)", (tester) async {
+      mockClipboard(tester);
+      await pumpScreen(
+        tester,
+        results: <bool?>[],
+        export: _FakeExport(),
+        onEmit: (event, data) {
+          if (event == 'setRecoveryKey') {
+            provider.onRecoveryKeySet(const {'success': true});
+          }
+        },
+      );
+      final words = await copyWords(tester);
+      clipboardRead = _Read.empty;
+      await tester.pump(const Duration(seconds: 61));
+      await tester.pump();
+      expect(clipboardText, isNotEmpty, reason: 'nothing could be wiped yet');
+
+      clipboardRead = _Read.normal;
+      await tester.tap(find.text(support.l10n.recoveryKeySavedAction));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('recovery-key-confirm-field')),
+        words[promptedIndex(tester)],
+      );
+      await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(clipboardText ?? '', isEmpty,
+          reason: 'confirm must still take the words back');
+    });
+
+    testWidgets('leaving the screen while the app is in the background: the '
+        'wipe is finished on resume, after the screen is gone',
+        (tester) async {
+      mockClipboard(tester);
+      await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+      await copyWords(tester);
+
+      // Not resumed, but frames still run (a window without input focus,
+      // which is what blanks the clipboard read on Android 10+).
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      clipboardRead = _Read.empty;
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+      expect(find.byType(RecoveryKeyScreen), findsNothing);
+      expect(clipboardText, isNotEmpty);
+      expect(RecoveryClipboardWipe.instance.pending, isTrue,
+          reason: 'it outlives the screen');
+
+      clipboardRead = _Read.normal;
+      foreground(tester);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(clipboardText ?? '', isEmpty);
+    });
+
+    testWidgets('on resume something the person copied since is left alone '
+        'and forgotten', (tester) async {
+      mockClipboard(tester);
+      await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+      await copyWords(tester);
+      background(tester);
+      clipboardRead = _Read.empty;
+      await tester.pump(const Duration(seconds: 61));
+      clipboardText = 'a shopping list';
+
+      clipboardRead = _Read.normal;
+      foreground(tester);
+      await tester.pump();
+      await tester.pump();
+
+      expect(clipboardText, 'a shopping list');
+      expect(RecoveryClipboardWipe.instance.pending, isFalse);
     });
   });
 
@@ -859,7 +1118,10 @@ void main() {
       mockChannels();
       await export.copyWords('alpha beta');
       expect(calls.single.method, 'copySensitive');
-      expect((calls.single.arguments as Map)['text'], 'alpha beta');
+      expect(calls, hasLength(1));
+      expect(calls.single.arguments, {'text': 'alpha beta'},
+          reason: 'exactly the words and nothing else: the native half sets '
+              'the sensitive flag itself');
       expect(clip, isNull, reason: 'the plain clipboard path is not used');
     });
 
@@ -919,11 +1181,15 @@ void main() {
       expect(await export.canSavePicture(), isFalse);
     });
 
-    test('elsewhere the picture can always be saved and the channel is not '
-        'asked', () async {
+    test('native but not Android (iOS): no picture button and a refused '
+        'save, never a file in app Documents', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       mockChannels();
-      expect(await export.canSavePicture(), isTrue);
+      expect(await export.canSavePicture(), isFalse);
+      expect(
+        await export.savePicture(Uint8List.fromList(const [1]), 'x.png'),
+        isFalse,
+      );
       expect(calls, isEmpty);
     });
 
@@ -937,6 +1203,9 @@ void main() {
     });
   });
 }
+
+/// How a read of the system clipboard answers (`mockClipboard`).
+enum _Read { normal, empty, throws }
 
 /// Records what the screen hands out, and when.
 class _FakeExport implements RecoveryPhraseExport {

@@ -9,6 +9,7 @@ import '../services/device_link/link_ceremony_controller.dart';
 import '../services/device_link/pending_link_code.dart';
 import '../services/device_list/device_list_canonical.dart';
 import '../theme/rpg_theme.dart';
+import '../utils/account_lock_messages.dart';
 import '../widgets/glass/glass_top_bar.dart';
 import '../utils/account_lock_arming.dart';
 import '../utils/web_display_mode.dart';
@@ -44,9 +45,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
   /// (lxix): tombstones start collapsed; the toggle is per screen visit.
   bool _showRevoked = false;
 
+  /// How the last "Włącz łączenie" run ended when it did not arm and was not
+  /// cancelled: said on this screen instead of silence.
+  AccountLockStatus? _lockStatus;
+  String? _lockNote;
+
   @override
   void initState() {
     super.initState();
+    accountLockInFlight.addListener(_onLockInFlight);
     final connection = context.read<ConnectionProvider>();
     final encryption = context.read<EncryptionProvider>();
     final auth = context.read<AuthProvider>();
@@ -150,7 +157,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     LinkCeremonyController controller,
   ) async {
     final encryption = context.read<EncryptionProvider>();
-    await armAccountLock(
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _lockStatus = null;
+      _lockNote = null;
+    });
+    final result = await armAccountLock(
       controller: controller,
       encryption: encryption,
       showWords: () async {
@@ -161,10 +173,27 @@ class _DevicesScreenState extends State<DevicesScreen> {
         return mounted ? saved : null;
       },
     );
+    if (!mounted) return;
+    final note = accountLockMessage(
+      l10n,
+      result.status,
+      accountLocked: encryption.accountLocked,
+    );
+    if (note != null) {
+      setState(() {
+        _lockStatus = result.status;
+        _lockNote = note;
+      });
+    }
+  }
+
+  void _onLockInFlight() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    accountLockInFlight.removeListener(_onLockInFlight);
     final controller = _controller;
     if (controller != null) {
       controller
@@ -477,7 +506,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
             button: true,
             child: FilledButton(
               key: const Key('devices-enable-linking'),
-              onPressed: controller.enrolling
+              onPressed: controller.enrolling || accountLockInFlight.value
                   ? null
                   : web
                   ? () => _confirmEnableLinkingWeb(context, controller, l10n)
@@ -560,15 +589,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ]);
           }
         case false:
-          actions.add(
-            Text(
-              l10n.devicesLinkedDeviceNote,
-              key: const Key('devices-linked-device-note'),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
+          // Locked, but this phone holds no key for it: that is NOT a linked
+          // device when the run on this screen just found exactly that.
+          if (_lockStatus != AccountLockStatus.lockedWithoutKey) {
+            actions.add(
+              Text(
+                l10n.devicesLinkedDeviceNote,
+                key: const Key('devices-linked-device-note'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
-          );
+            );
+          }
         case null:
           break;
       }
@@ -585,6 +618,21 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ? l10n.devicesAlreadyEnrolled
               : l10n.devicesEnrollFailed,
           key: const Key('devices-enroll-error'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.error,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ]);
+    }
+
+    final lockNote = _lockNote;
+    if (lockNote != null) {
+      actions.addAll([
+        const SizedBox(height: 12),
+        Text(
+          lockNote,
+          key: const Key('devices-lock-note'),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.error,
             fontWeight: FontWeight.w600,

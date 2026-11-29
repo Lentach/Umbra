@@ -11,9 +11,12 @@ import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/conversations_screen.dart';
 import 'package:fireplace/screens/recovery_key_screen.dart';
 import 'package:fireplace/services/device_link/dak_store.dart';
+import 'package:fireplace/services/device_link/link_ceremony_controller.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:fireplace/utils/web_display_mode.dart';
+import 'package:fireplace/widgets/backup_nudge_line.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +24,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/l10n.dart' as support;
+import '../support/lock_server.dart';
 import '../support/passcode_fakes.dart';
 
 /// Lock by default (0.2.114), the registration door: on a lock platform the
@@ -48,6 +52,7 @@ class _FakeAuthProvider extends AuthProvider {
 
 class _FakeConnectionProvider extends ConnectionProvider {
   final List<String> emitted = [];
+  FakeLockServer? server;
 
   @override
   Future<void> connect(
@@ -57,19 +62,36 @@ class _FakeConnectionProvider extends ConnectionProvider {
     bool immediate = false,
   }) async {}
 
+  /// The door registers its ceremony controller as the sink; the fake server
+  /// answers through it, as the real socket does.
   @override
-  void emit(String event, dynamic data) => emitted.add(event);
+  void registerProvisioningSink(ProvisioningEventSink sink) {
+    server?.controller = sink as LinkCeremonyController;
+    super.registerProvisioningSink(sink);
+  }
+
+  @override
+  void emit(String event, dynamic data) {
+    emitted.add(event);
+    server?.fromController(event, data);
+  }
 }
 
 void main() {
   late EncryptionProvider encryption;
   late _FakeConnectionProvider connection;
 
+  late FakeLockServer server;
+
   setUp(() {
+    resetAccountLockLatch();
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
   });
-  tearDown(() => debugInstalledDisplayModeOverride = null);
+  tearDown(() {
+    debugInstalledDisplayModeOverride = null;
+    resetAccountLockLatch();
+  });
 
   Future<void> pump(WidgetTester tester) async {
     final service = EncryptionService();
@@ -80,6 +102,11 @@ void main() {
     );
     encryption = EncryptionProvider(service: service)..markE2EInitialized();
     connection = _FakeConnectionProvider();
+    server = FakeLockServer(userId: 9)
+      ..encryption = encryption
+      ..statusExtras = const {'hasRecoveryPhrase': false};
+    encryption.setEmitCallback(server.fromEncryption);
+    connection.server = server;
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -207,5 +234,95 @@ void main() {
     expect(await DakStore().read(userId: 9), isNull,
         reason: 'no DAK is minted on a linked device');
     expect(connection.emitted, isEmpty);
+  });
+
+  /// Closes the pushed words screen the way a confirmed, stored copy does.
+  void wordsStored(WidgetTester tester) =>
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop(true);
+
+  // The overlay's spinner animates for ever: frames, never pumpAndSettle.
+  Future<void> frames(WidgetTester tester, int n, [int ms = 100]) async {
+    for (var i = 0; i < n; i++) {
+      await tester.pump(Duration(milliseconds: ms));
+    }
+  }
+
+  testWidgets("P2-1: while the door's last step runs there is visible "
+      'progress, and the reminder line does not offer a second run',
+      (tester) async {
+    await pump(tester);
+    encryption.onKeyBundleUploaded(const {'success': true});
+    status({'linkingEnabled': false});
+    await tester.pumpAndSettle();
+    // The server never answers the state ask, so the tail is still running.
+    server.answersStatus = false;
+
+    wordsStored(tester);
+    await frames(tester, 5);
+
+    expect(accountLockInFlight.value, isTrue);
+    expect(find.byKey(const Key('account-lock-progress')), findsOneWidget);
+    expect(find.text(support.l10n.accountLockInProgress), findsOneWidget);
+    expect(find.byType(BackupNudgeLine), findsNothing,
+        reason: 'the line would open a second run over the same sink');
+
+    // It ends (no answer in time): the dialog, then "later" leaves the
+    // ordinary account, and the line is back for the next attempt.
+    await frames(tester, 3, 10000);
+    expect(find.text(support.l10n.accountLockStateUnknownTitle),
+        findsOneWidget);
+    expect(find.byKey(const Key('account-lock-progress')), findsNothing);
+    await tester.tap(find.byKey(const Key('account-lock-later')));
+    await frames(tester, 3);
+    expect(accountLockInFlight.value, isFalse);
+    expect(find.byType(BackupNudgeLine), findsOneWidget);
+  });
+
+  testWidgets("the door's Retry with the words already stored runs ONLY the "
+      'tail: no new words, one enrolment', (tester) async {
+    await pump(tester);
+    encryption.onKeyBundleUploaded(const {'success': true});
+    status({'linkingEnabled': false});
+    await tester.pumpAndSettle();
+    server.answersStatus = false;
+
+    wordsStored(tester);
+    await frames(tester, 3, 10000);
+    expect(find.text(support.l10n.accountLockStateUnknownTitle),
+        findsOneWidget);
+    expect(server.enrolments, 0, reason: 'nothing is sent on an unknown state');
+
+    server.answersStatus = true;
+    await tester.tap(find.byKey(const Key('account-lock-retry')));
+    await frames(tester, 10);
+
+    expect(find.byType(RecoveryKeyScreen), findsNothing,
+        reason: 'the words are stored: Retry must not ask for new ones');
+    expect(server.enrolments, 1);
+    expect(encryption.accountLocked, isTrue);
+    expect(connection.emitted.where((e) => e == 'enrollDeviceAuthority'),
+        hasLength(1));
+    expect(accountLockInFlight.value, isFalse);
+  });
+
+  testWidgets("P3-4: locked, but not with this phone's key: the dialog says "
+      'so and offers no retry', (tester) async {
+    await pump(tester);
+    encryption.onKeyBundleUploaded(const {'success': true});
+    status({'linkingEnabled': false});
+    await tester.pumpAndSettle();
+    server.authorization = FakeLockServer.otherInstallAuthorization(
+      userId: 9,
+      identityKeyPair: await encryption.linkGateway().ownIdentityKeyPair(),
+    );
+
+    wordsStored(tester);
+    await frames(tester, 15);
+
+    expect(find.text(support.l10n.accountLockLockedNoKeyTitle),
+        findsOneWidget);
+    expect(find.text(support.l10n.secureAccountLockedNoKey), findsOneWidget);
+    expect(find.byKey(const Key('account-lock-retry')), findsNothing);
+    expect(server.enrolments, 0);
   });
 }

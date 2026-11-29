@@ -13,6 +13,7 @@ import 'package:fireplace/screens/recovery_key_screen.dart';
 import 'package:fireplace/screens/secure_account_screen.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:fireplace/utils/web_display_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -67,10 +68,14 @@ void main() {
   late SettingsProvider settings;
 
   setUp(() {
+    resetAccountLockLatch();
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
   });
-  tearDown(() => debugInstalledDisplayModeOverride = null);
+  tearDown(() {
+    debugInstalledDisplayModeOverride = null;
+    resetAccountLockLatch();
+  });
 
   Future<void> pump(
     WidgetTester tester, {

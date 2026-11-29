@@ -27,6 +27,7 @@ import '../widgets/conversation_tile.dart';
 import '../widgets/conversation_list_skeleton.dart';
 import '../widgets/main_tab_screen_header.dart';
 import '../utils/account_lock_arming.dart';
+import '../utils/account_lock_messages.dart';
 import '../utils/backup_nudge.dart';
 import '../utils/contact_backup_prompt.dart';
 import '../utils/app_route_observer.dart';
@@ -237,6 +238,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     _legacyEnc = context.read<EncryptionProvider>()
       ..addListener(_maybeAskToReplaceLegacyKey)
       ..addListener(_maybeOfferLock);
+    accountLockInFlight.addListener(_onLockInFlight);
     _legacyPasscode = context.read<PasscodeProvider>()
       ..addListener(_maybeAskToReplaceLegacyKey)
       ..addListener(_maybeOfferLock);
@@ -360,6 +362,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
 
   @override
   void dispose() {
+    accountLockInFlight.removeListener(_onLockInFlight);
     appRouteObserver.unsubscribe(this);
     _legacyEnc?.removeListener(_maybeAskToReplaceLegacyKey);
     _legacyPasscode?.removeListener(_maybeAskToReplaceLegacyKey);
@@ -464,9 +467,16 @@ class _ConversationsScreenState extends State<ConversationsScreen>
       var result = await fullRun();
       while (mounted &&
           !result.armed &&
-          result.status != AccountLockStatus.notEligible) {
-        if (await _askLockRetry() != true || !mounted) break;
-        // Words already stored: only the tail is re-run, never new words.
+          result.status != AccountLockStatus.notEligible &&
+          result.status != AccountLockStatus.busy) {
+        // Locked, but not with this phone's key: nothing to retry, only to say.
+        final retryable = result.status != AccountLockStatus.lockedWithoutKey;
+        if (await _askLockRetry(result, retryable: retryable) != true ||
+            !mounted) {
+          break;
+        }
+        // Words already stored: only the tail is re-run, never new words. The
+        // tail asks the server for the lock state again before it sends.
         result = result.backupStored
             ? await enrolAfterBackup(controller: controller, encryption: enc)
             : await fullRun();
@@ -479,28 +489,48 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     }
   }
 
-  Future<bool?> _askLockRetry() {
+  Future<bool?> _askLockRetry(
+    AccountLockResult result, {
+    required bool retryable,
+  }) {
     final l10n = AppLocalizations.of(context);
+    final enc = context.read<EncryptionProvider>();
     return showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.accountLockFailedTitle),
-        content: Text(l10n.accountLockFailedBody),
+        title: Text(accountLockTitle(l10n, result.status)),
+        content: Text(
+          accountLockMessage(
+                l10n,
+                result.status,
+                accountLocked: enc.accountLocked,
+              ) ??
+              l10n.accountLockFailedBody,
+        ),
         actions: [
           TextButton(
             key: const Key('account-lock-later'),
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.recoveryKeyLaterAction),
+            child: Text(
+              retryable
+                  ? l10n.recoveryKeyLaterAction
+                  : MaterialLocalizations.of(dialogContext).okButtonLabel,
+            ),
           ),
-          FilledButton(
-            key: const Key('account-lock-retry'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.accountLockRetryAction),
-          ),
+          if (retryable)
+            FilledButton(
+              key: const Key('account-lock-retry'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.accountLockRetryAction),
+            ),
         ],
       ),
     );
+  }
+
+  void _onLockInFlight() {
+    if (mounted) setState(() {});
   }
 
   void _snoozeBackupNudge() {
@@ -516,7 +546,12 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     // Lock by default (item 5): an existing account that is not locked gets
     // the same muted line, and it leads to the "Zabezpiecz konto" screen (the
     // way back after "Później"), whatever its phrase state.
+    // A run of the arming sequence is going: the line must not lead to a
+    // second one (the door's tail owns the one provisioning-sink slot).
     final lockPending = lockOfferPending(enc);
+    if (lockPending && (accountLockInFlight.value || _lockDoorActive)) {
+      return null;
+    }
     final show = shouldShowBackupNudge(
       hasRecoveryPhrase: lockPending ? false : enc.hasRecoveryPhrase,
       dismissedAt: context.watch<SettingsProvider>().backupNudgeDismissedAt,
@@ -533,6 +568,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
   }
 
   Future<void> _openSecureAccount() async {
+    if (accountLockInFlight.value) return;
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => const SecureAccountScreen()),
     );
@@ -690,7 +726,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
       });
     }
 
-    return LayoutBuilder(
+    final layout = LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop =
             constraints.maxWidth >= AppConstants.layoutBreakpointDesktop;
@@ -699,6 +735,37 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         }
         return _buildMobileLayout();
       },
+    );
+    // The door's last step (publish wait, enrolment, status check) can take
+    // most of a minute on a slow link: say so, and take no taps meanwhile.
+    if (!(_lockDoorActive && accountLockInFlight.value)) return layout;
+    final l10n = AppLocalizations.of(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        layout,
+        Positioned.fill(
+          child: AbsorbPointer(
+            child: Material(
+              key: const Key('account-lock-progress'),
+              color: Colors.black54,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 16),
+                    Text(
+                      l10n.accountLockInProgress,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

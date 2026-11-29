@@ -544,6 +544,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         // Item 5: an account that is not locked yet is led to
                         // the lock screen, which also offers the words.
                         final lockPending = lockOfferPending(enc);
+                        // A run of the arming sequence owns the one
+                        // provisioning-sink slot: a second screen would take
+                        // it over (and the plain words screen could replace
+                        // the words under it).
+                        if (lockPending && accountLockInFlight.value) {
+                          showTopSnackBar(
+                            context,
+                            AppLocalizations.of(context).secureAccountBusy,
+                          );
+                          return;
+                        }
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => lockPending

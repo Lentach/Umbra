@@ -13,6 +13,7 @@ import 'package:fireplace/services/device_link/link_ceremony_controller.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/l10n.dart' as support;
+import '../support/lock_server.dart';
 import '../support/passcode_fakes.dart';
 
 /// Lock by default (0.2.114), items 5 + 6: the "Zabezpiecz konto" screen of an
@@ -37,6 +39,9 @@ class _FakeAuthProvider extends AuthProvider {
 }
 
 class _FakeConnection extends ConnectionProvider {
+  _FakeConnection(this.server);
+
+  final FakeLockServer server;
   final List<String> emitted = [];
   ProvisioningEventSink? sink;
 
@@ -44,7 +49,10 @@ class _FakeConnection extends ConnectionProvider {
   int? get currentUserId => 9;
 
   @override
-  void registerProvisioningSink(ProvisioningEventSink s) => sink = s;
+  void registerProvisioningSink(ProvisioningEventSink s) {
+    sink = s;
+    server.controller = s as LinkCeremonyController;
+  }
 
   @override
   void unregisterProvisioningSink(ProvisioningEventSink s) => sink = null;
@@ -52,13 +60,7 @@ class _FakeConnection extends ConnectionProvider {
   @override
   void emit(String event, dynamic data) {
     emitted.add(event);
-    if (event == 'enrollDeviceAuthority') {
-      scheduleMicrotask(
-        () => (sink! as LinkCeremonyController).onDeviceAuthorityEnrolled(
-          const {'success': true, 'listVersion': 1},
-        ),
-      );
-    }
+    server.fromController(event, data);
   }
 }
 
@@ -73,14 +75,17 @@ void main() {
   late _FakeConnection connection;
   late IdentityBackupCodec codec;
   late Map<String, dynamic> backupAnswer;
+  late FakeLockServer server;
   late List<String> encEvents;
   final results = <bool?>[];
 
   setUp(() {
+    resetAccountLockLatch();
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     results.clear();
   });
+  tearDown(resetAccountLockLatch);
 
   Future<void> pump(
     WidgetTester tester, {
@@ -113,7 +118,17 @@ void main() {
       );
       backupAnswer = {'exists': true, ...sealed.toWire()};
     }
+    server = FakeLockServer(userId: userId)
+      ..encryption = encryption
+      ..statusExtras = {
+        for (final e in status.entries)
+          if (e.key != 'linkingEnabled') e.key: e.value,
+      };
     encryption.setEmitCallback((event, data) {
+      if (event != 'getIdentityBackup' && event != 'setRecoveryKey') {
+        server.fromEncryption(event, data);
+        return;
+      }
       encEvents.add(event);
       if (event == 'getIdentityBackup') {
         scheduleMicrotask(() => encryption.onIdentityBackup(backupAnswer));
@@ -124,7 +139,7 @@ void main() {
         );
       }
     });
-    connection = _FakeConnection();
+    connection = _FakeConnection(server);
     encryption
       ..onOwnKeyBundleStatus({
         'exists': true,
@@ -193,6 +208,18 @@ void main() {
     await tester.enterText(find.byKey(field), typed);
     await tester.tap(find.byKey(submit));
     await settle(tester);
+  }
+
+  /// A real identity record of ANOTHER install: parseable, so the copy that
+  /// holds it is compared and found to hold OLDER keys.
+  Future<String> otherIdentity() async {
+    final other = EncryptionService();
+    await other.initialize(
+      77,
+      checkServerIdentity: () async =>
+          const ServerIdentityGuard(exists: false),
+    );
+    return (await other.exportIdentityForBackup()).identity;
   }
 
   testWidgets('an account with no words: two sentences and ONE way forward',
@@ -340,7 +367,7 @@ void main() {
       tester,
       status: {'hasRecoveryPhrase': true, 'hasIdentityBackup': true},
       sealedUnder: phrase,
-      sealedIdentity: 'an-older-identity',
+      sealedIdentity: await otherIdentity(),
     );
 
     await typeAndKeep(tester, words.join(' '));
@@ -361,7 +388,7 @@ void main() {
       tester,
       status: {'hasRecoveryPhrase': true, 'hasIdentityBackup': true},
       sealedUnder: phrase,
-      sealedIdentity: 'an-older-identity',
+      sealedIdentity: await otherIdentity(),
     );
 
     await typeAndKeep(tester, words.join(' '));
@@ -371,5 +398,73 @@ void main() {
 
     expect(results, [true]);
     expect(encEvents, contains('setRecoveryKey'));
+  });
+
+  testWidgets('P3-5: a copy whose keys cannot be compared is not called '
+      '"older keys"', (tester) async {
+    await pump(
+      tester,
+      status: {'hasRecoveryPhrase': true, 'hasIdentityBackup': true},
+      sealedUnder: phrase,
+      sealedIdentity: 'not-an-identity-record',
+    );
+
+    await typeAndKeep(tester, words.join(' '));
+
+    expect(find.text(support.l10n.secureAccountUnreadableCopyTitle),
+        findsOneWidget);
+    expect(find.text(support.l10n.secureAccountOlderCopyTitle), findsNothing);
+    expect(find.text(support.l10n.secureAccountUnreadableCopyBody),
+        findsOneWidget);
+  });
+
+  testWidgets('P3-4: locked by another install: the screen says the key is '
+      'not on this device, not "nothing protects it yet"', (tester) async {
+    await pump(
+      tester,
+      status: {'hasRecoveryPhrase': true, 'hasIdentityBackup': true},
+      sealedUnder: phrase,
+    );
+    server.authorization = FakeLockServer.otherInstallAuthorization(
+      userId: userId,
+      identityKeyPair: await encryption.linkGateway().ownIdentityKeyPair(),
+    );
+
+    await typeAndKeep(tester, words.join(' '));
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(find.text(support.l10n.secureAccountLockedNoKey), findsOneWidget);
+    expect(find.text(support.l10n.accountLockFailedBody), findsNothing);
+    expect(connection.emitted, isNot(contains('enrollDeviceAuthority')),
+        reason: 'nothing is enrolled over a lock that is not ours');
+  });
+
+  testWidgets('P3-4: the account got locked while the screen was open: done, '
+      'not a failure', (tester) async {
+    await pump(tester, status: {'hasRecoveryPhrase': false});
+    encryption.onOwnKeyBundleStatus(const {
+      'exists': true,
+      'linkingEnabled': true,
+    });
+
+    await tester.tap(find.byKey(start));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(find.byType(SecureAccountScreen), findsNothing);
+    expect(results, [true]);
+  });
+
+  testWidgets('P2-1: another run is in flight: the action says so and starts '
+      'nothing', (tester) async {
+    await pump(tester, status: {'hasRecoveryPhrase': false});
+    accountLockInFlight.value = true;
+
+    await tester.tap(find.byKey(start));
+    await tester.pumpAndSettle();
+
+    expect(find.text(support.l10n.secureAccountBusy), findsOneWidget);
+    expect(find.byType(RecoveryKeyScreen), findsNothing);
+    expect(connection.emitted, isEmpty);
   });
 }

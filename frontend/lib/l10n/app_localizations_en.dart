@@ -2180,7 +2180,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recoveryKeyMandatoryLine =>
-      'These words lock your account: without them, a lost phone means waiting 6 hours and getting new keys.';
+      'These words are your way back into the account. The account lock keeps a new key out without them: after losing your phone you wait 6 hours and get new keys.';
 
   @override
   String get accountLockFailedTitle => 'Your account is not locked yet';
@@ -2524,7 +2524,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get secureAccountOlderCopyBody =>
-      'The words are right, but the saved copy holds different keys than this phone. If you go on, the copy is replaced by this phone\'s keys. The words stay the same.';
+      'The words are right, but the saved copy holds different keys than this device. If you go on, the copy is replaced by this device\'s keys. The words stay the same.';
+
+  @override
+  String get secureAccountUnreadableCopyTitle => 'The keys cannot be compared';
+
+  @override
+  String get secureAccountUnreadableCopyBody =>
+      'The words are right, but this device\'s own key could not be read, so it is not known whether the saved copy holds it. If you go on, the copy is replaced by this device\'s keys. The words stay the same.';
 
   @override
   String get secureAccountOlderCopyContinue => 'Replace the copy';
@@ -2534,4 +2541,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recoveryKeyLeaveAction => 'Go to the app';
+
+  @override
+  String get recoveryKeyShowWordsAgain => 'Show the words again';
+
+  @override
+  String get secureAccountBusy =>
+      'The account lock is already being set up. Wait a moment.';
+
+  @override
+  String get secureAccountStateUnknown =>
+      'The server has not said yet whether the account is locked, so nothing was sent. Check the connection and try again.';
+
+  @override
+  String get secureAccountLockedNoKey =>
+      'The account is already locked, but the key of that lock is not on this device. This device cannot add or remove devices.';
+
+  @override
+  String get accountLockStateUnknownTitle =>
+      'It is not known whether the account is locked';
+
+  @override
+  String get accountLockLockedNoKeyTitle =>
+      'The account is locked, but not from this device';
+
+  @override
+  String get accountLockInProgress => 'Finishing the account lock…';
 }

@@ -833,7 +833,7 @@
   "recoveryKeyPictureSaved": "Picture with the words saved",
   "recoveryKeyPictureFailed": "Could not save the picture.",
   "recoveryKeyAdvice": "Best kept on paper or in a password manager.",
-  "recoveryKeyMandatoryLine": "These words lock your account: without them, a lost phone means waiting 6 hours and getting new keys.",
+  "recoveryKeyMandatoryLine": "These words are your way back into the account. The account lock keeps a new key out without them: after losing your phone you wait 6 hours and get new keys.",
   "accountLockFailedTitle": "Your account is not locked yet",
   "accountLockFailedBody": "The account lock could not be finished. The account works, but nothing protects it yet. Try again now or come back to it later.",
   "accountLockRetryAction": "Try again",
@@ -974,8 +974,17 @@
   "secureAccountStoreFailed": "Could not save the copy under your words. The account is not locked.",
   "secureAccountDone": "The account is locked.",
   "secureAccountOlderCopyTitle": "The saved copy holds older keys",
-  "secureAccountOlderCopyBody": "The words are right, but the saved copy holds different keys than this phone. If you go on, the copy is replaced by this phone's keys. The words stay the same.",
+  "secureAccountOlderCopyBody": "The words are right, but the saved copy holds different keys than this device. If you go on, the copy is replaced by this device's keys. The words stay the same.",
+  "secureAccountUnreadableCopyTitle": "The keys cannot be compared",
+  "secureAccountUnreadableCopyBody": "The words are right, but this device's own key could not be read, so it is not known whether the saved copy holds it. If you go on, the copy is replaced by this device's keys. The words stay the same.",
   "secureAccountOlderCopyContinue": "Replace the copy",
   "lockNudgeTitle": "Secure your account — turn on the lock",
-  "recoveryKeyLeaveAction": "Go to the app"
+  "recoveryKeyLeaveAction": "Go to the app",
+  "recoveryKeyShowWordsAgain": "Show the words again",
+  "secureAccountBusy": "The account lock is already being set up. Wait a moment.",
+  "secureAccountStateUnknown": "The server has not said yet whether the account is locked, so nothing was sent. Check the connection and try again.",
+  "secureAccountLockedNoKey": "The account is already locked, but the key of that lock is not on this device. This device cannot add or remove devices.",
+  "accountLockStateUnknownTitle": "It is not known whether the account is locked",
+  "accountLockLockedNoKeyTitle": "The account is locked, but not from this device",
+  "accountLockInProgress": "Finishing the account lock…"
 }

@@ -12,6 +12,7 @@ import '../services/device_link/identity_backup.dart';
 import '../services/device_link/link_ceremony_controller.dart';
 import '../theme/rpg_theme.dart';
 import '../utils/account_lock_arming.dart';
+import '../utils/account_lock_messages.dart';
 import '../widgets/glass/glass_top_bar.dart';
 import '../widgets/top_snackbar.dart';
 import 'recovery_key_screen.dart';
@@ -81,7 +82,11 @@ class _SecureAccountScreenState extends State<SecureAccountScreen> {
 
   Future<void> _finish(AccountLockResult result) async {
     if (!mounted) return;
-    if (result.armed) {
+    // Locked is locked, whatever way it came about (the lock landed while a
+    // lost answer was still being settled): done, not a failure.
+    if (result.armed ||
+        (result.status == AccountLockStatus.notEligible &&
+            context.read<EncryptionProvider>().accountLocked == true)) {
       showTopSnackBar(context, AppLocalizations.of(context).secureAccountDone);
       Navigator.of(context).pop(true);
       return;
@@ -137,14 +142,24 @@ class _SecureAccountScreenState extends State<SecureAccountScreen> {
 
   /// The stored copy holds other keys than this phone: say so, and send
   /// nothing unless the person agrees. Cancel is the default.
-  Future<bool> _confirmReplaceCopy() async {
+  Future<bool> _confirmReplaceCopy({required bool ownKeyUnreadable}) async {
     if (!mounted) return false;
     final l10n = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.secureAccountOlderCopyTitle),
-        content: Text(l10n.secureAccountOlderCopyBody),
+        // "Older keys" is only said when the copy really was compared with a
+        // key this install could read.
+        title: Text(
+          ownKeyUnreadable
+              ? l10n.secureAccountUnreadableCopyTitle
+              : l10n.secureAccountOlderCopyTitle,
+        ),
+        content: Text(
+          ownKeyUnreadable
+              ? l10n.secureAccountUnreadableCopyBody
+              : l10n.secureAccountOlderCopyBody,
+        ),
         actions: [
           TextButton(
             key: const Key('secure-account-replace-cancel'),
@@ -173,15 +188,15 @@ class _SecureAccountScreenState extends State<SecureAccountScreen> {
     Navigator.of(context).pop(false);
   }
 
-  String? _failureText(AppLocalizations l10n) => switch (_failure) {
-    null => null,
-    AccountLockStatus.wrongWords => l10n.secureAccountWrongWords,
-    AccountLockStatus.fetchFailed => l10n.secureAccountFetchFailed,
-    AccountLockStatus.noStoredCopy => l10n.secureAccountNoCopy,
-    AccountLockStatus.storeFailed => l10n.secureAccountStoreFailed,
-    AccountLockStatus.cancelled => null,
-    _ => l10n.accountLockFailedBody,
-  };
+  String? _failureText(AppLocalizations l10n) {
+    final failure = _failure;
+    if (failure == null) return null;
+    return accountLockMessage(
+      l10n,
+      failure,
+      accountLocked: context.read<EncryptionProvider>().accountLocked,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

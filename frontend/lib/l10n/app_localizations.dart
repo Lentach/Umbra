@@ -3821,7 +3821,7 @@ abstract class AppLocalizations {
   /// No description provided for @recoveryKeyMandatoryLine.
   ///
   /// In pl, this message translates to:
-  /// **'Te słowa blokują Twoje konto: bez nich po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.'**
+  /// **'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.'**
   String get recoveryKeyMandatoryLine;
 
   /// No description provided for @accountLockFailedTitle.
@@ -4403,8 +4403,20 @@ abstract class AppLocalizations {
   /// No description provided for @secureAccountOlderCopyBody.
   ///
   /// In pl, this message translates to:
-  /// **'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym telefonie. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego telefonu. Słowa zostają te same.'**
+  /// **'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym urządzeniu. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.'**
   String get secureAccountOlderCopyBody;
+
+  /// No description provided for @secureAccountUnreadableCopyTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie da się porównać kluczy'**
+  String get secureAccountUnreadableCopyTitle;
+
+  /// No description provided for @secureAccountUnreadableCopyBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Słowa są prawidłowe, ale nie udało się odczytać klucza z tego urządzenia, więc nie wiadomo, czy zapisana kopia go zawiera. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.'**
+  String get secureAccountUnreadableCopyBody;
 
   /// No description provided for @secureAccountOlderCopyContinue.
   ///
@@ -4423,6 +4435,48 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Wyjdź do aplikacji'**
   String get recoveryKeyLeaveAction;
+
+  /// No description provided for @recoveryKeyShowWordsAgain.
+  ///
+  /// In pl, this message translates to:
+  /// **'Pokaż słowa ponownie'**
+  String get recoveryKeyShowWordsAgain;
+
+  /// No description provided for @secureAccountBusy.
+  ///
+  /// In pl, this message translates to:
+  /// **'Blokada konta jest już zakładana. Poczekaj chwilę.'**
+  String get secureAccountBusy;
+
+  /// No description provided for @secureAccountStateUnknown.
+  ///
+  /// In pl, this message translates to:
+  /// **'Serwer nie potwierdził jeszcze, czy konto jest zablokowane, więc nic nie wysłano. Sprawdź połączenie i spróbuj ponownie.'**
+  String get secureAccountStateUnknown;
+
+  /// No description provided for @secureAccountLockedNoKey.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.'**
+  String get secureAccountLockedNoKey;
+
+  /// No description provided for @accountLockStateUnknownTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie wiadomo, czy konto jest zablokowane'**
+  String get accountLockStateUnknownTitle;
+
+  /// No description provided for @accountLockLockedNoKeyTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto jest zablokowane, ale nie z tego urządzenia'**
+  String get accountLockLockedNoKeyTitle;
+
+  /// No description provided for @accountLockInProgress.
+  ///
+  /// In pl, this message translates to:
+  /// **'Kończę blokadę konta…'**
+  String get accountLockInProgress;
 }
 
 class _AppLocalizationsDelegate

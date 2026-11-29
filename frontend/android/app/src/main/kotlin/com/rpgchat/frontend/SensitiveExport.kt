@@ -2,7 +2,6 @@ package com.fireplace.app
 
 import android.app.Activity
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.os.Build
@@ -24,8 +23,13 @@ import java.util.concurrent.Executors
  *    does not hold, so it answers false instead of asking for one.
  *  - `canSaveImage()` → Boolean. True on Android 10+ only; the words screen
  *    hides "save as picture" when it is false.
- *  - `copySensitive({text})` → null. Plain-text clip; on Android 13+ marked
- *    `EXTRA_IS_SENSITIVE`, so the keyboard and the clipboard preview hide it.
+ *  - `copySensitive({text})` → null. Plain-text clip carrying the extra
+ *    `"android.content.extra.IS_SENSITIVE"` = true on every API level (the
+ *    literal is what Android's clipboard guidance gives apps below API 33;
+ *    `ClipDescription.setExtras` exists since API 24, our minSdk). From API 33
+ *    the system honours it by hiding the clip in its preview; older versions
+ *    ignore an extra they do not know. It does not remove the words from
+ *    clipboard history of a keyboard that ignores the flag.
  */
 class SensitiveExport(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val io = Executors.newSingleThreadExecutor()
@@ -83,7 +87,11 @@ class SensitiveExport(private val activity: Activity) : MethodChannel.MethodCall
             resolver.openOutputStream(uri)?.use { it.write(bytes) }
                 ?: throw IllegalStateException("no stream")
             val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            resolver.update(uri, done, null, null)
+            // A row that stays pending is hidden from the gallery: the picture
+            // was NOT saved, so say so and remove the row.
+            if (resolver.update(uri, done, null, null) != 1) {
+                throw IllegalStateException("could not publish the picture")
+            }
             return true
         } catch (e: Exception) {
             // A half-written row must not stay in the gallery.
@@ -95,12 +103,16 @@ class SensitiveExport(private val activity: Activity) : MethodChannel.MethodCall
     private fun copySensitive(text: String, result: MethodChannel.Result) {
         val clipboard = activity.getSystemService(Activity.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = ClipData.newPlainText("", text)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(SENSITIVE_EXTRA, true)
         }
         clipboard.setPrimaryClip(clip)
         result.success(null)
+    }
+
+    private companion object {
+        // ClipDescription.EXTRA_IS_SENSITIVE is API 33; the string is the same
+        // value and is inlined here so one code path serves every API level.
+        const val SENSITIVE_EXTRA = "android.content.extra.IS_SENSITIVE"
     }
 }

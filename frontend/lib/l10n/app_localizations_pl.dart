@@ -2216,7 +2216,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get recoveryKeyMandatoryLine =>
-      'Te słowa blokują Twoje konto: bez nich po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.';
+      'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.';
 
   @override
   String get accountLockFailedTitle => 'Konto nie jest jeszcze zablokowane';
@@ -2567,7 +2567,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get secureAccountOlderCopyBody =>
-      'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym telefonie. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego telefonu. Słowa zostają te same.';
+      'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym urządzeniu. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.';
+
+  @override
+  String get secureAccountUnreadableCopyTitle => 'Nie da się porównać kluczy';
+
+  @override
+  String get secureAccountUnreadableCopyBody =>
+      'Słowa są prawidłowe, ale nie udało się odczytać klucza z tego urządzenia, więc nie wiadomo, czy zapisana kopia go zawiera. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.';
 
   @override
   String get secureAccountOlderCopyContinue => 'Zastąp kopię';
@@ -2577,4 +2584,30 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get recoveryKeyLeaveAction => 'Wyjdź do aplikacji';
+
+  @override
+  String get recoveryKeyShowWordsAgain => 'Pokaż słowa ponownie';
+
+  @override
+  String get secureAccountBusy =>
+      'Blokada konta jest już zakładana. Poczekaj chwilę.';
+
+  @override
+  String get secureAccountStateUnknown =>
+      'Serwer nie potwierdził jeszcze, czy konto jest zablokowane, więc nic nie wysłano. Sprawdź połączenie i spróbuj ponownie.';
+
+  @override
+  String get secureAccountLockedNoKey =>
+      'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.';
+
+  @override
+  String get accountLockStateUnknownTitle =>
+      'Nie wiadomo, czy konto jest zablokowane';
+
+  @override
+  String get accountLockLockedNoKeyTitle =>
+      'Konto jest zablokowane, ale nie z tego urządzenia';
+
+  @override
+  String get accountLockInProgress => 'Kończę blokadę konta…';
 }

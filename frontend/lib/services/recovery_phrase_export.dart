@@ -45,6 +45,10 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
         return false;
       }
     }
+    // Native but not Android (iOS has a project): the only place the PNG
+    // could go is the app's Documents folder, which Photos does not show and
+    // iCloud backs up. Not a "saved" picture, so not saved at all.
+    if (!kIsWeb) return false;
     try {
       await download_utils.saveBytesAsDownload(png, filename);
       return true;
@@ -63,7 +67,8 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
 
   @override
   Future<bool> canSavePicture() {
-    if (!_android) return Future<bool>.value(true);
+    // Web: a download. Native non-Android: no honest place to put it.
+    if (!_android) return Future<bool>.value(kIsWeb);
     return _capability ??= () async {
       try {
         return await channel.invokeMethod<bool>('canSaveImage') == true;

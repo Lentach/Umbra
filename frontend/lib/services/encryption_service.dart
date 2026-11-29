@@ -2784,12 +2784,14 @@ class EncryptionService {
   /// Whether an opened backup holds the identity THIS install holds. A
   /// stored copy can be older than the keys in use: an account that saved
   /// its words and later signed in on a new install got new keys, and the
-  /// copy still holds the old ones. Unreadable on either side reads as
-  /// different, so the caller says so instead of replacing silently.
-  Future<bool> backupHoldsOwnIdentity(IdentityBackupPayload backup) async {
+  /// copy still holds the old ones. NULL when either side cannot be read
+  /// (this install's own key included): that is "unknown", and the caller must
+  /// not claim the copy holds OLDER keys.
+  Future<bool?> backupHoldsOwnIdentity(IdentityBackupPayload backup) async {
     final stored = _identityRecordPublicKey(backup.identity);
     final own = await _ownPublishedIdentityBase64();
-    return stored != null && own != null && stored == own;
+    if (stored == null || own == null) return null;
+    return stored == own;
   }
 
   /// The public half stored in an `identity_record_v1` blob, base64, or null

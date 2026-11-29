@@ -11,6 +11,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/lock_server.dart';
+
 import '../support/passcode_fakes.dart';
 
 /// Lock by default (0.2.114), item 6: "Mam swoje 12 słów". H3 (the typed words
@@ -31,6 +33,7 @@ void main() {
   late EncryptionProvider encryption;
   late LinkCeremonyController controller;
   late List<(String, dynamic)> emitted;
+  late FakeLockServer server;
   late IdentityBackupCodec codec;
   SealedIdentityBackup? reSealed;
 
@@ -60,7 +63,18 @@ void main() {
   }
 
   void wireServer() {
+    server = FakeLockServer(userId: userId)
+      ..encryption = encryption
+      ..statusExtras = const {
+        'hasRecoveryPhrase': true,
+        'hasIdentityBackup': true,
+      };
+    emitted = server.emitted;
     encryption.setEmitCallback((event, data) {
+      if (event != 'getIdentityBackup' && event != 'setRecoveryKey') {
+        server.fromEncryption(event, data);
+        return;
+      }
       emitted.add((event, data));
       if (event == 'getIdentityBackup') {
         scheduleMicrotask(() => encryption.onIdentityBackup(backupAnswer));
@@ -96,26 +110,23 @@ void main() {
           const ServerIdentityGuard(exists: false),
     );
     encryption = EncryptionProvider(service: service)..markE2EInitialized();
-    emitted = [];
     reSealed = null;
     storeAnswer = true;
-    enrolAnswer = const {'success': true, 'listVersion': 1};
+    enrolAnswer = null;
     wireServer();
     controller = LinkCeremonyController(
       userId: userId,
       emit: (event, data) {
-        emitted.add((event, data));
-        final answer = enrolAnswer;
-        if (event == 'enrollDeviceAuthority' && answer != null) {
-          scheduleMicrotask(
-            () => controller.onDeviceAuthorityEnrolled(answer),
-          );
-        }
+        // A refusal of the enrolment, when a test asks for one.
+        server
+          ..enrolRefusal = enrolAnswer
+          ..fromController(event, data);
       },
       identity: encryption.linkGateway(),
       adoptSession: (_) async {},
       reconnect: (_) async {},
     );
+    server.controller = controller;
     // An existing account with saved words, not locked; this install's own
     // upload was acked, so its identity is the published one.
     encryption
@@ -129,18 +140,33 @@ void main() {
     backupAnswer = await answerFor(phrase);
   });
 
-  tearDown(() => controller.dispose());
+  /// A real identity record of ANOTHER install (another account's keys on
+  /// this PC): parseable, and different from this install's own.
+  Future<String> otherIdentityRecord() async {
+    final other = EncryptionService();
+    await other.initialize(
+      77,
+      checkServerIdentity: () async =>
+          const ServerIdentityGuard(exists: false),
+    );
+    return (await other.exportIdentityForBackup()).identity;
+  }
+
+  tearDown(() {
+    controller.dispose();
+    resetAccountLockLatch();
+  });
 
   Future<AccountLockResult> keep(
     String typed, {
-    Future<bool> Function()? confirm,
+    Future<bool> Function({required bool ownKeyUnreadable})? confirm,
     EncryptionProvider? on,
   }) => keepWordsAndArm(
     controller: controller,
     encryption: on ?? encryption,
     typedWords: typed,
     codec: codec,
-    confirmReplaceCopy: confirm ?? () async => true,
+    confirmReplaceCopy: confirm ?? ({required ownKeyUnreadable}) async => true,
     publishWait: const Duration(seconds: 2),
     enrolWait: const Duration(seconds: 2),
     statusWait: const Duration(milliseconds: 200),
@@ -154,8 +180,12 @@ void main() {
     expect(result.status, AccountLockStatus.armed);
     expect(encryption.accountLocked, isTrue);
     expect(
-      events().take(3),
-      ['getIdentityBackup', 'setRecoveryKey', 'enrollDeviceAuthority'],
+      events(),
+      containsAllInOrder([
+        'getIdentityBackup',
+        'setRecoveryKey',
+        'enrollDeviceAuthority',
+      ]),
       reason: 'fetch, then store, then enrol: never the other way round',
     );
     final blob = reSealed!;
@@ -276,17 +306,47 @@ void main() {
   });
 
   group('the stored copy holds OTHER keys than this install', () {
+    late String olderIdentity;
+
     setUp(() async {
       // The account signed in on this install after saving its words, which
       // minted new keys: the copy still holds the old identity.
-      backupAnswer = await answerFor(phrase, identity: 'an-older-identity');
+      olderIdentity = await otherIdentityRecord();
+      backupAnswer = await answerFor(phrase, identity: olderIdentity);
+    });
+
+    test('it is compared: a parseable older identity is asked as "older '
+        'keys", never as "unreadable"', () async {
+      bool? unreadableAsked;
+      await keep(
+        words.join(' '),
+        confirm: ({required ownKeyUnreadable}) async {
+          unreadableAsked = ownKeyUnreadable;
+          return false;
+        },
+      );
+      expect(unreadableAsked, isFalse);
+    });
+
+    test('P3-5: a copy whose keys cannot be compared is asked as '
+        '"unreadable", not as "older keys"', () async {
+      backupAnswer = await answerFor(phrase, identity: 'not-an-identity');
+      bool? unreadableAsked;
+      await keep(
+        words.join(' '),
+        confirm: ({required ownKeyUnreadable}) async {
+          unreadableAsked = ownKeyUnreadable;
+          return false;
+        },
+      );
+      expect(unreadableAsked, isTrue);
     });
 
     test('it is said first, and "no" sends nothing', () async {
       var asked = 0;
       final result = await keep(
         words.join(' '),
-        confirm: () async {
+        confirm: ({required ownKeyUnreadable}) async {
           asked++;
           return false;
         },
@@ -302,7 +362,10 @@ void main() {
         'the DAK', () async {
       final own = await service.exportIdentityForBackup();
 
-      final result = await keep(words.join(' '), confirm: () async => true);
+      final result = await keep(
+        words.join(' '),
+        confirm: ({required ownKeyUnreadable}) async => true,
+      );
 
       expect(result.status, AccountLockStatus.armed);
       final blob = reSealed!;
@@ -314,7 +377,7 @@ void main() {
         version: 2,
       );
       expect(opened.identity, own.identity);
-      expect(opened.identity, isNot('an-older-identity'));
+      expect(opened.identity, isNot(olderIdentity));
       expect(opened.dak, isNotNull);
     });
 
@@ -323,7 +386,7 @@ void main() {
       var asked = 0;
       await keep(
         words.join(' '),
-        confirm: () async {
+        confirm: ({required ownKeyUnreadable}) async {
           asked++;
           return true;
         },
@@ -377,11 +440,20 @@ void main() {
     expect(await DakStore().read(userId: userId), isNull);
   });
 
-  test('H2: an enrolled list this install holds no DAK for is a linked '
-      'device', () async {
-    controller
-      ..listState = DeviceListState.enrolled
-      ..holdsDak = false;
+  test('H2: a device whose own list came back enrolled with a DAK it does '
+      'not hold (reached by the real list answer) is a linked device',
+      () async {
+    server.authorization = FakeLockServer.otherInstallAuthorization(
+      userId: userId,
+      identityKeyPair: await encryption.linkGateway().ownIdentityKeyPair(),
+    );
+    controller.refreshDeviceList();
+    await eventually(
+      () =>
+          controller.listState == DeviceListState.enrolled &&
+          controller.holdsDak == false,
+    );
+    emitted.clear();
 
     final result = await keep(words.join(' '));
 

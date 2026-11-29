@@ -8,6 +8,69 @@ extension LinkCeremonyDevices on LinkCeremonyController {
     unawaited(_resolveDakPresence());
   }
 
+  /// Re-reads the own list and completes with whether the DAK this install
+  /// HOLDS is the one the account is enrolled with: true, false (another
+  /// install's row, or no DAK here), or null when no verified enrolled list
+  /// that can tell came within [wait]. True also clears an enrolment error
+  /// left by a lost answer. Lock by default: "locked" is only reported as
+  /// armed from here when this is true.
+  Future<bool?> confirmHeldDakEnrolled(Duration wait) {
+    final waiter = Completer<bool?>();
+    _dakConfirmWaiters.add(waiter);
+    final limit = Timer(wait, () {
+      if (_dakConfirmWaiters.remove(waiter)) waiter.complete(null);
+    });
+    refreshDeviceList();
+    return waiter.future.whenComplete(limit.cancel);
+  }
+
+  void _answerDakConfirm(bool? held) {
+    if (_dakConfirmWaiters.isEmpty) return;
+    final waiters = List<Completer<bool?>>.of(_dakConfirmWaiters);
+    _dakConfirmWaiters.clear();
+    for (final waiter in waiters) {
+      waiter.complete(held);
+    }
+  }
+
+  /// Compares the held DAK with the one in a VERIFIED own list. A DAK that
+  /// cannot be read is unknown (null), never "not held".
+  Future<bool?> _heldDakIsEnrolled(Map<String, dynamic> authorization) async {
+    try {
+      final record = await _readDakOrThrow();
+      if (record == null) return false;
+      return listEquals(
+        base64Decode(record.dakPub),
+        base64Decode(authorization['dakPub'] as String),
+      );
+    } on Object catch (_) {
+      return null;
+    }
+  }
+
+  /// Runs after a list verified, when someone asked ([confirmHeldDakEnrolled])
+  /// or an `already_enrolled` answer left the question open.
+  Future<void> _settleDakVerdict(Map<String, dynamic> authorization) async {
+    final held = await _heldDakIsEnrolled(authorization);
+    if (_disposed) return;
+    if (held == true && enrollError != null) {
+      // The row is this install's own: the "error" was only a lost answer.
+      enrollError = null;
+    }
+    if (_dakVerdictOwed && held != null) {
+      _dakVerdictOwed = false;
+      if (!held) {
+        // Another install holds the authority: the DAK persisted here
+        // authorizes nothing, and keeping it invites signing lists the
+        // server never pinned an E for.
+        await _dakStore.clear(userId: userId);
+        if (_disposed) return;
+        holdsDak = false;
+      }
+    }
+    _answerDakConfirm(held);
+  }
+
   Future<void> _resolveDakPresence() async {
     DakRecord? record;
     var readFailed = false;
@@ -59,6 +122,7 @@ extension LinkCeremonyDevices on LinkCeremonyController {
       listFailureReason = 'no_local_identity';
       _authorization = null;
       _failWaitingStage();
+      _answerDakConfirm(null);
       notifyListeners();
       return;
     }
@@ -79,6 +143,7 @@ extension LinkCeremonyDevices on LinkCeremonyController {
         'reason': result.reason,
       });
       _failWaitingStage();
+      _answerDakConfirm(null);
     } else {
       listState = DeviceListState.enrolled;
       verifiedList = result.deviceList;
@@ -94,6 +159,10 @@ extension LinkCeremonyDevices on LinkCeremonyController {
       if (_resignPending) {
         _resignPending = false;
         unawaited(_stageProvisionDevice());
+      }
+      if (_dakVerdictOwed || _dakConfirmWaiters.isNotEmpty) {
+        await _settleDakVerdict(authorization);
+        if (_disposed) return;
       }
     }
     notifyListeners();

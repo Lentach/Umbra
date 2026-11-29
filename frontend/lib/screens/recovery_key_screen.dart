@@ -11,13 +11,11 @@ import '../services/device_link/identity_backup.dart';
 import '../services/recovery_phrase.dart';
 import '../services/recovery_phrase_export.dart';
 import '../theme/rpg_theme.dart';
+import '../utils/account_lock_arming.dart';
+import '../utils/recovery_clipboard_wipe.dart';
 import '../utils/recovery_phrase_picture.dart';
 import '../widgets/glass/glass_top_bar.dart';
 import '../widgets/top_snackbar.dart';
-
-/// How long the copied words stay on the clipboard before they are taken back
-/// (only while the clipboard still holds exactly them).
-const Duration kRecoveryClipboardClear = Duration(seconds: 60);
 
 /// Recovery key enrolment (multi-device spec §6.2.1 + amendment (lxxviii)).
 ///
@@ -84,10 +82,6 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   bool _mismatch = false;
   bool _saving = false;
 
-  /// What the Copy button last put on the system clipboard, so it can be
-  /// taken back off. Null until Copy was tapped.
-  String? _copiedPhrase;
-
   late final IdentityBackupCodec _codec =
       widget.codec ?? IdentityBackupCodec();
   late final RecoveryPhraseExport _export =
@@ -95,8 +89,6 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   late final Future<Uint8List> Function(List<String>) _renderPicture =
       widget.pictureRenderer ?? renderRecoveryPhrasePicture;
 
-  /// The 60 s wipe of the copied words; cancelled with the screen.
-  Timer? _clipboardTimer;
   bool _savingPicture = false;
   bool _failed = false;
 
@@ -116,8 +108,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
 
   @override
   void dispose() {
-    _clipboardTimer?.cancel();
-    unawaited(_clearClipboardIfStillPhrase());
+    // Tries the wipe now; a read that cannot see the clipboard (the app is in
+    // the background) is finished by [RecoveryClipboardWipe] on the next
+    // resume, which outlives this screen.
+    unawaited(RecoveryClipboardWipe.instance.wipeNow());
     // Not security theatre against a memory dump — just no reason to keep it
     // reachable once the screen is gone.
     _words = null;
@@ -125,40 +119,15 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     super.dispose();
   }
 
-  /// The Copy button leaves all twelve words on the system clipboard (and in
-  /// any clipboard history that mirrors it). Once the phrase is enrolled or
-  /// the screen is gone they are wiped — but ONLY if the clipboard still
-  /// holds exactly them: something the user copied since is theirs.
-  Future<void> _clearClipboardIfStillPhrase() async {
-    _clipboardTimer?.cancel();
-    final copied = _copiedPhrase;
-    if (copied == null) return;
-    _copiedPhrase = null;
-    try {
-      final current = await Clipboard.getData(Clipboard.kTextPlain);
-      if (current?.text == copied) {
-        await Clipboard.setData(const ClipboardData(text: ''));
-      }
-    } on Object catch (_) {
-      // The platform refused the read (web without permission): leaving the
-      // clipboard alone is the safe side — never wipe what cannot be checked.
-    }
-  }
-
-  /// Copy: the words go through [RecoveryPhraseExport] (sensitive clip on
-  /// Android 13+), and the clipboard is taken back [kRecoveryClipboardClear]
-  /// later if it still holds exactly them — never what was copied since.
+  /// Copy: the words go through [RecoveryPhraseExport] (a clip marked
+  /// sensitive on Android), and [RecoveryClipboardWipe] takes the clipboard
+  /// back [kRecoveryClipboardClear] later if it still holds exactly them,
+  /// never what was copied since.
   Future<void> _copyWords(List<String> words, AppLocalizations l10n) async {
-    // Recorded BEFORE the write: a close during the await must still find
-    // the phrase to wipe.
-    final phrase = words.join(' ');
-    _copiedPhrase = phrase;
-    _clipboardTimer?.cancel();
-    _clipboardTimer = Timer(
-      kRecoveryClipboardClear,
-      () => unawaited(_clearClipboardIfStillPhrase()),
-    );
-    await _export.copyWords(phrase);
+    // Tracked BEFORE the write: a close during the await must still find the
+    // phrase to wipe.
+    RecoveryClipboardWipe.instance.track(words.join(' '));
+    await _export.copyWords(words.join(' '));
     if (mounted) showTopSnackBar(context, l10n.recoveryKeyCopied);
   }
 
@@ -227,6 +196,18 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     });
   }
 
+  /// Back from the confirm step to the SAME words (never new ones): a person
+  /// who has not written them down, or wrote one down wrong, must not be
+  /// stuck on a screen that no longer shows them.
+  void _showWordsAgain() {
+    if (_saving) return;
+    setState(() {
+      _confirmIndex = null;
+      _mismatch = false;
+      _confirmController.clear();
+    });
+  }
+
   Future<void> _confirmWord() async {
     final words = _words;
     final index = _confirmIndex;
@@ -240,7 +221,6 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     final encryption = context.read<EncryptionProvider>();
 
     setState(() => _saving = true);
-    encryption.clearRecoveryKeySetResult();
     // Enrolment and later verification MUST derive from byte-identical
     // strings — the server compares an Argon2id hash of the authSecret, so any
     // divergence fails the check and burns one of the few attempts before
@@ -249,46 +229,27 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     // is always openable by the phrase the verifier accepts ((lxxviii): the
     // blob rides the latest phrase). The phrase itself is never sent.
     final phrase = RecoveryPhrase.normalize(words.join(' '));
+    BackupStoreOutcome outcome;
     try {
-      final payload = await encryption.encryptionService
-          .exportIdentityForBackup();
-      final sealed = await _codec.seal(payload, phrase);
-      // Left during the seal (the route was closed under us): the user can no
-      // longer see this phrase, so it must not replace the one they hold.
-      if (!mounted) return;
-      encryption.setRecoveryKey(phrase, backup: sealed);
-    } catch (_) {
-      // Nothing reached the server; the phrase on screen enrolled nothing.
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _failed = true;
-      });
-      showTopSnackBar(
-        context,
-        l10n.recoveryKeySaveFailed,
-        backgroundColor: Theme.of(context).colorScheme.error,
+      // The ONE copy of seal + store + wait ([sealAndStoreBackup]).
+      outcome = await sealAndStoreBackup(
+        encryption: encryption,
+        codec: _codec,
+        phrase: phrase,
+        stillWanted: () => mounted,
       );
-      return;
+    } on Object catch (_) {
+      outcome = BackupStoreOutcome.sealFailed;
     }
-
-    // The server answers on the socket; wait briefly rather than claiming
-    // success the moment the emit returns.
-    bool? result;
-    for (var i = 0; i < 60; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      result = encryption.recoveryKeySetResult;
-      if (result != null) break;
-    }
-    if (!mounted) return;
+    // Closed under us: the user can no longer see this phrase.
+    if (!mounted || outcome == BackupStoreOutcome.abandoned) return;
     setState(() => _saving = false);
 
-    if (result == true) {
-      encryption.clearRecoveryKeySetResult();
+    if (outcome == BackupStoreOutcome.stored) {
       // The PR2.4 phrase wrap of the contact-backup key is minted from
       // `EncryptionProvider.setRecoveryKey` (above), not here: this screen
       // must not acquire a dependency on the auth layer for a side effect.
-      unawaited(_clearClipboardIfStillPhrase());
+      unawaited(RecoveryClipboardWipe.instance.wipeNow());
       setState(() => _words = null);
       showTopSnackBar(context, l10n.recoveryKeySaved);
       Navigator.of(context).pop(true);
@@ -537,6 +498,12 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : Text(l10n.recoveryKeyConfirmAction),
+      ),
+      const SizedBox(height: 8),
+      TextButton(
+        key: const Key('recovery-key-show-again'),
+        onPressed: _saving ? null : _showWordsAgain,
+        child: Text(l10n.recoveryKeyShowWordsAgain),
       ),
     ];
   }

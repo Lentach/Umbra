@@ -827,7 +827,7 @@
   "recoveryKeyPictureSaved": "Zapisano obraz ze słowami",
   "recoveryKeyPictureFailed": "Nie udało się zapisać obrazu.",
   "recoveryKeyAdvice": "Najlepiej zapisz słowa na papierze albo w menedżerze haseł.",
-  "recoveryKeyMandatoryLine": "Te słowa blokują Twoje konto: bez nich po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.",
+  "recoveryKeyMandatoryLine": "Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.",
   "accountLockFailedTitle": "Konto nie jest jeszcze zablokowane",
   "accountLockFailedBody": "Nie udało się dokończyć blokady konta. Konto działa, ale nic go jeszcze nie chroni. Spróbuj ponownie teraz albo wróć do tego później.",
   "accountLockRetryAction": "Spróbuj ponownie",
@@ -1005,8 +1005,17 @@
   "secureAccountStoreFailed": "Nie udało się zapisać kopii pod Twoimi słowami. Konto nie jest zablokowane.",
   "secureAccountDone": "Konto jest zablokowane.",
   "secureAccountOlderCopyTitle": "Zapisana kopia ma starsze klucze",
-  "secureAccountOlderCopyBody": "Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym telefonie. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego telefonu. Słowa zostają te same.",
+  "secureAccountOlderCopyBody": "Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym urządzeniu. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.",
+  "secureAccountUnreadableCopyTitle": "Nie da się porównać kluczy",
+  "secureAccountUnreadableCopyBody": "Słowa są prawidłowe, ale nie udało się odczytać klucza z tego urządzenia, więc nie wiadomo, czy zapisana kopia go zawiera. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.",
   "secureAccountOlderCopyContinue": "Zastąp kopię",
   "lockNudgeTitle": "Zabezpiecz konto — włącz blokadę",
-  "recoveryKeyLeaveAction": "Wyjdź do aplikacji"
+  "recoveryKeyLeaveAction": "Wyjdź do aplikacji",
+  "recoveryKeyShowWordsAgain": "Pokaż słowa ponownie",
+  "secureAccountBusy": "Blokada konta jest już zakładana. Poczekaj chwilę.",
+  "secureAccountStateUnknown": "Serwer nie potwierdził jeszcze, czy konto jest zablokowane, więc nic nie wysłano. Sprawdź połączenie i spróbuj ponownie.",
+  "secureAccountLockedNoKey": "Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.",
+  "accountLockStateUnknownTitle": "Nie wiadomo, czy konto jest zablokowane",
+  "accountLockLockedNoKeyTitle": "Konto jest zablokowane, ale nie z tego urządzenia",
+  "accountLockInProgress": "Kończę blokadę konta…"
 }
