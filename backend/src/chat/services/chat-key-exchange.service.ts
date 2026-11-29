@@ -241,22 +241,42 @@ export class ChatKeyExchangeService {
       // SIGNED rotation deliberately does not do this — that account still
       // holds its other devices.
       //
-      // A RESTORE (amendment (lxxviii) clause 2) runs the SAME teardown — the
-      // restoring install is a fresh wipe, so every other device is presumed
-      // lost — but first drops the caller's pre-wipe one-time pre-keys: their
-      // private halves died with the wipe, and the teardown below MOVES this
-      // device's rows onto the fresh id, which would otherwise carry them
-      // along as unanswerable X3DH offers.
+      // A RESTORE (amendment (lxxviii) clause 2) on an ENROLLED account runs
+      // the SAME teardown — the restoring install is a fresh wipe, so every
+      // other device is presumed lost — but first drops the caller's pre-wipe
+      // one-time pre-keys: their private halves died with the wipe, and the
+      // teardown below MOVES this device's rows onto the fresh id, which
+      // would otherwise carry them along as unanswerable X3DH offers.
+      //
+      // A restore on an account that is NOT enrolled (0.2.114) purges the
+      // same one-time pre-keys and stops there: no teardown, no new device
+      // id, no session change. That account has no roster; the teardown
+      // would revoke device 1 and leave an enrolment owed.
       const restored = result.authorizedBy === 'restore';
       let roster: ResetRosterResult | null = null;
       let reissuedAccessToken: string | null = null;
-      if (result.authorizedBy === 'reset' || restored) {
-        if (restored) {
-          await this.keyBundlesService.purgeDeviceOneTimePreKeys(
-            userId,
-            deviceId,
-          );
-        }
+      if (restored) {
+        await this.keyBundlesService.purgeDeviceOneTimePreKeys(
+          userId,
+          deviceId,
+        );
+      }
+      // The teardown is skipped ONLY when two reads agree the account is not
+      // enrolled: the one `upsertKeyBundle` took with the proof (strictly
+      // `false`; an absent field tears down) and this one, taken after every
+      // write of the upload. An enrolment that landed in between therefore
+      // gets the teardown. A failed read throws into the generic error
+      // answer: no success ack is sent on an unknown.
+      const skipTeardown =
+        restored &&
+        result.enrolled === false &&
+        !(await this.keyBundlesService.isEnrolled(userId));
+      if (skipTeardown) {
+        this.logger.log(
+          `[identity-restore] from=${deviceId} to=${deviceId} teardown=false`,
+        );
+      }
+      if (result.authorizedBy === 'reset' || (restored && !skipTeardown)) {
         roster = await this.resetRosterService.applyAfterReset(
           userId,
           deviceId,
@@ -274,7 +294,7 @@ export class ChatKeyExchangeService {
         }
         if (restored) {
           this.logger.log(
-            `[identity-restore] from=${deviceId} to=${roster.deviceId}`,
+            `[identity-restore] from=${deviceId} to=${roster.deviceId} teardown=true`,
           );
         }
       }
@@ -310,6 +330,9 @@ export class ChatKeyExchangeService {
       // ceremony. The server already knows this state exactly (it is the same
       // predicate clause 2 refuses on), so it re-offers the terms on any
       // authenticated upload and the client simply retries.
+      //
+      // A restore that skipped the teardown consults the same predicate and
+      // gets null: its device 1 is still live.
       const owedVersion = roster
         ? null
         : await this.deviceListService.pendingReplacementVersion(userId);
@@ -329,6 +352,10 @@ export class ChatKeyExchangeService {
               nextListVersion: roster.nextListVersion,
             }
           : {}),
+        // Restore on an account that is not enrolled: the proof was accepted
+        // and nothing was re-homed, so `restored` rides alone. No `deviceId`
+        // and no tokens is what tells the client there is nothing to rebind.
+        ...(skipTeardown ? { restored: true } : {}),
         // No session is reissued here: this upload authenticated normally, so
         // the caller already holds the right one. Carrying no tokens is also
         // what keeps the client's rebind path from re-running.
