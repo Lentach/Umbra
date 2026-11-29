@@ -74,6 +74,17 @@ Deliberately not wired: **Playwright MCP** (redundant with the built-in Chromium
 
 Constraints that bind this product: Anthropic "does not security-audit or manage any MCP server"; any server returning external content (issue bodies, workflow logs, page content) is a prompt-injection channel; stdio servers run with our privileges and `npx -y …@latest` re-executes third-party code per launch, hence the pin. **Never expose:** prod `DATABASE_URI`/Redis creds (rows are E2EE, metadata is not), VPS `.env`/deploy keys, or an authenticated production Fireplace browser session.
 
+## 4a. Maestro (Android device drives)
+
+Owner, 2026-11-29: Maestro is installed on the dev PC and is an allowed tool for driving the app on a phone or emulator. This reverses the "not maestro" line of `workflow-2.0.md` for ANDROID drives; the web reasons given there (beta, fixed viewport) still stand, so the browser is driven as before.
+
+- Where: `%LOCALAPPDATA%\maestro\bin\maestro.bat` (2.12.1 on 2026-11-29). It is NOT on `PATH`: call it by full path, from Git Bash `"$HOME/AppData/Local/maestro/bin/maestro.bat"`.
+- Checked this session, on the Xiaomi (`f849cc68`, debug build): `maestro --device <serial> hierarchy` returns the app's own elements (chat list, tab bar) without any `Semantics` edit. NOT checked here: a flow file (`maestro test flow.yaml`), text input, `maestro studio`, an emulator.
+- No flows are committed in this repo yet. A flow that is worth keeping goes under `frontend/maestro/`; a one-off stays in `.planning/`.
+- The Android app sets `FLAG_SECURE` (`MainActivity.kt`), which blocks screenshots and recordings; whether Maestro's screenshots of it come out black was not checked. Assert on the hierarchy, not on pictures.
+- It does not replace the rule that a change is driven on the changed path and reported honestly: a green flow counts as a drive only for the steps the flow actually performs.
+- Always pass `--device <serial>`: several devices are usually attached, and emulators that belong to another session must be left alone.
+
 ## 5. Maintaining it
 
 - **Add a skill:** `.claude/skills/<name>/SKILL.md` with `name` + `description` frontmatter, one level deep (nested paths are not discovered). Record provenance and license in `VENDORED.md`. If it should fire on file edits, add the rule to all three trees.
