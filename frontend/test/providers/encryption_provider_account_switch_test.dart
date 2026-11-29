@@ -27,6 +27,7 @@ class _ScriptedService extends EncryptionService {
   Future<void> initialize(
     int userId, {
     Future<ServerIdentityGuard?> Function()? checkServerIdentity,
+    bool mintWithoutWords = false,
   }) async {
     initialized.add(userId);
     await holdInit[userId]?.future;

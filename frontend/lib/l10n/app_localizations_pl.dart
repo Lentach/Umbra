@@ -2610,4 +2610,55 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get accountLockInProgress => 'Kończę blokadę konta…';
+
+  @override
+  String get keepKeysTitle => 'Wpisz 12 słów, aby zachować klucze';
+
+  @override
+  String get keepKeysBody =>
+      'To konto ma zapisaną kopię kluczy, zabezpieczoną Twoimi 12 słowami. Jeśli je wpiszesz, to urządzenie przejmie dotychczasowe klucze i Twoi znajomi nie zobaczą żadnej zmiany klucza.';
+
+  @override
+  String get keepKeysOnlyIfGone =>
+      'Użyj tego tylko wtedy, gdy stary telefon lub stara przeglądarka już nie działają. Dwie działające instalacje tego samego konta bez blokady nadpisują nawzajem swoje klucze.';
+
+  @override
+  String get keepKeysSubmit => 'Zachowaj klucze';
+
+  @override
+  String get keepKeysContinueWithout => 'Kontynuuj bez słów (nowe klucze)';
+
+  @override
+  String get keepKeysWorking => 'Przywracam klucze…';
+
+  @override
+  String get keepKeysStale =>
+      'Te słowa pasują do starszych kluczy tego konta, nie do obecnych. Nie można ich tu użyć. Możesz tylko kontynuować z nowymi kluczami.';
+
+  @override
+  String get keepKeysFetchFailed =>
+      'Nie udało się pobrać kopii kluczy z serwera. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.';
+
+  @override
+  String get keepKeysNoCopy =>
+      'Serwer nie ma kopii kluczy, którą da się otworzyć. Możesz kontynuować z nowymi kluczami.';
+
+  @override
+  String get keepKeysRefused =>
+      'Serwer odrzucił te słowa jako dowód. Nic nie zostało zmienione.';
+
+  @override
+  String get keepKeysFailed =>
+      'Nie udało się zachować kluczy. Nic nie zostało zmienione. Spróbuj ponownie.';
+
+  @override
+  String get keepKeysNotLockedYet =>
+      'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.';
+
+  @override
+  String get keepKeysOldServerNeedsLock =>
+      'Klucze zostały zachowane. Ta wersja serwera wymaga, by blokada konta została włączona w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.';
+
+  @override
+  String get keepKeysDone => 'Dalej';
 }

@@ -60,25 +60,12 @@ class _SecureAccountScreenState extends State<SecureAccountScreen> {
 
   Future<T> _withController<T>(
     Future<T> Function(LinkCeremonyController controller) run,
-  ) async {
-    final connection = context.read<ConnectionProvider>();
-    final auth = context.read<AuthProvider>();
-    final encryption = context.read<EncryptionProvider>();
-    final userId = connection.currentUserId ?? auth.currentUser!.id;
-    final controller = buildLinkCeremonyController(
-      connection: connection,
-      encryption: encryption,
-      auth: auth,
-      userId: userId,
-    );
-    connection.registerProvisioningSink(controller);
-    try {
-      return await run(controller);
-    } finally {
-      connection.unregisterProvisioningSink(controller);
-      controller.dispose();
-    }
-  }
+  ) => withLockCeremony(
+    connection: context.read<ConnectionProvider>(),
+    auth: context.read<AuthProvider>(),
+    encryption: context.read<EncryptionProvider>(),
+    run: run,
+  );
 
   Future<void> _finish(AccountLockResult result) async {
     if (!mounted) return;

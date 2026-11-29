@@ -55,6 +55,21 @@ class E2eIdentityCheckUnavailableException implements Exception {
       'the missing identity is a fresh install';
 }
 
+/// Lock by default (0.2.114, item 10): the install holds no identity, the
+/// account is NOT locked, and the server holds a copy of its keys sealed
+/// under the 12 words. Nothing was minted and nothing uploaded: the person
+/// decides first, on the keep-keys screen, between typing the words (the
+/// stored identity is adopted) and continuing without them (the mint this
+/// refusal held back). Nothing is persisted, so a restart asks again.
+class E2eKeepKeysPendingException implements Exception {
+  const E2eKeepKeysPendingException();
+
+  @override
+  String toString() =>
+      'E2eKeepKeysPendingException: a sealed copy of the keys exists; '
+      'waiting for the person to type the words or continue without';
+}
+
 /// The server's answer to the (lxxi)/(lxxiii) identity guard: whether the
 /// account already published a key bundle for this login's device, and
 /// whether the registration lock is armed (an `account_authorizations` row
@@ -62,6 +77,9 @@ class E2eIdentityCheckUnavailableException implements Exception {
 /// server) must fail closed to the gating behaviour, never to a mint the
 /// server would refuse.
 ///
+/// `hasIdentityBackup`: the server holds a phrase-sealed copy of the keys.
+/// Absent (older server) reads as false: the mint of (lxxiii) clause 2 runs
+/// as before.
 /// `resetCompleted` (issue #207): the account holds a COMPLETED, unspent §6.2
 /// ceremony — the server reports `completed` only while the grant is still
 /// spendable. That grant is exactly the authorization the lock waits for, and
@@ -72,11 +90,13 @@ class ServerIdentityGuard {
     required this.exists,
     this.linkingEnabled = true,
     this.resetCompleted = false,
+    this.hasIdentityBackup = false,
   });
 
   final bool exists;
   final bool linkingEnabled;
   final bool resetCompleted;
+  final bool hasIdentityBackup;
 }
 
 /// Thrown when a served pre-key bundle carries an identity key that is NOT the
@@ -2035,10 +2055,15 @@ class EncryptionService {
   Future<void> initialize(
     int userId, {
     Future<ServerIdentityGuard?> Function()? checkServerIdentity,
+    bool mintWithoutWords = false,
   }) async {
     _ownAlarmLoaded = false;
     try {
-      await _initialize(userId, checkServerIdentity: checkServerIdentity);
+      await _initialize(
+        userId,
+        checkServerIdentity: checkServerIdentity,
+        mintWithoutWords: mintWithoutWords,
+      );
       await _loadAnchorMirror();
     } finally {
       await _releaseHeldOwnReplaced();
@@ -2048,6 +2073,7 @@ class EncryptionService {
   Future<void> _initialize(
     int userId, {
     Future<ServerIdentityGuard?> Function()? checkServerIdentity,
+    bool mintWithoutWords = false,
   }) async {
     // (lxxxiv) rider: this service is a process singleton reused across
     // logins, and the loaders below ADD to these collections. Left standing,
@@ -2190,6 +2216,15 @@ class EncryptionService {
     }
 
     if (guard.exists) {
+      // Item 10: a copy of the keys sealed under the 12 words exists, so the
+      // person is asked BEFORE anything is minted. [mintWithoutWords] is
+      // their "continue without the words": the mint below, unchanged.
+      if (guard.hasIdentityBackup && !mintWithoutWords) {
+        E2ePersistentDiag.record('IDENTITY_GUARD_WORDS_OFFERED', {
+          'userId': userId,
+        });
+        throw const E2eKeepKeysPendingException();
+      }
       // (lxxiii) clause 2: the account has a bundle but never enrolled a DAK,
       // so the server accepts an 'unlocked' replacement — mint instead of
       // gating. The residue (if any) is discarded PROVEN first; the previous
@@ -2792,6 +2827,39 @@ class EncryptionService {
     final own = await _ownPublishedIdentityBase64();
     if (stored == null || own == null) return null;
     return stored == own;
+  }
+
+  /// The identity public key an opened backup holds, base64, or null when its
+  /// record cannot be read. Item 10 compares it with the key the server
+  /// publishes for the account BEFORE anything is adopted or uploaded.
+  String? backupIdentityPublicKey(IdentityBackupPayload backup) =>
+      _identityRecordPublicKey(backup.identity);
+
+  /// Item 10: undoes [adoptRestoredIdentity] when the upload that had to
+  /// follow it was refused or never answered. The install is keyless again,
+  /// so the keep-keys screen offers the same two choices and "continue
+  /// without" mints exactly as it would have. A DAK record the copy carried
+  /// is left: on an account that is not locked it authorizes nothing, and
+  /// the sealed copy still holds it. Throws when the wipe is not PROVEN.
+  Future<void> discardRestoredIdentity(int userId) async {
+    final p = 'e2e_${userId}_';
+    if (!await _wipeSignalMaterial(p)) {
+      throw StateError('discardRestoredIdentity: wipe not proven');
+    }
+    await _storage.delete(key: '${p}setup_complete');
+    _buildStores(p);
+    _keysForUpload = null;
+    needsKeyUpload = false;
+    _initialized = false;
+    E2ePersistentDiag.record('RESTORE_IDENTITY_DISCARDED', {'userId': userId});
+  }
+
+  /// Item 10: the restore upload was acknowledged, so the keys
+  /// [adoptRestoredIdentity] minted for upload (its signed pre-key and one-time
+  /// pre-keys) are on the server and must not be sent a second time.
+  void markKeysPublished() {
+    _keysForUpload = null;
+    needsKeyUpload = false;
   }
 
   /// The public half stored in an `identity_record_v1` blob, base64, or null

@@ -1017,5 +1017,19 @@
   "secureAccountLockedNoKey": "Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.",
   "accountLockStateUnknownTitle": "Nie wiadomo, czy konto jest zablokowane",
   "accountLockLockedNoKeyTitle": "Konto jest zablokowane, ale nie z tego urządzenia",
-  "accountLockInProgress": "Kończę blokadę konta…"
+  "accountLockInProgress": "Kończę blokadę konta…",
+  "keepKeysTitle": "Wpisz 12 słów, aby zachować klucze",
+  "keepKeysBody": "To konto ma zapisaną kopię kluczy, zabezpieczoną Twoimi 12 słowami. Jeśli je wpiszesz, to urządzenie przejmie dotychczasowe klucze i Twoi znajomi nie zobaczą żadnej zmiany klucza.",
+  "keepKeysOnlyIfGone": "Użyj tego tylko wtedy, gdy stary telefon lub stara przeglądarka już nie działają. Dwie działające instalacje tego samego konta bez blokady nadpisują nawzajem swoje klucze.",
+  "keepKeysSubmit": "Zachowaj klucze",
+  "keepKeysContinueWithout": "Kontynuuj bez słów (nowe klucze)",
+  "keepKeysWorking": "Przywracam klucze…",
+  "keepKeysStale": "Te słowa pasują do starszych kluczy tego konta, nie do obecnych. Nie można ich tu użyć. Możesz tylko kontynuować z nowymi kluczami.",
+  "keepKeysFetchFailed": "Nie udało się pobrać kopii kluczy z serwera. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.",
+  "keepKeysNoCopy": "Serwer nie ma kopii kluczy, którą da się otworzyć. Możesz kontynuować z nowymi kluczami.",
+  "keepKeysRefused": "Serwer odrzucił te słowa jako dowód. Nic nie zostało zmienione.",
+  "keepKeysFailed": "Nie udało się zachować kluczy. Nic nie zostało zmienione. Spróbuj ponownie.",
+  "keepKeysNotLockedYet": "Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.",
+  "keepKeysOldServerNeedsLock": "Klucze zostały zachowane. Ta wersja serwera wymaga, by blokada konta została włączona w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.",
+  "keepKeysDone": "Dalej"
 }

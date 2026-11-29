@@ -29,6 +29,7 @@ import 'providers/passcode_provider.dart';
 import 'providers/settings_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/device_link_gate_screen.dart';
+import 'screens/keep_keys_words_screen.dart';
 import 'screens/main_shell.dart';
 import 'services/box/box_client.dart';
 import 'services/contacts/contact_store.dart';
@@ -346,6 +347,14 @@ class _AuthGateState extends State<AuthGate> {
       final gated = context.select<EncryptionProvider, bool>(
         (e) => e.needsDeviceLink || e.identityCheckUnavailable,
       );
+      // Lock by default (0.2.114), item 10: a fresh install of a NOT-locked
+      // account whose keys the server holds sealed under the 12 words is
+      // asked about them BEFORE any identity is minted. The shell stays
+      // offstage exactly as under the link gate, so the verdict is undecided
+      // while this is up; it is memory only, so a restart asks again.
+      final keepKeys = context.select<EncryptionProvider, bool>(
+        (e) => e.keepKeysPending,
+      );
       // `DeviceLinkGateRouteGuard` on the root navigator keeps the gate on top
       // in both directions (issue #175): routes pushed AFTER the verdict (a
       // push does not rebuild `AuthGate`, and `MainShell` keeps building under
@@ -381,8 +390,13 @@ class _AuthGateState extends State<AuthGate> {
       }
       return Stack(
         children: [
-          Offstage(offstage: gated || !shellMayShow, child: const MainShell()),
-          if (gated)
+          Offstage(
+            offstage: gated || keepKeys || !shellMayShow,
+            child: const MainShell(),
+          ),
+          if (keepKeys)
+            const KeepKeysWordsScreen()
+          else if (gated)
             const DeviceLinkGateScreen()
           else if (!shellMayShow)
             const Scaffold(body: Center(child: BootHoneycomb())),

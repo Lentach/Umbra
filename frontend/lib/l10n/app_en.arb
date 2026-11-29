@@ -986,5 +986,19 @@
   "secureAccountLockedNoKey": "The account is already locked, but the key of that lock is not on this device. This device cannot add or remove devices.",
   "accountLockStateUnknownTitle": "It is not known whether the account is locked",
   "accountLockLockedNoKeyTitle": "The account is locked, but not from this device",
-  "accountLockInProgress": "Finishing the account lock…"
+  "accountLockInProgress": "Finishing the account lock…",
+  "keepKeysTitle": "Type your 12 words to keep your keys",
+  "keepKeysBody": "This account has a saved copy of its keys, protected by your 12 words. If you type them, this device takes over the existing keys and your friends see no key change.",
+  "keepKeysOnlyIfGone": "Use this only if the old phone or browser is gone. Two working installs of the same unlocked account overwrite each other's keys.",
+  "keepKeysSubmit": "Keep my keys",
+  "keepKeysContinueWithout": "Continue without the words (new keys)",
+  "keepKeysWorking": "Restoring keys…",
+  "keepKeysStale": "These words belong to older keys of this account, not the current ones. They cannot be used here. You can only continue with new keys.",
+  "keepKeysFetchFailed": "The copy of the keys could not be fetched from the server. Nothing was changed. Try again in a moment.",
+  "keepKeysNoCopy": "The server has no copy of the keys that can be opened. You can continue with new keys.",
+  "keepKeysRefused": "The server rejected these words as proof. Nothing was changed.",
+  "keepKeysFailed": "The keys could not be kept. Nothing was changed. Try again.",
+  "keepKeysNotLockedYet": "Your keys are kept, but the account is not locked yet. You can do that later in the settings.",
+  "keepKeysOldServerNeedsLock": "Your keys are kept. This server version needs the account lock to be turned on in Settings → Devices. Until then nobody can write to this account.",
+  "keepKeysDone": "Continue"
 }

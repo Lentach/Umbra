@@ -4477,6 +4477,90 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Kończę blokadę konta…'**
   String get accountLockInProgress;
+
+  /// No description provided for @keepKeysTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wpisz 12 słów, aby zachować klucze'**
+  String get keepKeysTitle;
+
+  /// No description provided for @keepKeysBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'To konto ma zapisaną kopię kluczy, zabezpieczoną Twoimi 12 słowami. Jeśli je wpiszesz, to urządzenie przejmie dotychczasowe klucze i Twoi znajomi nie zobaczą żadnej zmiany klucza.'**
+  String get keepKeysBody;
+
+  /// No description provided for @keepKeysOnlyIfGone.
+  ///
+  /// In pl, this message translates to:
+  /// **'Użyj tego tylko wtedy, gdy stary telefon lub stara przeglądarka już nie działają. Dwie działające instalacje tego samego konta bez blokady nadpisują nawzajem swoje klucze.'**
+  String get keepKeysOnlyIfGone;
+
+  /// No description provided for @keepKeysSubmit.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zachowaj klucze'**
+  String get keepKeysSubmit;
+
+  /// No description provided for @keepKeysContinueWithout.
+  ///
+  /// In pl, this message translates to:
+  /// **'Kontynuuj bez słów (nowe klucze)'**
+  String get keepKeysContinueWithout;
+
+  /// No description provided for @keepKeysWorking.
+  ///
+  /// In pl, this message translates to:
+  /// **'Przywracam klucze…'**
+  String get keepKeysWorking;
+
+  /// No description provided for @keepKeysStale.
+  ///
+  /// In pl, this message translates to:
+  /// **'Te słowa pasują do starszych kluczy tego konta, nie do obecnych. Nie można ich tu użyć. Możesz tylko kontynuować z nowymi kluczami.'**
+  String get keepKeysStale;
+
+  /// No description provided for @keepKeysFetchFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się pobrać kopii kluczy z serwera. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.'**
+  String get keepKeysFetchFailed;
+
+  /// No description provided for @keepKeysNoCopy.
+  ///
+  /// In pl, this message translates to:
+  /// **'Serwer nie ma kopii kluczy, którą da się otworzyć. Możesz kontynuować z nowymi kluczami.'**
+  String get keepKeysNoCopy;
+
+  /// No description provided for @keepKeysRefused.
+  ///
+  /// In pl, this message translates to:
+  /// **'Serwer odrzucił te słowa jako dowód. Nic nie zostało zmienione.'**
+  String get keepKeysRefused;
+
+  /// No description provided for @keepKeysFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się zachować kluczy. Nic nie zostało zmienione. Spróbuj ponownie.'**
+  String get keepKeysFailed;
+
+  /// No description provided for @keepKeysNotLockedYet.
+  ///
+  /// In pl, this message translates to:
+  /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.'**
+  String get keepKeysNotLockedYet;
+
+  /// No description provided for @keepKeysOldServerNeedsLock.
+  ///
+  /// In pl, this message translates to:
+  /// **'Klucze zostały zachowane. Ta wersja serwera wymaga, by blokada konta została włączona w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.'**
+  String get keepKeysOldServerNeedsLock;
+
+  /// No description provided for @keepKeysDone.
+  ///
+  /// In pl, this message translates to:
+  /// **'Dalej'**
+  String get keepKeysDone;
 }
 
 class _AppLocalizationsDelegate

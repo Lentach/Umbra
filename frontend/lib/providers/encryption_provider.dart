@@ -28,6 +28,8 @@ import '../utils/message_expiry.dart' show kExpiryPurgeGrace;
 import '../utils/message_ids.dart';
 import '../utils/boot_markers.dart';
 
+part 'encryption/encryption_provider.keep_keys.dart';
+
 /// E114m: the shortest gap between two lookups of one friend's list that a
 /// PEER-driven event buys (a rebuild request, a newer-list claim), per process.
 /// One minute is the cooldown amendment (xvi) gave the in-band refetch.
@@ -211,6 +213,30 @@ class EncryptionProvider extends ChangeNotifier {
   /// forever on `[encrypted]`.
   bool get identityIncomplete => _identityIncomplete;
   bool _identityIncomplete = false;
+
+  // ---------- Keep-keys decision (lock by default, item 10) ----------
+
+  /// True while a fresh install of a NOT-locked account whose keys the server
+  /// holds sealed under the 12 words waits for the person to type them or to
+  /// continue without. No identity is minted and nothing is uploaded while it
+  /// holds; it is memory only, so a restart asks again. Cleared by
+  /// [continueWithoutWords] and [finishKeepKeys].
+  bool get keepKeysPending => _keepKeysPending;
+  bool _keepKeysPending = false;
+
+  /// "Continue without the words" was chosen: the next init mints as before.
+  bool _mintWithoutWords = false;
+
+  /// A [restoreKeptKeys] run is going.
+  bool get keepKeysBusy => _keepKeysBusy;
+  bool _keepKeysBusy = false;
+
+  /// The device id and list version the server OFFERED for an enrolment of an
+  /// account that is not locked (an old server's teardown after a restore). It
+  /// is never enrolled from automatically: only the arming sequence, with the
+  /// words in hand, spends it.
+  ({int deviceId, int version})? get owedEnrolment => _owedEnrolment;
+  ({int deviceId, int version})? _owedEnrolment;
 
   /// (lxxiii) clause 3: the guard's UNKNOWN outcome, previously flagless. The
   /// server could not be asked whether this account already has keys, so
@@ -2408,6 +2434,7 @@ class EncryptionProvider extends ChangeNotifier {
         await _encryptionService.initialize(
           userId,
           checkServerIdentity: _checkServerIdentity,
+          mintWithoutWords: _mintWithoutWords,
         );
         if (superseded()) return;
         _identityIncomplete = false;
@@ -2563,6 +2590,15 @@ class EncryptionProvider extends ChangeNotifier {
       // (lxxiii) clause 3: today's flagless UNKNOWN gets a surface — the gate
       // shows a spinner + retry instead of a keyless shell.
       _setIdentityCheckUnavailable(true);
+    } on E2eKeepKeysPendingException {
+      if (superseded()) return;
+      // The account's keys are held sealed under the 12 words and this
+      // install has none: nothing is minted until the person decides.
+      _e2eInitialized = false;
+      _setIdentityCheckUnavailable(false);
+      _e2eFlowLog('E2E_INIT_KEEP_KEYS_PENDING', {});
+      _keepKeysPending = true;
+      notifyListeners();
     } on E2eIdentityIncompleteException catch (e) {
       if (superseded()) return;
       // NOT a transient failure and NOT recoverable by retrying: the account
@@ -3479,6 +3515,7 @@ class EncryptionProvider extends ChangeNotifier {
   void markAccountLocked() {
     if (_accountLocked == true) return;
     _accountLocked = true;
+    _owedEnrolment = null;
     notifyListeners();
   }
 
@@ -3768,6 +3805,7 @@ class EncryptionProvider extends ChangeNotifier {
               exists: exists,
               linkingEnabled: linkingEnabled,
               resetCompleted: reset is Map && reset['status'] == 'completed',
+              hasIdentityBackup: data is Map && data['hasIdentityBackup'] == true,
             ),
     );
   }
@@ -4017,6 +4055,10 @@ class EncryptionProvider extends ChangeNotifier {
       _identityUploadLocked = false;
       // The keyless gate belongs to the account that hit it, not the next.
       _identityIncomplete = false;
+      _keepKeysPending = false;
+      _mintWithoutWords = false;
+      _keepKeysBusy = false;
+      _owedEnrolment = null;
       _initEpoch++;
       _currentUserId = null;
       // (lxxx) clause 7: a restore left `failed` under the previous account
@@ -4076,6 +4118,10 @@ class EncryptionProvider extends ChangeNotifier {
     // answered for.
     _identityUploadLocked = false;
     _identityIncomplete = false;
+    _keepKeysPending = false;
+    _mintWithoutWords = false;
+    _keepKeysBusy = false;
+    _owedEnrolment = null;
     _identityCheckUnavailable = false;
     // One-time pre-keys still waiting for their bundle's ack belong to the
     // account that minted them. Left standing, the next account's ack would

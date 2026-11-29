@@ -35,6 +35,19 @@ extension ConnectionEvents on ConnectionProvider {
       final owedVersion = data is Map ? data['nextListVersion'] : null;
       final userId = _currentUserId;
       if (owedDeviceId is int && owedVersion is int && userId != null) {
+        // Lock by default (0.2.114), item 13: an account that is NOT locked
+        // (a restore on an old server tore the roster down) is offered a
+        // first enrolment too. Enrolling from here would mint a DAK that is
+        // in no sealed copy (H1) and would arm a plain tab (H4), so the
+        // offer is only HELD; the arming sequence spends it with the words
+        // in hand. An enrolled account's reset recovery is unchanged.
+        if (_encryptionProvider?.holdOwedEnrolmentOffer(
+              owedDeviceId,
+              owedVersion,
+            ) ??
+            false) {
+          return;
+        }
         unawaited(
           _reenrollAfterReset(
             userId: userId,

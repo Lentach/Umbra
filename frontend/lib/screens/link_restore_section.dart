@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/encryption_provider.dart';
 import '../services/recovery_phrase.dart';
+import '../widgets/recovery_words_field.dart';
 
 /// The gate's third door (amendment (lxxviii) clause 3): restore this
 /// account's identity from the 12-word recovery phrase.
@@ -95,27 +96,15 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
           ),
         ),
         const SizedBox(height: 12),
-        TextField(
+        RecoveryWordsField(
           key: const Key('link-gate-restore-field'),
           controller: _controller,
           enabled: !busy,
-          // The phrase is the account's master secret: the keyboard must not
-          // alter a word nor learn the words (IME hint; no-op off Android).
-          autocorrect: false,
-          enableSuggestions: false,
-          enableIMEPersonalizedLearning: false,
-          minLines: 2,
-          maxLines: 3,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _submit(),
-          onChanged: (_) {
+          onSubmitted: _submit,
+          onChanged: () {
             if (_malformed) setState(() => _malformed = false);
           },
-          decoration: InputDecoration(
-            hintText: l10n.recoveryPhrasePromptHint,
-            errorText: _malformed ? l10n.recoveryPhraseMalformed : null,
-            border: const OutlineInputBorder(),
-          ),
+          errorText: _malformed ? l10n.recoveryPhraseMalformed : null,
         ),
         const SizedBox(height: 12),
         if (busy) ...[

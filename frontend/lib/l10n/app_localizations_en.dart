@@ -2567,4 +2567,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountLockInProgress => 'Finishing the account lock…';
+
+  @override
+  String get keepKeysTitle => 'Type your 12 words to keep your keys';
+
+  @override
+  String get keepKeysBody =>
+      'This account has a saved copy of its keys, protected by your 12 words. If you type them, this device takes over the existing keys and your friends see no key change.';
+
+  @override
+  String get keepKeysOnlyIfGone =>
+      'Use this only if the old phone or browser is gone. Two working installs of the same unlocked account overwrite each other\'s keys.';
+
+  @override
+  String get keepKeysSubmit => 'Keep my keys';
+
+  @override
+  String get keepKeysContinueWithout => 'Continue without the words (new keys)';
+
+  @override
+  String get keepKeysWorking => 'Restoring keys…';
+
+  @override
+  String get keepKeysStale =>
+      'These words belong to older keys of this account, not the current ones. They cannot be used here. You can only continue with new keys.';
+
+  @override
+  String get keepKeysFetchFailed =>
+      'The copy of the keys could not be fetched from the server. Nothing was changed. Try again in a moment.';
+
+  @override
+  String get keepKeysNoCopy =>
+      'The server has no copy of the keys that can be opened. You can continue with new keys.';
+
+  @override
+  String get keepKeysRefused =>
+      'The server rejected these words as proof. Nothing was changed.';
+
+  @override
+  String get keepKeysFailed =>
+      'The keys could not be kept. Nothing was changed. Try again.';
+
+  @override
+  String get keepKeysNotLockedYet =>
+      'Your keys are kept, but the account is not locked yet. You can do that later in the settings.';
+
+  @override
+  String get keepKeysOldServerNeedsLock =>
+      'Your keys are kept. This server version needs the account lock to be turned on in Settings → Devices. Until then nobody can write to this account.';
+
+  @override
+  String get keepKeysDone => 'Continue';
 }

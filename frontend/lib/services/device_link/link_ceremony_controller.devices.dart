@@ -200,7 +200,11 @@ extension LinkCeremonyDevices on LinkCeremonyController {
   /// Rider order (T3 + (lxxviii) clause 4): mint → persist DAK armed → ONLY
   /// THEN emit enroll, over the SAME held pair ([mintDak] is a no-op when
   /// the backup flow already minted one).
-  Future<void> enableLinking({required String platform}) async {
+  Future<void> enableLinking({
+    required String platform,
+    int deviceId = 1,
+    int version = 1,
+  }) async {
     if (enrolling) return;
     enrolling = true;
     enrollError = null;
@@ -216,6 +220,8 @@ extension LinkCeremonyDevices on LinkCeremonyController {
         createdAtMs: DateTime.now().millisecondsSinceEpoch,
         platform: platform,
         reuseHeldDak: true,
+        deviceId: deviceId,
+        version: version,
       );
       _emit('enrollDeviceAuthority', payload);
       _awaitingAnswer.add('enroll');

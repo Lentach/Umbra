@@ -260,7 +260,15 @@ Future<AccountLockResult> _enrolAfterBackup({
     );
   }
   if (before) return _lockedAccountResult(controller, encryption, statusWait);
-  await controller.enableLinking(platform: linkPlatformLabel());
+  // An old server's teardown after a keep-keys restore offered the device id
+  // and list version the first enrolment must carry (item 13); otherwise the
+  // first-enrolment defaults.
+  final offer = encryption.owedEnrolment;
+  await controller.enableLinking(
+    platform: linkPlatformLabel(),
+    deviceId: offer?.deviceId ?? 1,
+    version: offer?.version ?? 1,
+  );
   if (controller.enrolling) {
     await _until(controller, () => !controller.enrolling, enrolWait);
     // No answer came: free the marker so the state can be asked.
@@ -329,6 +337,7 @@ bool lockOfferPending(EncryptionProvider encryption) =>
     isLockPlatform() &&
     encryption.isE2EReady &&
     !encryption.needsDeviceLink &&
+    !encryption.keepKeysPending &&
     !encryption.identityCheckUnavailable &&
     !encryption.awaitingIdentityVerdict &&
     encryption.accountLocked == false &&
@@ -465,6 +474,49 @@ Future<AccountLockResult> _keepWordsAndArm({
   );
 }
 
+/// How long [armAfterKeptKeys] waits for this install's re-uploaded bundle to
+/// be acknowledged before it gives up.
+const Duration kKeptKeysConfirmWait = Duration(seconds: 20);
+
+/// Item 11: after a keep-keys restore on a lock platform, lock the account
+/// with the SAME words, without asking for them twice. [typedWords] stay in
+/// the caller's memory for this call only. It is [keepWordsAndArm] (H3 proof
+/// of the words against the stored copy, DAK minted, identity + DAK re-sealed
+/// and CONFIRMED stored, then the enrolment), after the restored identity is
+/// confirmed published again (the restore's init pass asks the server once
+/// more, and the offer to lock needs that answer).
+Future<AccountLockResult> armAfterKeptKeys({
+  required LinkCeremonyController controller,
+  required EncryptionProvider encryption,
+  required String typedWords,
+  IdentityBackupCodec? codec,
+  Duration confirmWait = kKeptKeysConfirmWait,
+  Duration publishWait = kLockPublishWait,
+  Duration enrolWait = kLockEnrolWait,
+  Duration statusWait = kLockStatusWait,
+  Duration storeWait = kLockStoreWait,
+}) async {
+  final confirmed = await _until(
+    encryption,
+    () => encryption.ownIdentityConfirmedPublished,
+    confirmWait,
+  );
+  if (!confirmed) return const AccountLockResult(AccountLockStatus.notEligible);
+  return keepWordsAndArm(
+    controller: controller,
+    encryption: encryption,
+    typedWords: typedWords,
+    // The copy was just adopted: it holds this install's own identity, so
+    // there is nothing to replace and nothing to ask.
+    confirmReplaceCopy: ({required ownKeyUnreadable}) async => false,
+    codec: codec,
+    publishWait: publishWait,
+    enrolWait: enrolWait,
+    statusWait: statusWait,
+    storeWait: storeWait,
+  );
+}
+
 /// How [sealAndStoreBackup] ended.
 enum BackupStoreOutcome {
   /// The server CONFIRMED it stored verifier + sealed copy.
@@ -551,6 +603,32 @@ LinkCeremonyController buildLinkCeremonyController({
       );
     },
   );
+}
+
+/// Runs [run] with a screen-scoped ceremony controller registered as the
+/// connection's provisioning sink (the enrolment answer is routed there) and
+/// disposes it afterwards. The ONE copy of that wrapper for the screens that
+/// drive [armAccountLock], [keepWordsAndArm] and [armAfterKeptKeys].
+Future<T> withLockCeremony<T>({
+  required ConnectionProvider connection,
+  required AuthProvider auth,
+  required EncryptionProvider encryption,
+  required Future<T> Function(LinkCeremonyController controller) run,
+}) async {
+  final userId = connection.currentUserId ?? auth.currentUser!.id;
+  final controller = buildLinkCeremonyController(
+    connection: connection,
+    encryption: encryption,
+    auth: auth,
+    userId: userId,
+  );
+  connection.registerProvisioningSink(controller);
+  try {
+    return await run(controller);
+  } finally {
+    connection.unregisterProvisioningSink(controller);
+    controller.dispose();
+  }
 }
 
 /// Completes true as soon as [done] holds (checked now and after every

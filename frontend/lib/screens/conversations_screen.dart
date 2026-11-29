@@ -101,6 +101,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
     if (enc == null || enc.recoveryKeyLegacy != true) return false;
     if (enc.needsDeviceLink ||
         enc.identityCheckUnavailable ||
+        enc.keepKeysPending ||
         enc.awaitingIdentityVerdict) {
       return false;
     }

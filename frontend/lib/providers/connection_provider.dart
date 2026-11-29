@@ -181,7 +181,8 @@ class ConnectionProvider extends ChangeNotifier {
     if (contactStore != null) contactBackup?.attach(contactStore);
     // Issue #208: an install on the link gate is not a live device; its store
     // is the view of the device it used to be.
-    contactBackup?.mayPublish = () => !encryption.needsDeviceLink;
+    contactBackup?.mayPublish = () =>
+        !encryption.needsDeviceLink && !encryption.keepKeysPending;
     friends.contactStore = contactStore;
     conversations.contactStore = contactStore;
     _encryptionProvider = encryption;
