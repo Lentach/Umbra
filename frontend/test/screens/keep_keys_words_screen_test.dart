@@ -439,7 +439,11 @@ void main() {
     await typeAndKeep(tester, words.join(' '));
     await settle(tester);
 
-    expect(find.text(support.l10n.keepKeysOldServerNeedsLock), findsOneWidget);
+    expect(find.text(support.l10n.keepKeysNeedsLockInApp), findsOneWidget);
+    // P3-1: a tab is told to install the app first, and a NEW server's owed
+    // offer is not blamed on "this server version".
+    expect(support.l10n.keepKeysNeedsLockInApp, isNot(contains('server')));
+    expect(support.l10n.keepKeysNeedsLockInApp, contains('Install'));
     expect(events(), isNot(contains('enrollDeviceAuthority')));
     expect(events(), isNot(contains('setRecoveryKey')));
     expect(server.authorization, isNull);

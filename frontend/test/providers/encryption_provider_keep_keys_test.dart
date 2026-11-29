@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
+import 'package:fireplace/services/encryption/signal_stores.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
 import 'package:fireplace/utils/account_lock_arming.dart';
@@ -12,6 +13,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/passcode_fakes.dart';
+
+/// Secure storage whose `readAll` can be made to fail: a wipe then cannot be
+/// PROVEN.
+class _ReadAllBreaker extends FlutterSecureStorage {
+  bool failReadAll = false;
+
+  @override
+  Future<Map<String, String>> readAll({
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) {
+    if (failReadAll) throw StateError('readAll refused');
+    return super.readAll();
+  }
+}
 
 /// Lock by default (0.2.114), items 10 and 13, provider half: a fresh install
 /// of a NOT-locked account whose keys the server holds sealed under the 12
@@ -86,6 +106,8 @@ void main() {
   };
   Map<String, dynamic>? publishedBundle;
   var statusHasBackup = true;
+  // Takes over the answer to `uploadKeyBundle` (null = answer like the server).
+  void Function(EncryptionProvider p, Map<String, dynamic> upload)? onUpload;
 
   List<String> events() => [for (final e in sent) e.$1];
   Iterable<(String, dynamic)> uploads() =>
@@ -121,6 +143,11 @@ void main() {
           );
         case 'uploadKeyBundle':
           final upload = data as Map<String, dynamic>;
+          final hook = onUpload;
+          if (hook != null) {
+            hook(p, upload);
+            break;
+          }
           scheduleMicrotask(
             () => p.onKeyBundleUploaded(
               upload.containsKey('restoreSignature')
@@ -146,6 +173,7 @@ void main() {
     await E2ePersistentDiag.clear();
     await E2ePersistentDiag.init();
     sent = [];
+    onUpload = null;
     restoreAck = (_) => {
       'success': true,
       'identityChanged': false,
@@ -382,6 +410,187 @@ void main() {
       isNot(copyRegistrationId),
       reason: 'a new identity, not the discarded copy',
     );
+  });
+
+  // P2-1. Mutation checked: drop the `_keepKeysBusy` early return in
+  // `_initializeE2EInner` (the reconnect init loads the adopted identity and
+  // uploads it plain).
+  group('P2-1: a reconnect during the restore', () {
+    /// The proof upload rides the dead socket: the server never answers it;
+    /// the connection comes back and fires its `socketReady` init. A plain
+    /// upload is acked as usual.
+    void dropProofAndReconnect() {
+      var reconnected = false;
+      onUpload = (p, upload) {
+        if (upload.containsKey('restoreSignature')) {
+          if (!reconnected) {
+            reconnected = true;
+            scheduleMicrotask(() => unawaited(p.initializeE2E(userId)));
+          }
+          return;
+        }
+        scheduleMicrotask(
+          () => p.onKeyBundleUploaded({
+            'success': true,
+            'identityChanged': false,
+          }),
+        );
+      };
+    }
+
+    Iterable<Map<String, dynamic>> plainUploads() => uploads()
+        .map((e) => e.$2 as Map<String, dynamic>)
+        .where((u) => !u.containsKey('restoreSignature'));
+
+    test('no init runs against the held store; the undo leaves the provider '
+        'NOT ready with nothing on disk', () async {
+      dropProofAndReconnect();
+
+      final result = await provider.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(milliseconds: 300),
+      );
+
+      expect(result, KeepKeysResult.failed);
+      expect(plainUploads(), isEmpty, reason: 'no proof-less upload');
+      expect(provider.isE2EReady, isFalse);
+      expect(provider.keepKeysPending, isTrue);
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNull,
+      );
+    });
+
+    test('after it, "continue without" still mints a real identity', () async {
+      dropProofAndReconnect();
+      await provider.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(milliseconds: 300),
+      );
+
+      await provider.continueWithoutWords();
+
+      expect(provider.isE2EReady, isTrue);
+      expect(recorded('IDENTITY_GUARD_UNLOCKED_REMINT'), isTrue);
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNotNull,
+      );
+      expect(plainUploads().single['identityPublicKey'], isNot(copyIdentity));
+    });
+
+    test('after it, "retry with words" works', () async {
+      dropProofAndReconnect();
+      await provider.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(milliseconds: 300),
+      );
+      onUpload = null;
+
+      expect(
+        await provider.restoreKeptKeys(words.join(' ')),
+        KeepKeysResult.restored,
+      );
+      expect(provider.isE2EReady, isTrue);
+    });
+  });
+
+  // P2-2. Mutation checked: drop `markRestoreUnsettled` after the adopt.
+  group('P2-2: an adopt is unsettled until the restored ack', () {
+    test('a restart between the adopt and the ack discards it and asks '
+        'again; nothing is uploaded', () async {
+      onUpload = (p, upload) {}; // the answer never comes (the app is killed)
+      final run = provider.restoreKeptKeys(
+        words.join(' '),
+        ackWait: const Duration(seconds: 2),
+      );
+      while (uploads().isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNotNull,
+        reason: 'the window is real: the identity is on disk',
+      );
+
+      sent = [];
+      onUpload = null;
+      final restarted = await freshInstall();
+
+      expect(restarted.keepKeysPending, isTrue);
+      expect(restarted.isE2EReady, isFalse);
+      expect(uploads(), isEmpty, reason: 'no plain upload of the identity');
+      expect(recorded('LINK_UNSETTLED_ADOPT_DISCARDED'), isTrue);
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNull,
+      );
+      await run; // the killed process's own timer: ends harmlessly
+    });
+
+    test('after the ack a restart loads the identity as its own', () async {
+      expect(
+        await provider.restoreKeptKeys(words.join(' ')),
+        KeepKeysResult.restored,
+      );
+      sent = [];
+
+      final restarted = await freshInstall();
+
+      expect(restarted.keepKeysPending, isFalse);
+      expect(restarted.isE2EReady, isTrue);
+      expect(recorded('LINK_UNSETTLED_ADOPT_DISCARDED'), isFalse);
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNotNull,
+      );
+    });
+
+    test('an undo that cannot prove the wipe keeps the marker: "continue '
+        'without" discards the adopt and mints, never uploads it', () async {
+      final storage = _ReadAllBreaker();
+      final service = EncryptionService()
+        ..debugSetDualStorage(DualStorage(storage));
+      final p = EncryptionProvider(service: service, backupCodec: codec())
+        ..sessionRebuildPeers = () => [5, 6];
+      wire(p);
+      await p.initializeE2E(userId);
+      expect(p.keepKeysPending, isTrue);
+      onUpload = (q, upload) {
+        storage.failReadAll = true; // the wipe can no longer be listed
+        scheduleMicrotask(
+          () => q.onKeyBundleUploaded({
+            'success': false,
+            'error': 'restore_refused',
+          }),
+        );
+      };
+      expect(
+        await p.restoreKeptKeys(words.join(' ')),
+        KeepKeysResult.refused,
+      );
+      expect(
+        await secure.read(key: 'e2e_${userId}_identity_record_v1'),
+        isNotNull,
+        reason: 'not proven wiped: the adopted identity is still there',
+      );
+      storage.failReadAll = false;
+      onUpload = null;
+      sent = [];
+
+      await p.continueWithoutWords();
+
+      expect(recorded('LINK_UNSETTLED_ADOPT_DISCARDED'), isTrue);
+      expect(p.isE2EReady, isTrue);
+      final stored = jsonDecode(
+        (await secure.read(key: 'e2e_${userId}_identity_record_v1'))!,
+      ) as Map<String, dynamic>;
+      expect(stored['registrationId'], isNot(copyRegistrationId));
+      expect(
+        uploads().map((e) => (e.$2 as Map)['identityPublicKey']),
+        everyElement(isNot(copyIdentity)),
+      );
+    });
   });
 
   // Mutation: let the old-server ack be dropped (no `_owedEnrolment`), or

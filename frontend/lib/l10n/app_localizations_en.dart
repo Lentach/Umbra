@@ -2180,7 +2180,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recoveryKeyMandatoryLine =>
-      'These words are your way back into the account. The account lock keeps a new key out without them: after losing your phone you wait 6 hours and get new keys.';
+      'These words are your way back into the account. The account lock keeps a new key out without them: after losing your device you wait 6 hours and get new keys.';
 
   @override
   String get accountLockFailedTitle => 'Your account is not locked yet';
@@ -2605,16 +2605,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'The server rejected these words as proof. Nothing was changed.';
 
   @override
-  String get keepKeysFailed =>
-      'The keys could not be kept. Nothing was changed. Try again.';
+  String get keepKeysFailed => 'The keys could not be kept. Try again.';
 
   @override
   String get keepKeysNotLockedYet =>
       'Your keys are kept, but the account is not locked yet. You can do that later in the settings.';
 
   @override
-  String get keepKeysOldServerNeedsLock =>
-      'Your keys are kept. This server version needs the account lock to be turned on in Settings → Devices. Until then nobody can write to this account.';
+  String get keepKeysNeedsLockInApp =>
+      'Your keys are kept, but the account is not locked yet, and a browser tab cannot do that. Install the app (browser menu → Install app or Add to Home Screen), then turn the lock on in Settings → Devices. Until then nobody can write to this account.';
 
   @override
   String get keepKeysDone => 'Continue';

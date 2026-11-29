@@ -622,7 +622,12 @@ Future<T> withLockCeremony<T>({
     auth: auth,
     userId: userId,
   );
-  connection.registerProvisioningSink(controller);
+  // A run already in flight owns the one sink slot ([accountLockInFlight]):
+  // the run below is refused as busy by the same latch and must not displace
+  // the sink the live run is waiting on.
+  if (!accountLockInFlight.value) {
+    connection.registerProvisioningSink(controller);
+  }
   try {
     return await run(controller);
   } finally {

@@ -43,6 +43,9 @@ class RecoveryWordsField extends StatelessWidget {
       decoration: InputDecoration(
         hintText: AppLocalizations.of(context).recoveryPhrasePromptHint,
         errorText: errorText,
+        // The wrong-words message is two sentences: the default single line
+        // cut it off with an ellipsis in a 420 px column.
+        errorMaxLines: 5,
         border: const OutlineInputBorder(),
       ),
     );

@@ -26,6 +26,7 @@ import '../services/profile/profile_photo_cache.dart';
 import '../services/profile/profile_photos.dart';
 import '../services/server_clock.dart';
 import '../services/socket_service.dart';
+import '../utils/account_lock_arming.dart' show kLockStatusWait;
 import '../utils/e2e_diag_log.dart';
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_ids.dart';

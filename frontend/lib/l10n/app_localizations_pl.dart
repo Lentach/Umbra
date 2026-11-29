@@ -2216,7 +2216,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get recoveryKeyMandatoryLine =>
-      'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.';
+      'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie urządzenia poczekasz 6 godzin i dostaniesz nowe klucze.';
 
   @override
   String get accountLockFailedTitle => 'Konto nie jest jeszcze zablokowane';
@@ -2649,15 +2649,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get keepKeysFailed =>
-      'Nie udało się zachować kluczy. Nic nie zostało zmienione. Spróbuj ponownie.';
+      'Nie udało się zachować kluczy. Spróbuj ponownie.';
 
   @override
   String get keepKeysNotLockedYet =>
       'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.';
 
   @override
-  String get keepKeysOldServerNeedsLock =>
-      'Klucze zostały zachowane. Ta wersja serwera wymaga, by blokada konta została włączona w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.';
+  String get keepKeysNeedsLockInApp =>
+      'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem włącz blokadę w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.';
 
   @override
   String get keepKeysDone => 'Dalej';

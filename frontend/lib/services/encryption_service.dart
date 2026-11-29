@@ -2843,16 +2843,38 @@ class EncryptionService {
   /// the sealed copy still holds it. Throws when the wipe is not PROVEN.
   Future<void> discardRestoredIdentity(int userId) async {
     final p = 'e2e_${userId}_';
+    // Forgotten even when the wipe cannot be proven: nothing of the adopt may
+    // be uploaded or flushed from this process again.
+    _keysForUpload = null;
+    needsKeyUpload = false;
+    _initialized = false;
     if (!await _wipeSignalMaterial(p)) {
       throw StateError('discardRestoredIdentity: wipe not proven');
     }
     await _storage.delete(key: '${p}setup_complete');
+    await _storage.delete(key: _linkUnsettledKey(userId));
     _buildStores(p);
-    _keysForUpload = null;
-    needsKeyUpload = false;
-    _initialized = false;
     E2ePersistentDiag.record('RESTORE_IDENTITY_DISCARDED', {'userId': userId});
   }
+
+  /// P2-2: the keep-keys adopt is UNSETTLED until the server's `restored:true`
+  /// answer. Writes the A3-SVC-B-1 marker (the adopted public key) so that the
+  /// next [initialize] discards the identity instead of loading it. Throws
+  /// when no identity record can be read: the caller undoes the adopt.
+  Future<void> markRestoreUnsettled(int userId) async {
+    final pub = _identityRecordPublicKey(
+      await _storage.read(key: 'e2e_${userId}_identity_record_v1'),
+    );
+    if (pub == null) {
+      throw StateError('markRestoreUnsettled: no identity record');
+    }
+    await _storage.write(key: _linkUnsettledKey(userId), value: pub);
+  }
+
+  /// P2-2: the server acknowledged the restore; the adopted identity is the
+  /// install's own. A failed delete throws and leaves the marker.
+  Future<void> settleRestoredIdentity(int userId) =>
+      _storage.delete(key: _linkUnsettledKey(userId));
 
   /// Item 10: the restore upload was acknowledged, so the keys
   /// [adoptRestoredIdentity] minted for upload (its signed pre-key and one-time
@@ -2996,8 +3018,9 @@ class EncryptionService {
     _buildStores(p);
 
     await _identityStore.initialize(identityKeyPair, registrationId);
-    // The teardown re-homes this install onto a freshly allocated device id;
-    // the post-rebind connect re-stamps it.
+    // On an ENROLLED account's restore the teardown re-homes this install onto
+    // a freshly allocated device id and the post-rebind connect re-stamps it;
+    // a not-enrolled restore keeps its id, and the stamp is simply re-written.
     try {
       await _storage.delete(key: _materialDeviceKey(userId));
     } catch (_) {}

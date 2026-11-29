@@ -69,12 +69,15 @@ extension EncryptionKeepKeys on EncryptionProvider {
 
   /// Item 13: an enrolment is offered for an account that is NOT locked (a
   /// restore on an OLD server tore the roster down). Returns true when the
-  /// offer was HELD (the account is known not locked, or a keep-keys decision
-  /// is in hand): the caller must NOT enrol from it, because a DAK minted
-  /// there is in no sealed copy (H1) and a plain tab never arms (H4). Only
-  /// the arming sequence spends it, with the words in hand.
+  /// offer was HELD (the account is not known to be locked, or a keep-keys
+  /// decision is in hand): the caller must NOT enrol from it, because a DAK
+  /// minted there is in no sealed copy (H1) and a plain tab never arms (H4).
+  /// Only the arming sequence spends it, with the words in hand. Only an
+  /// account KNOWN locked (the §6.2 reset recovery) falls through to the
+  /// re-enrolment; the caller asks for the status first when it is unknown,
+  /// so "unknown" here means the server did not answer.
   bool holdOwedEnrolmentOffer(int deviceId, int version) {
-    if (_accountLocked != false && !_keepKeysPending) return false;
+    if (_accountLocked == true && !_keepKeysPending) return false;
     _owedEnrolment = (deviceId: deviceId, version: version);
     E2ePersistentDiag.record('OWED_ENROLMENT_HELD', {
       'deviceId': '$deviceId',
@@ -185,6 +188,24 @@ extension EncryptionKeepKeys on EncryptionProvider {
       return fail(KeepKeysResult.staleCopy, 'stale_copy');
     }
 
+    // From here the install holds an identity the server has not been told it
+    // restored: every failure undoes the adopt, so the decision stays open.
+    // The undo leaves the provider NOT ready (an init that slipped in, or the
+    // adopt's own flag, must not survive the wipe) with nothing stashed.
+    Future<KeepKeysResult> undo(KeepKeysResult result, String why) async {
+      _e2eInitialized = false;
+      _pendingRestoreUploadAck = null;
+      try {
+        await _encryptionService.discardRestoredIdentity(userId);
+      } on Object catch (_) {
+        // Not proven wiped: the unsettled marker stays, so the next init of
+        // this install (a "continue without", or the next launch) discards
+        // the adopted identity before anything is read or uploaded.
+      }
+      notifyListeners();
+      return fail(result, why);
+    }
+
     try {
       await _encryptionService.adoptRestoredIdentity(
         userId: userId,
@@ -193,18 +214,14 @@ extension EncryptionKeepKeys on EncryptionProvider {
     } on Object catch (e) {
       return fail(KeepKeysResult.failed, 'adopt:${e.runtimeType}');
     }
-
-    // From here the install holds an identity the server has not been told it
-    // restored: every failure undoes the adopt, so the decision stays open.
-    Future<KeepKeysResult> undo(KeepKeysResult result, String why) async {
-      try {
-        await _encryptionService.discardRestoredIdentity(userId);
-      } on Object catch (_) {
-        // Not proven wiped: the identity stays, and it is the account's own
-        // (equal to the published one, checked above).
-      }
-      _pendingRestoreUploadAck = null;
-      return fail(result, why);
+    // The adopt is UNSETTLED until the server's `restored:true` answer (the
+    // A3-SVC-B-1 marker): a death before it is undone by the next start,
+    // which shows this screen again instead of loading an identity whose
+    // one-time pre-key pool on the server is the old phone's.
+    try {
+      await _encryptionService.markRestoreUnsettled(userId);
+    } on Object catch (_) {
+      return undo(KeepKeysResult.failed, 'marker');
     }
 
     final nonce = await _requestLockNonce();
@@ -245,6 +262,14 @@ extension EncryptionKeepKeys on EncryptionProvider {
       );
     }
 
+    // The server acknowledged the restore: only now is the adopted identity
+    // this install's own. A failed settle undoes the adopt (the restore is
+    // idempotent for the same identity, so the person simply runs it again).
+    try {
+      await _encryptionService.settleRestoredIdentity(userId);
+    } on Object catch (_) {
+      return undo(KeepKeysResult.failed, 'settle');
+    }
     _encryptionService.markKeysPublished();
     // New server: `restored:true` and NO deviceId, nothing rebound, no list to
     // publish, nothing to enrol. Old server: the teardown ran and the session
@@ -263,6 +288,8 @@ extension EncryptionKeepKeys on EncryptionProvider {
     await _requestSessionRebuilds();
     _identityIncomplete = false;
     E2ePersistentDiag.record('KEEP_KEYS_RESTORED', {'oldServer': '$oldServer'});
+    // The run no longer holds the store: its own final init may run.
+    _keepKeysBusy = false;
     if (!_e2eInitialized) await retryE2EInit();
     return oldServer
         ? KeepKeysResult.restoredOldServer

@@ -833,7 +833,7 @@
   "recoveryKeyPictureSaved": "Picture with the words saved",
   "recoveryKeyPictureFailed": "Could not save the picture.",
   "recoveryKeyAdvice": "Best kept on paper or in a password manager.",
-  "recoveryKeyMandatoryLine": "These words are your way back into the account. The account lock keeps a new key out without them: after losing your phone you wait 6 hours and get new keys.",
+  "recoveryKeyMandatoryLine": "These words are your way back into the account. The account lock keeps a new key out without them: after losing your device you wait 6 hours and get new keys.",
   "accountLockFailedTitle": "Your account is not locked yet",
   "accountLockFailedBody": "The account lock could not be finished. The account works, but nothing protects it yet. Try again now or come back to it later.",
   "accountLockRetryAction": "Try again",
@@ -997,8 +997,8 @@
   "keepKeysFetchFailed": "The copy of the keys could not be fetched from the server. Nothing was changed. Try again in a moment.",
   "keepKeysNoCopy": "The server has no copy of the keys that can be opened. You can continue with new keys.",
   "keepKeysRefused": "The server rejected these words as proof. Nothing was changed.",
-  "keepKeysFailed": "The keys could not be kept. Nothing was changed. Try again.",
+  "keepKeysFailed": "The keys could not be kept. Try again.",
   "keepKeysNotLockedYet": "Your keys are kept, but the account is not locked yet. You can do that later in the settings.",
-  "keepKeysOldServerNeedsLock": "Your keys are kept. This server version needs the account lock to be turned on in Settings → Devices. Until then nobody can write to this account.",
+  "keepKeysNeedsLockInApp": "Your keys are kept, but the account is not locked yet, and a browser tab cannot do that. Install the app (browser menu → Install app or Add to Home Screen), then turn the lock on in Settings → Devices. Until then nobody can write to this account.",
   "keepKeysDone": "Continue"
 }

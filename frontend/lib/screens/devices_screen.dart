@@ -67,7 +67,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
     _controller = controller;
     _connection = connection;
-    connection.registerProvisioningSink(controller);
+    _registerSinkWhenFree();
     controller
       ..addListener(_maybeOpenPendingLink)
       ..addListener(_maybeRevokeAsked)
@@ -188,7 +188,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   void _onLockInFlight() {
+    // The latch's release hands the sink slot back to this screen.
+    _registerSinkWhenFree();
     if (mounted) setState(() {});
+  }
+
+  /// An arming run in flight owns the connection's ONE provisioning-sink
+  /// slot (its enrolment answer and own-list answer are routed there), so
+  /// this screen takes the slot only while no run holds the latch, and again
+  /// when it is released.
+  void _registerSinkWhenFree() {
+    final controller = _controller;
+    if (controller == null || accountLockInFlight.value) return;
+    _connection?.registerProvisioningSink(controller);
   }
 
   @override

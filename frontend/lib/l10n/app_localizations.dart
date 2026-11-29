@@ -3821,7 +3821,7 @@ abstract class AppLocalizations {
   /// No description provided for @recoveryKeyMandatoryLine.
   ///
   /// In pl, this message translates to:
-  /// **'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.'**
+  /// **'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie urządzenia poczekasz 6 godzin i dostaniesz nowe klucze.'**
   String get recoveryKeyMandatoryLine;
 
   /// No description provided for @accountLockFailedTitle.
@@ -4541,7 +4541,7 @@ abstract class AppLocalizations {
   /// No description provided for @keepKeysFailed.
   ///
   /// In pl, this message translates to:
-  /// **'Nie udało się zachować kluczy. Nic nie zostało zmienione. Spróbuj ponownie.'**
+  /// **'Nie udało się zachować kluczy. Spróbuj ponownie.'**
   String get keepKeysFailed;
 
   /// No description provided for @keepKeysNotLockedYet.
@@ -4550,11 +4550,11 @@ abstract class AppLocalizations {
   /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.'**
   String get keepKeysNotLockedYet;
 
-  /// No description provided for @keepKeysOldServerNeedsLock.
+  /// No description provided for @keepKeysNeedsLockInApp.
   ///
   /// In pl, this message translates to:
-  /// **'Klucze zostały zachowane. Ta wersja serwera wymaga, by blokada konta została włączona w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.'**
-  String get keepKeysOldServerNeedsLock;
+  /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem włącz blokadę w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.'**
+  String get keepKeysNeedsLockInApp;
 
   /// No description provided for @keepKeysDone.
   ///

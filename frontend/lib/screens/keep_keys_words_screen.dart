@@ -96,7 +96,7 @@ class _KeepKeysWordsScreenState extends State<KeepKeysWordsScreen> {
       if (oldServer) {
         setState(() {
           _working = false;
-          _notice = l10n.keepKeysOldServerNeedsLock;
+          _notice = l10n.keepKeysNeedsLockInApp;
         });
         return;
       }

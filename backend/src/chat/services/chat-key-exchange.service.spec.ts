@@ -772,7 +772,7 @@ describe('ChatKeyExchangeService', () => {
         expect(ack).not.toHaveProperty('nextListVersion');
       });
 
-      it('purges the OTPs before the second enrolment read', async () => {
+      it('takes the second enrolment read before the OTP purge', async () => {
         verdict(false);
         isEnrolledMock().mockResolvedValue(false);
 
@@ -781,7 +781,7 @@ describe('ChatKeyExchangeService', () => {
         const purgeAt =
           kb().purgeDeviceOneTimePreKeys.mock.invocationCallOrder[0];
         const readAt = isEnrolledMock().mock.invocationCallOrder[0];
-        expect(purgeAt).toBeLessThan(readAt);
+        expect(readAt).toBeLessThan(purgeAt);
       });
 
       it('logs that the teardown did not run, with no key material', async () => {
@@ -836,6 +836,8 @@ describe('ChatKeyExchangeService', () => {
         await run();
 
         expect(resetRosterService.applyAfterReset).not.toHaveBeenCalled();
+        // The failed read leaves the old one-time pre-key pool in place.
+        expect(kb().purgeDeviceOneTimePreKeys).not.toHaveBeenCalled();
         expect(emitMock()).not.toHaveBeenCalledWith(
           'keyBundleUploaded',
           expect.anything(),

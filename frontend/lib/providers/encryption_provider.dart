@@ -2404,6 +2404,13 @@ class EncryptionProvider extends ChangeNotifier {
     // ready or publish this one's bundle on the next account's socket.
     bool superseded() => epoch != _initEpoch;
     _currentUserId = userId;
+    // P2-1: a keep-keys run holds the store (adopt .. ack). A reconnect's
+    // init would load the adopted identity, flip the ready flag and upload it
+    // without the proof; the run's own end decides what happens next.
+    if (_keepKeysBusy) {
+      _e2eFlowLog('E2E_INIT_SKIPPED_KEEP_KEYS_BUSY', const {});
+      return;
+    }
     _e2eFlowLog('E2E_INIT_START', {'alreadyInitialized': _e2eInitialized});
     try {
       // Boot-marker forensics BEFORE the keystore is created, so the evidence
@@ -3061,8 +3068,9 @@ class EncryptionProvider extends ChangeNotifier {
     if (data['success'] == true && data['restored'] != true) return;
     _pendingRestoreUploadAck = null;
     if (data['success'] == true) {
-      // Issue #208: the adopt cleared the (lxiv) stamp and this ack is the
-      // rebind onto a fresh device id, so the mismatch is over. The restore's
+      // Issue #208: the adopt cleared the (lxiv) stamp. On an ENROLLED
+      // account this ack is the rebind onto a fresh device id (a not-enrolled
+      // restore keeps its id), so the mismatch is over. The restore's
       // reconnect is a reconnect (`onConnect` keeps the flag), and left set
       // it dropped the stashed OTPs this same ack is about to release.
       _deviceMaterialMismatch = false;

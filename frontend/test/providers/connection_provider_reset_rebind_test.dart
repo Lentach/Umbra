@@ -95,6 +95,22 @@ class _RecordingEncryption extends EncryptionProvider {
     : super(service: service);
   final List<String> order;
 
+  /// What the server answers when the lock state is asked for (null = nothing
+  /// within the wait). Locked by default: the §6.2 recovery tests are about an
+  /// enrolled account.
+  bool? statusAnswer = true;
+  int statusAsks = 0;
+
+  @override
+  Future<bool?> requestAccountLockStatus(Duration wait) async {
+    statusAsks++;
+    final answer = statusAnswer;
+    if (answer != null) {
+      onOwnKeyBundleStatus({'exists': true, 'linkingEnabled': answer});
+    }
+    return answer;
+  }
+
   @override
   void onKeyBundleUploaded(dynamic data) => order.add('ack');
 }
@@ -454,6 +470,64 @@ void main() {
 
     expect(socket.enrollments, hasLength(1));
     expect(enc.owedEnrolment, isNull);
+  });
+
+  // P3-3. Mutation checked: drop the `requestAccountLockStatus` await in
+  // `_handleOwedEnrolmentOffer` (the enrolled recovery is then held, not
+  // re-enrolled); and `_accountLocked == true` back to `!= false` in
+  // `holdOwedEnrolmentOffer` (an unanswered status then enrols).
+  test('an owed offer before the FIRST status asks for it and waits: an '
+      'enrolled account then re-enrols', () async {
+    conn.onSessionRebound = (_) async {};
+    expect(enc.accountLocked, isNull);
+    enc.statusAnswer = true;
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 2,
+    });
+    await pumpEventQueue();
+
+    expect(enc.statusAsks, 1);
+    expect(socket.enrollments, hasLength(1));
+  });
+
+  test('an owed offer before the first status, answered NOT locked, is HELD',
+      () async {
+    conn.onSessionRebound = (_) async {};
+    enc.statusAnswer = false;
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+
+    expect(enc.statusAsks, 1);
+    expect(socket.enrollments, isEmpty);
+    expect(enc.owedEnrolment, (deviceId: 5, version: 1));
+  });
+
+  test('an owed offer whose status never answers is HELD, never enrolled',
+      () async {
+    conn.onSessionRebound = (_) async {};
+    enc.statusAnswer = null;
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+
+    expect(enc.statusAsks, 1);
+    expect(socket.enrollments, isEmpty);
+    expect(enc.owedEnrolment, (deviceId: 5, version: 1));
   });
   test('an ORDINARY ack never re-enrolls', () async {
     conn.onSessionRebound = (_) async {};

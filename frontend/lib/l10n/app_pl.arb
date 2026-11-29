@@ -827,7 +827,7 @@
   "recoveryKeyPictureSaved": "Zapisano obraz ze słowami",
   "recoveryKeyPictureFailed": "Nie udało się zapisać obrazu.",
   "recoveryKeyAdvice": "Najlepiej zapisz słowa na papierze albo w menedżerze haseł.",
-  "recoveryKeyMandatoryLine": "Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie telefonu poczekasz 6 godzin i dostaniesz nowe klucze.",
+  "recoveryKeyMandatoryLine": "Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie urządzenia poczekasz 6 godzin i dostaniesz nowe klucze.",
   "accountLockFailedTitle": "Konto nie jest jeszcze zablokowane",
   "accountLockFailedBody": "Nie udało się dokończyć blokady konta. Konto działa, ale nic go jeszcze nie chroni. Spróbuj ponownie teraz albo wróć do tego później.",
   "accountLockRetryAction": "Spróbuj ponownie",
@@ -1028,8 +1028,8 @@
   "keepKeysFetchFailed": "Nie udało się pobrać kopii kluczy z serwera. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.",
   "keepKeysNoCopy": "Serwer nie ma kopii kluczy, którą da się otworzyć. Możesz kontynuować z nowymi kluczami.",
   "keepKeysRefused": "Serwer odrzucił te słowa jako dowód. Nic nie zostało zmienione.",
-  "keepKeysFailed": "Nie udało się zachować kluczy. Nic nie zostało zmienione. Spróbuj ponownie.",
+  "keepKeysFailed": "Nie udało się zachować kluczy. Spróbuj ponownie.",
   "keepKeysNotLockedYet": "Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.",
-  "keepKeysOldServerNeedsLock": "Klucze zostały zachowane. Ta wersja serwera wymaga, by blokada konta została włączona w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.",
+  "keepKeysNeedsLockInApp": "Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem włącz blokadę w Ustawienia → Urządzenia. Dopóki to się nie stanie, nikt nie napisze do tego konta.",
   "keepKeysDone": "Dalej"
 }

@@ -255,22 +255,24 @@ export class ChatKeyExchangeService {
       const restored = result.authorizedBy === 'restore';
       let roster: ResetRosterResult | null = null;
       let reissuedAccessToken: string | null = null;
+      // The teardown is skipped ONLY when two reads agree the account is not
+      // enrolled: the one `upsertKeyBundle` took with the proof (strictly
+      // `false`; an absent field tears down) and this one, taken after the
+      // bundle write. An enrolment that landed in between therefore gets the
+      // teardown. A failed read throws into the generic error answer: no
+      // success ack is sent on an unknown. It is taken BEFORE the purge, so
+      // that failure leaves the old one-time pre-key pool in place (the
+      // client undoes its adopt on the error).
+      const skipTeardown =
+        restored &&
+        result.enrolled === false &&
+        !(await this.keyBundlesService.isEnrolled(userId));
       if (restored) {
         await this.keyBundlesService.purgeDeviceOneTimePreKeys(
           userId,
           deviceId,
         );
       }
-      // The teardown is skipped ONLY when two reads agree the account is not
-      // enrolled: the one `upsertKeyBundle` took with the proof (strictly
-      // `false`; an absent field tears down) and this one, taken after every
-      // write of the upload. An enrolment that landed in between therefore
-      // gets the teardown. A failed read throws into the generic error
-      // answer: no success ack is sent on an unknown.
-      const skipTeardown =
-        restored &&
-        result.enrolled === false &&
-        !(await this.keyBundlesService.isEnrolled(userId));
       if (skipTeardown) {
         this.logger.log(
           `[identity-restore] from=${deviceId} to=${deviceId} teardown=false`,
