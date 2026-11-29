@@ -709,10 +709,94 @@ describe('KeyBundlesService', () => {
 
       expect(result.identityChanged).toBe(false);
       expect(result.authorizedBy).toBe('restore');
+      // 0.2.114: not enrolled (the default), so the gateway may skip the
+      // roster teardown.
+      expect(result.enrolled).toBe(false);
       expect(keyBundleRepo.upsert).toHaveBeenCalledTimes(1);
       // The identity did NOT change: no §6.0 audit row, no ceremony spent.
       expect(auditRepo.insert).not.toHaveBeenCalled();
       expect(identityResetService.consumeCompletedReset).not.toHaveBeenCalled();
+    });
+
+    it("an ENROLLED account's valid proof is flagged enrolled:true, read BEFORE the write", async () => {
+      authorizationRepo.findOne.mockResolvedValue({ userId: USER_ID });
+
+      const result = await service.upsertKeyBundle(
+        USER_ID,
+        { ...mockKeyBundleData, identityPublicKey: STORED_IDENTITY },
+        { restoreSignature: VALID_PROOF, nonce: NONCE },
+        1,
+      );
+
+      expect(result.authorizedBy).toBe('restore');
+      expect(result.enrolled).toBe(true);
+      // The verdict belongs to the moment the proof was adjudicated: it must
+      // precede every write of the upload, never trail it.
+      const verdictAt = authorizationRepo.findOne.mock.invocationCallOrder[0];
+      const writeAt = keyBundleRepo.upsert.mock.invocationCallOrder[0];
+      expect(verdictAt).toBeLessThan(writeAt);
+    });
+
+    it('an invalid proof is refused on an ENROLLED account too, writing nothing', async () => {
+      authorizationRepo.findOne.mockResolvedValue({ userId: USER_ID });
+      const warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.upsertKeyBundle(
+          USER_ID,
+          { ...mockKeyBundleData, identityPublicKey: STORED_IDENTITY },
+          { restoreSignature: FOREIGN_PROOF, nonce: NONCE },
+          1,
+        ),
+      ).rejects.toThrow('restore_refused');
+
+      expect(keyBundleRepo.upsert).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('an unverifiable proof never reads the enrolment at all', async () => {
+      const warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.upsertKeyBundle(
+          USER_ID,
+          { ...mockKeyBundleData, identityPublicKey: STORED_IDENTITY },
+          { restoreSignature: FOREIGN_PROOF, nonce: NONCE },
+          1,
+        ),
+      ).rejects.toThrow('restore_refused');
+
+      expect(authorizationRepo.findOne).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('the (lxiv) guard still refuses a valid proof carrying a foreign registrationId, enrolled or not', async () => {
+      for (const enrolledRow of [null, { userId: USER_ID }]) {
+        authorizationRepo.findOne.mockResolvedValue(enrolledRow);
+        const warnSpy = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          service.upsertKeyBundle(
+            USER_ID,
+            {
+              ...mockKeyBundleData,
+              identityPublicKey: STORED_IDENTITY,
+              registrationId: mockKeyBundleData.registrationId + 1,
+            },
+            { restoreSignature: VALID_PROOF, nonce: NONCE },
+            1,
+          ),
+        ).rejects.toThrow('device_material_conflict');
+
+        expect(keyBundleRepo.upsert).not.toHaveBeenCalled();
+        warnSpy.mockRestore();
+      }
     });
 
     // Falsification F7: a proof verified with the wrong key must be REFUSED,
@@ -760,6 +844,9 @@ describe('KeyBundlesService', () => {
       );
 
       expect(result.identityChanged).toBe(true);
+      // No restore verdict exists for an identity change, so no enrolment
+      // flag rides on it either.
+      expect(result.enrolled).toBeUndefined();
       expect(result.authorizedBy).toBe('unlocked');
     });
 
@@ -773,6 +860,7 @@ describe('KeyBundlesService', () => {
 
       expect(result.identityChanged).toBe(false);
       expect(result.authorizedBy).toBeNull();
+      expect(result.enrolled).toBeUndefined();
     });
   });
 

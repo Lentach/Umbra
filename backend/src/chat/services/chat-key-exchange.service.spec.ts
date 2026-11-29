@@ -694,6 +694,232 @@ describe('ChatKeyExchangeService', () => {
         ).not.toHaveBeenCalled();
       });
     });
+
+    // 0.2.114: a restore on an account that is NOT enrolled has no roster to
+    // tear down. The proof still purges this device's one-time pre-keys, and
+    // the ack carries `restored` alone: nothing was re-homed.
+    describe('restore on a NOT-enrolled account (0.2.114)', () => {
+      // Plain function-property view of the service mock: asserting on the
+      // typed methods trips unbound-method (traps: tests).
+      const kb = () =>
+        keyBundlesService as unknown as Record<string, jest.Mock>;
+      const verdict = (enrolled?: boolean) => {
+        kb().upsertKeyBundle.mockResolvedValue({
+          identityChanged: false,
+          authorizedBy: 'restore',
+          previousIdentityPublicKey: null,
+          ...(enrolled === undefined ? {} : { enrolled }),
+        });
+      };
+      const isEnrolledMock = () => kb().isEnrolled;
+      const emitMock = () => mockClient.emit as jest.Mock;
+      const run = async () => {
+        await service.handleUploadKeyBundle(
+          mockClient as Socket,
+          validData,
+          mockServer as Server,
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+
+      it('runs NO teardown, purges the OTPs, and acks restored with no session fields', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(false);
+        // A live sibling socket on the caller's own device room: it must see
+        // nothing and stay connected.
+        const sibling = { id: 'sock-b', disconnect: jest.fn() };
+        roomsAdapter.set('device:1:1', new Set(['sock-caller', 'sock-b']));
+        (
+          mockServer.sockets as unknown as { sockets: Map<string, unknown> }
+        ).sockets.set('sock-b', sibling);
+
+        await run();
+
+        const applyAfterReset = resetRosterService.applyAfterReset;
+        expect(applyAfterReset).not.toHaveBeenCalled();
+        expect(kb().purgeDeviceOneTimePreKeys).toHaveBeenCalledWith(1, 1);
+        // EXACT: no deviceId, access_token, refresh_token or nextListVersion.
+        expect(emitMock().mock.calls).toEqual([
+          [
+            'keyBundleUploaded',
+            { success: true, identityChanged: false, restored: true },
+          ],
+        ]);
+        // No session work at all.
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(usersService.findById).not.toHaveBeenCalled();
+        // Nothing reaches another socket: no deviceRevoked, no alarm, no kick.
+        expect(mockServer.emit).not.toHaveBeenCalled();
+        expect(delivered).toEqual([]);
+        expect(sibling.disconnect).not.toHaveBeenCalled();
+        expect(mockClient.to).not.toHaveBeenCalled();
+      });
+
+      it('the owed-enrolment offer stays null: device 1 is still live', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(false);
+        deviceListService.pendingReplacementVersion.mockResolvedValue(null);
+
+        await run();
+
+        const pending = deviceListService.pendingReplacementVersion;
+        expect(pending).toHaveBeenCalledWith(1);
+        const [, ack] = emitMock().mock.calls[0] as [
+          string,
+          Record<string, unknown>,
+        ];
+        expect(ack).not.toHaveProperty('deviceId');
+        expect(ack).not.toHaveProperty('nextListVersion');
+      });
+
+      it('purges the OTPs before the second enrolment read', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(false);
+
+        await run();
+
+        const purgeAt =
+          kb().purgeDeviceOneTimePreKeys.mock.invocationCallOrder[0];
+        const readAt = isEnrolledMock().mock.invocationCallOrder[0];
+        expect(purgeAt).toBeLessThan(readAt);
+      });
+
+      it('logs that the teardown did not run, with no key material', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(false);
+        const logSpy = jest
+          .spyOn(Logger.prototype, 'log')
+          .mockImplementation(() => undefined);
+
+        await run();
+
+        expect(logSpy).toHaveBeenCalledWith(
+          '[identity-restore] from=1 to=1 teardown=false',
+        );
+        logSpy.mockRestore();
+      });
+
+      // FAIL-SAFE: an enrolment that lands after the proof was adjudicated
+      // must never be mistaken for a not-enrolled account.
+      it('FAIL-SAFE: an enrolment landing after the verdict gets the full teardown', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(true);
+        resetRosterService.applyAfterReset.mockResolvedValue({
+          deviceId: 4,
+          revokedDeviceIds: [],
+          accessDeviceId: 4,
+          refreshToken: 'fresh-refresh',
+          nextListVersion: 8,
+        });
+
+        await run();
+
+        expect(resetRosterService.applyAfterReset).toHaveBeenCalledWith(1, 1);
+        expect(emitMock()).toHaveBeenCalledWith('keyBundleUploaded', {
+          success: true,
+          identityChanged: false,
+          deviceId: 4,
+          access_token: 'fresh-access',
+          refresh_token: 'fresh-refresh',
+          restored: true,
+          nextListVersion: 8,
+        });
+      });
+
+      it('FAIL-SAFE: an unreadable enrolment answers an error, never a success ack', async () => {
+        verdict(false);
+        isEnrolledMock().mockRejectedValue(new Error('db down'));
+        const errorSpy = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        await run();
+
+        expect(resetRosterService.applyAfterReset).not.toHaveBeenCalled();
+        expect(emitMock()).not.toHaveBeenCalledWith(
+          'keyBundleUploaded',
+          expect.anything(),
+        );
+        expect(emitMock()).toHaveBeenCalledWith('error', {
+          message: 'db down',
+        });
+        errorSpy.mockRestore();
+      });
+
+      it('FAIL-SAFE: a verdict without the enrolled flag (old shape) tears down', async () => {
+        verdict(undefined);
+        isEnrolledMock().mockResolvedValue(false);
+        resetRosterService.applyAfterReset.mockResolvedValue({
+          deviceId: 4,
+          revokedDeviceIds: [],
+          accessDeviceId: 4,
+          refreshToken: 'fresh-refresh',
+          nextListVersion: 1,
+        });
+
+        await run();
+
+        expect(resetRosterService.applyAfterReset).toHaveBeenCalledWith(1, 1);
+      });
+
+      it('an ENROLLED verdict tears down without a second read, ack unchanged', async () => {
+        verdict(true);
+        resetRosterService.applyAfterReset.mockResolvedValue({
+          deviceId: 4,
+          revokedDeviceIds: [2],
+          accessDeviceId: 4,
+          refreshToken: 'fresh-refresh',
+          nextListVersion: 8,
+        });
+
+        await run();
+
+        expect(isEnrolledMock()).not.toHaveBeenCalled();
+        expect(resetRosterService.applyAfterReset).toHaveBeenCalledWith(1, 1);
+        expect(emitMock()).toHaveBeenCalledWith('keyBundleUploaded', {
+          success: true,
+          identityChanged: false,
+          deviceId: 4,
+          access_token: 'fresh-access',
+          refresh_token: 'fresh-refresh',
+          restored: true,
+          nextListVersion: 8,
+        });
+      });
+
+      it('a refused proof still acks restore_refused: no purge, no teardown', async () => {
+        keyBundlesService.upsertKeyBundle.mockRejectedValue(
+          new IdentityRestoreRefusedError(),
+        );
+        isEnrolledMock().mockResolvedValue(false);
+
+        await run();
+
+        expect(emitMock()).toHaveBeenCalledWith('keyBundleUploaded', {
+          success: false,
+          error: 'restore_refused',
+        });
+        expect(kb().purgeDeviceOneTimePreKeys).not.toHaveBeenCalled();
+        expect(resetRosterService.applyAfterReset).not.toHaveBeenCalled();
+      });
+
+      it('an identity CHANGE (unlocked) carrying a stray proof takes no restore path', async () => {
+        keyBundlesService.upsertKeyBundle.mockResolvedValue({
+          identityChanged: true,
+          authorizedBy: 'unlocked',
+          previousIdentityPublicKey: 'old-identity',
+        });
+
+        await run();
+
+        expect(kb().purgeDeviceOneTimePreKeys).not.toHaveBeenCalled();
+        expect(resetRosterService.applyAfterReset).not.toHaveBeenCalled();
+        expect(emitMock()).toHaveBeenCalledWith('keyBundleUploaded', {
+          success: true,
+          identityChanged: true,
+        });
+      });
+    });
   });
 
   // T3, spec §5.1 / §12 amendment (b): key material may land only on a
