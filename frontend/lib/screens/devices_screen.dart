@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/encryption_provider.dart';
@@ -10,7 +9,9 @@ import '../services/device_link/link_ceremony_controller.dart';
 import '../services/device_link/pending_link_code.dart';
 import '../services/device_list/device_list_canonical.dart';
 import '../theme/rpg_theme.dart';
+import '../utils/account_lock_messages.dart';
 import '../widgets/glass/glass_top_bar.dart';
+import '../utils/account_lock_arming.dart';
 import '../utils/web_display_mode.dart';
 import '../utils/web_ios_viewport_pin.dart';
 import 'link_device_screen.dart';
@@ -44,39 +45,32 @@ class _DevicesScreenState extends State<DevicesScreen> {
   /// (lxix): tombstones start collapsed; the toggle is per screen visit.
   bool _showRevoked = false;
 
+  /// How the last "Włącz łączenie" run ended when it did not arm and was not
+  /// cancelled: said on this screen instead of silence.
+  AccountLockStatus? _lockStatus;
+  String? _lockNote;
+
   @override
   void initState() {
     super.initState();
+    accountLockInFlight.addListener(_onLockInFlight);
     final connection = context.read<ConnectionProvider>();
     final encryption = context.read<EncryptionProvider>();
     final auth = context.read<AuthProvider>();
     final userId = connection.currentUserId ?? auth.currentUser?.id;
     if (userId == null) return;
-    final controller = LinkCeremonyController(
+    final controller = buildLinkCeremonyController(
+      connection: connection,
+      encryption: encryption,
+      auth: auth,
       userId: userId,
-      emit: connection.emit,
-      identity: encryption.linkGateway(),
-      adoptSession: auth.adoptProvisionedSession,
-      // (lxv)/(lxvii): the ceremony may dispose stale material — (lxiv)
-      // mismatch or a lock-refused identity. Read live at blob time — the
-      // predicate is the provider's, not a snapshot.
-      staleDisposalAuthorized: () => encryption.linkDisposesStaleMaterial,
-      reconnect: (accessToken) async {
-        // `immediate`: the reconnect debounce would defer this to a timer and
-        // return at once, so the rebind's await would resolve BEFORE the
-        // socket carries the new device — the same reason the §6.2 rebind
-        // passes it. Rate-limited by the ceremony itself, not the cooldown.
-        await connection.connect(
-          userId,
-          accessToken,
-          AppConfig.baseUrl,
-          immediate: true,
-        );
-      },
     );
     _controller = controller;
     _connection = connection;
-    connection.registerProvisioningSink(controller);
+    // Opened during an arming run: the list asked for below is answered to
+    // the run's controller, so it is asked again once the slot is ours.
+    _listOwed = accountLockInFlight.value;
+    _registerSinkWhenFree();
     controller
       ..addListener(_maybeOpenPendingLink)
       ..addListener(_maybeRevokeAsked)
@@ -156,32 +150,72 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   /// (lxxviii) clause 4: "Włącz łączenie" = (web: warning dialog, already
-  /// confirmed by the caller) → [LinkCeremonyDevices.mintDak] (no server
-  /// call, idempotent) → MANDATORY [RecoveryKeyScreen] (the phrase + the
-  /// sealed identity backup upload) → ONLY THEN [enableLinking], which
-  /// enrols. Backing out of the phrase screen — or its upload failing —
-  /// aborts with NOTHING enrolled (falsification F9); the minted DAK merely
-  /// waits in the Keystore for the next attempt.
+  /// confirmed by the caller) → the shared [armAccountLock] sequence (the DAK
+  /// minted, MANDATORY [RecoveryKeyScreen] with the sealed identity backup,
+  /// ONLY THEN the enrolment). Backing out of the phrase screen — or its
+  /// upload failing — aborts with NOTHING enrolled (falsification F9); the
+  /// minted DAK merely waits in the Keystore for the next attempt. A refusal
+  /// shows on the controller's `enrollError` line as before.
   Future<void> _enableLinkingWithBackup(
     LinkCeremonyController controller,
   ) async {
-    try {
-      await controller.mintDak();
-    } catch (_) {
-      // An unpersistable DAK must not walk the user through a phrase whose
-      // enrolment can only fail afterwards.
-      return;
-    }
-    if (!mounted) return;
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const RecoveryKeyScreen()),
+    final encryption = context.read<EncryptionProvider>();
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _lockStatus = null;
+      _lockNote = null;
+    });
+    final result = await armAccountLock(
+      controller: controller,
+      encryption: encryption,
+      showWords: () async {
+        final saved = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(builder: (_) => const RecoveryKeyScreen()),
+        );
+        // The screen went away under the words: enrol nothing.
+        return mounted ? saved : null;
+      },
     );
-    if (saved != true || !mounted) return;
-    await controller.enableLinking(platform: linkPlatformLabel());
+    if (!mounted) return;
+    final note = accountLockMessage(
+      l10n,
+      result.status,
+      accountLocked: encryption.accountLocked,
+    );
+    if (note != null) {
+      setState(() {
+        _lockStatus = result.status;
+        _lockNote = note;
+      });
+    }
   }
+
+  void _onLockInFlight() {
+    // The latch's release hands the sink slot back to this screen.
+    _registerSinkWhenFree();
+    if (mounted) setState(() {});
+  }
+
+  /// An arming run in flight owns the connection's ONE provisioning-sink
+  /// slot (its enrolment answer and own-list answer are routed there), so
+  /// this screen takes the slot only while no run holds the latch, and again
+  /// when it is released.
+  void _registerSinkWhenFree() {
+    final controller = _controller;
+    if (controller == null || accountLockInFlight.value) return;
+    _connection?.registerProvisioningSink(controller);
+    if (_listOwed) {
+      _listOwed = false;
+      controller.refreshDeviceList();
+    }
+  }
+
+  /// True while the first sink registration is deferred behind a run.
+  bool _listOwed = false;
 
   @override
   void dispose() {
+    accountLockInFlight.removeListener(_onLockInFlight);
     final controller = _controller;
     if (controller != null) {
       controller
@@ -494,7 +528,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
             button: true,
             child: FilledButton(
               key: const Key('devices-enable-linking'),
-              onPressed: controller.enrolling
+              onPressed: controller.enrolling || accountLockInFlight.value
                   ? null
                   : web
                   ? () => _confirmEnableLinkingWeb(context, controller, l10n)
@@ -577,15 +611,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ]);
           }
         case false:
-          actions.add(
-            Text(
-              l10n.devicesLinkedDeviceNote,
-              key: const Key('devices-linked-device-note'),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
+          // Locked, but this phone holds no key for it: that is NOT a linked
+          // device when the run on this screen just found exactly that.
+          if (_lockStatus != AccountLockStatus.lockedWithoutKey) {
+            actions.add(
+              Text(
+                l10n.devicesLinkedDeviceNote,
+                key: const Key('devices-linked-device-note'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
-          );
+            );
+          }
         case null:
           break;
       }
@@ -602,6 +640,21 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ? l10n.devicesAlreadyEnrolled
               : l10n.devicesEnrollFailed,
           key: const Key('devices-enroll-error'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.error,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ]);
+    }
+
+    final lockNote = _lockNote;
+    if (lockNote != null) {
+      actions.addAll([
+        const SizedBox(height: 12),
+        Text(
+          lockNote,
+          key: const Key('devices-lock-note'),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.error,
             fontWeight: FontWeight.w600,

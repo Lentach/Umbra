@@ -112,7 +112,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get devicesNotEnrolled =>
-      'Device linking is not enabled for this account yet.';
+      'This account is not locked, so devices cannot be linked to it. Turning on linking locks the account with your 12 words.';
 
   @override
   String get devicesEnableLinking => 'Enable linking';
@@ -783,7 +783,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get devicesInstallFirst =>
-      'Install Umbra as an app first (menu → Add to Home Screen).';
+      'The account lock and device linking work in the installed app. Install Umbra (menu → Add to Home Screen).';
 
   @override
   String get devicesInstallNudge =>
@@ -2094,7 +2094,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passcodeEraseWarningEnrolled =>
-      'Erases the app\'s data. Then restore with the phrase, another device, or a reset.';
+      'Erases the app\'s data. Then get the account back by typing your 12 words, from another device, or after a 6-hour wait with new keys.';
 
   @override
   String get linkScanAction => 'Scan code';
@@ -2153,6 +2153,44 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get recoveryKeyReplacesExisting =>
       'You already have a phrase. New words replace it — the old ones stop working.';
+
+  @override
+  String get recoveryKeySavePictureAction => 'Save as picture';
+
+  @override
+  String get recoveryKeySavePictureWarningTitle =>
+      'Save the words as a picture?';
+
+  @override
+  String get recoveryKeySavePictureWarningBody =>
+      'Anyone who sees this picture can take over your account. Your gallery is often copied to the cloud.';
+
+  @override
+  String get recoveryKeySavePictureConfirmAction => 'Save picture';
+
+  @override
+  String get recoveryKeyPictureSaved => 'Picture with the words saved';
+
+  @override
+  String get recoveryKeyPictureFailed => 'Could not save the picture.';
+
+  @override
+  String get recoveryKeyAdvice =>
+      'Best kept on paper or in a password manager.';
+
+  @override
+  String get recoveryKeyMandatoryLine =>
+      'These words are your way back into the account. The account lock keeps a new key out without them: after losing your device you wait 6 hours and get new keys.';
+
+  @override
+  String get accountLockFailedTitle => 'Your account is not locked yet';
+
+  @override
+  String get accountLockFailedBody =>
+      'The account lock could not be finished. The account works, but nothing protects it yet. Try again now or come back to it later.';
+
+  @override
+  String get accountLockRetryAction => 'Try again';
 
   @override
   String get backupNudgeTitle => 'Secure your account — create 12 words';
@@ -2435,4 +2473,148 @@ class AppLocalizationsEn extends AppLocalizations {
   String restoreRetentionWarning(int days) {
     return 'Messages in a backup that are older than $days days are deleted again right after the restore.';
   }
+
+  @override
+  String get secureAccountTitle => 'Secure your account';
+
+  @override
+  String get secureAccountBody =>
+      'The account lock means nobody can take over your keys with the password alone. The cost: a new device without your 12 words waits 6 hours and gets new keys.';
+
+  @override
+  String get secureAccountStart => 'Secure your account';
+
+  @override
+  String get secureAccountHaveWords => 'I have my 12 words';
+
+  @override
+  String get secureAccountNewWords => 'Give me new words';
+
+  @override
+  String get secureAccountWordsHint => 'Type your 12 words';
+
+  @override
+  String get secureAccountKeepAction => 'Keep these words';
+
+  @override
+  String get secureAccountAgeNote =>
+      'The same words are saved again, so for 6 hours they will not shorten an account reset.';
+
+  @override
+  String get secureAccountWrongWords =>
+      'These are not the words of this account. Check them and try again.';
+
+  @override
+  String get secureAccountFetchFailed =>
+      'Could not fetch the saved copy of your keys. Check the connection and try again.';
+
+  @override
+  String get secureAccountNoCopy =>
+      'There is no saved copy of the keys these words could open. Take new words.';
+
+  @override
+  String get secureAccountStoreFailed =>
+      'Could not save the copy under your words. The account is not locked.';
+
+  @override
+  String get secureAccountDone => 'The account is locked.';
+
+  @override
+  String get secureAccountOlderCopyTitle => 'The saved copy holds older keys';
+
+  @override
+  String get secureAccountOlderCopyBody =>
+      'The words are right, but the saved copy holds different keys than this device. If you go on, the copy is replaced by this device\'s keys. The words stay the same.';
+
+  @override
+  String get secureAccountUnreadableCopyTitle => 'The keys cannot be compared';
+
+  @override
+  String get secureAccountUnreadableCopyBody =>
+      'The words are right, but this device\'s own key could not be read, so it is not known whether the saved copy holds it. If you go on, the copy is replaced by this device\'s keys. The words stay the same.';
+
+  @override
+  String get secureAccountOlderCopyContinue => 'Replace the copy';
+
+  @override
+  String get lockNudgeTitle => 'Secure your account — turn on the lock';
+
+  @override
+  String get recoveryKeyLeaveAction => 'Go to the app';
+
+  @override
+  String get recoveryKeyShowWordsAgain => 'Show the words again';
+
+  @override
+  String get secureAccountBusy =>
+      'The account lock is already being set up. Wait a moment.';
+
+  @override
+  String get secureAccountStateUnknown =>
+      'The server has not said yet whether the account is locked, so nothing was sent. Check the connection and try again.';
+
+  @override
+  String get secureAccountLockedNoKey =>
+      'The account is already locked, but the key of that lock is not on this device. This device cannot add or remove devices.';
+
+  @override
+  String get accountLockStateUnknownTitle =>
+      'It is not known whether the account is locked';
+
+  @override
+  String get accountLockLockedNoKeyTitle =>
+      'The account is locked, but not from this device';
+
+  @override
+  String get accountLockInProgress => 'Finishing the account lock…';
+
+  @override
+  String get keepKeysTitle => 'Type your 12 words to keep your keys';
+
+  @override
+  String get keepKeysBody =>
+      'This account has a saved copy of its keys, protected by your 12 words. If you type them, this device takes over the existing keys and your friends see no key change.';
+
+  @override
+  String get keepKeysOnlyIfGone =>
+      'Use this only if the old phone or browser is gone. Two working installs of the same unlocked account overwrite each other\'s keys.';
+
+  @override
+  String get keepKeysSubmit => 'Keep my keys';
+
+  @override
+  String get keepKeysContinueWithout => 'Continue without the words (new keys)';
+
+  @override
+  String get keepKeysWorking => 'Restoring keys…';
+
+  @override
+  String get keepKeysStale =>
+      'These words belong to older keys of this account, not the current ones. They cannot be used here. You can only continue with new keys.';
+
+  @override
+  String get keepKeysFetchFailed =>
+      'The copy of the keys could not be fetched from the server. Nothing was changed. Try again in a moment.';
+
+  @override
+  String get keepKeysNoCopy =>
+      'The server has no copy of the keys that can be opened. You can continue with new keys.';
+
+  @override
+  String get keepKeysRefused =>
+      'The server rejected these words as proof. Nothing was changed.';
+
+  @override
+  String get keepKeysFailed => 'The keys could not be kept. Try again.';
+
+  @override
+  String get keepKeysNotLockedYet =>
+      'Your keys are kept, but the account is not locked yet. You can do that later in the settings.';
+
+  @override
+  String get keepKeysNeedsLockInApp =>
+      'Your keys are kept, but the account is not locked yet, and a browser tab cannot do that. Install the app (browser menu → Install app or Add to Home Screen), then open Settings → Recovery key and choose \"Secure your account\". Until then nobody can write to this account.';
+
+  @override
+  String get keepKeysDone => 'Continue';
 }

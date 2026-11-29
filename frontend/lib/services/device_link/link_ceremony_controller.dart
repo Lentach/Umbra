@@ -102,6 +102,16 @@ class LinkCeremonyController extends ChangeNotifier
   String? enrollError;
   bool enrolling = false;
 
+  /// The server answered `already_enrolled` to this install's enrolment: the
+  /// row exists, and the next VERIFIED own list says whether its DAK is the
+  /// one held here (an earlier enrolment of ours whose answer was lost) or
+  /// another install's. Only the second case drops the held DAK.
+  bool _dakVerdictOwed = false;
+
+  /// Callers of [LinkCeremonyDevices.confirmHeldDakEnrolled], answered by the
+  /// next own-list answer that can tell.
+  final List<Completer<bool?>> _dakConfirmWaiters = <Completer<bool?>>[];
+
   // ---------- Primary flow ----------
 
   PrimaryLinkStep primaryStep = PrimaryLinkStep.idle;
@@ -221,6 +231,7 @@ class LinkCeremonyController extends ChangeNotifier
     }
     if (authorization is! Map) {
       _failWaitingStage();
+      _answerDakConfirm(null);
       notifyListeners();
       return;
     }
@@ -311,10 +322,13 @@ class LinkCeremonyController extends ChangeNotifier
           ? data['error'] as String
           : 'enroll_failed';
       if (enrollError == 'already_enrolled') {
-        // Another install already holds the authority — the persisted DAK
-        // here authorizes nothing and keeping it invites signing lists the
-        // server never pinned an E for.
-        unawaited(_dakStore.clear(userId: userId));
+        // The row exists. It may be THIS install's own earlier enrolment
+        // whose answer was lost: the server refuses a second one even over
+        // the same DAK, and deleting the DAK then would leave the account
+        // locked with its only authority key gone. So the DAK is kept until
+        // the verified list says whose the row is ([_settleDakVerdict]).
+        _dakVerdictOwed = true;
+        refreshDeviceList();
       }
       notifyListeners();
     }
@@ -600,6 +614,7 @@ class LinkCeremonyController extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    _answerDakConfirm(null);
     _cancelLivePrimaryStage();
     _expiryTimer?.cancel();
     // A controller torn down mid-flow (screen disposed) must not leave the

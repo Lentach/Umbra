@@ -95,6 +95,22 @@ class _RecordingEncryption extends EncryptionProvider {
     : super(service: service);
   final List<String> order;
 
+  /// What the server answers when the lock state is asked for (null = nothing
+  /// within the wait). Locked by default: the §6.2 recovery tests are about an
+  /// enrolled account.
+  bool? statusAnswer = true;
+  int statusAsks = 0;
+
+  @override
+  Future<bool?> requestAccountLockStatus(Duration wait) async {
+    statusAsks++;
+    final answer = statusAnswer;
+    if (answer != null) {
+      onOwnKeyBundleStatus({'exists': true, 'linkingEnabled': answer});
+    }
+    return answer;
+  }
+
   @override
   void onKeyBundleUploaded(dynamic data) => order.add('ack');
 }
@@ -105,6 +121,7 @@ void main() {
   late _FakeSocket socket;
   late List<String> order;
   late ConnectionProvider conn;
+  late _RecordingEncryption enc;
 
   Future<void> connectOnce() =>
       conn.connect(7, 'old-token', 'http://127.0.0.1:3000');
@@ -116,11 +133,12 @@ void main() {
     socket = _FakeSocket();
     order = <String>[];
     conn = ConnectionProvider(socketService: socket);
+    enc = _RecordingEncryption(
+      order,
+      _FakeEncryptionService(generateIdentityKeyPair()),
+    );
     conn.setProviders(
-      encryption: _RecordingEncryption(
-        order,
-        _FakeEncryptionService(generateIdentityKeyPair()),
-      ),
+      encryption: enc,
       friends: FriendsProvider(),
       conversations: ConversationsProvider(),
       messaging: MessagingProvider(),
@@ -379,6 +397,138 @@ void main() {
     expect(socket.enrollments, isEmpty);
   });
 
+  // Lock by default (0.2.114), item 13. Mutation: remove the
+  // `holdOwedEnrolmentOffer` guard in `connection_provider.events.dart`.
+  test('an owed offer for an account known NOT locked is HELD, never '
+      'enrolled (a DAK minted there is in no sealed copy; a tab never arms)',
+      () async {
+    conn.onSessionRebound = (_) async {};
+    enc.onOwnKeyBundleStatus(const {
+      'exists': true,
+      'linkingEnabled': false,
+    });
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+
+    expect(socket.enrollments, isEmpty);
+    expect(enc.owedEnrolment, (deviceId: 5, version: 1));
+    expect(order, ['ack'], reason: 'the ack itself is still delivered');
+  });
+
+  test('item 13: an OLD server\'s restore teardown on a not-locked account '
+      'rebinds as today but enrols nothing, now or on the later owed offer',
+      () async {
+    var adopted = 0;
+    conn.onSessionRebound = (_) async => adopted++;
+    enc.onOwnKeyBundleStatus(const {
+      'exists': true,
+      'linkingEnabled': false,
+    });
+
+    socket.emitServer('keyBundleUploaded', {
+      ...recoveryAck(),
+      'identityChanged': false,
+      'restored': true,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+    // The reconnect's own upload meets the server's standing offer.
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 3,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+
+    expect(adopted, 1, reason: 'the session rebind is unchanged');
+    expect(socket.enrollments, isEmpty);
+    expect(enc.owedEnrolment, (deviceId: 3, version: 1));
+  });
+
+  test('an owed offer for an ENROLLED account still re-enrols (the §6.2 '
+      'recovery is unchanged)', () async {
+    conn.onSessionRebound = (_) async {};
+    enc.onOwnKeyBundleStatus(const {
+      'exists': true,
+      'linkingEnabled': true,
+    });
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 2,
+    });
+    await pumpEventQueue();
+
+    expect(socket.enrollments, hasLength(1));
+    expect(enc.owedEnrolment, isNull);
+  });
+
+  // P3-3. Mutation checked: drop the `requestAccountLockStatus` await in
+  // `_handleOwedEnrolmentOffer` (the enrolled recovery is then held, not
+  // re-enrolled); and `_accountLocked == true` back to `!= false` in
+  // `holdOwedEnrolmentOffer` (an unanswered status then enrols).
+  test('an owed offer before the FIRST status asks for it and waits: an '
+      'enrolled account then re-enrols', () async {
+    conn.onSessionRebound = (_) async {};
+    expect(enc.accountLocked, isNull);
+    enc.statusAnswer = true;
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 2,
+    });
+    await pumpEventQueue();
+
+    expect(enc.statusAsks, 1);
+    expect(socket.enrollments, hasLength(1));
+  });
+
+  test('an owed offer before the first status, answered NOT locked, is HELD',
+      () async {
+    conn.onSessionRebound = (_) async {};
+    enc.statusAnswer = false;
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+
+    expect(enc.statusAsks, 1);
+    expect(socket.enrollments, isEmpty);
+    expect(enc.owedEnrolment, (deviceId: 5, version: 1));
+  });
+
+  test('an owed offer whose status never answers is HELD, never enrolled',
+      () async {
+    conn.onSessionRebound = (_) async {};
+    enc.statusAnswer = null;
+
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 5,
+      'nextListVersion': 1,
+    });
+    await pumpEventQueue();
+
+    expect(enc.statusAsks, 1);
+    expect(socket.enrollments, isEmpty);
+    expect(enc.owedEnrolment, (deviceId: 5, version: 1));
+  });
   test('an ORDINARY ack never re-enrolls', () async {
     conn.onSessionRebound = (_) async {};
 

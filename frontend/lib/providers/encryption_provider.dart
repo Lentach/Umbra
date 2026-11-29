@@ -28,6 +28,8 @@ import '../utils/message_expiry.dart' show kExpiryPurgeGrace;
 import '../utils/message_ids.dart';
 import '../utils/boot_markers.dart';
 
+part 'encryption/encryption_provider.keep_keys.dart';
+
 /// E114m: the shortest gap between two lookups of one friend's list that a
 /// PEER-driven event buys (a rebuild request, a newer-list claim), per process.
 /// One minute is the cooldown amendment (xvi) gave the in-band refetch.
@@ -211,6 +213,30 @@ class EncryptionProvider extends ChangeNotifier {
   /// forever on `[encrypted]`.
   bool get identityIncomplete => _identityIncomplete;
   bool _identityIncomplete = false;
+
+  // ---------- Keep-keys decision (lock by default, item 10) ----------
+
+  /// True while a fresh install of a NOT-locked account whose keys the server
+  /// holds sealed under the 12 words waits for the person to type them or to
+  /// continue without. No identity is minted and nothing is uploaded while it
+  /// holds; it is memory only, so a restart asks again. Cleared by
+  /// [continueWithoutWords] and [finishKeepKeys].
+  bool get keepKeysPending => _keepKeysPending;
+  bool _keepKeysPending = false;
+
+  /// "Continue without the words" was chosen: the next init mints as before.
+  bool _mintWithoutWords = false;
+
+  /// A [restoreKeptKeys] run is going.
+  bool get keepKeysBusy => _keepKeysBusy;
+  bool _keepKeysBusy = false;
+
+  /// The device id and list version the server OFFERED for an enrolment of an
+  /// account that is not locked (an old server's teardown after a restore). It
+  /// is never enrolled from automatically: only the arming sequence, with the
+  /// words in hand, spends it.
+  ({int deviceId, int version})? get owedEnrolment => _owedEnrolment;
+  ({int deviceId, int version})? _owedEnrolment;
 
   /// (lxxiii) clause 3: the guard's UNKNOWN outcome, previously flagless. The
   /// server could not be asked whether this account already has keys, so
@@ -2335,6 +2361,9 @@ class EncryptionProvider extends ChangeNotifier {
   /// Concurrent calls for the same user share one run; a different user
   /// waits its turn.
   Future<void> initializeE2E(int userId) async {
+    // A new connection proves nothing yet about which identity the account
+    // publishes; the upload ack of this pass says it again.
+    _ownIdentityConfirmed = false;
     while (true) {
       final inFlight = _e2eInitInFlight;
       if (inFlight == null) break;
@@ -2375,6 +2404,13 @@ class EncryptionProvider extends ChangeNotifier {
     // ready or publish this one's bundle on the next account's socket.
     bool superseded() => epoch != _initEpoch;
     _currentUserId = userId;
+    // P2-1: a keep-keys run holds the store (adopt .. ack). A reconnect's
+    // init would load the adopted identity, flip the ready flag and upload it
+    // without the proof; the run's own end decides what happens next.
+    if (_keepKeysBusy) {
+      _e2eFlowLog('E2E_INIT_SKIPPED_KEEP_KEYS_BUSY', const {});
+      return;
+    }
     _e2eFlowLog('E2E_INIT_START', {'alreadyInitialized': _e2eInitialized});
     try {
       // Boot-marker forensics BEFORE the keystore is created, so the evidence
@@ -2405,6 +2441,7 @@ class EncryptionProvider extends ChangeNotifier {
         await _encryptionService.initialize(
           userId,
           checkServerIdentity: _checkServerIdentity,
+          mintWithoutWords: _mintWithoutWords,
         );
         if (superseded()) return;
         _identityIncomplete = false;
@@ -2560,6 +2597,15 @@ class EncryptionProvider extends ChangeNotifier {
       // (lxxiii) clause 3: today's flagless UNKNOWN gets a surface — the gate
       // shows a spinner + retry instead of a keyless shell.
       _setIdentityCheckUnavailable(true);
+    } on E2eKeepKeysPendingException {
+      if (superseded()) return;
+      // The account's keys are held sealed under the 12 words and this
+      // install has none: nothing is minted until the person decides.
+      _e2eInitialized = false;
+      _setIdentityCheckUnavailable(false);
+      _e2eFlowLog('E2E_INIT_KEEP_KEYS_PENDING', {});
+      _keepKeysPending = true;
+      notifyListeners();
     } on E2eIdentityIncompleteException catch (e) {
       if (superseded()) return;
       // NOT a transient failure and NOT recoverable by retrying: the account
@@ -2611,6 +2657,7 @@ class EncryptionProvider extends ChangeNotifier {
     // generic path returns early.
     _restoreObserveUploadAck(data);
     if (data is Map && data['success'] == false) {
+      _ownIdentityConfirmed = false;
       final error = data['error'];
       if (error == 'identity_locked') {
         // This is the dangerous case for a user who just re-minted keys after
@@ -2637,6 +2684,15 @@ class EncryptionProvider extends ChangeNotifier {
       return;
     }
     _identityUploadLocked = false;
+    // Lock by default (0.2.114): the enrolment that arms the account lock is
+    // refused `no_published_identity` until this ack, so the arming sequence
+    // waits for it ([ownIdentityPublished]).
+    final firstAck = !_ownBundleAcked;
+    _ownBundleAcked = true;
+    if (firstAck || !_ownIdentityConfirmed) {
+      _ownIdentityConfirmed = true;
+      notifyListeners();
+    }
     // Only an upload that actually CHANGED the stored identity produces an
     // audit row, so only that one may stamp the watermark. Stamping on every
     // routine same-identity re-upload would keep a fresh watermark alive at
@@ -3012,8 +3068,9 @@ class EncryptionProvider extends ChangeNotifier {
     if (data['success'] == true && data['restored'] != true) return;
     _pendingRestoreUploadAck = null;
     if (data['success'] == true) {
-      // Issue #208: the adopt cleared the (lxiv) stamp and this ack is the
-      // rebind onto a fresh device id, so the mismatch is over. The restore's
+      // Issue #208: the adopt cleared the (lxiv) stamp. On an ENROLLED
+      // account this ack is the rebind onto a fresh device id (a not-enrolled
+      // restore keeps its id), so the mismatch is over. The restore's
       // reconnect is a reconnect (`onConnect` keeps the flag), and left set
       // it dropped the stashed OTPs this same ack is about to release.
       _deviceMaterialMismatch = false;
@@ -3452,6 +3509,73 @@ class EncryptionProvider extends ChangeNotifier {
   bool? get hasRecoveryPhrase => _hasRecoveryPhrase;
   bool? _hasRecoveryPhrase;
 
+  /// Whether the account is LOCKED (enrolled: an `account_authorizations`
+  /// row exists), as the server last said in `ownKeyBundleStatus`. Null until
+  /// a status carried an EXPLICIT bool: the fail-closed default the identity
+  /// guard uses (absent = true) must never read as "locked" here, and never
+  /// as "not locked" either. Explicit `false` also proves this install is not
+  /// a LINKED device: linking needs the row, and the row is never dropped.
+  bool? get accountLocked => _accountLocked;
+  bool? _accountLocked;
+
+  /// The account lock was armed from this install just now; the status that
+  /// confirms it is still on its way.
+  void markAccountLocked() {
+    if (_accountLocked == true) return;
+    _accountLocked = true;
+    _owedEnrolment = null;
+    notifyListeners();
+  }
+
+  /// Asks the server for the lock state and completes with the next EXPLICIT
+  /// answer (`linkingEnabled` as a bool), or null when none came within
+  /// [wait]. The cached [accountLocked] can be older than an enrolment whose
+  /// answer was lost, so the arming sequence never sends an enrolment on it:
+  /// it waits here. A reconnect during the wait is survived, because every
+  /// `socketReady` asks again ([refreshOwnAccountStatus]).
+  Future<bool?> requestAccountLockStatus(Duration wait) {
+    final waiter = Completer<bool?>();
+    _lockStatusWaiters.add(waiter);
+    final limit = Timer(wait, () {
+      if (_lockStatusWaiters.remove(waiter)) waiter.complete(null);
+    });
+    refreshOwnAccountStatus();
+    return waiter.future.whenComplete(limit.cancel);
+  }
+
+  final List<Completer<bool?>> _lockStatusWaiters = <Completer<bool?>>[];
+
+  void _answerLockStatusWaiters(bool? locked) {
+    if (_lockStatusWaiters.isEmpty) return;
+    final waiters = List<Completer<bool?>>.of(_lockStatusWaiters);
+    _lockStatusWaiters.clear();
+    for (final waiter in waiters) {
+      waiter.complete(locked);
+    }
+  }
+
+  /// Whether the server is known to publish a key bundle for this install:
+  /// its own upload was acked in this process, or it loaded its keys from
+  /// storage and the server said a bundle exists. The enrolment that arms the
+  /// lock is refused (`no_published_identity`) before that.
+  bool get ownIdentityPublished =>
+      _ownBundleAcked ||
+      (_ownBundleExists == true && !_encryptionService.needsKeyUpload);
+  bool _ownBundleAcked = false;
+  bool? _ownBundleExists;
+
+  /// Whether the identity THIS install holds is the one the account publishes
+  /// right now, as far as the server has said on this connection: the server
+  /// acked this install's own key-bundle upload (it stores exactly the
+  /// uploaded identity, `upsertKeyBundle`) and no `ownIdentityReplaced` came
+  /// since. Cleared at every connect, on a refused upload and on that event.
+  /// Stricter than [ownIdentityPublished], whose stored-keys branch is also
+  /// true on a device another sign-in has replaced. The offer to lock an
+  /// existing account requires this: a replaced device must never seal ITS
+  /// identity over the account's stored copy.
+  bool get ownIdentityConfirmedPublished => _ownIdentityConfirmed;
+  bool _ownIdentityConfirmed = false;
+
   /// Plan B7: the stored recovery key was set by a client that sent the phrase
   /// to the server in plaintext (`phrase_v1`), so it must be replaced. Null
   /// until an `ownKeyBundleStatus` carried the field (absent on an older
@@ -3520,6 +3644,9 @@ class EncryptionProvider extends ChangeNotifier {
       'rejectedRaw': raw != null && raw != occurredAt,
     });
     _encryptionService.recordOwnIdentityReplaced(occurredAt);
+    // Another sign-in published a different identity: this install's key is
+    // no longer the account's ([ownIdentityConfirmedPublished]).
+    _ownIdentityConfirmed = false;
     notifyListeners();
   }
 
@@ -3609,6 +3736,19 @@ class EncryptionProvider extends ChangeNotifier {
     // server) stays UNKNOWN, and every nudge renders only on an explicit
     // false.
     var changed = false;
+    if (data is Map && data['linkingEnabled'] is bool) {
+      if (linkingEnabled != _accountLocked) {
+        _accountLocked = linkingEnabled;
+        changed = true;
+      }
+    }
+    if (data is Map && data['linkingEnabled'] is bool) {
+      _answerLockStatusWaiters(linkingEnabled);
+    }
+    if (exists != null && exists != _ownBundleExists) {
+      _ownBundleExists = exists;
+      changed = true;
+    }
     if (data is Map && data['hasIdentityBackup'] is bool) {
       final hasBackup = data['hasIdentityBackup'] as bool;
       if (hasBackup != _hasIdentityBackup) {
@@ -3673,6 +3813,7 @@ class EncryptionProvider extends ChangeNotifier {
               exists: exists,
               linkingEnabled: linkingEnabled,
               resetCompleted: reset is Map && reset['status'] == 'completed',
+              hasIdentityBackup: data is Map && data['hasIdentityBackup'] == true,
             ),
     );
   }
@@ -3922,6 +4063,11 @@ class EncryptionProvider extends ChangeNotifier {
       _identityUploadLocked = false;
       // The keyless gate belongs to the account that hit it, not the next.
       _identityIncomplete = false;
+      _keepKeysPending = false;
+      _mintWithoutWords = false;
+      _keepKeysBusy = false;
+      _encryptionService.releaseRestoreHold();
+      _owedEnrolment = null;
       _initEpoch++;
       _currentUserId = null;
       // (lxxx) clause 7: a restore left `failed` under the previous account
@@ -3981,6 +4127,11 @@ class EncryptionProvider extends ChangeNotifier {
     // answered for.
     _identityUploadLocked = false;
     _identityIncomplete = false;
+    _keepKeysPending = false;
+    _mintWithoutWords = false;
+    _keepKeysBusy = false;
+    _encryptionService.releaseRestoreHold();
+    _owedEnrolment = null;
     _identityCheckUnavailable = false;
     // One-time pre-keys still waiting for their bundle's ack belong to the
     // account that minted them. Left standing, the next account's ack would
@@ -3995,6 +4146,12 @@ class EncryptionProvider extends ChangeNotifier {
     _hasIdentityBackup = null;
     _hasRecoveryPhrase = null;
     _recoveryKeyLegacy = null;
+    _accountLocked = null;
+    // A status asked for the previous account answers nobody.
+    _answerLockStatusWaiters(null);
+    _ownBundleAcked = false;
+    _ownIdentityConfirmed = false;
+    _ownBundleExists = null;
     // The §6.2 ceremony belongs to the ACCOUNT, and this provider is a process
     // singleton reused across logins. Left standing, user A's countdown renders
     // over user B's session — with a live cancel button that emits
@@ -4340,6 +4497,7 @@ class EncryptionProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _answerLockStatusWaiters(null);
     _identityVerdictTimer?.cancel();
     // Only if still ours: a later provider may already have taken the seam.
     if (_revoker.onRevoke == revokeForPasscodeLock) {

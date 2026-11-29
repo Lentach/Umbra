@@ -12,6 +12,7 @@ import 'package:fireplace/screens/conversations_screen.dart';
 import 'package:fireplace/screens/recovery_key_screen.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/backup_nudge.dart';
+import 'package:fireplace/utils/web_display_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -126,6 +127,7 @@ void _status(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  tearDown(() => debugInstalledDisplayModeOverride = null);
 
   group('shouldShowBackupNudge (clause 3 predicate)', () {
     final now = DateTime.utc(2026, 9, 9, 12);
@@ -238,6 +240,10 @@ void main() {
   testWidgets('clause 1 / F39: a fresh registration is offered the phrase only '
       'once the server says there is no backup; "Później" snoozes the line',
       (tester) async {
+    // A PLAIN browser tab keeps the deferrable offer; a lock platform (the
+    // VM's native default) runs the mandatory sign-up sequence instead
+    // (`conversations_lock_signup_test.dart`).
+    debugInstalledDisplayModeOverride = false;
     final h = await _pump(tester, fresh: true);
     expect(find.byType(RecoveryKeyScreen), findsNothing,
         reason: 'unknown: no offer yet');

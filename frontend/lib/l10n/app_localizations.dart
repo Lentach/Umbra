@@ -293,7 +293,7 @@ abstract class AppLocalizations {
   /// No description provided for @devicesNotEnrolled.
   ///
   /// In pl, this message translates to:
-  /// **'Łączenie urządzeń nie jest jeszcze włączone dla tego konta.'**
+  /// **'To konto nie jest zablokowane, więc nie można do niego łączyć urządzeń. Włączenie łączenia blokuje konto Twoimi 12 słowami.'**
   String get devicesNotEnrolled;
 
   /// No description provided for @devicesEnableLinking.
@@ -1391,7 +1391,7 @@ abstract class AppLocalizations {
   /// No description provided for @devicesInstallFirst.
   ///
   /// In pl, this message translates to:
-  /// **'Najpierw zainstaluj Umbra jako aplikację (menu → Dodaj do ekranu).'**
+  /// **'Blokada konta i łączenie urządzeń działają w zainstalowanej aplikacji. Zainstaluj Umbra (menu → Dodaj do ekranu głównego).'**
   String get devicesInstallFirst;
 
   /// No description provided for @devicesInstallNudge.
@@ -3677,7 +3677,7 @@ abstract class AppLocalizations {
   /// No description provided for @passcodeEraseWarningEnrolled.
   ///
   /// In pl, this message translates to:
-  /// **'Usunie dane aplikacji. Potem przywrócisz konto frazą, z innego urządzenia lub resetem.'**
+  /// **'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, z innego urządzenia albo po 6 godzinach oczekiwania z nowymi kluczami.'**
   String get passcodeEraseWarningEnrolled;
 
   /// No description provided for @linkScanAction.
@@ -3775,6 +3775,72 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Masz już frazę. Nowe słowa ją zastąpią — stare przestaną działać.'**
   String get recoveryKeyReplacesExisting;
+
+  /// No description provided for @recoveryKeySavePictureAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisz jako obraz'**
+  String get recoveryKeySavePictureAction;
+
+  /// No description provided for @recoveryKeySavePictureWarningTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisać słowa jako obraz?'**
+  String get recoveryKeySavePictureWarningTitle;
+
+  /// No description provided for @recoveryKeySavePictureWarningBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Kto zobaczy ten obraz, przejmie Twoje konto. Galeria często kopiuje zdjęcia do chmury.'**
+  String get recoveryKeySavePictureWarningBody;
+
+  /// No description provided for @recoveryKeySavePictureConfirmAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisz obraz'**
+  String get recoveryKeySavePictureConfirmAction;
+
+  /// No description provided for @recoveryKeyPictureSaved.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisano obraz ze słowami'**
+  String get recoveryKeyPictureSaved;
+
+  /// No description provided for @recoveryKeyPictureFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się zapisać obrazu.'**
+  String get recoveryKeyPictureFailed;
+
+  /// No description provided for @recoveryKeyAdvice.
+  ///
+  /// In pl, this message translates to:
+  /// **'Najlepiej zapisz słowa na papierze albo w menedżerze haseł.'**
+  String get recoveryKeyAdvice;
+
+  /// No description provided for @recoveryKeyMandatoryLine.
+  ///
+  /// In pl, this message translates to:
+  /// **'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie urządzenia poczekasz 6 godzin i dostaniesz nowe klucze.'**
+  String get recoveryKeyMandatoryLine;
+
+  /// No description provided for @accountLockFailedTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto nie jest jeszcze zablokowane'**
+  String get accountLockFailedTitle;
+
+  /// No description provided for @accountLockFailedBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się dokończyć blokady konta. Konto działa, ale nic go jeszcze nie chroni. Spróbuj ponownie teraz albo wróć do tego później.'**
+  String get accountLockFailedBody;
+
+  /// No description provided for @accountLockRetryAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Spróbuj ponownie'**
+  String get accountLockRetryAction;
 
   /// No description provided for @backupNudgeTitle.
   ///
@@ -4249,6 +4315,252 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Wiadomości z kopii starsze niż {days} dni zostaną usunięte ponownie zaraz po przywróceniu.'**
   String restoreRetentionWarning(int days);
+
+  /// No description provided for @secureAccountTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zabezpiecz konto'**
+  String get secureAccountTitle;
+
+  /// No description provided for @secureAccountBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowe urządzenie bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.'**
+  String get secureAccountBody;
+
+  /// No description provided for @secureAccountStart.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zabezpiecz konto'**
+  String get secureAccountStart;
+
+  /// No description provided for @secureAccountHaveWords.
+  ///
+  /// In pl, this message translates to:
+  /// **'Mam swoje 12 słów'**
+  String get secureAccountHaveWords;
+
+  /// No description provided for @secureAccountNewWords.
+  ///
+  /// In pl, this message translates to:
+  /// **'Daj mi nowe słowa'**
+  String get secureAccountNewWords;
+
+  /// No description provided for @secureAccountWordsHint.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wpisz swoje 12 słów'**
+  String get secureAccountWordsHint;
+
+  /// No description provided for @secureAccountKeepAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zachowaj te słowa'**
+  String get secureAccountKeepAction;
+
+  /// No description provided for @secureAccountAgeNote.
+  ///
+  /// In pl, this message translates to:
+  /// **'Te same słowa zostaną zapisane od nowa, więc przez 6 godzin nie skrócą resetu konta.'**
+  String get secureAccountAgeNote;
+
+  /// No description provided for @secureAccountWrongWords.
+  ///
+  /// In pl, this message translates to:
+  /// **'To nie są słowa tego konta. Sprawdź je i spróbuj ponownie.'**
+  String get secureAccountWrongWords;
+
+  /// No description provided for @secureAccountFetchFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się pobrać zapisanej kopii kluczy. Sprawdź połączenie i spróbuj ponownie.'**
+  String get secureAccountFetchFailed;
+
+  /// No description provided for @secureAccountNoCopy.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie ma zapisanej kopii kluczy, którą te słowa mogłyby otworzyć. Weź nowe słowa.'**
+  String get secureAccountNoCopy;
+
+  /// No description provided for @secureAccountStoreFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się zapisać kopii pod Twoimi słowami. Konto nie jest zablokowane.'**
+  String get secureAccountStoreFailed;
+
+  /// No description provided for @secureAccountDone.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto jest zablokowane.'**
+  String get secureAccountDone;
+
+  /// No description provided for @secureAccountOlderCopyTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zapisana kopia ma starsze klucze'**
+  String get secureAccountOlderCopyTitle;
+
+  /// No description provided for @secureAccountOlderCopyBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym urządzeniu. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.'**
+  String get secureAccountOlderCopyBody;
+
+  /// No description provided for @secureAccountUnreadableCopyTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie da się porównać kluczy'**
+  String get secureAccountUnreadableCopyTitle;
+
+  /// No description provided for @secureAccountUnreadableCopyBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'Słowa są prawidłowe, ale nie udało się odczytać klucza z tego urządzenia, więc nie wiadomo, czy zapisana kopia go zawiera. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.'**
+  String get secureAccountUnreadableCopyBody;
+
+  /// No description provided for @secureAccountOlderCopyContinue.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zastąp kopię'**
+  String get secureAccountOlderCopyContinue;
+
+  /// No description provided for @lockNudgeTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zabezpiecz konto — włącz blokadę'**
+  String get lockNudgeTitle;
+
+  /// No description provided for @recoveryKeyLeaveAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wyjdź do aplikacji'**
+  String get recoveryKeyLeaveAction;
+
+  /// No description provided for @recoveryKeyShowWordsAgain.
+  ///
+  /// In pl, this message translates to:
+  /// **'Pokaż słowa ponownie'**
+  String get recoveryKeyShowWordsAgain;
+
+  /// No description provided for @secureAccountBusy.
+  ///
+  /// In pl, this message translates to:
+  /// **'Blokada konta jest już zakładana. Poczekaj chwilę.'**
+  String get secureAccountBusy;
+
+  /// No description provided for @secureAccountStateUnknown.
+  ///
+  /// In pl, this message translates to:
+  /// **'Serwer nie potwierdził jeszcze, czy konto jest zablokowane, więc nic nie wysłano. Sprawdź połączenie i spróbuj ponownie.'**
+  String get secureAccountStateUnknown;
+
+  /// No description provided for @secureAccountLockedNoKey.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.'**
+  String get secureAccountLockedNoKey;
+
+  /// No description provided for @accountLockStateUnknownTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie wiadomo, czy konto jest zablokowane'**
+  String get accountLockStateUnknownTitle;
+
+  /// No description provided for @accountLockLockedNoKeyTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Konto jest zablokowane, ale nie z tego urządzenia'**
+  String get accountLockLockedNoKeyTitle;
+
+  /// No description provided for @accountLockInProgress.
+  ///
+  /// In pl, this message translates to:
+  /// **'Kończę blokadę konta…'**
+  String get accountLockInProgress;
+
+  /// No description provided for @keepKeysTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wpisz 12 słów, aby zachować klucze'**
+  String get keepKeysTitle;
+
+  /// No description provided for @keepKeysBody.
+  ///
+  /// In pl, this message translates to:
+  /// **'To konto ma zapisaną kopię kluczy, zabezpieczoną Twoimi 12 słowami. Jeśli je wpiszesz, to urządzenie przejmie dotychczasowe klucze i Twoi znajomi nie zobaczą żadnej zmiany klucza.'**
+  String get keepKeysBody;
+
+  /// No description provided for @keepKeysOnlyIfGone.
+  ///
+  /// In pl, this message translates to:
+  /// **'Użyj tego tylko wtedy, gdy stary telefon lub stara przeglądarka już nie działają. Dwie działające instalacje tego samego konta bez blokady nadpisują nawzajem swoje klucze.'**
+  String get keepKeysOnlyIfGone;
+
+  /// No description provided for @keepKeysSubmit.
+  ///
+  /// In pl, this message translates to:
+  /// **'Zachowaj klucze'**
+  String get keepKeysSubmit;
+
+  /// No description provided for @keepKeysContinueWithout.
+  ///
+  /// In pl, this message translates to:
+  /// **'Kontynuuj bez słów (nowe klucze)'**
+  String get keepKeysContinueWithout;
+
+  /// No description provided for @keepKeysWorking.
+  ///
+  /// In pl, this message translates to:
+  /// **'Przywracam klucze…'**
+  String get keepKeysWorking;
+
+  /// No description provided for @keepKeysStale.
+  ///
+  /// In pl, this message translates to:
+  /// **'Te słowa pasują do starszych kluczy tego konta, nie do obecnych. Nie można ich tu użyć. Możesz tylko kontynuować z nowymi kluczami.'**
+  String get keepKeysStale;
+
+  /// No description provided for @keepKeysFetchFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się pobrać kopii kluczy z serwera. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.'**
+  String get keepKeysFetchFailed;
+
+  /// No description provided for @keepKeysNoCopy.
+  ///
+  /// In pl, this message translates to:
+  /// **'Serwer nie ma kopii kluczy, którą da się otworzyć. Możesz kontynuować z nowymi kluczami.'**
+  String get keepKeysNoCopy;
+
+  /// No description provided for @keepKeysRefused.
+  ///
+  /// In pl, this message translates to:
+  /// **'Serwer odrzucił te słowa jako dowód. Nic nie zostało zmienione.'**
+  String get keepKeysRefused;
+
+  /// No description provided for @keepKeysFailed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się zachować kluczy. Spróbuj ponownie.'**
+  String get keepKeysFailed;
+
+  /// No description provided for @keepKeysNotLockedYet.
+  ///
+  /// In pl, this message translates to:
+  /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.'**
+  String get keepKeysNotLockedYet;
+
+  /// No description provided for @keepKeysNeedsLockInApp.
+  ///
+  /// In pl, this message translates to:
+  /// **'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem otwórz Ustawienia → Klucz odzyskiwania i wybierz „Zabezpiecz konto”. Dopóki to się nie stanie, nikt nie napisze do tego konta.'**
+  String get keepKeysNeedsLockInApp;
+
+  /// No description provided for @keepKeysDone.
+  ///
+  /// In pl, this message translates to:
+  /// **'Dalej'**
+  String get keepKeysDone;
 }
 
 class _AppLocalizationsDelegate

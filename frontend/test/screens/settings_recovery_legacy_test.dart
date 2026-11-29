@@ -6,8 +6,10 @@ import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/passcode_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/recovery_key_screen.dart';
+import 'package:fireplace/screens/secure_account_screen.dart';
 import 'package:fireplace/screens/settings_screen.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -149,5 +151,61 @@ void main() {
     enc.onRecoveryKeySet(const {'success': true});
     await tester.pumpAndSettle();
     expect(find.byKey(_legacyRow), findsNothing);
+  });
+
+  testWidgets('lock by default: the words row of an account that is not '
+      'locked leads to the "Zabezpiecz konto" screen; once locked, to the '
+      'words', (tester) async {
+    final (enc, _) = await _pump(tester);
+    enc
+      ..markE2EInitialized()
+      ..onOwnKeyBundleStatus({
+        'exists': true,
+        'linkingEnabled': false,
+        'hasRecoveryPhrase': true,
+      })
+      ..onKeyBundleUploaded(const {'success': true});
+    await tester.pumpAndSettle();
+
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    await tester.tap(find.text(l10n.recoveryKeyTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(SecureAccountScreen), findsOneWidget);
+    expect(find.byType(RecoveryKeyScreen), findsNothing);
+
+    Navigator.of(tester.element(find.byType(SecureAccountScreen))).pop();
+    await tester.pumpAndSettle();
+    enc.onOwnKeyBundleStatus({'exists': true, 'linkingEnabled': true});
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.recoveryKeyTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecoveryKeyScreen), findsOneWidget);
+    expect(find.byType(SecureAccountScreen), findsNothing);
+  });
+
+  testWidgets('P2-1: while a run of the arming sequence is in flight the '
+      'words row opens neither lock screen nor words screen', (tester) async {
+    resetAccountLockLatch();
+    addTearDown(resetAccountLockLatch);
+    final (enc, _) = await _pump(tester);
+    enc
+      ..markE2EInitialized()
+      ..onOwnKeyBundleStatus({
+        'exists': true,
+        'linkingEnabled': false,
+        'hasRecoveryPhrase': true,
+      })
+      ..onKeyBundleUploaded(const {'success': true});
+    await tester.pumpAndSettle();
+    accountLockInFlight.value = true;
+
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    await tester.tap(find.text(l10n.recoveryKeyTitle));
+    await tester.pump();
+
+    expect(find.byType(SecureAccountScreen), findsNothing);
+    expect(find.byType(RecoveryKeyScreen), findsNothing);
+    expect(find.text(l10n.secureAccountBusy), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
   });
 }

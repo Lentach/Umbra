@@ -5,6 +5,29 @@ part of '../connection_provider.dart';
 
 /// Socket event routing to the sub-providers and the provisioning sink.
 extension ConnectionEvents on ConnectionProvider {
+  /// Spends an owed-enrolment offer ((xlv) clause 1): held for an account
+  /// that is not known to be locked, re-enrolled for a locked one (the §6.2
+  /// reset recovery). An unknown lock state is first asked for and the
+  /// explicit answer awaited; no answer holds the offer, which rides the
+  /// next authenticated upload again.
+  Future<void> _handleOwedEnrolmentOffer({
+    required int userId,
+    required int deviceId,
+    required int version,
+  }) async {
+    final encryption = _encryptionProvider;
+    if (encryption != null && encryption.accountLocked == null) {
+      await encryption.requestAccountLockStatus(kLockStatusWait);
+    }
+    if (_currentUserId != userId) return;
+    if (encryption?.holdOwedEnrolmentOffer(deviceId, version) ?? false) return;
+    await _reenrollAfterReset(
+      userId: userId,
+      deviceId: deviceId,
+      version: version,
+    );
+  }
+
   void _registerEventListeners() {
     // --- Encryption events ---
     // A §6.2 recovery ack carries the device id the material now lives under
@@ -27,16 +50,27 @@ extension ConnectionEvents on ConnectionProvider {
       // died with a dropped socket or a killed app, and the roster block that
       // started it runs only once, on the upload that consumed the ceremony.
       // The offer rides every authenticated upload until it is taken.
-      // (lxxviii): same exemption as the rebind branch above — a RESTORED
-      // upload preserved its DAK, and the restore machine re-signs the list
-      // itself. A replacement enrollment would throw that authority away.
+      // (lxxviii) A RESTORED ack is exempt. Not-enrolled account on a new
+      // server: no teardown ran, so nothing is owed and the ack carries no
+      // `deviceId`. Enrolled account: the restore machine re-signs the list
+      // with the DAK it preserved, and a replacement enrollment would throw
+      // that authority away. An OLD server's teardown ack on a not-enrolled
+      // account is taken by the rebind branch above.
       if (data is Map && data['restored'] == true) return;
       final owedDeviceId = data is Map ? data['deviceId'] : null;
       final owedVersion = data is Map ? data['nextListVersion'] : null;
       final userId = _currentUserId;
       if (owedDeviceId is int && owedVersion is int && userId != null) {
+        // Lock by default (0.2.114), item 13: an account that is NOT locked
+        // (a restore on an old server tore the roster down) is offered a
+        // first enrolment too. Enrolling from here would mint a DAK that is
+        // in no sealed copy (H1) and would arm a plain tab (H4), so the
+        // offer is only HELD; the arming sequence spends it with the words
+        // in hand. An enrolled account's reset recovery is unchanged. A cold
+        // start can deliver the offer before the first lock status: that
+        // status is asked for and awaited first, never guessed.
         unawaited(
-          _reenrollAfterReset(
+          _handleOwedEnrolmentOffer(
             userId: userId,
             deviceId: owedDeviceId,
             version: owedVersion,

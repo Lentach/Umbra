@@ -26,6 +26,7 @@ import '../services/profile/profile_photo_cache.dart';
 import '../services/profile/profile_photos.dart';
 import '../services/server_clock.dart';
 import '../services/socket_service.dart';
+import '../utils/account_lock_arming.dart' show kLockStatusWait;
 import '../utils/e2e_diag_log.dart';
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_ids.dart';
@@ -181,7 +182,8 @@ class ConnectionProvider extends ChangeNotifier {
     if (contactStore != null) contactBackup?.attach(contactStore);
     // Issue #208: an install on the link gate is not a live device; its store
     // is the view of the device it used to be.
-    contactBackup?.mayPublish = () => !encryption.needsDeviceLink;
+    contactBackup?.mayPublish = () =>
+        !encryption.needsDeviceLink && !encryption.keepKeysPending;
     friends.contactStore = contactStore;
     conversations.contactStore = contactStore;
     _encryptionProvider = encryption;

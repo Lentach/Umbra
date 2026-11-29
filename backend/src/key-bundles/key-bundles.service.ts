@@ -64,9 +64,12 @@ export interface PreKeyBundleResponse {
  * `'restore'` is amendment (lxxviii) clause 2: the uploaded identity EQUALS
  * the stored one and the caller proved possession of its private half (an
  * XEdDSA signature under the CURRENT IK, restored from the phrase-sealed
- * backup). Not an identity change at all — no audit row, no §6.0 alarm — but
- * it DOES run the §6.2 roster teardown: the restoring install is a fresh
- * wipe, so every other device is presumed lost.
+ * backup). Not an identity change at all — no audit row, no §6.0 alarm. On
+ * an ENROLLED account it DOES run the §6.2 roster teardown: the restoring
+ * install is a fresh wipe, so every other device is presumed lost. On an
+ * account that is NOT enrolled it does not (0.2.114, see
+ * {@link UpsertKeyBundleResult.enrolled}): there is no roster to tear down,
+ * and the teardown would revoke device 1 and force an enrolment.
  */
 export type IdentityChangeAuthorization =
   'signature' | 'reset' | 'unlocked' | 'restore' | null;
@@ -78,6 +81,13 @@ export interface UpsertKeyBundleResult {
   authorizedBy: IdentityChangeAuthorization;
   /** The superseded identity public key when identityChanged, else null. */
   previousIdentityPublicKey: string | null;
+  /**
+   * Set ONLY when `authorizedBy === 'restore'`: whether the account had an
+   * `account_authorizations` row when the restore proof was adjudicated, read
+   * before any write of that same upload. `false` is the one value that lets
+   * the gateway skip the §6.2 teardown; absent or `true` means it runs.
+   */
+  enrolled?: boolean;
 }
 
 /**
@@ -229,8 +239,14 @@ export class KeyBundlesService {
     // only the holder of `ikPriv` — restored from the phrase-sealed backup —
     // can produce it. Adjudicated BEFORE any write, and an invalid proof is a
     // refusal rather than a silent downgrade to the plain re-upload path,
-    // because the caller's next step (the roster teardown) hangs on this
-    // verdict.
+    // because the caller's next step hangs on this verdict: the roster
+    // teardown on an enrolled account, the one-time pre-key purge on both.
+    //
+    // The enrolled/not-enrolled answer is taken HERE, with the proof and
+    // before any write, and travels with the verdict so the gateway never
+    // pairs a proof with an enrolment read from a different moment. A failed
+    // read throws: nothing is written and no verdict exists.
+    let restoreEnrolled: boolean | undefined;
     if (
       !identityChanged &&
       existingBundle != null &&
@@ -250,8 +266,11 @@ export class KeyBundlesService {
         );
         throw new IdentityRestoreRefusedError();
       }
+      restoreEnrolled = await this.isEnrolled(userId);
       authorizedBy = 'restore';
-      this.logger.log(`[identity-restore] proof verified deviceId=${deviceId}`);
+      this.logger.log(
+        `[identity-restore] proof verified deviceId=${deviceId} enrolled=${restoreEnrolled}`,
+      );
     }
     // (lxiv) clause 1 — refuse a foreign install's write BEFORE any mutation.
     // The account-first row above answers "did the ACCOUNT's identity move";
@@ -351,6 +370,7 @@ export class KeyBundlesService {
       previousIdentityPublicKey: identityChanged
         ? existingBundle.identityPublicKey
         : null,
+      ...(restoreEnrolled !== undefined ? { enrolled: restoreEnrolled } : {}),
     };
   }
 
@@ -424,7 +444,9 @@ export class KeyBundlesService {
    * but every OTP row under its device id predates the wipe, so the private
    * halves are gone and serving one would hand a peer an unanswerable X3DH.
    * Deliberately NOT {@link purgeDeviceMaterial}: the bundle row must
-   * survive, because the §6.2 teardown MOVES it onto the fresh device id.
+   * survive — on an enrolled account the §6.2 teardown MOVES it onto the
+   * fresh device id, and on an account that is not enrolled it simply stays
+   * the device's published bundle.
    */
   async purgeDeviceOneTimePreKeys(
     userId: number,

@@ -112,7 +112,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get devicesNotEnrolled =>
-      'Łączenie urządzeń nie jest jeszcze włączone dla tego konta.';
+      'To konto nie jest zablokowane, więc nie można do niego łączyć urządzeń. Włączenie łączenia blokuje konto Twoimi 12 słowami.';
 
   @override
   String get devicesEnableLinking => 'Włącz łączenie';
@@ -794,7 +794,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get devicesInstallFirst =>
-      'Najpierw zainstaluj Umbra jako aplikację (menu → Dodaj do ekranu).';
+      'Blokada konta i łączenie urządzeń działają w zainstalowanej aplikacji. Zainstaluj Umbra (menu → Dodaj do ekranu głównego).';
 
   @override
   String get devicesInstallNudge =>
@@ -2132,7 +2132,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get passcodeEraseWarningEnrolled =>
-      'Usunie dane aplikacji. Potem przywrócisz konto frazą, z innego urządzenia lub resetem.';
+      'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, z innego urządzenia albo po 6 godzinach oczekiwania z nowymi kluczami.';
 
   @override
   String get linkScanAction => 'Zeskanuj kod';
@@ -2190,6 +2190,43 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get recoveryKeyReplacesExisting =>
       'Masz już frazę. Nowe słowa ją zastąpią — stare przestaną działać.';
+
+  @override
+  String get recoveryKeySavePictureAction => 'Zapisz jako obraz';
+
+  @override
+  String get recoveryKeySavePictureWarningTitle => 'Zapisać słowa jako obraz?';
+
+  @override
+  String get recoveryKeySavePictureWarningBody =>
+      'Kto zobaczy ten obraz, przejmie Twoje konto. Galeria często kopiuje zdjęcia do chmury.';
+
+  @override
+  String get recoveryKeySavePictureConfirmAction => 'Zapisz obraz';
+
+  @override
+  String get recoveryKeyPictureSaved => 'Zapisano obraz ze słowami';
+
+  @override
+  String get recoveryKeyPictureFailed => 'Nie udało się zapisać obrazu.';
+
+  @override
+  String get recoveryKeyAdvice =>
+      'Najlepiej zapisz słowa na papierze albo w menedżerze haseł.';
+
+  @override
+  String get recoveryKeyMandatoryLine =>
+      'Te słowa są Twoją drogą powrotu na konto. Blokada konta nie wpuści nowego klucza bez nich: po utracie urządzenia poczekasz 6 godzin i dostaniesz nowe klucze.';
+
+  @override
+  String get accountLockFailedTitle => 'Konto nie jest jeszcze zablokowane';
+
+  @override
+  String get accountLockFailedBody =>
+      'Nie udało się dokończyć blokady konta. Konto działa, ale nic go jeszcze nie chroni. Spróbuj ponownie teraz albo wróć do tego później.';
+
+  @override
+  String get accountLockRetryAction => 'Spróbuj ponownie';
 
   @override
   String get backupNudgeTitle => 'Zabezpiecz konto — utwórz 12 słów';
@@ -2479,4 +2516,149 @@ class AppLocalizationsPl extends AppLocalizations {
   String restoreRetentionWarning(int days) {
     return 'Wiadomości z kopii starsze niż $days dni zostaną usunięte ponownie zaraz po przywróceniu.';
   }
+
+  @override
+  String get secureAccountTitle => 'Zabezpiecz konto';
+
+  @override
+  String get secureAccountBody =>
+      'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowe urządzenie bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.';
+
+  @override
+  String get secureAccountStart => 'Zabezpiecz konto';
+
+  @override
+  String get secureAccountHaveWords => 'Mam swoje 12 słów';
+
+  @override
+  String get secureAccountNewWords => 'Daj mi nowe słowa';
+
+  @override
+  String get secureAccountWordsHint => 'Wpisz swoje 12 słów';
+
+  @override
+  String get secureAccountKeepAction => 'Zachowaj te słowa';
+
+  @override
+  String get secureAccountAgeNote =>
+      'Te same słowa zostaną zapisane od nowa, więc przez 6 godzin nie skrócą resetu konta.';
+
+  @override
+  String get secureAccountWrongWords =>
+      'To nie są słowa tego konta. Sprawdź je i spróbuj ponownie.';
+
+  @override
+  String get secureAccountFetchFailed =>
+      'Nie udało się pobrać zapisanej kopii kluczy. Sprawdź połączenie i spróbuj ponownie.';
+
+  @override
+  String get secureAccountNoCopy =>
+      'Nie ma zapisanej kopii kluczy, którą te słowa mogłyby otworzyć. Weź nowe słowa.';
+
+  @override
+  String get secureAccountStoreFailed =>
+      'Nie udało się zapisać kopii pod Twoimi słowami. Konto nie jest zablokowane.';
+
+  @override
+  String get secureAccountDone => 'Konto jest zablokowane.';
+
+  @override
+  String get secureAccountOlderCopyTitle => 'Zapisana kopia ma starsze klucze';
+
+  @override
+  String get secureAccountOlderCopyBody =>
+      'Słowa są prawidłowe, ale zapisana kopia zawiera inne klucze niż te na tym urządzeniu. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.';
+
+  @override
+  String get secureAccountUnreadableCopyTitle => 'Nie da się porównać kluczy';
+
+  @override
+  String get secureAccountUnreadableCopyBody =>
+      'Słowa są prawidłowe, ale nie udało się odczytać klucza z tego urządzenia, więc nie wiadomo, czy zapisana kopia go zawiera. Jeśli przejdziesz dalej, kopia zostanie zastąpiona kluczami z tego urządzenia. Słowa zostają te same.';
+
+  @override
+  String get secureAccountOlderCopyContinue => 'Zastąp kopię';
+
+  @override
+  String get lockNudgeTitle => 'Zabezpiecz konto — włącz blokadę';
+
+  @override
+  String get recoveryKeyLeaveAction => 'Wyjdź do aplikacji';
+
+  @override
+  String get recoveryKeyShowWordsAgain => 'Pokaż słowa ponownie';
+
+  @override
+  String get secureAccountBusy =>
+      'Blokada konta jest już zakładana. Poczekaj chwilę.';
+
+  @override
+  String get secureAccountStateUnknown =>
+      'Serwer nie potwierdził jeszcze, czy konto jest zablokowane, więc nic nie wysłano. Sprawdź połączenie i spróbuj ponownie.';
+
+  @override
+  String get secureAccountLockedNoKey =>
+      'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.';
+
+  @override
+  String get accountLockStateUnknownTitle =>
+      'Nie wiadomo, czy konto jest zablokowane';
+
+  @override
+  String get accountLockLockedNoKeyTitle =>
+      'Konto jest zablokowane, ale nie z tego urządzenia';
+
+  @override
+  String get accountLockInProgress => 'Kończę blokadę konta…';
+
+  @override
+  String get keepKeysTitle => 'Wpisz 12 słów, aby zachować klucze';
+
+  @override
+  String get keepKeysBody =>
+      'To konto ma zapisaną kopię kluczy, zabezpieczoną Twoimi 12 słowami. Jeśli je wpiszesz, to urządzenie przejmie dotychczasowe klucze i Twoi znajomi nie zobaczą żadnej zmiany klucza.';
+
+  @override
+  String get keepKeysOnlyIfGone =>
+      'Użyj tego tylko wtedy, gdy stary telefon lub stara przeglądarka już nie działają. Dwie działające instalacje tego samego konta bez blokady nadpisują nawzajem swoje klucze.';
+
+  @override
+  String get keepKeysSubmit => 'Zachowaj klucze';
+
+  @override
+  String get keepKeysContinueWithout => 'Kontynuuj bez słów (nowe klucze)';
+
+  @override
+  String get keepKeysWorking => 'Przywracam klucze…';
+
+  @override
+  String get keepKeysStale =>
+      'Te słowa pasują do starszych kluczy tego konta, nie do obecnych. Nie można ich tu użyć. Możesz tylko kontynuować z nowymi kluczami.';
+
+  @override
+  String get keepKeysFetchFailed =>
+      'Nie udało się pobrać kopii kluczy z serwera. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.';
+
+  @override
+  String get keepKeysNoCopy =>
+      'Serwer nie ma kopii kluczy, którą da się otworzyć. Możesz kontynuować z nowymi kluczami.';
+
+  @override
+  String get keepKeysRefused =>
+      'Serwer odrzucił te słowa jako dowód. Nic nie zostało zmienione.';
+
+  @override
+  String get keepKeysFailed =>
+      'Nie udało się zachować kluczy. Spróbuj ponownie.';
+
+  @override
+  String get keepKeysNotLockedYet =>
+      'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane. Możesz to zrobić później w ustawieniach.';
+
+  @override
+  String get keepKeysNeedsLockInApp =>
+      'Klucze zostały zachowane, ale konto nie jest jeszcze zablokowane, a w karcie przeglądarki nie da się tego zrobić. Zainstaluj aplikację (menu przeglądarki → Zainstaluj aplikację lub Dodaj do ekranu głównego), a potem otwórz Ustawienia → Klucz odzyskiwania i wybierz „Zabezpiecz konto”. Dopóki to się nie stanie, nikt nie napisze do tego konta.';
+
+  @override
+  String get keepKeysDone => 'Dalej';
 }

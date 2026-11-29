@@ -151,7 +151,8 @@ class _StorageLossLayer extends StatelessWidget {
       // scoped, so yielding costs nothing: the notice appears the moment the
       // gate releases, which is exactly when history is the next question.
       final gated = context.select<EncryptionProvider, bool>(
-        (e) => e.needsDeviceLink || e.identityCheckUnavailable,
+        (e) =>
+            e.needsDeviceLink || e.identityCheckUnavailable || e.keepKeysPending,
       );
       if (gated) return const SizedBox.shrink();
       // `acknowledge()` writes the same notifier, so the dismiss needs no

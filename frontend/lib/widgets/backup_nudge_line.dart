@@ -12,7 +12,11 @@ class BackupNudgeLine extends StatelessWidget {
     super.key,
     required this.onTap,
     required this.onDismiss,
+    this.title,
   });
+
+  /// Overrides the default words line (the lock offer's reminder).
+  final String? title;
 
   final VoidCallback onTap;
   final VoidCallback onDismiss;
@@ -39,7 +43,7 @@ class BackupNudgeLine extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  l10n.backupNudgeTitle,
+                  title ?? l10n.backupNudgeTitle,
                   style: style,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

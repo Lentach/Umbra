@@ -109,7 +109,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final field = tester.widget<TextField>(
-      find.byKey(const Key('link-gate-restore-field')),
+      find.descendant(
+        of: find.byKey(const Key('link-gate-restore-field')),
+        matching: find.byType(TextField),
+      ),
     );
     expect(field.autocorrect, isFalse);
     expect(field.enableSuggestions, isFalse);

@@ -33,6 +33,7 @@ import 'package:fireplace/screens/recovery_key_screen.dart';
 import 'package:fireplace/services/device_link/link_ceremony_controller.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:fireplace/utils/web_display_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -113,8 +114,14 @@ Future<void> _pumpEnrolledPrimary(WidgetTester tester) async {
 }
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  tearDown(() => debugInstalledDisplayModeOverride = null);
+  setUp(() {
+    resetAccountLockLatch();
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+  tearDown(() {
+    debugInstalledDisplayModeOverride = null;
+    resetAccountLockLatch();
+  });
 
   group('clause 1: not enrolled', () {
     testWidgets('a plain browser tab gets the install instruction, no button', (
@@ -212,6 +219,51 @@ void main() {
       expect(controller.listState, DeviceListState.notEnrolled);
       expect(find.byKey(const Key('devices-enable-linking')), findsOneWidget);
       expect(find.byKey(const Key('devices-enroll-error')), findsNothing);
+    });
+
+    testWidgets('P3-4: a run that ends without arming says so on the screen '
+        '(it used to show nothing)', (tester) async {
+      await _pumpNotEnrolled(tester);
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+
+      await tester.tap(find.byKey(const Key('devices-enable-linking')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RecoveryKeyScreen), findsOneWidget);
+      // The words are stored; the first publish never shows up.
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop(true);
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+
+      expect(find.byKey(const Key('devices-lock-note')), findsOneWidget);
+      expect(find.text(l10n.accountLockFailedBody), findsOneWidget);
+      expect(accountLockInFlight.value, isFalse);
+    });
+
+    testWidgets('P2-1: while another run is in flight the button is held '
+        'back', (tester) async {
+      await _pumpNotEnrolled(tester);
+
+      accountLockInFlight.value = true;
+      await tester.pump();
+
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('devices-enable-linking')),
+            )
+            .onPressed,
+        isNull,
+      );
+      accountLockInFlight.value = false;
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('devices-enable-linking')),
+            )
+            .onPressed,
+        isNotNull,
+      );
     });
   });
 

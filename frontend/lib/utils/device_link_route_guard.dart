@@ -48,7 +48,9 @@ class DeviceLinkGateRouteGuard extends NavigatorObserver {
   bool _wasGated = false;
 
   bool get _gated =>
-      _encryption.needsDeviceLink || _encryption.identityCheckUnavailable;
+      _encryption.needsDeviceLink ||
+      _encryption.identityCheckUnavailable ||
+      _encryption.keepKeysPending;
 
   void _onEncryptionChanged() {
     final gated = _gated;
