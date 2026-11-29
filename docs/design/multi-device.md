@@ -377,10 +377,11 @@ HONEST server; a colluding **S** can issue chosen nonces — that threat is hand
 chain (I7), not by §6.1.
 
 ### 6.2 Reset ceremony (all devices / identity lost)
-Credential login → `resetIdentityRequest` → server starts a **72 h** timer, immediately notifying
-every live session AND every registered push endpoint (FCM + Web Push; this app has no email —
-push is the only offline channel, which is WHY the delay is 72 h and not 24). Any session can
-CANCEL with one tap (no key required). Peers' conversations are marked pending-reset.
+Credential login → `resetIdentityRequest` → server starts a **6 h** timer ((lxxxii) clause 1; it
+was 72 h) and tells every live session at once. There is NO push since decision 115: a closed app
+learns at its next open, so the waiting time is the only protection while it is closed ((xci)).
+Any session can CANCEL with one tap (no key required). Peers' conversations are marked
+pending-reset.
 Hardening:
 - **Rate limit**: one pending request per account; a new request while one is pending is a no-op
   returning the existing deadline; after a cancel, cooldown 24 h before the next request.
@@ -395,13 +396,14 @@ Generated client-side on demand: **12-word BIP39-style phrase from ≥128 bits C
 never stored on-device or transmitted except as a verifier (**plan B7: since the build after 0.2.89 not even that — the device sends only a value derived from it, `contract wire.md` "The recovery phrase never leaves the device"; a legacy row still holds a verifier of the plaintext phrase, and since 0.2.104 the server refuses a plaintext phrase at every door**). Server stores an **Argon2id** hash
 (memory-hard parameters pinned at implementation; NEVER a fast hash — a DB dump must not make the
 phrase brute-forceable). Semantics:
-- **Shortens, never silences:** presenting the phrase reduces the reset delay from 72 h to a
-  **1 h cancel window** with the SAME notifications to every session and push endpoint (I4). There
-  is no zero-delay path — a stolen phrase still rings every bell and leaves an hour to cancel.
+- **Shortens, never silences:** presenting the phrase reduces the reset delay from 6 h to a
+  **1 h cancel window**, announced the same way to every live session (I4; no push, decision
+  115). There is no zero-delay RESET path; since (lxxxii) the phrase alone does set a new
+  password, and since (lxxviii) it restores the identity at once.
 - **Single-use:** invalidated on use AND on any completed reset; a new phrase must be generated
   afterward.
 - **Online guessing bounded:** attempts rate-limited with lockout/cooldown per account.
-- Users without a phrase: exactly the 72 h path, unchanged.
+- Users without a phrase: exactly the 6 h path, unchanged.
 
 ### 6.3 Primary migration (planned handover) — ROTATION, never copy
 New primary candidate generates a fresh **DAK′** in its own Keystore; old primary signs the
@@ -3242,6 +3244,53 @@ that is the designed outcome).
     removed client clears its data). Copy: `devicesRevokeExplainer`, `siblingSilentBody`,
     `linkGateStaleBody` and `linkGateScanBody` say a linked device starts fresh. Detail and
     residuals: `frontend/docs/e2e-invariants.md` (#208 bullet).
+
+  - **(xci) — THE LOCK IS ON BY DEFAULT WHERE STORAGE IS STABLE, AND THE 12 WORDS BRING THE KEY
+    BACK EVERYWHERE (0.2.114; owner 2026-11-28 and 2026-11-29, decisions 157-160).** Reverses
+    (lxxiii) clauses 1-2 and the §8 "linking is opt-in" line for Android and the INSTALLED web app,
+    (lxxxiii)'s "the words do not lock" and "deferrable" there, and (lxxv)'s premise that an
+    un-enrolled account is the normal case; (lxxiv) stands: a plain browser tab never arms the lock
+    by itself. Why: a not-locked account's identity is replaced at once on the password alone, and a
+    reinstall made every friend see a key change. **Clause 1 — one predicate.** `isLockPlatform()`
+    = native, or web in installed display mode. **Clause 2 — sign-up arms the lock.** On a lock
+    platform the registration door shows the 12 words and cannot be postponed; the order is the
+    (lxxviii) clause 4 order and is the only arming sequence in the client
+    (`utils/account_lock_arming.dart`): words confirmed, DAK minted, identity + DAK sealed under the
+    words and CONFIRMED stored, first bundle published, only then `enrollDeviceAuthority`. A failure
+    leaves the account not locked and says so; one in-flight latch serves every caller; before any
+    enrolment is sent the client asks the server whether the account is already locked, so a lost
+    answer never becomes a second enrolment (which would cost the device its DAK). **Clause 3 —
+    existing accounts.** A not-locked install on a lock platform whose own identity is the published
+    one is offered "Zabezpiecz konto" once per launch; it can be postponed (7 days per tap, an agent
+    number) and stays reachable from the Czaty line and Settings. An account that already saved
+    words may KEEP them: the typed words are proven by opening the stored sealed copy on the device
+    before anything is uploaded, then identity + DAK are re-sealed under the same words (this
+    restarts the (xlii) phrase-age clock: for 6 h those words cannot shorten a reset). A linked
+    device, or one whose identity another login replaced, is never offered. **Clause 4 — a new
+    install of a NOT-locked account with a sealed copy asks for the words before it mints (all
+    platforms, plain tabs included).** The identity verdict stays undecided while the screen is up.
+    With the right words the client checks that the copy's identity is the one the server serves,
+    adopts it (the adopt is UNSETTLED until the server's answer and is discarded by the next launch
+    otherwise), and uploads with the (lxxviii) restore proof. **Server (amends (lxxviii) clause 2):
+    a valid restore proof on an account with NO enrolment row does not run the roster teardown**: it
+    purges that device's one-time pre-keys and acks `restored:true` with no device id, tokens or
+    list version; an enrolled account's restore is unchanged; the enrolment is read twice and any
+    doubt tears down. On a lock platform the lock is then armed with the same words (clause 2
+    order); in a plain tab nothing is armed. "Kontynuuj bez słów" is the old silent mint. Accepted
+    cost (owner): password + words adopt a not-locked account's identity with NO key-change line
+    for friends, the (lxxxii) posture extended to not-locked accounts that saved words; two live
+    installs of one not-locked account still overwrite each other's keys, as before, and the screen
+    says to use it only when the old device is gone. **Clause 5 — the words screen.** "Zapisz jako
+    obraz" renders the words in the app (FLAG_SECURE stays) and saves them only after a warning the
+    person confirms (Android 10+: gallery via MediaStore; web: a download; hidden elsewhere); "Kopiuj
+    słowa" marks the clip sensitive on Android and wipes the clipboard after 60 s, at confirm and on
+    leaving, only when it still holds exactly the words, deferring to the next resume when the
+    clipboard cannot be read. **Corrections to earlier text.** §6.2 and §6.2.1 are corrected in
+    place (6 h / 1 h, no push); (lxxxii) clause 1's "the push … is unchanged" and (xlii)'s
+    equivalent are void since decision 115: a reset is announced to live sessions and shown at the
+    next open. Residuals: a lock armed at sign-up means a lost device WITHOUT the words waits 6 h
+    and gets new keys; the sensitive mark is a request keyboards may ignore; a saved picture is as
+    safe as the gallery it sits in.
 
 - **Next gate:** T11 implementation review, then the T1–T11 merge decision. The T1–T8 phase
   gate itself is CLOSED 2026-08-22: three reviewers, verdicts SHIP / SHIP WITH FIXES ×2; the

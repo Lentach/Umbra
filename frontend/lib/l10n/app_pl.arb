@@ -992,7 +992,7 @@
     "placeholders": { "days": { "type": "int" } }
   },
   "secureAccountTitle": "Zabezpiecz konto",
-  "secureAccountBody": "Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowy telefon bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.",
+  "secureAccountBody": "Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowe urządzenie bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.",
   "secureAccountStart": "Zabezpiecz konto",
   "secureAccountHaveWords": "Mam swoje 12 słów",
   "secureAccountNewWords": "Daj mi nowe słowa",

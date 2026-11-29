@@ -961,7 +961,7 @@
   "localRetentionNotice": "Messages on this device are deleted automatically {days} days after they were stored.",
   "restoreRetentionWarning": "Messages in a backup that are older than {days} days are deleted again right after the restore.",
   "secureAccountTitle": "Secure your account",
-  "secureAccountBody": "The account lock means nobody can take over your keys with the password alone. The cost: a new phone without your 12 words waits 6 hours and gets new keys.",
+  "secureAccountBody": "The account lock means nobody can take over your keys with the password alone. The cost: a new device without your 12 words waits 6 hours and gets new keys.",
   "secureAccountStart": "Secure your account",
   "secureAccountHaveWords": "I have my 12 words",
   "secureAccountNewWords": "Give me new words",

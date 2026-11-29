@@ -2479,7 +2479,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get secureAccountBody =>
-      'The account lock means nobody can take over your keys with the password alone. The cost: a new phone without your 12 words waits 6 hours and gets new keys.';
+      'The account lock means nobody can take over your keys with the password alone. The cost: a new device without your 12 words waits 6 hours and gets new keys.';
 
   @override
   String get secureAccountStart => 'Secure your account';

@@ -2522,7 +2522,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get secureAccountBody =>
-      'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowy telefon bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.';
+      'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowe urządzenie bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.';
 
   @override
   String get secureAccountStart => 'Zabezpiecz konto';

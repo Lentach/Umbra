@@ -4325,7 +4325,7 @@ abstract class AppLocalizations {
   /// No description provided for @secureAccountBody.
   ///
   /// In pl, this message translates to:
-  /// **'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowy telefon bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.'**
+  /// **'Blokada konta sprawia, że nikt nie przejmie Twoich kluczy samym hasłem. Cena: nowe urządzenie bez Twoich 12 słów poczeka 6 godzin i dostanie nowe klucze.'**
   String get secureAccountBody;
 
   /// No description provided for @secureAccountStart.
