@@ -92,6 +92,9 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   bool _savingPicture = false;
   bool _failed = false;
 
+  /// The last save attempt stored nothing; cleared when the next one starts.
+  bool _saveFailed = false;
+
   /// Null until the platform said whether the picture can be stored; the
   /// button stays hidden until it is true (Android 9 and older: never).
   bool? _canSavePicture;
@@ -220,7 +223,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     final l10n = AppLocalizations.of(context);
     final encryption = context.read<EncryptionProvider>();
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _saveFailed = false;
+    });
     // Enrolment and later verification MUST derive from byte-identical
     // strings — the server compares an Argon2id hash of the authSecret, so any
     // divergence fails the check and burns one of the few attempts before
@@ -256,7 +262,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
       return;
     }
     // Nothing was stored, so the phrase on screen is worthless — say so.
-    setState(() => _failed = true);
+    setState(() {
+      _failed = true;
+      _saveFailed = true;
+    });
     showTopSnackBar(
       context,
       l10n.recoveryKeySaveFailed,
@@ -368,6 +377,17 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
               ..._confirmStep(context, confirmIndex)
             else
               ..._wordsStep(context, words),
+            // The snackbar is gone in seconds; a person who looked away must
+            // still see why the screen did not close (driven 2026-11-29).
+            if (_saveFailed && !_saving) ...[
+              const SizedBox(height: 12),
+              Text(
+                l10n.recoveryKeySaveFailed,
+                key: const Key('recovery-key-save-failed-note'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
             if (leaveOpen) ...[
               const SizedBox(height: 16),
               TextButton(

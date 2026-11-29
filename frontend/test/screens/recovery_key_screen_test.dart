@@ -258,7 +258,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-    expect(find.text(l10n.recoveryKeySaveFailed), findsOneWidget);
+    expect(find.text(l10n.recoveryKeySaveFailed), findsWidgets);
     expect(find.byType(RecoveryKeyScreen), findsOneWidget,
         reason: 'the screen must not pretend success');
     expect(results, isEmpty,
@@ -266,6 +266,11 @@ void main() {
     // Drain the failure snackbar's auto-dismiss timer.
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+    // The snackbar is gone; the reason must still be on the screen.
+    expect(
+      find.byKey(const Key('recovery-key-save-failed-note')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('(lxxxiii) clause 2: the generate button is disabled until E2E '
