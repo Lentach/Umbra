@@ -151,9 +151,9 @@ to "Report".
 ### Today
 
 In-app deletion exists:
-- Settings → Delete account → `AuthProvider.deleteAccount` (`frontend/lib/providers/auth_provider.dart:1107-1135`).
-- The order is: verify the password; `beforeDelete` sends `goodbye` over the box and retires the queues
-  (decision 113); `DELETE /users/account`; logout.
+- Settings → Delete account → `AuthProvider.deleteAccount` (`frontend/lib/providers/auth_provider.dart`).
+- The order is: verify the password; seal the goodbyes (nothing leaves); `DELETE /users/account`; only
+  then send the `goodbye`s over the box and retire the queues (decisions 113, 163); logout.
 - `DELETE /users/account` is JWT-guarded, takes the password and is throttled 5/h
   (`backend/src/users/users.controller.ts:105-116`), calling `UsersService.deleteAccount`
   (`backend/src/users/users.service.ts:165`). Rows go by FK cascade (`privacy-policy.en.md:21`).
@@ -176,7 +176,7 @@ after 14 or about 30 days (`:101`).
 
 ### Decision 113 and web-only deletion
 
-Decision 113 sends `goodbye` before the delete because only the device holds the box routes. A web
+Decision 113 (order amended by 163: sealed before, sent after the delete) sends `goodbye` because only the device holds the box routes. A web
 deletion cannot do this. Friends then see the following [INFERENCE from 113's text, "no 'gone' answer
 from the box (existence oracle)"]:
 - their messages to the deleted account still get box-accepted, sit for up to 30 days and expire;

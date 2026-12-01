@@ -88,16 +88,19 @@ extension MessagingFirstContactEnd on MessagingProvider {
     notifyListeners();
   }
 
-  // ---------- The end of an account (decision 113, E114h, E114i) ----------
+  // ---------- The end of an account (decisions 113 and 163, E114h, E114i) ----------
 
-  /// The account is being deleted (`AuthProvider.deleteAccount`'s
-  /// `beforeDelete`, which runs once the password is known good): a `goodbye`
-  /// goes to every device of every friend the box covers
-  /// ([BoxOutbox.coveredPeers]) — its side ends the friendship as for an
-  /// unfriend, so nobody keeps writing into queues that are about to die — and
-  /// THEN every queue this device holds is deleted from the box
-  /// ([BoxFirstContactLink.retireAccountQueues]). Friends are told at the same
-  /// time, one friend's devices one after the other.
+  /// The account is about to be deleted (`AuthProvider.deleteAccount`'s
+  /// `sealGoodbyes`, which runs once the password is known good and BEFORE
+  /// `DELETE /users/account`): a `goodbye` is SEALED for every device of every
+  /// friend the box covers ([BoxOutbox.coveredPeers]), and nothing else.
+  /// Nothing leaves the device toward a friend or the box here and no queue
+  /// is retired (decision 163): a delete the server then refuses leaves every
+  /// friendship as it was, with one message number per friend device spent on
+  /// a frame that is dropped. Sealing happens now because it may need the
+  /// account (a device list, a pre-key bundle), which is gone after the
+  /// delete. Friends are sealed at the same time, one friend's devices one
+  /// after the other.
   ///
   /// The goodbye is [endBoxFriendship]'s own: the friend's copy, no `sentTo`,
   /// quiet so it wakes nobody (decision 91). None of its other steps apply —
@@ -105,90 +108,163 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// session at the delete), no record is removed (the app tears itself down
   /// right after) and nobody has to answer.
   ///
-  /// Best effort inside [budget] and it never throws: a box that is down, a
-  /// friend that cannot be reached or a build that ignores a goodbye never
-  /// hold the delete (E114i). The budget is a real [Timer], cancelled the
-  /// moment the work is over — a `Future.any` against a `Future.delayed`
-  /// leaves the loser live for the whole budget. When it runs out first this
-  /// returns anyway and the work goes on in the background. The durable log
-  /// gets `BOX_ACCOUNT_GOODBYE {told, missed, ms}`: the friend devices the
-  /// box took a goodbye for, those it did not, and the time spent, as of the
-  /// moment this returns.
-  Future<void> goodbyeToBoxFriends({
+  /// Best effort inside [budget] and it never throws. A device not sealed
+  /// when the budget runs out is missed: a seal that lands later is dropped.
+  ///
+  /// Returns the SEND step, to be called only after the server answered the
+  /// delete with success: it delivers the sealed frames under the permits
+  /// they were sealed with (the gate judges each again at the write, so a
+  /// friend whose address or key moved meanwhile gets nothing) and THEN
+  /// deletes every queue this device holds from the box
+  /// ([BoxFirstContactLink.retireAccountQueues]) — its side ends the
+  /// friendship as for an unfriend, so nobody keeps writing into queues that
+  /// died. It makes no call that needs the account: the box takes a `send`
+  /// on the queue address and a delete on the queue's own key. Best effort
+  /// inside [sendBudget] and it never throws: a box that is down, a friend
+  /// that cannot be reached or a build that ignores a goodbye never hold the
+  /// logout (E114i); past the budget it returns and the work goes on until
+  /// the logout disposes the box. The durable log gets
+  /// `BOX_ACCOUNT_GOODBYE {told, missed, ms}`: the friend devices the box
+  /// took a goodbye for, those it did not, and the time spent sealing and
+  /// sending, as of the moment the send step returns. A send step that is
+  /// never called (the delete was refused) logs nothing.
+  Future<Future<void> Function()> sealAccountGoodbyes({
     Duration budget = const Duration(seconds: 10),
+    Duration sendBudget = const Duration(seconds: 10),
   }) async {
-    final watch = Stopwatch()..start();
-    var told = 0;
-    var missed = 0;
+    final sealing = Stopwatch()..start();
+    final outbox = boxOutbox;
+    final friends = <int, Map<int, ContactOutbound>>{
+      if (outbox != null)
+        for (final userId in outbox.coveredPeers().toList())
+          userId: Map.of(outbox.addressesFor(userId)),
+    };
+    final devices = friends.values.fold(0, (sum, to) => sum + to.length);
+    final sealed = <int, List<_SealedGoodbye>>{};
+    var open = true;
 
-    Future<void> work() async {
-      try {
-        final outbox = boxOutbox;
-        if (outbox != null) {
-          final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());
-          Future<void> tell(int userId) async {
-            for (final MapEntry(key: device, value: to)
-                in outbox.addressesFor(userId).entries) {
-              var sent = false;
-              try {
-                // The account-delete goodbye is exempt from the journal
-                // clause only.
-                final sealed = await _sealFriend(
-                  userId,
-                  device,
-                  to,
-                  goodbye,
-                  exemptJournal: true,
-                );
-                sent =
-                    sealed.frame != null &&
-                    await _deliverFriend(
-                          outbox,
-                          to,
-                          sealed.frame!.encode(),
-                          mode: BoxSendMode.quiet,
-                          permit: sealed.permit,
-                        ) ==
-                        BoxSendOutcome.taken;
-              } on Object {
-                // A device that cannot be told now is a miss, nothing more.
-              }
-              if (sent) {
-                told++;
-              } else {
-                missed++;
-                _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {
-                  'device': device,
-                });
-              }
-            }
-          }
-
-          await Future.wait([
-            for (final userId in outbox.coveredPeers().toList()) tell(userId),
-          ]);
+    Future<void> seal(int userId, Map<int, ContactOutbound> addresses) async {
+      final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());
+      for (final MapEntry(key: device, value: to) in addresses.entries) {
+        BoxFrame? frame;
+        FriendPermit? permit;
+        try {
+          // The account-delete goodbye is exempt from the journal clause
+          // only.
+          (:frame, :permit) = await _sealFriend(
+            userId,
+            device,
+            to,
+            goodbye,
+            exemptJournal: true,
+          );
+        } on Object {
+          // A device that cannot be sealed now is a miss, nothing more.
         }
-        await boxFirstContact?.retireAccountQueues();
-      } on Object catch (e) {
-        _e2eFlowLog('BOX_ACCOUNT_GOODBYE_FAILED', {
-          'error': e.runtimeType.toString(),
-        });
+        if (!open) return;
+        if (frame == null) {
+          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});
+        } else {
+          (sealed[userId] ??= []).add((
+            device: device,
+            to: to,
+            body: frame.encode(),
+            permit: permit,
+          ));
+        }
       }
     }
 
-    final over = Completer<void>();
-    void finish() {
-      if (!over.isCompleted) over.complete();
-    }
+    await _withinBudget(
+      Future.wait([
+        for (final MapEntry(key: userId, value: addresses) in friends.entries)
+          seal(userId, addresses),
+      ]),
+      budget,
+    );
+    open = false;
+    final frames = {
+      for (final MapEntry(key: userId, value: list) in sealed.entries)
+        userId: List.of(list),
+    };
+    final sealMs = sealing.elapsedMilliseconds;
 
-    final timer = Timer(budget, finish);
-    unawaited(work().whenComplete(finish));
-    await over.future;
-    timer.cancel();
-    E2ePersistentDiag.record('BOX_ACCOUNT_GOODBYE', {
-      'told': told,
-      'missed': missed,
-      'ms': watch.elapsedMilliseconds,
-    });
+    return () async {
+      final sending = Stopwatch()..start();
+      var told = 0;
+
+      Future<void> tell(int userId, List<_SealedGoodbye> goodbyes) async {
+        for (final goodbye in goodbyes) {
+          var taken = false;
+          try {
+            taken =
+                outbox != null &&
+                await _deliverFriend(
+                      outbox,
+                      goodbye.to,
+                      goodbye.body,
+                      mode: BoxSendMode.quiet,
+                      permit: goodbye.permit,
+                    ) ==
+                    BoxSendOutcome.taken;
+          } on Object {
+            // A device that cannot be told now is a miss, nothing more.
+          }
+          if (taken) {
+            told++;
+          } else {
+            _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {
+              'device': goodbye.device,
+            });
+          }
+        }
+      }
+
+      Future<void> work() async {
+        try {
+          await Future.wait([
+            for (final MapEntry(key: userId, value: goodbyes) in frames.entries)
+              tell(userId, goodbyes),
+          ]);
+          await boxFirstContact?.retireAccountQueues();
+        } on Object catch (e) {
+          _e2eFlowLog('BOX_ACCOUNT_GOODBYE_FAILED', {
+            'error': e.runtimeType.toString(),
+          });
+        }
+      }
+
+      await _withinBudget(work(), sendBudget);
+      E2ePersistentDiag.record('BOX_ACCOUNT_GOODBYE', {
+        'told': told,
+        'missed': devices - told,
+        'ms': sealMs + sending.elapsedMilliseconds,
+      });
+    };
   }
+}
+
+/// One friend device's goodbye, sealed before the account delete and
+/// delivered after it ([MessagingFirstContactEnd.sealAccountGoodbyes]).
+typedef _SealedGoodbye = ({
+  int device,
+  ContactOutbound to,
+  Uint8List body,
+  FriendPermit? permit,
+});
+
+/// Completes when [work] does or [budget] runs out, whichever is first;
+/// [work] goes on past it and must not throw. The budget is a real [Timer],
+/// cancelled the moment the work is over — a `Future.any` against a
+/// `Future.delayed` leaves the loser live for the whole budget.
+Future<void> _withinBudget(Future<void> work, Duration budget) async {
+  final over = Completer<void>();
+  void finish() {
+    if (!over.isCompleted) over.complete();
+  }
+
+  final timer = Timer(budget, finish);
+  unawaited(work.whenComplete(finish));
+  await over.future;
+  timer.cancel();
 }

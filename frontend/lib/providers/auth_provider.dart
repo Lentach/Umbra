@@ -246,7 +246,7 @@ class AuthProvider extends ChangeNotifier {
       await _api.fetchMe(access);
       return false;
     } on ApiException catch (e) {
-      if (e.statusCode != 401 || e.message != 'Account not found') {
+      if (!_namesMissingAccount(e)) {
         return false;
       }
     } on Object {
@@ -263,6 +263,24 @@ class AuthProvider extends ChangeNotifier {
     if (epoch != _sessionEpoch) return false;
     await _clearLocalAuthState('account_gone', source: 'accountGoneProbe');
     return true;
+  }
+
+  /// The one test for "the server says this account no longer exists": a
+  /// `401 {message: 'Account not found'}` (see [endSessionIfAccountGone]).
+  static bool _namesMissingAccount(ApiException e) =>
+      e.statusCode == 401 && e.message == 'Account not found';
+
+  /// One `GET /users/me` with [token]: true only when it names a missing
+  /// account. Any other answer, or none, is false.
+  Future<bool> _accountIsGone(String token) async {
+    try {
+      await _api.fetchMe(token);
+      return false;
+    } on ApiException catch (e) {
+      return _namesMissingAccount(e);
+    } on Object {
+      return false;
+    }
   }
 
   /// Keeps access JWT valid using the opaque refresh token (messenger-style session).
@@ -515,30 +533,48 @@ class AuthProvider extends ChangeNotifier {
     await _clearLocalAuthState('password_changed', source: 'resetPassword');
   }
 
-  /// Deletes the account and logs out, in this order (decision 113, E114h):
+  /// Deletes the account and logs out, in this order (decisions 113 and 163,
+  /// E114h):
   ///
   /// 1. The session is made ready and [password] is checked FIRST, with
-  ///    `POST /users/verify-password` (no side effect). The server checks it
-  ///    again only at `DELETE /users/account`, so anything that tells other
-  ///    people before this would tell every friend goodbye on a mistyped
-  ///    password. A wrong one throws that [ApiException] unchanged and
-  ///    NOTHING else happens: no [beforeDelete], no delete.
-  /// 2. [beforeDelete] — the goodbyes over the box and the retired queues
-  ///    (`MessagingProvider.goodbyeToBoxFriends`). Best effort: whatever it
-  ///    throws is swallowed, so it can never hold the delete (E114i). It runs
-  ///    BEFORE the delete because after it the app tears itself down
-  ///    (`logout`, `clearEncryptionKeys`, `disconnect`) and the box work
-  ///    could not follow.
+  ///    `POST /users/verify-password` (no side effect). A wrong one throws
+  ///    that [ApiException] unchanged and NOTHING else happens: no
+  ///    [sealGoodbyes], no delete.
+  /// 2. [sealGoodbyes] — PREPARE, best effort, nothing leaves the device and
+  ///    no queue is retired (`MessagingProvider.sealAccountGoodbyes`). It
+  ///    runs before the delete because sealing may need the account's
+  ///    authenticated calls (device list, pre-key bundle), which stop
+  ///    working once the row is gone. Whatever it throws is swallowed (a
+  ///    missing send step is a goodbye nobody hears), so it can never hold
+  ///    the delete (E114i).
   /// 3. `DELETE /users/account` with the token held NOW (the check, or a
-  ///    refresh during [beforeDelete], may have replaced it).
-  /// 4. [logout].
+  ///    refresh during [sealGoodbyes], may have replaced it). A refusal (429,
+  ///    5xx, a lost connection) propagates unwrapped, same reason as
+  ///    [resetPassword]: the sealed frames are dropped, no friend was told and
+  ///    no queue retired, so the account is exactly as it was and a retry
+  ///    seals again.
+  /// 4. Only after the server answered success, the send step [sealGoodbyes]
+  ///    returned: it delivers the sealed goodbyes and retires the queues. It
+  ///    makes no authenticated call (the box has no handshake auth) and
+  ///    never throws; whatever it throws is swallowed here too. Accepted
+  ///    cost (decision 163): an app killed in the seconds after the delete
+  ///    tells nobody.
+  /// 5. [logout].
   ///
-  /// Failures of 1 and 3 propagate unwrapped, same reason as
-  /// [resetPassword]. A delete that fails after [beforeDelete] leaves the
-  /// friends told and this device's queues retired: a retry finishes it.
+  /// A delete that FAILED without a definite refusal (no answer, a timeout,
+  /// a 5xx: the server may have removed the row and failed afterwards, for
+  /// example on the avatar unlink) is checked once with `GET /users/me` and
+  /// the token used. Only `401 Account not found` says it happened: then the
+  /// send step and the logout run and this returns true. Any other outcome
+  /// rethrows the original failure and sends nothing; a 4xx (401, 403, 429)
+  /// is a refusal and is not probed at all.
+  ///
+  /// The delete flag stays up through 4 and 5: the account-gone probe
+  /// ([endSessionIfAccountGone]) must not end the session while the server
+  /// drops the account's sockets and the send step is still running.
   Future<bool> deleteAccount(
     String password, {
-    Future<void> Function()? beforeDelete,
+    Future<Future<void> Function()> Function()? sealGoodbyes,
   }) async {
     await ensureSessionReady();
     final checked = _token;
@@ -546,12 +582,13 @@ class AuthProvider extends ChangeNotifier {
       throw Exception('Not authenticated');
     }
     await _api.verifyPassword(checked, password);
-    if (beforeDelete != null) {
+    Future<void> Function()? sendGoodbyes;
+    if (sealGoodbyes != null) {
       try {
-        await beforeDelete();
+        sendGoodbyes = await sealGoodbyes();
       } on Object {
         // Best effort (E114i): a box that is down or a friend that cannot be
-        // told must never keep the account from being deleted.
+        // sealed for must never keep the account from being deleted.
       }
     }
     final token = _token;
@@ -562,7 +599,21 @@ class AuthProvider extends ChangeNotifier {
     // account-gone probe looks for: it stands down until the logout is done.
     _accountDeleteInFlight = true;
     try {
-      await _api.deleteAccount(token, password);
+      try {
+        await _api.deleteAccount(token, password);
+      } on Object catch (e) {
+        if (e is ApiException && e.statusCode >= 400 && e.statusCode < 500) {
+          rethrow;
+        }
+        if (!await _accountIsGone(token)) rethrow;
+      }
+      if (sendGoodbyes != null) {
+        try {
+          await sendGoodbyes();
+        } on Object {
+          // The account is gone either way (E114i).
+        }
+      }
       await logout();
     } finally {
       _accountDeleteInFlight = false;
