@@ -838,8 +838,9 @@ void main() {
     }
   });
 
-  group('P1-3: the clipboard wipe is not lost when the read cannot see it',
-      () {
+  group('P1-3: the clipboard wipe is not lost when the read cannot see it '
+      'and the blind clear is unavailable (no native half; the Android '
+      'blind clear itself: recovery_clipboard_wipe_test.dart)', () {
     Future<List<String>> copyWords(WidgetTester tester) async {
       final words = await generateWords(tester);
       await tester.tap(find.byKey(const Key('recovery-key-copy')));
@@ -886,6 +887,52 @@ void main() {
           reason: 'the resume finishes the wipe the timer could not');
       expect(RecoveryClipboardWipe.instance.pending, isFalse);
       addTearDown(() => background(tester));
+    });
+
+    testWidgets('Android with the native half: the same background timer '
+        'clears the clipboard blind and nothing is left for the resume',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final blindCalls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        PlatformRecoveryPhraseExport.channel,
+        (call) async {
+          blindCalls.add(call.method);
+          if (call.method == 'clearClipboard') {
+            clipboardText = null;
+            return true;
+          }
+          return null;
+        },
+      );
+      try {
+        mockClipboard(tester);
+        await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+        await copyWords(tester);
+
+        background(tester);
+        clipboardRead = _Read.empty;
+        await tester.pump(const Duration(seconds: 61));
+        await tester.pump();
+
+        expect(
+          blindCalls,
+          containsAllInOrder([
+            'scheduleClipboardWipe',
+            'clearClipboard',
+            'cancelClipboardWipe',
+          ]),
+        );
+        expect(clipboardText ?? '', isEmpty);
+        expect(RecoveryClipboardWipe.instance.pending, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          PlatformRecoveryPhraseExport.channel,
+          null,
+        );
+        foreground(tester);
+      }
     });
 
     for (final mode in [_Read.empty, _Read.throws]) {

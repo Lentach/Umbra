@@ -76,6 +76,12 @@
                       android:path="/link"/>
             </intent-filter>
         </activity>
+        <!-- Backstop of the 60 s wipe of copied recovery words (decision 162):
+             an inexact one-shot alarm from our own process clears the
+             clipboard if Dart could not. Never exported. -->
+        <receiver
+            android:name=".RecoveryClipboardWipeReceiver"
+            android:exported="false" />
         <!-- FCM default notification icon + accent. Fireplace delivers data-only
              messages rendered via flutter_local_notifications (which sets the
              same small icon per-notification), but these apply if the system
