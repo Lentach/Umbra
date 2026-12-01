@@ -28,6 +28,7 @@ import {
   type BoxPushTransport,
   type PushOutcome,
 } from './box-push.transport';
+import { BoxMediaStore } from './box-media.store';
 import { BoxReaper } from './box-reaper.service';
 import {
   ackFields,
@@ -1826,6 +1827,177 @@ describeWithDb('box over real sockets and Postgres', () => {
       // Headers only: not one body byte is ever sent. A server that read
       // the body first would never answer.
       expect(await statusBeforeBody(queue.sid, 16 * 1024 * 1024 - 1)).toBe(413);
+    });
+
+    it("gives an upload that dies mid-body back to the queue's daily budget and to the total; a stored one stays charged once (BE-04)", async () => {
+      const bob = await connect();
+      const queue = await createQueue(bob);
+      expect((await upload(queue.sid, randomBytes(4096))).status).toBe(201);
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(4096);
+      const before = await totals();
+      const settled = async (probe: () => Promise<boolean>) => {
+        const deadline = Date.now() + 5000;
+        while (!(await probe())) {
+          if (Date.now() > deadline) throw new Error('not settled in time');
+          await sleep(20);
+        }
+      };
+
+      const url = new URL(`${base}/box/media`);
+      const req = httpRequest({
+        host: url.hostname,
+        port: url.port,
+        path: url.pathname,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-length': String(16 * 1024),
+          'box-sid': queue.sid,
+          'x-real-ip': nextIp(),
+        },
+      });
+      req.on('error', () => undefined);
+      // A 16 KiB upload that sends 1000 bytes and then loses its uplink.
+      req.write(randomBytes(1000));
+      // Charged from the headers, while the body is still awaited.
+      await settled(
+        async () =>
+          (await queueRow(queue.rid)).mediaBytesToday === 4096 + 16 * 1024,
+      );
+      expect((await totals()).mediaBytes).toBe(before.mediaBytes + 16 * 1024);
+      req.destroy();
+
+      await settled(
+        async () => (await totals()).mediaBytes === before.mediaBytes,
+      );
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(4096);
+      expect(await totals()).toEqual(before);
+    });
+
+    it('an upload whose file write THROWS (disk full, unwritable volume) keeps no charge and no row, and still answers 500 (BE-04)', async () => {
+      const bob = await connect();
+      const queue = await createQueue(bob);
+      expect((await upload(queue.sid, randomBytes(4096))).status).toBe(201);
+      const before = await totals();
+      const mediaRows = async (): Promise<number> => {
+        const rows: { n: number }[] = await db.query(
+          `SELECT count(*)::int AS n FROM box_media`,
+        );
+        return rows[0].n;
+      };
+      const rowsBefore = await mediaRows();
+      const spy = jest
+        .spyOn(app.get(BoxMediaStore), 'writeFrom')
+        .mockRejectedValueOnce(new Error('ENOSPC'));
+      try {
+        const res = await upload(queue.sid, randomBytes(16 * 1024));
+        expect(res.status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(4096);
+      expect(await totals()).toEqual(before);
+      expect(await mediaRows()).toBe(rowsBefore);
+    });
+
+    it('an upload that dies mid-body while its partial file cannot be unlinked keeps its row, its charge and the total, for the reaper to retry (BE-04)', async () => {
+      const bob = await connect();
+      const queue = await createQueue(bob);
+      const store = app.get(BoxMediaStore);
+      const rowIds = async (): Promise<string[]> => {
+        const rows: { id: Buffer }[] = await db.query(
+          `SELECT id FROM box_media`,
+        );
+        return rows.map((r) => r.id.toString('base64url'));
+      };
+      const idsBefore = await rowIds();
+      const before = await totals();
+      const unlink = jest
+        .spyOn(store, 'remove')
+        .mockRejectedValue(new Error('EPERM'));
+      try {
+        const url = new URL(`${base}/box/media`);
+        const req = httpRequest({
+          host: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: 'POST',
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': String(16 * 1024),
+            'box-sid': queue.sid,
+            'x-real-ip': nextIp(),
+          },
+        });
+        req.on('error', () => undefined);
+        req.write(randomBytes(1000));
+        const deadline = Date.now() + 5000;
+        while (
+          (await queueRow(queue.rid)).mediaBytesToday !== 16 * 1024 &&
+          Date.now() < deadline
+        ) {
+          await sleep(20);
+        }
+        req.destroy();
+        await until(() => unlink.mock.calls.length > 0);
+        // Time for a (wrong) refund to land; none is due.
+        await sleep(500);
+      } finally {
+        unlink.mockRestore();
+      }
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(16 * 1024);
+      expect((await totals()).mediaBytes).toBe(before.mediaBytes + 16 * 1024);
+      expect((await rowIds()).length).toBe(idsBefore.length + 1);
+      // Tidy: the row the reaper would retry goes, so later totals stay exact.
+      const stray = (await rowIds()).filter((id) => !idsBefore.includes(id));
+      await app
+        .get(BoxService)
+        .deleteMedia(stray.map((id) => Buffer.from(id, 'base64url')));
+    });
+
+    it("a refund never reaches into a day that was reset, and a stored upload's later delete keeps its charge (BE-04)", async () => {
+      const bob = await connect();
+      const queue = await createQueue(bob);
+      const sid = Buffer.from(queue.sid, 'base64url');
+      const service = app.get(BoxService);
+      const first = await readJson<{ id: string }>(
+        await upload(queue.sid, randomBytes(4096)),
+      );
+      // Charged "yesterday": the row's expiry is its creation plus 14 days.
+      await db.query(
+        `UPDATE box_media SET "expiresAt" = "expiresAt" - interval '1 day'
+          WHERE id = $1`,
+        [Buffer.from(first.id, 'base64url')],
+      );
+      await service.resetMediaBudgets();
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(0);
+      expect((await upload(queue.sid, randomBytes(16 * 1024))).status).toBe(
+        201,
+      );
+      const before = await totals();
+
+      await service.deleteMedia([Buffer.from(first.id, 'base64url')], sid);
+      // The total gives its bytes back; today's budget is not touched.
+      expect((await totals()).mediaBytes).toBe(before.mediaBytes - 4096);
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(16 * 1024);
+
+      // Even a same-day charge cannot push the budget below zero.
+      const second = await readJson<{ id: string }>(
+        await upload(queue.sid, randomBytes(4096)),
+      );
+      await db.query(
+        `UPDATE box_queues SET "mediaBytesToday" = 1000 WHERE rid = $1`,
+        [Buffer.from(queue.rid, 'base64url')],
+      );
+      await service.deleteMedia([Buffer.from(second.id, 'base64url')], sid);
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(0);
+
+      // Without a sid (the reaper, the uploader's DELETE) nothing is refunded.
+      const third = await readJson<{ id: string }>(
+        await upload(queue.sid, randomBytes(4096)),
+      );
+      await service.deleteMedia([Buffer.from(third.id, 'base64url')]);
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(4096);
     });
 
     it('DELETE removes the file and refunds the total once for the right secret; a wrong one deletes nothing (plan D3)', async () => {

@@ -25,6 +25,13 @@ extension MessagingEvents on MessagingProvider {
     }
 
     _messages.removeWhere((m) => m.conversationId == conversationId);
+    // An open reply or edit target of this chat quotes a row that is gone now.
+    if (_replyingToMessage?.conversationId == conversationId) {
+      _replyingToMessage = null;
+    }
+    if (_editingMessage?.conversationId == conversationId) {
+      _editingMessage = null;
+    }
     _conversationsProvider?.updateLastMessage(conversationId, null);
 
     notifyListeners();

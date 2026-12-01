@@ -348,6 +348,7 @@ void main() {
     ({List<String> calls, Completer<void> startGate}) fakeRecorderPlatform(
       WidgetTester tester, {
       String? stopUrl,
+      Completer<void>? stopGate,
     }) {
       final messenger = tester.binding.defaultBinaryMessenger;
       const recordChannel = MethodChannel('com.llfbandit.record/messages');
@@ -366,6 +367,7 @@ void main() {
           case 'start':
             await startGate.future;
           case 'stop':
+            await stopGate?.future;
             return stopUrl;
         }
         return null;
@@ -590,6 +592,190 @@ void main() {
         await settle(tester);
 
         expect(revoked, ['blob:voice-1']);
+      });
+    });
+
+    // UI-13: `stopAndSend` clears `_isRecording` BEFORE its send finishes
+    // (a file check, or on the web a blob fetch, sits in between), and the
+    // composer's own `isSendingVoice` only flips inside the send. A mic tap in
+    // that gap passed `startRecording`'s guard, started a new recording, and
+    // the old call then wiped the new one's path and cleared `_isStopping`.
+    group('the stop-to-sent gap (UI-13)', () {
+      late File voiceFile;
+      final recorderKey = GlobalKey<RecordingControllerState>();
+
+      setUp(() {
+        voiceFile = File('${Directory.systemTemp.path}/ui13_voice.m4a')
+          ..writeAsBytesSync([1, 2, 3]);
+      });
+      tearDown(() {
+        if (voiceFile.existsSync()) voiceFile.deleteSync();
+      });
+
+      Future<void> mount(
+        WidgetTester tester, {
+        required Future<void> Function({
+          required int duration,
+          int? conversationId,
+          String? localAudioPath,
+          Uint8List? audioBytes,
+        }) onVoiceSent,
+        required ValueChanged<bool> onState,
+      }) async {
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider(create: (_) => ConnectionProvider()),
+              ChangeNotifierProvider(create: (_) => ConversationsProvider()),
+              ChangeNotifierProvider(create: (_) => MessagingProvider()),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: RecordingController(
+                  key: recorderKey,
+                  onVoiceSent: onVoiceSent,
+                  onRecordingStateChanged: onState,
+                  onMicTap: () {},
+                  isSendingVoice: false,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      Future<void> goLive(WidgetTester tester) async {
+        final started = recorderKey.currentState!.startRecording();
+        await settle(tester);
+        await started;
+        expect(recorderKey.currentState!.isRecording, isTrue);
+      }
+
+      testWidgets('a mic tap or a trash tap in the gap starts and cancels '
+          'nothing; the note is delivered once and the next tap records',
+          (tester) async {
+        final platform = fakeRecorderPlatform(tester, stopUrl: voiceFile.path);
+        platform.startGate.complete();
+        final delivered = <String?>[];
+        final release = Completer<void>();
+        final ui = <bool>[];
+        await mount(
+          tester,
+          onVoiceSent:
+              ({
+                required duration,
+                conversationId,
+                localAudioPath,
+                audioBytes,
+              }) async {
+            delivered.add(localAudioPath);
+            await release.future;
+          },
+          onState: ui.add,
+        );
+        final state = recorderKey.currentState!;
+        await goLive(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 600)),
+        );
+
+        final stopping = state.stopAndSend();
+        await settle(tester);
+        expect(delivered, [voiceFile.path], reason: 'parked inside the send');
+        expect(state.isRecording, isFalse);
+        expect(platform.calls.where((c) => c == 'start'), hasLength(1));
+
+        // The gap: the mic is tapped, and so is the trash.
+        final second = state.startRecording();
+        final trashed = state.cancelRecording();
+        await settle(tester);
+        await second;
+        await trashed;
+        expect(
+          platform.calls.where((c) => c == 'start'),
+          hasLength(1),
+          reason: 'a second recording must not start while the note sends',
+        );
+        expect(state.isRecording, isFalse);
+        expect(ui, [true, false]);
+
+        release.complete();
+        await settle(tester);
+        await stopping;
+        expect(delivered, hasLength(1), reason: 'the note went out once');
+        expect(state.isRecording, isFalse);
+
+        // Nothing is wedged: the next mic tap records.
+        await goLive(tester);
+        final discarded = state.cancelRecording();
+        await settle(tester);
+        await discarded;
+        await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+      });
+
+      testWidgets('a trash tap tells the callback it was made with, not one '
+          'the widget was rebuilt with during the stop', (tester) async {
+        final stopGate = Completer<void>();
+        final platform = fakeRecorderPlatform(tester, stopGate: stopGate);
+        platform.startGate.complete();
+        final first = <bool>[];
+        final rebuilt = <bool>[];
+        Future<void> noSend({
+          required int duration,
+          int? conversationId,
+          String? localAudioPath,
+          Uint8List? audioBytes,
+        }) async {}
+        await mount(tester, onVoiceSent: noSend, onState: first.add);
+        await goLive(tester);
+
+        final canceled = recorderKey.currentState!.cancelRecording();
+        await settle(tester); // parked inside recorder.stop
+        await mount(tester, onVoiceSent: noSend, onState: rebuilt.add);
+        stopGate.complete();
+        await settle(tester);
+        await canceled;
+
+        expect(first, [true, false]);
+        expect(rebuilt, isEmpty);
+        await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+      });
+
+      // Guard, not a repro: the 120 s path goes through the same
+      // `stopAndSend`, and the gap guard must not touch it.
+      testWidgets('the 120 s auto-stop still sends the note once',
+          (tester) async {
+        final platform = fakeRecorderPlatform(tester, stopUrl: voiceFile.path);
+        platform.startGate.complete();
+        final delivered = <String?>[];
+        await mount(
+          tester,
+          onVoiceSent:
+              ({
+                required duration,
+                conversationId,
+                localAudioPath,
+                audioBytes,
+              }) async {
+            delivered.add(localAudioPath);
+          },
+          onState: (_) {},
+        );
+        final state = recorderKey.currentState!;
+        await goLive(tester);
+
+        // The running timer reads the wall clock: age the recording past the
+        // cap, then let its next one-second tick fire.
+        state.simulateRecordingForTest(elapsed: const Duration(seconds: 125));
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+
+        expect(delivered, [voiceFile.path]);
+        expect(state.isRecording, isFalse);
+        await tester.pump(const Duration(seconds: 3));
       });
     });
   });

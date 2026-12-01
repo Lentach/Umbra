@@ -102,6 +102,12 @@ class _Outbox implements BoxOutbox {
   final List<(ContactOutbound, BoxFrame, BoxSendMode?)> delivered = [];
   BoxSendOutcome answer = BoxSendOutcome.taken;
 
+  /// True: the box's media route refuses every upload (a failed answer).
+  bool refuseUploads = false;
+
+  /// True: the media route throws on every upload.
+  bool uploadThrows = false;
+
   /// What the box's media route holds, by base64url id.
   final Map<String, Uint8List> media = {};
 
@@ -139,6 +145,8 @@ class _Outbox implements BoxOutbox {
     ContactOutbound to,
     Uint8List framed,
   ) async {
+    if (uploadThrows) throw StateError('upload failed');
+    if (refuseUploads) return const BoxRefused(BoxCode.rateLimited);
     uploads.add((to.sid, framed));
     final id = Uint8List(kBoxMediaIdBytes)..[0] = 100 + uploads.length;
     media[boxB64(id)] = framed;
@@ -535,6 +543,104 @@ void main() {
           .having((r) => r.count, 'count', 2)
           .having((r) => r.since, 'since', since),
     );
+  });
+
+  // BOX-15: the answer is recorded when the request is taken, before it is
+  // built. A failed answer must not keep that record, or the requester's
+  // repeat request is dropped as "answered" and its catch-up is lost.
+  group('a repeat request', () {
+    final since = nowMs().subtract(const Duration(hours: 2));
+
+    Future<void> holdOne() => hold(
+      kFirstLocalMessageId + 1,
+      'from bob',
+      sender: 2,
+      wire: 'wire-bob-0001',
+      ago: const Duration(hours: 1),
+    );
+
+    Future<void> ask() async {
+      expect(await fromSibling(BoxCatchUpEnvelope.request(since)), isTrue);
+      await pump();
+    }
+
+    test('is answered after an upload the box refused', () async {
+      await holdOne();
+      outbox.refuseUploads = true;
+      await ask();
+      expect(outbox.delivered, isEmpty);
+
+      outbox.refuseUploads = false;
+      await ask();
+
+      expect(outbox.uploads, hasLength(1));
+      expect(outbox.delivered, hasLength(1));
+    });
+
+    test('is answered after an upload that threw', () async {
+      await holdOne();
+      outbox.uploadThrows = true;
+      await ask();
+      expect(outbox.delivered, isEmpty);
+
+      outbox.uploadThrows = false;
+      await ask();
+
+      expect(outbox.delivered, hasLength(1));
+    });
+
+    test('is answered after a pointer the box failed to take', () async {
+      await holdOne();
+      outbox.answer = BoxSendOutcome.failed;
+      await ask();
+      expect(outbox.delivered, hasLength(1));
+
+      outbox.answer = BoxSendOutcome.taken;
+      await ask();
+
+      expect(outbox.delivered, hasLength(2));
+    });
+
+    // A queue the box just reported full would end the same: a repeat must
+    // not re-seal and re-upload a blob into it (the 10 min window applies).
+    test('is still dropped after a pointer the box answered queue-full',
+        () async {
+      await holdOne();
+      outbox.answer = BoxSendOutcome.full;
+      await ask();
+      expect(outbox.uploads, hasLength(1));
+      expect(outbox.delivered, hasLength(1));
+
+      outbox.answer = BoxSendOutcome.taken;
+      await ask();
+
+      expect(outbox.uploads, hasLength(1));
+      expect(outbox.delivered, hasLength(1));
+    });
+
+    test('is answered after a request that found no route to the sibling',
+        () async {
+      await holdOne();
+      outbox.siblings.clear();
+      await ask();
+      expect(outbox.uploads, isEmpty);
+
+      outbox.siblings[3] = _selfQueue3;
+      await ask();
+
+      expect(outbox.delivered, hasLength(1));
+    });
+
+    test('is still dropped after an answer the box took', () async {
+      await holdOne();
+      await ask();
+      expect(outbox.delivered, hasLength(1));
+
+      await ask();
+
+      expect(outbox.uploads, hasLength(1));
+      expect(outbox.delivered, hasLength(1));
+    });
   });
 
   group('import', () {

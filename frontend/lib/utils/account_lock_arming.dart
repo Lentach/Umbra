@@ -522,8 +522,12 @@ enum BackupStoreOutcome {
   /// The server CONFIRMED it stored verifier + sealed copy.
   stored,
 
-  /// The copy was sent but the server refused it or never answered.
+  /// The server REFUSED the copy, or its state shows it does not hold this one.
   notStored,
+
+  /// No answer came and the server's own copy could not be read either: the
+  /// copy may or may not be stored. UNKNOWN, never "saved" (CONT-13).
+  unconfirmed,
 
   /// The identity could not be exported or sealed: nothing was sent.
   sealFailed,
@@ -566,9 +570,68 @@ Future<BackupStoreOutcome> sealAndStoreBackup({
     () => encryption.recoveryKeySetResult != null,
     storeWait,
   );
-  final storedOk = answered && encryption.recoveryKeySetResult == true;
+  final result = encryption.recoveryKeySetResult;
   encryption.clearRecoveryKeySetResult();
-  return storedOk ? BackupStoreOutcome.stored : BackupStoreOutcome.notStored;
+  if (answered) {
+    return result == true
+        ? BackupStoreOutcome.stored
+        : BackupStoreOutcome.notStored;
+  }
+  // No answer is UNKNOWN, not "not stored": the answer carries no request id
+  // and the server may have stored the copy. Decide from the server's own
+  // copy; if that cannot be read either, say so (CONT-13).
+  final fromCopy = await _outcomeFromServerCopy(encryption, sealed, storeWait);
+  final late = encryption.recoveryKeySetResult;
+  encryption.clearRecoveryKeySetResult();
+  // The read PROVED the server holds this exact seal (blob and salt): stored,
+  // whatever a late answer says. The backend answers `success:false` only
+  // when nothing was written, so a `false` beside this copy belongs to
+  // another attempt (e.g. attempt A's insert losing to attempt B on first
+  // enrolment). The phrase wrap is handed over once: not again when a late
+  // `true` already minted it in `onRecoveryKeySet`.
+  if (fromCopy == BackupStoreOutcome.stored) {
+    encryption.recoveryKeyStoredByServerCopy(phrase, alreadyMinted: late == true);
+    return BackupStoreOutcome.stored;
+  }
+  // Only when the read did NOT prove the copy does a late answer decide: true
+  // is stored (`onRecoveryKeySet` already handled the wrap), false is not.
+  // ACCEPTED RESIDUAL: a late `true` from an EARLIER attempt arriving during
+  // this attempt's read counts as success although the read saw another
+  // copy. That is harmless where the phrase is the same (the screen and
+  // keep-words reuse the same words across retries), and the answer has no
+  // request id to tell the attempts apart.
+  if (late != null) {
+    return late ? BackupStoreOutcome.stored : BackupStoreOutcome.notStored;
+  }
+  return fromCopy;
+}
+
+/// Reads the copy the server holds (`getIdentityBackup`) and compares it with
+/// [sent]. Only a copy byte-for-byte the one just sent counts as stored: an
+/// older copy proves nothing, and a read that fails or never answers is
+/// [BackupStoreOutcome.unconfirmed].
+Future<BackupStoreOutcome> _outcomeFromServerCopy(
+  EncryptionProvider encryption,
+  SealedIdentityBackup sent,
+  Duration wait,
+) async {
+  final Map<String, dynamic>? answer;
+  try {
+    answer = await encryption.requestIdentityBackup(wait: wait);
+  } on Object catch (_) {
+    return BackupStoreOutcome.unconfirmed;
+  }
+  if (answer == null || answer['error'] != null) {
+    return BackupStoreOutcome.unconfirmed;
+  }
+  if (answer['exists'] == true &&
+      answer['blob'] == sent.blob &&
+      answer['salt'] == sent.salt) {
+    // The status flags learn of it at the next status; ask now.
+    encryption.refreshOwnAccountStatus();
+    return BackupStoreOutcome.stored;
+  }
+  return BackupStoreOutcome.notStored;
 }
 
 /// Builds the screen-scoped ceremony controller the arming sequence drives.

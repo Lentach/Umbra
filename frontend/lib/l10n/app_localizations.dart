@@ -1472,6 +1472,12 @@ abstract class AppLocalizations {
   /// **'Nie zapisano klucza. Te słowa nie działają — spróbuj ponownie.'**
   String get recoveryKeySaveFailed;
 
+  /// No description provided for @recoveryKeySaveUnconfirmed.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie udało się potwierdzić zapisu klucza. Spróbuj ponownie.'**
+  String get recoveryKeySaveUnconfirmed;
+
   /// No description provided for @recoveryPhrasePromptTitle.
   ///
   /// In pl, this message translates to:

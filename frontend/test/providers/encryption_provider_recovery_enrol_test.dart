@@ -88,7 +88,9 @@ void main() {
   test('an answer that never came drops the phrase', () {
     fakeAsync((async) {
       provider.setRecoveryKey(first);
-      async.elapse(const Duration(seconds: 11));
+      // Past the 15 s window (the screen waits 6 s for the answer, then 6 s
+      // on the server's copy).
+      async.elapse(const Duration(seconds: 16));
       provider.onRecoveryKeySet(ok);
       expect(
         announced,

@@ -842,6 +842,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie zapisano klucza. Te słowa nie działają — spróbuj ponownie.';
 
   @override
+  String get recoveryKeySaveUnconfirmed =>
+      'Nie udało się potwierdzić zapisu klucza. Spróbuj ponownie.';
+
+  @override
   String get recoveryPhrasePromptTitle => 'Masz klucz odzyskiwania?';
 
   @override

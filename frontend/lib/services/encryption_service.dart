@@ -2412,8 +2412,13 @@ class EncryptionService {
   }
 
   /// Deletes every Signal-material key under [p] — identity, sessions,
-  /// pre-keys, signed pre-keys, peer trust — leaving the content store and
-  /// non-Signal records untouched. Used where the install stays the device
+  /// pre-keys, signed pre-keys, the per-device `trusted_identity_` rows —
+  /// leaving the content store and non-Signal records untouched. The
+  /// per-account anchors (`account_identity_`, `pending_account_identity_`)
+  /// are KEPT on purpose (ENC-09): the account is the same, and an anchor is
+  /// only ever compared against a freshly fetched key, so keeping it means a
+  /// friend whose key changed meanwhile is still announced instead of being
+  /// trusted on first use again. Used where the install stays the device
   /// it is: the (lxxi) never-published residue discard and a keyless
   /// restore's residue wipe ([adoptRestoredIdentity]); a NEW device life
   /// wipes everything instead ([_wipeAccountNamespace]).
