@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fireplace/utils/download_utils_io.dart';
@@ -86,6 +87,59 @@ void main() {
     final first = saved('photo.png').readAsBytesSync();
     final second = saved('photo (2).png').readAsBytesSync();
     expect([first.single, second.single]..sort(), [1, 2]);
+  });
+
+  // A file name is at most 255 bytes; the suffix must not push a name over.
+  test('a 255-byte name saved twice keeps both copies, the second within the '
+      'limit and with its extension', () async {
+    final name = '${'a' * 251}.png';
+    expect(name.length, 255);
+
+    await saveBytesAsDownload([1], name);
+    await saveBytesAsDownload([2], name);
+    await saveBytesAsDownload([3], name);
+
+    final names = Directory('${docs.path}/saved_downloads')
+        .listSync()
+        .map((e) => e.uri.pathSegments.last)
+        .toList()
+      ..sort();
+    expect(names, hasLength(3));
+    for (final n in names) {
+      expect(utf8.encode(n).length, lessThanOrEqualTo(255));
+      expect(n, endsWith('.png'));
+    }
+    expect(saved(name).readAsBytesSync(), [1]);
+    expect(names.where((n) => n.contains(' (2).png')), hasLength(1));
+    expect(names.where((n) => n.contains(' (3).png')), hasLength(1));
+  });
+
+  test('the suffixed name is cut on a code point, in bytes, and keeps the '
+      'extension', () {
+    // The sanitiser keeps only ASCII today; the cut must stay right anyway.
+    final name = '${'é' * 125}a.png'; // 250 + 1 + 4 = 255 bytes
+    expect(utf8.encode(name).length, 255);
+
+    final second = suffixedFileName(name, 2);
+    final tenth = suffixedFileName(name, 10);
+
+    for (final n in [second, tenth]) {
+      expect(utf8.encode(n).length, lessThanOrEqualTo(255));
+      expect(n, endsWith('.png'));
+      expect(n.contains('\uFFFD'), isFalse, reason: 'no half code point');
+    }
+    expect(second, endsWith(' (2).png'));
+    expect(tenth, endsWith(' (10).png'));
+    expect(suffixedFileName(name, 1), name);
+  });
+
+  test('an extension that alone leaves no room is folded into the cut stem',
+      () {
+    final name = 'a.${'b' * 253}'; // 255 bytes, a huge "extension"
+    final second = suffixedFileName(name, 2);
+
+    expect(utf8.encode(second).length, lessThanOrEqualTo(255));
+    expect(second, endsWith(' (2)'));
   });
 
   test('deleting the saved copies removes the subfolder and only what the '

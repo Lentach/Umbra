@@ -1,6 +1,8 @@
+import 'dart:convert' show utf8;
 import 'dart:io'
     show Directory, File, FileSystemException, PathExistsException;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 /// Every file the user saves from a chat ("Save image", "Download") lives in
@@ -31,12 +33,8 @@ Future<void> saveBytesAsDownload(List<int> bytes, String filename) async {
 /// exclusive create is the claim, so two saves of one name started together
 /// never pick the same file.
 Future<File> _claimFreeFile(Directory dir, String name) async {
-  // A leading dot is a dotfile's name, not an extension separator.
-  final dot = name.lastIndexOf('.');
-  final stem = dot > 0 ? name.substring(0, dot) : name;
-  final ext = dot > 0 ? name.substring(dot) : '';
   for (var n = 1; ; n++) {
-    final candidate = File('${dir.path}/${n == 1 ? name : '$stem ($n)$ext'}');
+    final candidate = File('${dir.path}/${suffixedFileName(name, n)}');
     try {
       await candidate.create(exclusive: true);
       return candidate;
@@ -44,6 +42,45 @@ Future<File> _claimFreeFile(Directory dir, String name) async {
       continue;
     }
   }
+}
+
+/// The longest file name the file systems this app writes to accept, in
+/// UTF-8 bytes.
+const int _maxNameBytes = 255;
+
+/// [name] for the [n]th try: `name` itself for 1, else `stem (n)ext`, with
+/// the STEM cut so the whole name stays within [_maxNameBytes] (counted in
+/// UTF-8 bytes, never cutting inside a code point) and the extension kept. An
+/// extension that alone leaves no room is folded into the stem and cut with it.
+@visibleForTesting
+String suffixedFileName(String name, int n) {
+  if (n == 1) return name;
+  // A leading dot is a dotfile's name, not an extension separator.
+  final dot = name.lastIndexOf('.');
+  var stem = dot > 0 ? name.substring(0, dot) : name;
+  var ext = dot > 0 ? name.substring(dot) : '';
+  final suffix = ' ($n)';
+  final suffixBytes = utf8.encode(suffix).length;
+  if (_maxNameBytes - suffixBytes - utf8.encode(ext).length < 1) {
+    stem = name;
+    ext = '';
+  }
+  final budget = _maxNameBytes - suffixBytes - utf8.encode(ext).length;
+  return '${_cutToBytes(stem, budget)}$suffix$ext';
+}
+
+/// The longest prefix of [s] that fits in [maxBytes] of UTF-8.
+String _cutToBytes(String s, int maxBytes) {
+  var bytes = 0;
+  final out = StringBuffer();
+  for (final rune in s.runes) {
+    final char = String.fromCharCode(rune);
+    final size = utf8.encode(char).length;
+    if (bytes + size > maxBytes) break;
+    bytes += size;
+    out.write(char);
+  }
+  return out.toString();
 }
 
 /// Deletes every saved copy: the subfolder, and the legacy top-level images.
