@@ -44,6 +44,9 @@ void main() {
   bool? storeAnswer;
   Map<String, dynamic>? enrolAnswer;
 
+  /// When set, what `getIdentityBackup` answers once the re-seal was sent.
+  Map<String, dynamic> Function()? afterStore;
+
   List<String> events() => [for (final e in emitted) e.$1];
 
   Future<Map<String, dynamic>> answerFor(
@@ -77,7 +80,11 @@ void main() {
       }
       emitted.add((event, data));
       if (event == 'getIdentityBackup') {
-        scheduleMicrotask(() => encryption.onIdentityBackup(backupAnswer));
+        // After the re-seal went out, the state read may answer differently.
+        final answer = reSealed != null && afterStore != null
+            ? afterStore!()
+            : backupAnswer;
+        scheduleMicrotask(() => encryption.onIdentityBackup(answer));
       }
       if (event == 'setRecoveryKey') {
         final wire = (data as Map)['backup'] as Map;
@@ -111,6 +118,7 @@ void main() {
     );
     encryption = EncryptionProvider(service: service)..markE2EInitialized();
     reSealed = null;
+    afterStore = null;
     storeAnswer = true;
     enrolAnswer = null;
     wireServer();
@@ -413,6 +421,33 @@ void main() {
 
     expect(result.status, AccountLockStatus.storeFailed);
     expect(events(), isNot(contains('enrollDeviceAuthority')));
+  });
+
+  // CONT-13: silence on the re-seal is UNKNOWN; the server's own copy decides.
+  test('a re-seal nobody answered, but the server holds exactly it, arms',
+      () async {
+    storeAnswer = null;
+    afterStore = () => {'exists': true, ...reSealed!.toWire()};
+
+    final result = await keep(words.join(' '));
+
+    expect(result.status, AccountLockStatus.armed);
+    expect(
+      events(),
+      containsAllInOrder(['setRecoveryKey', 'getIdentityBackup', 'enrollDeviceAuthority']),
+    );
+  });
+
+  test('a re-seal nobody answered, with the server copy unreadable, ends NOT '
+      'locked with nothing enrolled', () async {
+    storeAnswer = null;
+    afterStore = () => {'exists': false, 'error': 'backup_failed'};
+
+    final result = await keep(words.join(' '));
+
+    expect(result.status, AccountLockStatus.storeFailed);
+    expect(events(), isNot(contains('enrollDeviceAuthority')));
+    expect(encryption.accountLocked, isFalse);
   });
 
   test('a refused enrolment after the copy was stored says so and is not '

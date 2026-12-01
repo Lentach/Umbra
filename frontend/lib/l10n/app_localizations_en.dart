@@ -830,6 +830,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Key not saved. These words won\'t work — try again.';
 
   @override
+  String get recoveryKeySaveUnconfirmed =>
+      'We could not confirm the key was saved. Try again.';
+
+  @override
   String get recoveryPhrasePromptTitle => 'Do you have a recovery key?';
 
   @override

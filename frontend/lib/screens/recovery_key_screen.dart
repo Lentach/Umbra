@@ -95,6 +95,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   /// The last save attempt stored nothing; cleared when the next one starts.
   bool _saveFailed = false;
 
+  /// With [_saveFailed]: nothing could be confirmed either way (no answer and
+  /// the server's copy unreadable), not a refusal.
+  bool _saveUnconfirmed = false;
+
   /// Null until the platform said whether the picture can be stored; the
   /// button stays hidden until it is true (Android 9 and older: never).
   bool? _canSavePicture;
@@ -226,6 +230,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     setState(() {
       _saving = true;
       _saveFailed = false;
+      _saveUnconfirmed = false;
     });
     // Enrolment and later verification MUST derive from byte-identical
     // strings — the server compares an Argon2id hash of the authSecret, so any
@@ -261,14 +266,18 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
       Navigator.of(context).pop(true);
       return;
     }
-    // Nothing was stored, so the phrase on screen is worthless — say so.
+    // No answer and the server's copy unreadable: the words may or may not
+    // work. Say THAT, never "saved" and never a flat "not saved" (CONT-13).
+    // Otherwise nothing was stored, so the phrase on screen is worthless.
+    final unconfirmed = outcome == BackupStoreOutcome.unconfirmed;
     setState(() {
       _failed = true;
       _saveFailed = true;
+      _saveUnconfirmed = unconfirmed;
     });
     showTopSnackBar(
       context,
-      l10n.recoveryKeySaveFailed,
+      unconfirmed ? l10n.recoveryKeySaveUnconfirmed : l10n.recoveryKeySaveFailed,
       backgroundColor: Theme.of(context).colorScheme.error,
     );
   }
@@ -382,7 +391,9 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
             if (_saveFailed && !_saving) ...[
               const SizedBox(height: 12),
               Text(
-                l10n.recoveryKeySaveFailed,
+                _saveUnconfirmed
+                    ? l10n.recoveryKeySaveUnconfirmed
+                    : l10n.recoveryKeySaveFailed,
                 key: const Key('recovery-key-save-failed-note'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),

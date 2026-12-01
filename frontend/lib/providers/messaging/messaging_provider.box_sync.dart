@@ -167,7 +167,12 @@ extension MessagingBoxSync on MessagingProvider {
   /// fresh AES-256-GCM key, uploads it framed on its rung against sibling
   /// [device]'s self-queue (whose budget pays; 14-d TTL, D8), and sends it
   /// the pointer, key and IV as a quiet `sync_resp`. Nothing to send sends
-  /// nothing: the requester expects no answer.
+  /// nothing: the requester expects no answer. An answer that FAILED (no
+  /// route or session, a refused or unknown upload, a pointer the box could
+  /// not take, a throw) is un-recorded ([BoxCatchUp.forgetAnswer]), so the
+  /// requester's repeat request is answered rather than dropped (BOX-15). A
+  /// pointer the box answered queue-full is NOT un-recorded: a repeat would
+  /// re-seal and re-upload a blob into a queue just reported full.
   Future<void> _answerCatchUp(int device, DateTime since) async {
     final outbox = boxOutbox;
     final enc = _encryptionProvider;
@@ -175,6 +180,7 @@ extension MessagingBoxSync on MessagingProvider {
     final to = outbox?.siblingAddresses()[device];
     if (outbox == null || enc == null || user == null || to == null) {
       _e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});
+      boxCatchUp.forgetAnswer(device);
       return;
     }
     try {
@@ -182,6 +188,7 @@ extension MessagingBoxSync on MessagingProvider {
       // before the upload, which would otherwise be paid for nothing.
       if (!await _hasUsableBoxSession(enc, user, device)) {
         _e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});
+        boxCatchUp.forgetAnswer(device);
         return;
       }
       final now = clock.now().toUtc();
@@ -212,12 +219,14 @@ extension MessagingBoxSync on MessagingProvider {
             'device': device,
             'code': code.wire,
           });
+          boxCatchUp.forgetAnswer(device);
           return;
         case BoxUnknown(:final reason):
           _e2eFlowLog('BOX_SYNC_UPLOAD_UNKNOWN', {
             'device': device,
             'reason': reason.name,
           });
+          boxCatchUp.forgetAnswer(device);
           return;
       }
       final json = jsonEncode(
@@ -231,6 +240,8 @@ extension MessagingBoxSync on MessagingProvider {
       );
       final outcome = await _sendCatchUpFrame(device, to, json);
       _noteBoxAnswer(user, device, outcome);
+      // `full` keeps the record: the queue would answer a repeat the same.
+      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);
       _e2eFlowLog('BOX_SYNC_ANSWERED', {
         'device': device,
         'count': records.length,
@@ -241,6 +252,7 @@ extension MessagingBoxSync on MessagingProvider {
         'device': device,
         'error': e.runtimeType.toString(),
       });
+      boxCatchUp.forgetAnswer(device);
     }
   }
 

@@ -337,6 +337,7 @@
   "recoveryKeySavedAction": "Zapisałem/am",
   "recoveryKeySaved": "Zapisano klucz odzyskiwania",
   "recoveryKeySaveFailed": "Nie zapisano klucza. Te słowa nie działają — spróbuj ponownie.",
+  "recoveryKeySaveUnconfirmed": "Nie udało się potwierdzić zapisu klucza. Spróbuj ponownie.",
   "recoveryPhrasePromptTitle": "Masz klucz odzyskiwania?",
   "recoveryPhrasePromptBody": "12 słów skraca oczekiwanie z 6 h do 1 h.",
   "recoveryPhrasePromptHint": "dwanaście słów oddzielonych spacjami",

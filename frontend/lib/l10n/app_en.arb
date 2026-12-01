@@ -337,6 +337,7 @@
   "recoveryKeySavedAction": "I saved it",
   "recoveryKeySaved": "Recovery key saved",
   "recoveryKeySaveFailed": "Key not saved. These words won't work — try again.",
+  "recoveryKeySaveUnconfirmed": "We could not confirm the key was saved. Try again.",
   "recoveryPhrasePromptTitle": "Do you have a recovery key?",
   "recoveryPhrasePromptBody": "The 12 words cut the wait from 6 h to 1 h.",
   "recoveryPhrasePromptHint": "twelve words separated by spaces",
