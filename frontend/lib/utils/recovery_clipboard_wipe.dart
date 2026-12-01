@@ -22,11 +22,15 @@ const Duration kRecoveryClipboardBackstopMargin = Duration(seconds: 5);
 /// clipboard, and a web page without focus gets an exception, so a read at
 /// that moment proves nothing. The rules:
 ///
-///  * the phrase is forgotten only after a read that RETURNED CONTENT (and the
+///  * the phrase is forgotten after a read that RETURNED CONTENT (and the
 ///    content was wiped, or was something else: never wipe what the person
 ///    copied since);
-///  * a read that returns nothing or throws keeps the phrase and defers the
-///    wipe to the next time the app is resumed;
+///  * a read that returns nothing or throws normally keeps the phrase and
+///    defers the wipe to the next time the app is resumed. The ONE exception
+///    settles it (forgets the phrase, cancels the alarm and the timer, writes
+///    nothing): an EMPTY read that did not throw, on ANDROID, while the app is
+///    resumed (the window has focus, so the read is real), when a blind clear
+///    was already attempted for this phrase (that clear worked);
 ///  * the timer firing while the app is not resumed: on ANDROID one clipboard
 ///    clear is tried blind, without a read (decision 162; it may erase
 ///    something else copied in that minute, accepted by the owner). The
@@ -38,8 +42,8 @@ const Duration kRecoveryClipboardBackstopMargin = Duration(seconds: 5);
 ///  * on Android, Copy also schedules a system alarm
 ///    ([kRecoveryClipboardBackstopMargin] after the timer) that tries the
 ///    same blind clear when the process is frozen or gone. It is a second
-///    best-effort attempt, not a settle: it is cancelled only when the phrase
-///    is really settled here (a read that returned content, or [reset]).
+///    best-effort attempt, not a settle: it is cancelled whenever the phrase
+///    is really settled here (see the rules above) or by [reset].
 ///
 /// A process-wide singleton, because the observer that waits for the app to
 /// come back must outlive the screen that asked.
