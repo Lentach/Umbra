@@ -57,6 +57,7 @@ class WebVoicePlayer implements VoicePlayer {
   double _speed = 1.0;
   double _offsetSec = 0.0; // buffer offset where the current run began
   double _startCtxTime = 0.0; // ctx.currentTime captured at run start
+  bool _starting = false; // play() is awaiting ctx.resume()
   bool _disposed = false;
 
   @override
@@ -115,6 +116,7 @@ class WebVoicePlayer implements VoicePlayer {
     final ctx = _context();
     final buffer = _buffer;
     if (buffer == null) return;
+    _stopSource(); // never leave an earlier source playing untracked
     final source = web.AudioBufferSourceNode(
       ctx,
       web.AudioBufferSourceOptions(buffer: buffer),
@@ -158,12 +160,20 @@ class WebVoicePlayer implements VoicePlayer {
 
   @override
   Future<void> play() async {
-    if (_buffer == null || _playing) return;
+    if (_buffer == null || _playing || _starting) return;
     final ctx = _context();
     if (ctx.state != 'running') {
+      // A second play() during this await would start a second source whose
+      // node nothing tracks: `_starting` makes it a no-op (UI-09).
+      _starting = true;
       try {
         await ctx.resume().toDart;
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        _starting = false;
+      }
+      // Disposed, or started by another route, while the context woke up.
+      if (_disposed || _playing) return;
     }
     var off = _offsetSec;
     if (off >= _durationSec) off = 0.0; // replay from start after completion
