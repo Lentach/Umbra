@@ -1900,6 +1900,61 @@ describeWithDb('box over real sockets and Postgres', () => {
       expect(await mediaRows()).toBe(rowsBefore);
     });
 
+    it('an upload that dies mid-body while its partial file cannot be unlinked keeps its row, its charge and the total, for the reaper to retry (BE-04)', async () => {
+      const bob = await connect();
+      const queue = await createQueue(bob);
+      const store = app.get(BoxMediaStore);
+      const rowIds = async (): Promise<string[]> => {
+        const rows: { id: Buffer }[] = await db.query(
+          `SELECT id FROM box_media`,
+        );
+        return rows.map((r) => r.id.toString('base64url'));
+      };
+      const idsBefore = await rowIds();
+      const before = await totals();
+      const unlink = jest
+        .spyOn(store, 'remove')
+        .mockRejectedValue(new Error('EPERM'));
+      try {
+        const url = new URL(`${base}/box/media`);
+        const req = httpRequest({
+          host: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: 'POST',
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': String(16 * 1024),
+            'box-sid': queue.sid,
+            'x-real-ip': nextIp(),
+          },
+        });
+        req.on('error', () => undefined);
+        req.write(randomBytes(1000));
+        const deadline = Date.now() + 5000;
+        while (
+          (await queueRow(queue.rid)).mediaBytesToday !== 16 * 1024 &&
+          Date.now() < deadline
+        ) {
+          await sleep(20);
+        }
+        req.destroy();
+        await until(() => unlink.mock.calls.length > 0);
+        // Time for a (wrong) refund to land; none is due.
+        await sleep(500);
+      } finally {
+        unlink.mockRestore();
+      }
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(16 * 1024);
+      expect((await totals()).mediaBytes).toBe(before.mediaBytes + 16 * 1024);
+      expect((await rowIds()).length).toBe(idsBefore.length + 1);
+      // Tidy: the row the reaper would retry goes, so later totals stay exact.
+      const stray = (await rowIds()).filter((id) => !idsBefore.includes(id));
+      await app
+        .get(BoxService)
+        .deleteMedia(stray.map((id) => Buffer.from(id, 'base64url')));
+    });
+
     it("a refund never reaches into a day that was reset, and a stored upload's later delete keeps its charge (BE-04)", async () => {
       const bob = await connect();
       const queue = await createQueue(bob);

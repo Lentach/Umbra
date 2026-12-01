@@ -158,12 +158,18 @@ export class BoxMediaController {
     }
     // False (aborted or short body) and a throw (disk full, unwritable
     // volume) are the same dead upload: the row, the total and the queue's
-    // daily budget all go back, and a throw still propagates.
+    // daily budget all go back, and a throw still propagates. File first,
+    // then row: a throw may mean the partial file could not be unlinked, and
+    // then its row and charge stay for the reaper to retry.
     let stored: boolean;
     try {
       stored = await this.store.writeFrom(relative, req, rung.bytes);
     } catch (error) {
-      await this.box.deleteMedia([id], sid);
+      const gone = await this.store.remove(relative).then(
+        () => true,
+        () => false,
+      );
+      if (gone) await this.box.deleteMedia([id], sid);
       throw error;
     }
     if (!stored) {

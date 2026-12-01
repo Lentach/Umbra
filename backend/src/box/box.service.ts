@@ -572,7 +572,9 @@ export class BoxService {
    * only those charged today, and never below zero, so a refund after the
    * 00:00 UTC reset cannot eat into the new day. The reaper and the
    * uploader's DELETE pass none: a stored file that is later deleted keeps
-   * its day's charge.
+   * its day's charge. A refund for an upload charged in the last
+   * milliseconds before 00:00 UTC can still land after the reset and take
+   * back up to that one upload's bytes of the new day (never below zero).
    */
   async deleteMedia(
     ids: Buffer[],
