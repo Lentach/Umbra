@@ -12,7 +12,6 @@ void main() {
   final wipe = RecoveryClipboardWipe.instance;
   final channelCalls = <MethodCall>[];
   String? clip;
-  var blindAnswer = true;
 
   List<String> methods() => [for (final c in channelCalls) c.method];
 
@@ -38,14 +37,12 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       channelCalls.clear();
       clip = null;
-      blindAnswer = true;
       tester.binding.defaultBinaryMessenger
         ..setMockMethodCallHandler(PlatformRecoveryPhraseExport.channel,
             (call) async {
           channelCalls.add(call);
           if (call.method == 'clearClipboard') {
-            if (blindAnswer) clip = null;
-            return blindAnswer;
+            return true;
           }
           return null;
         })
@@ -90,8 +87,33 @@ void main() {
     expect(channelCalls.single.arguments, {'delayMs': 65000});
   });
 
-  wipeTest('timer in the background: blind clear, phrase forgotten, alarm '
-      'cancelled, nothing left for the resume', TargetPlatform.android,
+  wipeTest('a Copy of the same words while wipeNow reads: the settle takes '
+      'the timer with it, no blind clear erases a later copy',
+      TargetPlatform.android, (tester) async {
+    clip = 'alpha beta';
+    wipe.track('alpha beta');
+    await tester.pump();
+    final first = wipe.wipeNow();
+    clip = 'alpha beta';
+    wipe.track('alpha beta');
+    await first;
+    await tester.pump();
+    expect(wipe.pending, isFalse);
+    channelCalls.clear();
+
+    background(tester);
+    clip = 'my bank IBAN copied later';
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    expect(methods(), isNot(contains('clearClipboard')));
+    expect(clip, 'my bank IBAN copied later');
+  });
+
+  // The fake system drops the background clear silently and still answers
+  // true: what MIUI's foreground-only WRITE_CLIPBOARD app-op does.
+  wipeTest('timer in the background: one blind attempt, the phrase stays '
+      'pending and the alarm stays armed', TargetPlatform.android,
       (tester) async {
     await copy(tester, 'alpha beta');
     background(tester);
@@ -100,33 +122,44 @@ void main() {
     await tester.pump(const Duration(seconds: 61));
     await tester.pump();
 
-    expect(methods(), ['clearClipboard', 'cancelClipboardWipe']);
-    expect(clip, isNull);
-    expect(wipe.pending, isFalse);
-
-    channelCalls.clear();
-    clip = 'copied later';
-    foreground(tester);
-    await tester.pump();
-    expect(clip, 'copied later', reason: 'nothing is left to do on resume');
-    expect(channelCalls, isEmpty);
+    expect(methods(), ['clearClipboard']);
+    expect(clip, 'alpha beta', reason: 'the system ignored the clear');
+    expect(wipe.pending, isTrue, reason: 'a blind clear is never proof');
   });
 
-  wipeTest('a blind clear the system refused keeps the phrase due for the '
-      'resume and the alarm armed', TargetPlatform.android, (tester) async {
+  wipeTest('after the blind attempt the resume still wipes the words and '
+      'then cancels the alarm', TargetPlatform.android, (tester) async {
     await copy(tester, 'alpha beta');
     background(tester);
-    blindAnswer = false;
     await tester.pump(const Duration(seconds: 61));
     await tester.pump();
-    expect(wipe.pending, isTrue);
-    expect(methods(), isNot(contains('cancelClipboardWipe')));
+    channelCalls.clear();
 
     foreground(tester);
     await tester.pump();
     await tester.pump();
+
     expect(clip, '');
     expect(wipe.pending, isFalse);
+    expect(methods(), ['cancelClipboardWipe']);
+  });
+
+  wipeTest('after the blind attempt the resume keeps other content and '
+      'cancels the alarm', TargetPlatform.android, (tester) async {
+    await copy(tester, 'alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    clip = 'copied later';
+    channelCalls.clear();
+
+    foreground(tester);
+    await tester.pump();
+    await tester.pump();
+
+    expect(clip, 'copied later');
+    expect(wipe.pending, isFalse);
+    expect(methods(), ['cancelClipboardWipe']);
   });
 
   wipeTest('foreground: something else on the clipboard is NOT erased and '

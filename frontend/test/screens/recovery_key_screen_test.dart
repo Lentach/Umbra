@@ -889,8 +889,8 @@ void main() {
       addTearDown(() => background(tester));
     });
 
-    testWidgets('Android with the native half: the same background timer '
-        'clears the clipboard blind and nothing is left for the resume',
+    testWidgets('Android with the native half: the background timer tries a '
+        'blind clear, which is not proof, and the resume still wipes',
         (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       final blindCalls = <String>[];
@@ -899,7 +899,7 @@ void main() {
         (call) async {
           blindCalls.add(call.method);
           if (call.method == 'clearClipboard') {
-            clipboardText = null;
+            // MIUI: the background write is dropped, the answer is still true.
             return true;
           }
           return null;
@@ -915,23 +915,24 @@ void main() {
         await tester.pump(const Duration(seconds: 61));
         await tester.pump();
 
-        expect(
-          blindCalls,
-          containsAllInOrder([
-            'scheduleClipboardWipe',
-            'clearClipboard',
-            'cancelClipboardWipe',
-          ]),
-        );
+        expect(blindCalls, ['scheduleClipboardWipe', 'clearClipboard']);
+        expect(clipboardText, isNotEmpty, reason: 'the system ignored it');
+        expect(RecoveryClipboardWipe.instance.pending, isTrue,
+            reason: 'a blind clear is never proof');
+
+        clipboardRead = _Read.normal;
+        foreground(tester);
+        await tester.pump();
+        await tester.pump();
         expect(clipboardText ?? '', isEmpty);
         expect(RecoveryClipboardWipe.instance.pending, isFalse);
+        expect(blindCalls.last, 'cancelClipboardWipe');
       } finally {
         debugDefaultTargetPlatformOverride = null;
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           PlatformRecoveryPhraseExport.channel,
           null,
         );
-        foreground(tester);
       }
     });
 

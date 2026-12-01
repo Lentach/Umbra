@@ -13,10 +13,11 @@ import android.os.SystemClock
 /**
  * Backstop for the 60 s wipe of copied recovery words (decision 162): the Dart
  * timer cannot run in a frozen or killed process, so Copy also schedules ONE
- * inexact alarm to this receiver, which clears the clipboard without looking.
- * Android lets an app WRITE the clipboard without focus; it cannot read it
- * there, so there is nothing to compare. Dart cancels the alarm whenever it
- * settles the words itself.
+ * inexact alarm to this receiver, which asks the system to clear the clipboard without looking.
+ * Stock Android lets an app WRITE the clipboard without focus but not read
+ * it there, so there is nothing to compare; some OEMs (MIUI) refuse the write
+ * too, silently. This is therefore a best-effort second attempt: Dart cancels
+ * the alarm only when it has really settled the words itself.
  *
  * Not exported, no exact-alarm permission, no foreground service.
  */
@@ -28,7 +29,12 @@ class RecoveryClipboardWipeReceiver : BroadcastReceiver() {
     companion object {
         private const val REQUEST_CODE = 0x57495045
 
-        /** Empties the clipboard whatever it holds. False when the system refused. */
+        /**
+         * Asks the system to empty the clipboard. It cannot tell whether the
+         * system honoured it: some builds (MIUI's foreground-only
+         * WRITE_CLIPBOARD app-op) drop a background write silently. False
+         * only when the call threw.
+         */
         fun clear(context: Context): Boolean = try {
             val clipboard =
                 context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

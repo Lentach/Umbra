@@ -24,19 +24,22 @@ const Duration kRecoveryClipboardBackstopMargin = Duration(seconds: 5);
 ///
 ///  * the phrase is forgotten only after a read that RETURNED CONTENT (and the
 ///    content was wiped, or was something else: never wipe what the person
-///    copied since), or after the Android blind clear below;
+///    copied since);
 ///  * a read that returns nothing or throws keeps the phrase and defers the
 ///    wipe to the next time the app is resumed;
-///  * the timer firing while the app is not resumed: on ANDROID the clipboard
-///    is cleared blind, without a read (decision 162; it may erase something
-///    else copied in that minute, accepted by the owner); elsewhere, and when
-///    the blind clear was refused, it defers the same way;
+///  * the timer firing while the app is not resumed: on ANDROID one clipboard
+///    clear is tried blind, without a read (decision 162; it may erase
+///    something else copied in that minute, accepted by the owner). The
+///    system may ignore it without any error (MIUI's foreground-only
+///    WRITE_CLIPBOARD app-op, measured), so it proves nothing: the phrase
+///    stays pending and the next resume runs the normal read-compare-wipe;
 ///  * [wipeNow] (confirm, dispose) always tries, and defers when it could not
 ///    read;
 ///  * on Android, Copy also schedules a system alarm
-///    ([kRecoveryClipboardBackstopMargin] after the timer) that clears blind
-///    when the process is frozen or gone; it is cancelled whenever the phrase
-///    is settled here.
+///    ([kRecoveryClipboardBackstopMargin] after the timer) that tries the
+///    same blind clear when the process is frozen or gone. It is a second
+///    best-effort attempt, not a settle: it is cancelled only when the phrase
+///    is really settled here (a read that returned content, or [reset]).
 ///
 /// A process-wide singleton, because the observer that waits for the app to
 /// come back must outlive the screen that asked.
@@ -49,9 +52,6 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
   Timer? _timer;
   bool _due = false;
 
-  /// Bumped by every [track], so a blind clear in flight cannot settle the
-  /// Copy that came after it (the same words can be copied twice).
-  int _copy = 0;
   bool _observing = false;
 
   /// Whether a phrase is still waiting to be taken back.
@@ -61,7 +61,6 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
   /// [kRecoveryClipboardClear] timer (a second Copy restarts it).
   void track(String phrase) {
     _phrase = phrase;
-    _copy++;
     _due = false;
     _timer?.cancel();
     _timer = Timer(kRecoveryClipboardClear, _onTimer);
@@ -93,6 +92,8 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
 
   void _onTimer() {
     _timer = null;
+    // Nothing tracked: a blind clear now would erase something else.
+    if (_phrase == null) return;
     _due = true;
     if (_foreground) {
       unawaited(_attempt());
@@ -101,17 +102,19 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
     }
   }
 
-  /// Android, not resumed: a read would come back empty, a write still works.
+  /// Android, not resumed: a read would come back empty, so one blind clear
+  /// is tried. It is NEVER proof: MIUI sets the WRITE_CLIPBOARD app-op to
+  /// foreground-only and silently drops a background clear (measured on a
+  /// Xiaomi, Android 11: `foreground; rejectTime=+39s ago`). The phrase stays
+  /// pending and due, so the next resume reads, compares and wipes.
   Future<void> _wipeBlind() async {
-    final copy = _copy;
-    final cleared = await PlatformRecoveryPhraseExport.clearClipboardBlind();
-    // Refused: still due, so the next resume (or the alarm) finishes it.
-    if (!cleared || _copy != copy || _phrase == null) return;
-    _settle();
+    await PlatformRecoveryPhraseExport.clearClipboardBlind();
   }
 
   /// The phrase is dealt with: forget it and take the alarm back.
   void _settle() {
+    _timer?.cancel();
+    _timer = null;
     _phrase = null;
     _due = false;
     _unobserve();
