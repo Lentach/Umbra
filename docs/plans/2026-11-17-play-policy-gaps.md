@@ -151,7 +151,7 @@ to "Report".
 ### Today
 
 In-app deletion exists:
-- Settings → Delete account → `AuthProvider.deleteAccount` (`frontend/lib/providers/auth_provider.dart:1107-1135`).
+- Settings → Delete account → `AuthProvider.deleteAccount` (`frontend/lib/providers/auth_provider.dart`).
 - The order is: verify the password; seal the goodbyes (nothing leaves); `DELETE /users/account`; only
   then send the `goodbye`s over the box and retire the queues (decisions 113, 163); logout.
 - `DELETE /users/account` is JWT-guarded, takes the password and is throttled 5/h
