@@ -324,6 +324,48 @@ void main() {
     },
   );
 
+  // Mutation: `_read` weakens its already-consumed guard to
+  // `pendingInbox.isEmpty`: a second row still pending lets a consumed one
+  // be read again.
+  test(
+    'a delivery consumed while its read waits in the queue is not read '
+    'again, though another row is still pending',
+    () async {
+      final gate = Completer<void>();
+      inbox.consumer = (entry) async {
+        offered.add(entry);
+        await gate.future;
+        // Not finished with: the app cannot read it yet, so it stays pending.
+        return false;
+      };
+      for (final fill in [1, 2]) {
+        sockets.last.push({
+          'rid': bobQueue.rid,
+          'id': boxB64(_bytes(16, fill)),
+          'blob': boxB64(await signalBlob(bobQueue, signal: [fill])),
+        });
+      }
+      for (var i = 0; i < 50 && ackedIds().length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(ackedIds(), hasLength(2));
+      expect(offered, hasLength(1), reason: 'the first read holds the reader');
+
+      // The second row is read and stored by another path meanwhile; the
+      // first, not finished with, keeps the journal non-empty.
+      final second = store.pendingInbox.singleWhere(
+        (e) => e.id == boxB64(_bytes(16, 2)),
+      );
+      await store.markInboxConsumed(second);
+      expect(store.pendingInbox, hasLength(1));
+
+      gate.complete();
+      await inbox.idle;
+      expect(offered.map((e) => e.signal), ['2:AQ==']);
+      expect(store.pendingInbox.map((e) => e.signal), ['2:AQ==']);
+    },
+  );
+
   test('deliveries are offered in arrival order', () async {
     await push(bobQueue, 1, await signalBlob(bobQueue, signal: [1]));
     await push(bobQueue, 2, await signalBlob(bobQueue, signal: [2]));

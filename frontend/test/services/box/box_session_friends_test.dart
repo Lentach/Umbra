@@ -1506,6 +1506,37 @@ void main() {
     },
   );
 
+  // Mutation: `_handoffDue` drops its `ackedBy` clause: a device that
+  // acknowledged our queue is handed it again every day.
+  test(
+    'a device that acknowledged our queue is never handed it again, however '
+    'many days pass: no lookup and nothing sent on the next connects',
+    () async {
+      await a.start();
+      await b.start();
+      b.deaf = true;
+      a.session.runPass();
+      await settle();
+      final toB = b.store.requestQueue!.sid;
+      int handoffs() => box.sent.where((sid) => sid == toB).length;
+      expect(handoffs(), 1);
+      await a.store.update(
+        5,
+        (c) => c!.copyWith(queues: [for (final q in c.queues) q.withAck(3)]),
+      );
+      expect(a.friend.queues.single.ackedBy, [3]);
+      a.lookups.clear();
+
+      // A day and an hour on, in a new process: due by the clock alone.
+      a.clock = a.clock.add(const Duration(hours: 25));
+      await a.restart(lookupAtStart: true);
+      await reconnect(a);
+      await reconnect(a);
+      expect(a.lookups, isEmpty);
+      expect(handoffs(), 1);
+    },
+  );
+
   // Mutation: `_pass` drops `if (targets.isEmpty) continue` (a queue is made
   // and handed for a device nothing is known about) or looks up again.
   test(
