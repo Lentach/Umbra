@@ -3009,16 +3009,18 @@ class EncryptionProvider extends ChangeNotifier {
   }
 
   /// Emits `getIdentityBackup` and awaits the `identityBackup` answer, or
-  /// null on timeout / no socket. The answer map is returned raw; the blob is
-  /// useless without the phrase, so nothing here is trust-bearing.
-  Future<Map<String, dynamic>?> requestIdentityBackup() async {
+  /// null on timeout ([wait]) / no socket. The answer map is returned raw; the
+  /// blob is useless without the phrase, so nothing here is trust-bearing.
+  Future<Map<String, dynamic>?> requestIdentityBackup({
+    Duration wait = const Duration(seconds: 20),
+  }) async {
     final emit = _emit;
     if (emit == null) return null;
     final completer = Completer<Map<String, dynamic>>();
     _pendingIdentityBackupAnswer = completer;
     emit('getIdentityBackup', const <String, dynamic>{});
     try {
-      return await completer.future.timeout(const Duration(seconds: 20));
+      return await completer.future.timeout(wait);
     } on TimeoutException {
       return null;
     } finally {

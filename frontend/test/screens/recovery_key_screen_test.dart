@@ -273,6 +273,80 @@ void main() {
     );
   });
 
+  // CONT-13: the answer to `setRecoveryKey` has no request id, so silence is
+  // UNKNOWN. The server's own copy decides; unreadable says "could not
+  // confirm", never "saved" and never a flat "not saved".
+  testWidgets('CONT-13: no answer and an unreadable server copy says it could '
+      'not confirm, and never pops true', (tester) async {
+    final results = <bool?>[];
+    await pumpScreen(
+      tester,
+      results: results,
+      onEmit: (event, data) {
+        if (event == 'getIdentityBackup') {
+          provider.onIdentityBackup(const {
+            'exists': false,
+            'error': 'backup_failed',
+          });
+        }
+      },
+    );
+    final words = await walkToConfirm(tester);
+    final index = promptedIndex(tester);
+    await tester.enterText(
+      find.byKey(const Key('recovery-key-confirm-field')),
+      words[index],
+    );
+    await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+    // The wait for the answer, then the read of the server's copy.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(seconds: 1));
+
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(find.text(l10n.recoveryKeySaveUnconfirmed), findsWidgets);
+    expect(find.text(l10n.recoveryKeySaveFailed), findsNothing);
+    expect(find.text(l10n.recoveryKeySaved), findsNothing);
+    expect(find.byType(RecoveryKeyScreen), findsOneWidget);
+    expect(results, isEmpty, reason: 'never true on an unconfirmed save');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('recovery-key-save-failed-note')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('CONT-13: no answer, but the server holds exactly the copy just '
+      'sent, is saved', (tester) async {
+    final results = <bool?>[];
+    Map<dynamic, dynamic>? sentBackup;
+    await pumpScreen(
+      tester,
+      results: results,
+      onEmit: (event, data) {
+        if (event == 'setRecoveryKey') {
+          sentBackup = (data as Map)['backup'] as Map;
+        }
+        if (event == 'getIdentityBackup') {
+          provider.onIdentityBackup({'exists': true, ...?sentBackup});
+        }
+      },
+    );
+    final words = await walkToConfirm(tester);
+    final index = promptedIndex(tester);
+    await tester.enterText(
+      find.byKey(const Key('recovery-key-confirm-field')),
+      words[index],
+    );
+    await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(results, [true], reason: 'a positive state read is a save');
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('(lxxxiii) clause 2: the generate button is disabled until E2E '
       'is ready and enables when it becomes ready', (tester) async {
     await pumpScreen(tester, results: <bool?>[], e2eReady: false);
