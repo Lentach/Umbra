@@ -87,6 +87,29 @@ void main() {
     expect(channelCalls.single.arguments, {'delayMs': 65000});
   });
 
+  wipeTest('a Copy of the same words while wipeNow reads: the settle takes '
+      'the timer with it, no blind clear erases a later copy',
+      TargetPlatform.android, (tester) async {
+    clip = 'alpha beta';
+    wipe.track('alpha beta');
+    await tester.pump();
+    final first = wipe.wipeNow();
+    clip = 'alpha beta';
+    wipe.track('alpha beta');
+    await first;
+    await tester.pump();
+    expect(wipe.pending, isFalse);
+    channelCalls.clear();
+
+    background(tester);
+    clip = 'my bank IBAN copied later';
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    expect(methods(), isNot(contains('clearClipboard')));
+    expect(clip, 'my bank IBAN copied later');
+  });
+
   // The fake system drops the background clear silently and still answers
   // true: what MIUI's foreground-only WRITE_CLIPBOARD app-op does.
   wipeTest('timer in the background: one blind attempt, the phrase stays '

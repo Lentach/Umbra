@@ -92,6 +92,8 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
 
   void _onTimer() {
     _timer = null;
+    // Nothing tracked: a blind clear now would erase something else.
+    if (_phrase == null) return;
     _due = true;
     if (_foreground) {
       unawaited(_attempt());
@@ -111,6 +113,8 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
 
   /// The phrase is dealt with: forget it and take the alarm back.
   void _settle() {
+    _timer?.cancel();
+    _timer = null;
     _phrase = null;
     _due = false;
     _unobserve();
