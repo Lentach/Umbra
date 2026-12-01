@@ -237,8 +237,8 @@ void main() {
       expect(byUser.heldArrivalOf(10), isNull);
 
       final deleted = buildProviderWithSampleData()
-        ..noteHeldArrival(10, DateTime.utc(2026, 9, 24));
-      deleted.deleteConversation(10);
+        ..noteHeldArrival(10, DateTime.utc(2026, 9, 24))
+        ..deleteConversation(10);
       expect(deleted.heldArrivalOf(10), isNull);
     });
 
