@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import {
   BOX_IDLE_REAP_DAYS,
   BOX_MEDIA_DAILY_BUDGET_BYTES,
+  BOX_MEDIA_TTL_MS,
   BOX_MEDIA_LADDER,
   BOX_MSG_TTL_MS,
   BOX_NID_BYTES,
@@ -81,8 +82,9 @@ export interface NotifierTarget {
   newest: number | null;
 }
 
-const RUNG_BUCKETS = BOX_MEDIA_LADDER.map((r) => r.bucket);
-const RUNG_BYTES = BOX_MEDIA_LADDER.map((r) => r.bytes);
+const RUNG_BYTE_BY_BUCKET = new Map<string, number>(
+  BOX_MEDIA_LADDER.map((r): [string, number] => [r.bucket, r.bytes]),
+);
 
 /**
  * The global ceiling's numbers (decision 30), each with its OPEN band: what a
@@ -563,20 +565,62 @@ export class BoxService {
     });
   }
 
-  /** The rows go, and the global total gives back their rung sizes. */
-  async deleteMedia(ids: Buffer[]): Promise<void> {
-    await this.db.query(
-      `WITH gone AS (
-         DELETE FROM public.box_media WHERE id = ANY($1::bytea[])
-         RETURNING "sizeBucket")
-       UPDATE public.box_totals
-          SET "mediaBytes" = "mediaBytes" - (
-            SELECT COALESCE(sum(l.bytes), 0) FROM gone
-              JOIN unnest($2::text[], $3::bigint[]) AS l(bucket, bytes)
-                ON l.bucket = gone."sizeBucket")
-        WHERE id = 1 AND EXISTS (SELECT 1 FROM gone)`,
-      [ids, RUNG_BUCKETS, RUNG_BYTES],
-    );
+  /**
+   * The rows go, and the global total gives back their rung sizes. With
+   * `refundTo` (the sid that was charged: a failed upload of its own row)
+   * the queue's daily budget gets the bytes back in the same transaction —
+   * only those charged today, and never below zero, so a refund after the
+   * 00:00 UTC reset cannot eat into the new day. The reaper and the
+   * uploader's DELETE pass none: a stored file that is later deleted keeps
+   * its day's charge.
+   */
+  async deleteMedia(
+    ids: Buffer[],
+    refundTo: Buffer | null = null,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      // The lock order of `chargeMedia`: the queue row, then the totals row.
+      if (refundTo) {
+        await tx.query(
+          `SELECT 1 FROM public.box_queues WHERE sid = $1 FOR UPDATE`,
+          [refundTo],
+        );
+      }
+      const [gone]: [{ sizeBucket: string; expiresAt: Date }[], number] =
+        await tx.query(
+          `DELETE FROM public.box_media WHERE id = ANY($1::bytea[])
+           RETURNING "sizeBucket", "expiresAt"`,
+          [ids],
+        );
+      if (gone.length === 0) return;
+      let total = 0;
+      let chargedToday = 0;
+      const today = utcDay(new Date());
+      for (const row of gone) {
+        const bytes = RUNG_BYTE_BY_BUCKET.get(row.sizeBucket) ?? 0;
+        total += bytes;
+        // The row names no queue and no creation time: its charge day is
+        // its expiry minus the media TTL. A charge from before the 00:00
+        // UTC reset is already gone from the budget.
+        const chargedOn = utcDay(
+          new Date(row.expiresAt.getTime() - BOX_MEDIA_TTL_MS),
+        );
+        if (chargedOn === today) chargedToday += bytes;
+      }
+      await tx.query(
+        `UPDATE public.box_totals SET "mediaBytes" = "mediaBytes" - $1
+          WHERE id = 1`,
+        [total],
+      );
+      if (refundTo && chargedToday > 0) {
+        await tx.query(
+          `UPDATE public.box_queues
+              SET "mediaBytesToday" = GREATEST("mediaBytesToday" - $2, 0)
+            WHERE sid = $1`,
+          [refundTo, chargedToday],
+        );
+      }
+    });
   }
 
   /** The stored path of a live media id, or null. */

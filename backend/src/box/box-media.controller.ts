@@ -157,7 +157,7 @@ export class BoxMediaController {
       return answer;
     }
     if (!(await this.store.writeFrom(relative, req, rung.bytes))) {
-      await this.box.deleteMedia([id]);
+      await this.box.deleteMedia([id], sid);
       throw new HttpException({ error: 'bad_size' }, 413);
     }
     return answer;
