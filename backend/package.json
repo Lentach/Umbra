@@ -86,7 +86,19 @@
       "uuid": "^11.1.1"
     },
     "multer": "^2.5.0",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.7",
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.8",
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    },
+    "socket.io-adapter": {
+      "ws": "^8.23.0"
+    },
+    "faye-websocket": {
+      "websocket-driver": "^0.8.1"
+    },
+    "terser-webpack-plugin": {
+      "terser": "^5.51.3"
+    },
     "@nestjs/cli": {
       "glob": "^14.0.7"
     },
