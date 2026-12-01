@@ -448,12 +448,19 @@ extension MessagingBox on MessagingProvider {
         });
       }
       notifyListeners();
+      await _announceHeld(msg, receivedAt);
       return false;
     }
     // The calm hold goes only AFTER the red hold is set: it closes the gate
     // for the await in between (review 3, P3-1). The red bar holds nothing:
     // what waited for the calm line goes out to the pinned identity's queue.
-    final held2 = await _holdForeignFrame(msg, enc, peer, remint: remint);
+    final held2 = await _holdForeignFrame(
+      msg,
+      enc,
+      peer,
+      remint: remint,
+      receivedAt: receivedAt,
+    );
     if (_calmHolds.remove(msg.senderId) != null) kickSendPump(msg.senderId);
     return held2;
   }
@@ -534,6 +541,7 @@ extension MessagingBox on MessagingProvider {
     EncryptionProvider enc,
     ContactRecord? peer, {
     required bool remint,
+    required DateTime receivedAt,
   }) async {
     if (peer != null && peer.state != ContactState.friend) {
       return _dropHeld(msg);
@@ -542,7 +550,38 @@ extension MessagingBox on MessagingProvider {
     final fresh = !_boxHeld.containsKey(msg.id);
     _boxHeld[msg.id] = remint;
     if (fresh) _logBoxHeld(msg);
+    await _announceHeld(msg, receivedAt);
     return false;
+  }
+
+  /// A held frame of a friend tells the person it is there (decision 161):
+  /// what a normal message does, minus its content — the card, the unread
+  /// mark, the sound for the chat on screen. The chat row's time moves to the
+  /// frame's arrival on EVERY offer (RAM, so a restart restores it); the rest
+  /// happens ONCE per frame: the journal row's mark is claimed BEFORE
+  /// anything is announced, so a re-offer or a restart (the hold itself is
+  /// RAM only) says nothing and a crash never says it twice. No chat yet
+  /// ([MessageModel.conversationId] 0): the native card only. Never reads,
+  /// looks up or sends anything.
+  Future<void> _announceHeld(MessageModel msg, DateTime receivedAt) async {
+    final convs = _conversationsProvider;
+    final chat = msg.conversationId;
+    if (chat != 0) convs?.noteHeldArrival(chat, receivedAt);
+    final store = convs?.contactStore;
+    if (store == null || msg.senderId == _currentUserId || _boxReadStale) {
+      return;
+    }
+    if (!await store.claimHeldAnnouncement(msg.id)) return;
+    final muted = convs?.isChatMuted(chat) ?? false;
+    if (!muted) boxHiddenNotifier.notifyIfHidden().ignore();
+    if (chat == 0) return;
+    convs?.postHiddenArrivalCard(chat);
+    if (chat != _effectiveActiveConversationId) {
+      convs?.incrementUnreadCount(chat, boxId: msg.id);
+    }
+    if (chat == (_effectiveActiveConversationId ?? _openConversationId)) {
+      _incomingSound.play().ignore();
+    }
   }
 
   Future<bool> _holdBehindForeignFrame(

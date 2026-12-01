@@ -29,6 +29,10 @@ class ConversationTile extends StatelessWidget {
   /// A friend's message from a new device waits for a tap (decision 152).
   final bool calmHold;
 
+  /// When a held frame of this chat arrived (decision 161): it has no
+  /// message row, so the row's time is the later of this and [lastMessage]'s.
+  final DateTime? heldArrivalAt;
+
   const ConversationTile({
     super.key,
     required this.conversationId,
@@ -36,6 +40,7 @@ class ConversationTile extends StatelessWidget {
     this.lastMessage,
     this.isActive = false,
     this.calmHold = false,
+    this.heldArrivalAt,
     this.unreadCount = 0,
     this.isMuted = false,
     required this.onTap,
@@ -52,6 +57,14 @@ class ConversationTile extends StatelessWidget {
       return '${local.day}/${local.month}';
     }
     return RpgTheme.formatMessageClock(dt);
+  }
+
+  DateTime? get _rowTime {
+    final message = lastMessage?.createdAt;
+    final held = heldArrivalAt;
+    if (message == null) return held;
+    if (held == null) return message;
+    return held.isAfter(message) ? held : message;
   }
 
   String _lastMessagePreview(BuildContext context, MessageModel lastMessage) {
@@ -129,9 +142,10 @@ class ConversationTile extends StatelessWidget {
               ),
             ),
           ),
-        if (lastMessage != null)
+        if (_rowTime != null)
           Text(
-            _formatTime(lastMessage!.createdAt),
+            _formatTime(_rowTime!),
+            key: const ValueKey('conversation-tile-time'),
             style: RpgTheme.bodyFont(
               fontSize: 11,
               color: live ? accent : secondaryColor,

@@ -551,6 +551,213 @@ void main() {
     expect(encryption.peerKeyChangeLog(2), isEmpty);
   });
 
+  /// Decision 161: a held frame of a friend announces itself once.
+  group('a held frame announces itself (decision 161)', () {
+    late ContactStore store;
+    var posts = 0;
+    var tick = 0;
+
+    ContactRecord bob() => _peer(2, conversationId: 10);
+
+    Future<void> reopenStore() async {
+      store = await openContactStore([bob()], resetPrefs: false);
+      conversations.contactStore = store;
+    }
+
+    void hiddenCards() {
+      posts = 0;
+      provider.boxHiddenNotifier = BoxHiddenNotifier(
+        isHidden: () => true,
+        post: () async => posts++,
+        // Moves on at every read: the alert throttle never hides a post.
+        now: () => DateTime.utc(2026, 9, 30, 12).add(Duration(hours: tick++)),
+      );
+    }
+
+    /// The frame as the journal holds it: its local id comes from the store.
+    Future<BoxInboxEntry> journaled(BoxInboxEntry frame) async {
+      final row = await store.journalDelivery(
+        rid: frame.rid,
+        id: frame.id,
+        peerUserId: frame.peerUserId,
+        senderDeviceId: frame.senderDeviceId,
+        signal: frame.signal!,
+        receivedAt: frame.receivedAt,
+      );
+      return row!;
+    }
+
+    Future<BoxInboxEntry> calmFrame() async {
+      final forged = await pinFriendAndForge(verified: false);
+      await heldNotEnrolled();
+      return journaled(forged);
+    }
+
+    Future<BoxInboxEntry> redFrame() async =>
+        journaled(await pinFriendAndForge());
+
+    void viewing(int chat) {
+      conversations.openConversation(chat);
+      provider.setActiveConversationIdForTest(chat);
+    }
+
+    setUp(() async {
+      await reopenStore();
+      hiddenCards();
+    });
+
+    test('a calm hold announces ONCE across two offers: one card, one sound, '
+        'no unread mark for the chat on screen, and asks nobody', () async {
+      final frame = await calmFrame();
+      viewing(10);
+
+      expect(await deliver(frame, bob()), isFalse);
+      expect(await deliver(frame, bob()), isFalse);
+
+      expect(provider.calmHoldState(2), CalmHoldState.waiting);
+      expect(posts, 1, reason: 'one card per frame');
+      expect(provider.incomingSoundRequestsForTest, 1);
+      expect(conversations.getUnreadCount(10), 0);
+      expect(encryption.decryptedIds, isEmpty);
+      expect(emitted, isEmpty, reason: 'a hold asks nobody');
+    });
+
+    test('a red hold announces too, once', () async {
+      final frame = await redFrame();
+      viewing(10);
+
+      expect(await deliver(frame, bob()), isFalse);
+      expect(await deliver(frame, bob()), isFalse);
+
+      expect(provider.calmHoldState(2), isNull);
+      expect(encryption.peersWithChangedIdentity, contains(2));
+      expect(posts, 1);
+      expect(provider.incomingSoundRequestsForTest, 1);
+      expect(encryption.decryptedIds, isEmpty);
+    });
+
+    test('a chat that is not on screen gets the unread mark once and no '
+        'sound', () async {
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(await deliver(frame, bob()), isFalse);
+      expect(await deliver(frame, bob()), isFalse);
+
+      expect(conversations.getUnreadCount(10), 1);
+      expect(provider.incomingSoundRequestsForTest, 0);
+      expect(posts, 1);
+    });
+
+    test('a restart announces nothing again: a new provider over the same '
+        'journal, and the row time comes back', () async {
+      final frame = await calmFrame();
+      viewing(11);
+      expect(await deliver(frame, bob()), isFalse);
+      expect(posts, 1);
+      expect(conversations.getUnreadCount(10), 1);
+
+      // Cold start: a new store over the same disk, new providers, no RAM.
+      await reopenStore();
+      conversations = ConversationsProvider()
+        ..setCurrentUserId(1)
+        ..contactStore = store;
+      seedConversations(conversations, [
+        _conv(10, 2, 'bob'),
+        _conv(11, 3, 'carol'),
+      ]);
+      provider = newProvider();
+      viewing(11);
+      hiddenCards();
+      final again = store.pendingInbox.single;
+      expect(again.heldAnnounced, isTrue);
+
+      expect(await deliver(again, bob()), isFalse);
+
+      expect(posts, 0, reason: 'the mark is on the journal row');
+      expect(conversations.getUnreadCount(10), 0);
+      expect(provider.incomingSoundRequestsForTest, 0);
+      expect(conversations.rowTimeOf(10), receivedAt);
+    });
+
+    test('a muted chat gets no card, but the unread mark and the time still '
+        'apply', () async {
+      seedConversations(conversations, [
+        {..._conv(10, 2, 'bob'), 'muted': true, 'mutedUntil': null},
+        _conv(11, 3, 'carol'),
+      ]);
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(await deliver(frame, bob()), isFalse);
+
+      expect(posts, 0);
+      expect(conversations.getUnreadCount(10), 1);
+      expect(conversations.rowTimeOf(10), receivedAt);
+    });
+
+    test('a frame that is dropped announces nothing', () async {
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(
+        await deliver(
+          frame,
+          _peer(2, conversationId: 10, state: ContactState.former),
+        ),
+        isTrue,
+      );
+
+      expect(posts, 0);
+      expect(conversations.getUnreadCount(10), 0);
+      expect(conversations.rowTimeOf(10), isNull);
+      expect(store.pendingInbox.single.heldAnnounced, isFalse);
+    });
+
+    test('no chat yet: only the card', () async {
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(await deliver(frame, _peer(2)), isFalse);
+
+      expect(posts, 1);
+      expect(conversations.unreadCounts.values.where((n) => n > 0), isEmpty);
+      expect(provider.incomingSoundRequestsForTest, 0);
+      expect(conversations.heldArrivalOf(0), isNull);
+    });
+
+    test('the chat row moves to the held frame: time and order, never a '
+        'synthetic message, and clearAll takes it away', () async {
+      conversations.updateLastMessage(
+        11,
+        MessageModel(
+          id: 5,
+          content: 'earlier',
+          senderId: 3,
+          senderUsername: 'carol',
+          conversationId: 11,
+          createdAt: receivedAt.subtract(const Duration(hours: 1)),
+        ),
+      );
+      expect(conversations.sortedConversations.first.id, 11);
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(await deliver(frame, bob()), isFalse);
+
+      expect(conversations.rowTimeOf(10), receivedAt);
+      expect(conversations.sortedConversations.first.id, 10);
+      expect(
+        conversations.lastMessages.containsKey(10),
+        isFalse,
+        reason: 'a red row would draw a synthetic message content',
+      );
+
+      conversations.clearAll();
+      expect(conversations.heldArrivalOf(10), isNull);
+    });
+  });
+
   group('B3: frames held behind a foreign PreKey frame', () {
     /// The friend's later whispers ride the session the held frame would
     /// build: they cannot read yet.

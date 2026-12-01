@@ -38,6 +38,12 @@ class ConversationsProvider extends ChangeNotifier {
   /// and a reconnect keeps (live messages maintain it).
   bool _storedBoxPassClaimed = false;
   final Map<int, MessageModel> _lastMessages = {};
+
+  /// When the newest HELD frame of a chat arrived (decision 161): a friend's
+  /// frame under a new identity has no message row, yet its chat shows that
+  /// time and sorts by it ([rowTimeOf]). RAM only: every offer of a held
+  /// frame sets it again ([noteHeldArrival]), a restart's first drain too.
+  final Map<int, DateTime> _heldArrivals = {};
   int? _pendingOpenConversationId;
 
   /// Open this conversation from a notification tap (consumed by [MainShell], not socket flows).
@@ -422,11 +428,33 @@ class ConversationsProvider extends ChangeNotifier {
   List<ConversationModel> get sortedConversations {
     final list = List<ConversationModel>.from(_conversations);
     list.sort((a, b) {
-      final aTime = _lastMessages[a.id]?.createdAt ?? a.createdAt;
-      final bTime = _lastMessages[b.id]?.createdAt ?? b.createdAt;
+      final aTime = rowTimeOf(a.id) ?? a.createdAt;
+      final bTime = rowTimeOf(b.id) ?? b.createdAt;
       return bTime.compareTo(aTime);
     });
     return list;
+  }
+
+  /// When the chat's row last heard something: the later of its last message
+  /// and a held frame's arrival; null when it has neither.
+  DateTime? rowTimeOf(int conversationId) {
+    final message = _lastMessages[conversationId]?.createdAt;
+    final held = _heldArrivals[conversationId];
+    if (message == null) return held;
+    if (held == null) return message;
+    return held.isAfter(message) ? held : message;
+  }
+
+  /// When the newest held frame of [conversationId] arrived, or null.
+  DateTime? heldArrivalOf(int conversationId) => _heldArrivals[conversationId];
+
+  /// A held frame of [conversationId] that arrived at [receivedAt] was
+  /// offered (first or again): the row's time moves forward to it.
+  void noteHeldArrival(int conversationId, DateTime receivedAt) {
+    final held = _heldArrivals[conversationId];
+    if (held != null && !receivedAt.isAfter(held)) return;
+    _heldArrivals[conversationId] = receivedAt;
+    notifyListeners();
   }
 
   int? get activeConversationId => _activeConversationId;
@@ -861,7 +889,10 @@ class ConversationsProvider extends ChangeNotifier {
     final removed = <int>{};
     _conversations.removeWhere((c) {
       final matches = c.userOne.id == userId || c.userTwo.id == userId;
-      if (matches) removed.add(c.id);
+      if (matches) {
+        removed.add(c.id);
+        _heldArrivals.remove(c.id);
+      }
       return matches;
     });
     _clearActiveIfRemoved();
@@ -985,6 +1016,7 @@ class ConversationsProvider extends ChangeNotifier {
       _conversations = [];
       _activeConversationId = null;
       _lastMessages.clear();
+      _heldArrivals.clear();
       _unreadCounts.clear();
       _boxUnread.clear();
       _hiddenArrivals.clear();
@@ -1010,6 +1042,7 @@ class ConversationsProvider extends ChangeNotifier {
     _activeConversationId = null;
     _currentUserId = null;
     _lastMessages.clear();
+    _heldArrivals.clear();
     _unreadCounts.clear();
     _boxUnread.clear();
     _hiddenArrivals.clear();
@@ -1035,6 +1068,7 @@ class ConversationsProvider extends ChangeNotifier {
   void _removeConversationById(int convId) {
     _conversations.removeWhere((c) => c.id == convId);
     _lastMessages.remove(convId);
+    _heldArrivals.remove(convId);
     _unreadCounts.remove(convId);
     _boxUnread.remove(convId);
     if (_activeConversationId == convId) {
