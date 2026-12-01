@@ -14,6 +14,7 @@ void main() {
   String? clip;
   var reads = 0;
   var blindWorks = false;
+  var readThrows = false;
 
   List<String> methods() => [for (final c in channelCalls) c.method];
 
@@ -41,6 +42,7 @@ void main() {
       clip = null;
       reads = 0;
       blindWorks = false;
+      readThrows = false;
       tester.binding.defaultBinaryMessenger
         ..setMockMethodCallHandler(PlatformRecoveryPhraseExport.channel,
             (call) async {
@@ -58,6 +60,7 @@ void main() {
           }
           if (call.method == 'Clipboard.getData') {
             reads++;
+            if (readThrows) throw PlatformException(code: 'refused');
             return clip == null ? null : <String, dynamic>{'text': clip};
           }
           return null;
@@ -326,5 +329,44 @@ void main() {
     expect(reads, 1);
     expect(wipe.pending, isTrue);
     expect(channelCalls, isEmpty);
+  });
+
+  wipeTest('after a blind attempt, wipeNow while the app is still paused '
+      'with an empty read keeps the phrase', TargetPlatform.android,
+      (tester) async {
+    blindWorks = true;
+    await copy(tester, 'alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    await wipe.wipeNow();
+
+    expect(reads, 1);
+    expect(wipe.pending, isTrue, reason: 'a paused app reads nothing real');
+  });
+
+  wipeTest('after a blind attempt, a resume whose read THROWS keeps the '
+      'phrase and the next resume wipes the words', TargetPlatform.android,
+      (tester) async {
+    await copy(tester, 'alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    readThrows = true;
+    foreground(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(reads, 1);
+    expect(wipe.pending, isTrue, reason: 'a refused read decides nothing');
+
+    readThrows = false;
+    background(tester);
+    foreground(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(clip, '');
+    expect(wipe.pending, isFalse);
   });
 }
