@@ -410,6 +410,11 @@ class BoxCatchUp {
     return true;
   }
 
+  /// Un-records [device]'s answer: it failed, so the requester's repeat
+  /// request must be answered, not dropped by [mayAnswer]. A success keeps
+  /// its record.
+  void forgetAnswer(int device) => _answered.remove(device);
+
   /// Whether the blob [media] (its box id) was imported in this process: a
   /// re-delivered `sync_resp` is not downloaded again. Another blob of the
   /// same records is still deduped record by record.
