@@ -12,6 +12,8 @@ void main() {
   final wipe = RecoveryClipboardWipe.instance;
   final channelCalls = <MethodCall>[];
   String? clip;
+  var reads = 0;
+  var blindWorks = false;
 
   List<String> methods() => [for (final c in channelCalls) c.method];
 
@@ -37,11 +39,14 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       channelCalls.clear();
       clip = null;
+      reads = 0;
+      blindWorks = false;
       tester.binding.defaultBinaryMessenger
         ..setMockMethodCallHandler(PlatformRecoveryPhraseExport.channel,
             (call) async {
           channelCalls.add(call);
           if (call.method == 'clearClipboard') {
+            if (blindWorks) clip = null;
             return true;
           }
           return null;
@@ -52,6 +57,7 @@ void main() {
             return null;
           }
           if (call.method == 'Clipboard.getData') {
+            reads++;
             return clip == null ? null : <String, dynamic>{'text': clip};
           }
           return null;
@@ -250,4 +256,75 @@ void main() {
       expect(channelCalls, isEmpty);
     });
   }
+
+  wipeTest('stock Android: the blind clear worked, so the focused empty read '
+      'settles the phrase and no later resume reads again',
+      TargetPlatform.android, (tester) async {
+    blindWorks = true;
+    await copy(tester, 'alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(clip, isNull);
+    expect(reads, 0);
+
+    foreground(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(reads, 1);
+    expect(wipe.pending, isFalse);
+
+    clip = 'copied in another app';
+    background(tester);
+    foreground(tester);
+    await tester.pump();
+    expect(reads, 1, reason: 'nothing is tracked, nothing is read');
+    expect(clip, 'copied in another app');
+  });
+
+  wipeTest('an empty read with NO blind attempt still defers (foreground '
+      'timer, then wipeNow)', TargetPlatform.android, (tester) async {
+    await copy(tester, 'alpha beta');
+    clip = null;
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(reads, 1);
+    expect(wipe.pending, isTrue);
+
+    await wipe.wipeNow();
+    expect(reads, 2);
+    expect(wipe.pending, isTrue);
+  });
+
+  wipeTest('a new Copy forgets the earlier blind attempt',
+      TargetPlatform.android, (tester) async {
+    blindWorks = true;
+    await copy(tester, 'alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    clip = 'gamma delta';
+    wipe.track('gamma delta');
+    clip = null;
+    foreground(tester);
+    await tester.pump();
+    await wipe.wipeNow();
+    expect(wipe.pending, isTrue, reason: 'no blind attempt for this Copy');
+  });
+
+  wipeTest('off Android an empty read after the background timer defers',
+      TargetPlatform.iOS, (tester) async {
+    clip = 'alpha beta';
+    wipe.track('alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    clip = null;
+    foreground(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(reads, 1);
+    expect(wipe.pending, isTrue);
+    expect(channelCalls, isEmpty);
+  });
 }

@@ -52,6 +52,8 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
   Timer? _timer;
   bool _due = false;
 
+  /// A blind clear was tried for the tracked phrase (cleared by every Copy).
+  bool _blindTried = false;
   bool _observing = false;
 
   /// Whether a phrase is still waiting to be taken back.
@@ -61,6 +63,7 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
   /// [kRecoveryClipboardClear] timer (a second Copy restarts it).
   void track(String phrase) {
     _phrase = phrase;
+    _blindTried = false;
     _due = false;
     _timer?.cancel();
     _timer = Timer(kRecoveryClipboardClear, _onTimer);
@@ -106,8 +109,10 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
   /// is tried. It is NEVER proof: MIUI sets the WRITE_CLIPBOARD app-op to
   /// foreground-only and silently drops a background clear (measured on a
   /// Xiaomi, Android 11: `foreground; rejectTime=+39s ago`). The phrase stays
-  /// pending and due, so the next resume reads, compares and wipes.
+  /// pending and due, so the next resume reads, compares and wipes (an empty
+  /// read then, with the window focused, means the clear did work).
   Future<void> _wipeBlind() async {
+    _blindTried = true;
     await PlatformRecoveryPhraseExport.clearClipboardBlind();
   }
 
@@ -116,6 +121,7 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
     _timer?.cancel();
     _timer = null;
     _phrase = null;
+    _blindTried = false;
     _due = false;
     _unobserve();
     unawaited(PlatformRecoveryPhraseExport.cancelClipboardWipe());
@@ -134,15 +140,26 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
     final phrase = _phrase;
     if (phrase == null) return;
     ClipboardData? data;
+    var readFailed = false;
     try {
       data = await Clipboard.getData(Clipboard.kTextPlain);
     } on Object catch (_) {
       // Refused (web without focus): nothing was seen, so nothing is decided.
+      readFailed = true;
       data = null;
     }
     if (_phrase != phrase) return;
     final text = data?.text;
     if (text == null || text.isEmpty) {
+      // Resumed on Android means the window has focus, so after a blind
+      // clear an EMPTY (not refused) read is real: the clear worked.
+      if (!readFailed &&
+          _blindTried &&
+          _foreground &&
+          PlatformRecoveryPhraseExport.isAndroid) {
+        _settle();
+        return;
+      }
       // An empty read is what a background app gets: it is NOT proof the
       // phrase is gone. Wait for the app to be resumed.
       _due = true;
