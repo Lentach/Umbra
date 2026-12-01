@@ -58,6 +58,7 @@ class WebVoicePlayer implements VoicePlayer {
   double _offsetSec = 0.0; // buffer offset where the current run began
   double _startCtxTime = 0.0; // ctx.currentTime captured at run start
   bool _starting = false; // play() is awaiting ctx.resume()
+  int _startGen = 0; // identifies the start awaiting ctx.resume()
   bool _disposed = false;
 
   @override
@@ -158,6 +159,13 @@ class WebVoicePlayer implements VoicePlayer {
     _stateCtrl.add(const VoicePlayerState(playing: false, completed: true));
   }
 
+  /// A pause/stop while a start waits for `ctx.resume()` cancels that start:
+  /// its token goes stale and a later play() may begin a new one.
+  void _cancelStart() {
+    _startGen++;
+    _starting = false;
+  }
+
   @override
   Future<void> play() async {
     if (_buffer == null || _playing || _starting) return;
@@ -165,15 +173,17 @@ class WebVoicePlayer implements VoicePlayer {
     if (ctx.state != 'running') {
       // A second play() during this await would start a second source whose
       // node nothing tracks: `_starting` makes it a no-op (UI-09).
+      final token = ++_startGen;
       _starting = true;
       try {
         await ctx.resume().toDart;
       } catch (_) {
       } finally {
-        _starting = false;
+        if (token == _startGen) _starting = false;
       }
-      // Disposed, or started by another route, while the context woke up.
-      if (_disposed || _playing) return;
+      // Cancelled by a pause/stop (a newer start owns the token), disposed,
+      // or started by another route, while the context woke up.
+      if (token != _startGen || _disposed || _playing) return;
     }
     var off = _offsetSec;
     if (off >= _durationSec) off = 0.0; // replay from start after completion
@@ -186,6 +196,9 @@ class WebVoicePlayer implements VoicePlayer {
 
   @override
   Future<void> pause() async {
+    // A pause during the resume await cancels that start (UI-09): `_playing`
+    // is still false there, so the early return below would ignore it.
+    _cancelStart();
     if (!_playing) return;
     final off = _currentOffsetSec();
     _stopSource();
@@ -198,6 +211,7 @@ class WebVoicePlayer implements VoicePlayer {
 
   @override
   Future<void> stop() async {
+    _cancelStart();
     _stopSource();
     _offsetSec = 0.0;
     _playing = false;
