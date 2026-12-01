@@ -35,9 +35,10 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
 
   static bool get _android => isAndroid;
 
-  /// Android only: empties the clipboard WITHOUT reading it (a background
-  /// app gets an empty read but may still write). True when the native side
-  /// did it; false elsewhere, without a channel call.
+  /// Android only: asks the system to empty the clipboard WITHOUT reading it.
+  /// Never proof: some builds (MIUI) drop a background write silently, so
+  /// true only means the native call did not throw. False elsewhere, without
+  /// a channel call.
   static Future<bool> clearClipboardBlind() async {
     if (!isAndroid) return false;
     try {

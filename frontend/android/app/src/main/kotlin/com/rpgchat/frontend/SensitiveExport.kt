@@ -30,9 +30,9 @@ import java.util.concurrent.Executors
  *    the system honours it by hiding the clip in its preview; older versions
  *    ignore an extra they do not know. It does not remove the words from
  *    clipboard history of a keyboard that ignores the flag.
- *  - `clearClipboard()` → Boolean. Empties the clipboard WITHOUT reading it
- *    (decision 162: a background app cannot read it, but may write it). False
- *    when the system refused.
+ *  - `clearClipboard()` → Boolean. Asks the system to empty the clipboard
+ *    WITHOUT reading it. False only when the call threw; true does NOT mean
+ *    the clipboard is empty (MIUI drops a background write silently).
  *  - `scheduleClipboardWipe({delayMs})` / `cancelClipboardWipe()` → null. The
  *    one-shot alarm backstop of the same wipe (`RecoveryClipboardWipeReceiver`).
  */
