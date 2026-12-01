@@ -326,7 +326,7 @@ extension ContactStoreInbox on ContactStore {
   /// offer asks again).
   Future<bool> claimHeldAnnouncement(int localId) async {
     final entry = _inbox.values.where((e) => e.localId == localId).firstOrNull;
-    if (entry == null) return false;
+    if (entry == null || entry.heldAnnounced || entry.consumed) return false;
     var claimed = false;
     final ok = await _rewriteInbox(entry, (onDisk) {
       if (onDisk.heldAnnounced || onDisk.consumed) return onDisk;

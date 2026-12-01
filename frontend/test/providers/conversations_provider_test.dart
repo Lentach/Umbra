@@ -229,6 +229,19 @@ void main() {
       },
     );
 
+    test('a removed or deleted chat forgets its held arrival', () {
+      final byUser = buildProviderWithSampleData()
+        ..noteHeldArrival(10, DateTime.utc(2026, 9, 24));
+      expect(byUser.heldArrivalOf(10), isNotNull);
+      byUser.removeConversationsForUser(2);
+      expect(byUser.heldArrivalOf(10), isNull);
+
+      final deleted = buildProviderWithSampleData()
+        ..noteHeldArrival(10, DateTime.utc(2026, 9, 24));
+      deleted.deleteConversation(10);
+      expect(deleted.heldArrivalOf(10), isNull);
+    });
+
     test('deleteConversation removes the conversation on this device', () {
       final provider = buildProviderWithSampleData();
 

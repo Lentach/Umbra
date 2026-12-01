@@ -564,21 +564,24 @@ extension MessagingBox on MessagingProvider {
   /// ([MessageModel.conversationId] 0): the native card only. Never reads,
   /// looks up or sends anything.
   Future<void> _announceHeld(MessageModel msg, DateTime receivedAt) async {
+    // A read queued before a sign-out or a fresh connect sets nothing.
+    if (_boxReadStale) return;
     final convs = _conversationsProvider;
     final chat = msg.conversationId;
     if (chat != 0) convs?.noteHeldArrival(chat, receivedAt);
     final store = convs?.contactStore;
-    if (store == null || msg.senderId == _currentUserId || _boxReadStale) {
-      return;
-    }
+    if (store == null || msg.senderId == _currentUserId) return;
     if (!await store.claimHeldAnnouncement(msg.id)) return;
     final muted = convs?.isChatMuted(chat) ?? false;
     if (!muted) boxHiddenNotifier.notifyIfHidden().ignore();
     if (chat == 0) return;
-    convs?.postHiddenArrivalCard(chat);
+    // A chat deleted on this device comes back with its next message
+    // (owner decision 52), a held one included.
+    convs?.revealChat(chat);
     if (chat != _effectiveActiveConversationId) {
       convs?.incrementUnreadCount(chat, boxId: msg.id);
     }
+    convs?.postHiddenArrivalCard(chat);
     if (chat == (_effectiveActiveConversationId ?? _openConversationId)) {
       _incomingSound.play().ignore();
     }

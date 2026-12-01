@@ -11,6 +11,7 @@ import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/encryption/signal_stores.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/push_sw_channel_stub.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_expiry.dart';
@@ -24,6 +25,15 @@ import '../support/chat_seed.dart';
 import '../support/contact_seed.dart';
 
 import '../support/verify_pinned.dart';
+class _RecordingPushSw implements PushSwChannel {
+  final List<Map<String, Object?>> messages = [];
+  @override
+  Future<bool> postMessage(Map<String, Object?> message) async {
+    messages.add(message);
+    return true;
+  }
+}
+
 /// The real store behind [EncryptionProvider]; only Signal and the device
 /// list round trip are faked.
 class _BoxEncryption extends EncryptionProvider {
@@ -755,6 +765,68 @@ void main() {
 
       conversations.clearAll();
       expect(conversations.heldArrivalOf(10), isNull);
+    });
+
+    test('a chat deleted here comes back with its held frame: listed, with '
+        'its unread mark, once announced', () async {
+      store = await openContactStore([
+        contactRecord(
+          2,
+          'bob',
+          ContactState.friend,
+          chatId: 10,
+          settings: const ContactSettings(chatHidden: true),
+        ),
+      ], resetPrefs: false);
+      conversations.contactStore = store;
+      seedConversations(conversations, [_conv(11, 3, 'carol')]);
+      expect(conversations.getConversationById(10), isNull);
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(await deliver(frame, bob()), isFalse);
+      await pump();
+
+      expect(conversations.getConversationById(10), isNotNull);
+      expect(conversations.getUnreadCount(10), 1);
+    });
+
+    test('the hidden-page card counts the unread mark this frame raised', () async {
+      final channel = _RecordingPushSw();
+      conversations = ConversationsProvider(pushSwChannel: channel)
+        ..setCurrentUserId(1)
+        ..contactStore = store;
+      seedConversations(conversations, [
+        _conv(10, 2, 'bob'),
+        _conv(11, 3, 'carol'),
+      ]);
+      conversations
+        ..setClientVisible(false)
+        ..updateUnreadCount(10, 4);
+      provider = newProvider();
+      hiddenCards();
+      final frame = await calmFrame();
+      viewing(11);
+
+      expect(await deliver(frame, bob()), isFalse);
+
+      expect(conversations.getUnreadCount(10), 5);
+      final cards = channel.messages.where((m) => m['type'] == 'local-card');
+      expect(cards.last['count'], 5, reason: 'the card follows the mark');
+    });
+
+    test('a read queued before a fresh connect sets nothing', () async {
+      final frame = await calmFrame();
+      viewing(11);
+
+      final done = provider.consumeBoxEntry(frame, bob());
+      provider.onConnect(false);
+      await done;
+      await pump();
+
+      expect(conversations.rowTimeOf(10), isNull);
+      expect(conversations.getUnreadCount(10), 0);
+      expect(posts, 0);
     });
   });
 

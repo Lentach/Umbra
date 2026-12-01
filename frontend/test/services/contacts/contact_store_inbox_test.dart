@@ -14,6 +14,9 @@ class _SlowCommitKv implements ContentKv {
 
   final ContentKv _inner;
 
+  /// Record writes (set or remove) that reached the backend.
+  int writes = 0;
+
   Future<void> _later() => Future<void>.delayed(const Duration(milliseconds: 2));
 
   @override
@@ -37,18 +40,21 @@ class _SlowCommitKv implements ContentKv {
 
   @override
   Future<bool> setString(String key, String value) async {
+    writes++;
     await _later();
     return _inner.setString(key, value);
   }
 
   @override
   Future<bool> setInt(String key, int value) async {
+    writes++;
     await _later();
     return _inner.setInt(key, value);
   }
 
   @override
   Future<bool> remove(String key) async {
+    writes++;
     await _later();
     return _inner.remove(key);
   }
@@ -355,6 +361,22 @@ void main() {
       await store.open(7);
       expect(store.pendingInbox.single.heldAnnounced, isFalse);
       expect(store.pendingInbox.single.signal, isNotNull);
+    });
+
+    test('a second claim of an announced frame does no store I/O', () async {
+      final counting = _SlowCommitKv(kv);
+      store = ContactStore(
+        open: () async => counting,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      await store.open(7);
+      final e = (await journal('m1'))!;
+      expect(await store.claimHeldAnnouncement(e.localId), isTrue);
+      final before = counting.writes;
+
+      expect(await store.claimHeldAnnouncement(e.localId), isFalse);
+      expect(counting.writes, before);
     });
   });
 
