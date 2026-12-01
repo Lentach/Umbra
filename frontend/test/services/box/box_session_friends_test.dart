@@ -3421,6 +3421,8 @@ void main() {
       for (final d in [a, b]) {
         try {
           if (holds(d.store, rid)) return true;
+          // The late `store` throws a LateInitializationError (an Error)
+          // until `start()` opens it; there is no flag to ask first.
           // ignore: avoid_catching_errors
         } on Error {
           // This device's store is not open yet: it holds nothing.
