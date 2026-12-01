@@ -28,6 +28,7 @@ import {
   type BoxPushTransport,
   type PushOutcome,
 } from './box-push.transport';
+import { BoxMediaStore } from './box-media.store';
 import { BoxReaper } from './box-reaper.service';
 import {
   ackFields,
@@ -1871,6 +1872,32 @@ describeWithDb('box over real sockets and Postgres', () => {
       );
       expect((await queueRow(queue.rid)).mediaBytesToday).toBe(4096);
       expect(await totals()).toEqual(before);
+    });
+
+    it('an upload whose file write THROWS (disk full, unwritable volume) keeps no charge and no row, and still answers 500 (BE-04)', async () => {
+      const bob = await connect();
+      const queue = await createQueue(bob);
+      expect((await upload(queue.sid, randomBytes(4096))).status).toBe(201);
+      const before = await totals();
+      const mediaRows = async (): Promise<number> => {
+        const rows: { n: number }[] = await db.query(
+          `SELECT count(*)::int AS n FROM box_media`,
+        );
+        return rows[0].n;
+      };
+      const rowsBefore = await mediaRows();
+      const spy = jest
+        .spyOn(app.get(BoxMediaStore), 'writeFrom')
+        .mockRejectedValueOnce(new Error('ENOSPC'));
+      try {
+        const res = await upload(queue.sid, randomBytes(16 * 1024));
+        expect(res.status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await queueRow(queue.rid)).mediaBytesToday).toBe(4096);
+      expect(await totals()).toEqual(before);
+      expect(await mediaRows()).toBe(rowsBefore);
     });
 
     it("a refund never reaches into a day that was reset, and a stored upload's later delete keeps its charge (BE-04)", async () => {
