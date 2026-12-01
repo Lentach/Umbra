@@ -3306,15 +3306,19 @@ that is the designed outcome).
     re-offer or a restart announces nothing; the chat row's time and order follow the frame's
     arrival on every offer (`ConversationsProvider.noteHeldArrival`, RAM). Nothing is decrypted and
     no request is made (decision 153 stands); the tap stays. Accepted: whoever can write frames into
-    a friend queue can raise these signals with forged frames (cards stay behind the 10 s throttle);
-    the unread mark is not restored after a restart (the calm list preview is). **Clipboard:** on
+    a friend queue can raise these signals with forged frames (the Android card stays behind the
+    10 s throttle; the web card is one per frame, as for normal messages); a friend's new install
+    sends its first frame at login, so the announcement can precede its first message; the unread
+    mark is not restored after a restart (a calm hold's list preview is). **Clipboard:** on
     Android the 60 s timer of (xci) also clears WITHOUT a read when the app is not resumed, and Copy
     schedules one inexact system alarm (65 s, `RecoveryClipboardWipeReceiver`) for a frozen or dead
-    process; a blind clear is never proof, so the words stay pending and the next resume still runs
-    the compare-and-wipe. Measured on the Xiaomi (MIUI 12.5, Android 11): the system refuses a
-    background clipboard write silently (app-op `WRITE_CLIPBOARD` = foreground), so there the words
-    stay until the app is opened again, exactly as on 0.2.114. Accepted: where the blind clear does
-    work it can erase something else copied in that minute.
+    process; a blind clear is never proof, so the words stay pending (RAM only: while the process
+    lives) and the next resume still reads: the words found are wiped, and an EMPTY focused read
+    after a blind attempt settles without a write. Driven: a stock emulator (API 36) pastes nothing
+    after 75 s in the background; the Xiaomi (MIUI 12.5, Android 11) refuses a background clipboard
+    write silently (app-op `WRITE_CLIPBOARD` = foreground), so there the words stay until the app is
+    opened again, as on 0.2.114, and stay for good if the process died first. Accepted: where the
+    blind clear works it can erase something else copied in that minute.
 
 - **Next gate:** T11 implementation review, then the T1–T11 merge decision. The T1–T8 phase
   gate itself is CLOSED 2026-08-22: three reviewers, verdicts SHIP / SHIP WITH FIXES ×2; the
