@@ -142,20 +142,20 @@ Effect on the batches: 1a loses F-001 and gains F-002 (small fix) and F-003; 1b 
 
 Measured on the day; raw numbers also in the gitignored `.planning/cleanup/metrics.md`.
 
-**Findings.** 1 P0 and 29 P1 (totals line at the top): 27 fixed, 3 accepted (O-1, O-18, O-19). Every second- and third-pass P2 row is fixed. First-pass P2 rows that are not fixed are parked in EC-4, EC-10, EC-13, EC-16 and EC-17 or decided in O-13/O-20, EXCEPT eight that no batch, E-row or O-row covers. They were read against the code on 12-01 (reading only, nothing driven) and are OPEN:
+**Findings.** 1 P0 and 29 P1 (totals line at the top): 27 fixed, 3 accepted (O-1, O-18, O-19). Every second- and third-pass P2 row is fixed. First-pass P2 rows that are not fixed are parked in EC-4, EC-10, EC-13, EC-16 and EC-17 or decided in O-13/O-20, EXCEPT eight that no batch, E-row or O-row covered. They were read against the code on 12-01 and, at the owner's word ("not yet": fix them first), closed in 0.2.117: seven by code, one by investigation.
 
-| Row | What a user can hit |
-|---|---|
-| UI-03 | a second saved download with the same name overwrites the first |
-| UI-13 | a mic tap in the gap between two voice notes can lose the new recording |
-| UI-09 | web: a fast double tap on a voice note can start two playbacks that Pause cannot stop |
-| UI-25 | confirming "clear chat" also closes the chat screen |
-| BE-04 | a media upload that dies half-way still counts against the queue's daily media budget |
-| BOX-15 | a linked device's catch-up request that the answering device fails to answer is not retried until the next absence |
-| CONT-13 | on a slow connection the words screen can say "not saved" although the server stored them (a 6 s wait on an answer with no request id) |
-| ENC-09 | the Signal-material wipe leaves the peer account-identity anchors; whether that is a defect is undecided (encryption layer, audit only) |
+| Row | What a user could hit | Closed in 0.2.117 by |
+|---|---|---|
+| UI-03 | a second saved download with the same name overwrote the first | the second copy is saved beside the first as "name (2).ext"; the name is claimed by an exclusive create, and a name at the file-name length limit is shortened to fit |
+| UI-13 | a mic tap in the gap between two voice notes could lose the new recording | the tap is refused until the first note is handed to the send |
+| UI-09 | web: a fast double tap on a voice note could start two playbacks that Pause could not stop | one start at a time; a pause or stop during the start cancels it. No committed test (the file loads in a browser only): proven by a throwaway Chrome probe |
+| UI-25 | confirming "clear chat" also closed the chat screen | the chat stays open and empty, the action panel closes, and a reply or edit open on a cleared message is dropped |
+| BE-04 | a media upload that died half-way still counted against the queue's daily media budget | the charge is given back in the same transaction that deletes the row; when the partial file cannot be removed, row and charge stay for the reaper |
+| BOX-15 | a linked device's catch-up request that the answering device failed to answer was not retried until the next absence | a failed answer is forgotten, so a repeat request is answered; a box that answered "full" keeps the 10-minute window. Tests only: no linked second device was driven |
+| CONT-13 | on a slow connection the words screen could say "not saved" although the server stored them | with no answer the app reads the server's copy and compares it with what it sent; a late positive answer still counts; when the server cannot be read it says "could not confirm, try again" and never "saved" |
+| ENC-09 | the Signal-material wipe leaves the peer account-identity anchors | NOT a defect: the wipe runs only for the same account on the same device, and an anchor is only ever compared with a freshly fetched key, so deleting it would trust a changed key silently. The misleading "peer trust" docstring is corrected; no behaviour change |
 
-UI-04 has no fix record but is fixed in code (the audio-cache purge runs before the `mounted` check). "Done means" asks for P0/P1 only, so these do not block the close-out; they are the next batch if the owner wants one.
+UI-04 has no fix record but is fixed in code (the audio-cache purge runs before the `mounted` check).
 
 **The nine P2 test gaps from mutation sampling** (each new test is green on clean code and red under a mutant; the reviewer re-ran them):
 
