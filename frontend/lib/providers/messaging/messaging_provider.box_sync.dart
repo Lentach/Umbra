@@ -168,9 +168,11 @@ extension MessagingBoxSync on MessagingProvider {
   /// [device]'s self-queue (whose budget pays; 14-d TTL, D8), and sends it
   /// the pointer, key and IV as a quiet `sync_resp`. Nothing to send sends
   /// nothing: the requester expects no answer. An answer that FAILED (no
-  /// route or session, a refused or unknown upload, a pointer the box did
+  /// route or session, a refused or unknown upload, a pointer the box could
   /// not take, a throw) is un-recorded ([BoxCatchUp.forgetAnswer]), so the
-  /// requester's repeat request is answered rather than dropped (BOX-15).
+  /// requester's repeat request is answered rather than dropped (BOX-15). A
+  /// pointer the box answered queue-full is NOT un-recorded: a repeat would
+  /// re-seal and re-upload a blob into a queue just reported full.
   Future<void> _answerCatchUp(int device, DateTime since) async {
     final outbox = boxOutbox;
     final enc = _encryptionProvider;
@@ -238,7 +240,8 @@ extension MessagingBoxSync on MessagingProvider {
       );
       final outcome = await _sendCatchUpFrame(device, to, json);
       _noteBoxAnswer(user, device, outcome);
-      if (outcome != BoxSendOutcome.taken) boxCatchUp.forgetAnswer(device);
+      // `full` keeps the record: the queue would answer a repeat the same.
+      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);
       _e2eFlowLog('BOX_SYNC_ANSWERED', {
         'device': device,
         'count': records.length,

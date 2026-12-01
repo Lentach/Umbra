@@ -344,7 +344,8 @@ class BoxCatchUp {
   bool _ticking = false;
 
   /// When this device last answered each sibling's request: one blob per
-  /// sibling per [kCatchUpAbsence], whatever a sibling asks.
+  /// sibling per [kCatchUpAbsence], whatever a sibling asks — except that an
+  /// answer that failed is removed again ([forgetAnswer]).
   final Map<int, DateTime> _answered = {};
   final Set<String> _imported = {};
 
@@ -411,8 +412,8 @@ class BoxCatchUp {
   }
 
   /// Un-records [device]'s answer: it failed, so the requester's repeat
-  /// request must be answered, not dropped by [mayAnswer]. A success keeps
-  /// its record.
+  /// request must be answered, not dropped by [mayAnswer]. A success, and a
+  /// pointer the box answered queue-full, keep their record.
   void forgetAnswer(int device) => _answered.remove(device);
 
   /// Whether the blob [media] (its box id) was imported in this process: a

@@ -589,7 +589,7 @@ void main() {
       expect(outbox.delivered, hasLength(1));
     });
 
-    test('is answered after a pointer the box did not take', () async {
+    test('is answered after a pointer the box failed to take', () async {
       await holdOne();
       outbox.answer = BoxSendOutcome.failed;
       await ask();
@@ -599,6 +599,23 @@ void main() {
       await ask();
 
       expect(outbox.delivered, hasLength(2));
+    });
+
+    // A queue the box just reported full would end the same: a repeat must
+    // not re-seal and re-upload a blob into it (the 10 min window applies).
+    test('is still dropped after a pointer the box answered queue-full',
+        () async {
+      await holdOne();
+      outbox.answer = BoxSendOutcome.full;
+      await ask();
+      expect(outbox.uploads, hasLength(1));
+      expect(outbox.delivered, hasLength(1));
+
+      outbox.answer = BoxSendOutcome.taken;
+      await ask();
+
+      expect(outbox.uploads, hasLength(1));
+      expect(outbox.delivered, hasLength(1));
     });
 
     test('is answered after a request that found no route to the sibling',
