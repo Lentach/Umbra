@@ -87,7 +87,18 @@
     },
     "multer": "^2.5.0",
     "minimatch@>=7.0.0 <11.0.1": "^11.0.7",
-    "glob@>=13.0.5 <14.0.6": "^14.0.7"
+    "@nestjs/cli": {
+      "glob": "^14.0.7"
+    },
+    "jest-config": {
+      "glob": "^14.0.7"
+    },
+    "jest-runtime": {
+      "glob": "^14.0.7"
+    },
+    "@jest/reporters": {
+      "glob": "^14.0.7"
+    }
   },
   "jest": {
     "moduleFileExtensions": [
