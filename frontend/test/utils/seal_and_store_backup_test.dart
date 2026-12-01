@@ -57,8 +57,9 @@ void main() {
     stateAnswer = null;
     duringRead = null;
     minted = [];
-    encryption.onRecoveryPhraseEnrolled = minted.add;
-    encryption.setEmitCallback((event, data) {
+    encryption
+      ..onRecoveryPhraseEnrolled = minted.add
+      ..setEmitCallback((event, data) {
       events.add(event);
       if (event == 'setRecoveryKey') {
         sent = Map<String, dynamic>.from((data as Map)['backup'] as Map);

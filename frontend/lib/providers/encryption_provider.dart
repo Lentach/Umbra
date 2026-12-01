@@ -3421,7 +3421,7 @@ class EncryptionProvider extends ChangeNotifier {
   String? _pendingRecoveryPhrase;
   Timer? _pendingRecoveryPhraseTimer;
 
-  /// Must exceed the enrolment screen's WHOLE wait ([sealAndStoreBackup]):
+  /// Must exceed the enrolment screen's WHOLE wait (`sealAndStoreBackup`):
   /// the wait for the answer (6 s) plus the read of the server's copy (6 s),
   /// 12 s, plus timer drift. A success in the last instants is shown as saved,
   /// so the phrase must still be here for it. 15 s: the wait plus 3 s of
