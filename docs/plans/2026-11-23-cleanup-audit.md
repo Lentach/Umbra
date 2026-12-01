@@ -4,6 +4,8 @@ Phase 1 output of `docs/plans/2026-11-23-cleanup-program.md`. Read-only audit of
 
 **Verdict:** no P0 (nothing found that leaks message content or lets a stranger read or forge messages). 13 P1 code findings, mostly races that lose a message or leave a stale state, plus 2 wrong texts/paths the user can hit today. 10 P1 test gaps: guards that can be deleted with every test still green. The connection code is the weakest-tested part. The code is large, not rotten: zero unused-code hints from the analyzers, lint at the ratchet floor.
 
+**Totals after the second and third pass (added at the close-out, 2026-12-01):** the verdict above is the first pass only (23 P1: 13 code rows and 10 test gaps). The later passes added 1 P0 (A3-SVC-A-1, a hostile server forcing a key change while warnings are off; fixed in 0.2.107) and 6 P1, so the audit holds **1 P0 and 29 P1** (30 rows). Every one is fixed or accepted by the owner: 27 fixed (the P0 and 26 P1, 0.2.94 to 0.2.108), F-001 accepted (O-1), A3-SVC-C-1 intended (O-18), BOX-02 parked with the owner's acceptance and proving tests (O-19).
+
 Raw material (gitignored, on the lead's PC): `.planning/cleanup/findings.md` (every row), `.planning/cleanup/scouts/*.md` (one report per area, with each scout's "not read" list), `.planning/cleanup/metrics.md` (baseline numbers).
 
 ## 1. How to read the evidence
@@ -129,5 +131,81 @@ Release B (drop of old tables/files) is due on or after 2026-12-08 and rides whi
 | O-15 | (11-25.) Tests that find widgets by English text (TD-07) | Fix all, the composer test file included. |
 | O-16 | (11-25.) Leftovers found by reviews (header-line test, send routing guard test, IPv6 link-preview entries, assertions that cannot fail, `chat-search.service.ts` duplicate helper, UI-23) | Do them as one small batch. |
 | O-17 | (11-25.) Feature freeze | Stays on until O-12..O-16 are done; asked again then. Asked after batch 6 shipped as 0.2.105: **the freeze is over** (owner, 2026-11-25). |
+| O-18 | (11-25, recorded 12-01.) A3-SVC-C-1: messages older than 30 days vanish from a chat and a history file does not bring them back | Intended: that is the 30-day retention. Closed as accepted. |
+| O-19 | (12-01.) BOX-02: a delivery on a queue no contact record holds is acked and dropped; parked by EC-12 without a fix or a test | Parking accepted, on condition that tests prove EC-12. Done: every subscribe site was read (the store write is awaited first in each) and four tests pin the order, each red when the subscribe is moved before the write. |
+| O-20 | (12-01.) Old `http` media fallbacks (UI-17, follows O-13) | Keep the code and close the row as accepted. The measurement O-13 asked for cannot be made: messages live only on the devices. |
+| O-21 | (12-01.) Files over 1 000 lines: split `messaging_provider.dart` (1 238) or record reasons | No split (the owner first chose the split, then asked for the plan and the pros and cons, and chose this). Reasons recorded in §9. New messaging code goes into the part files, not the class file. |
 
 Effect on the batches: 1a loses F-001 and gains F-002 (small fix) and F-003; 1b gains UI-05/06/07; 1c gains WEB-05, BE-05, BE-20, BE-29; batch 2 gains the `getMessages` shim.
+
+## 9. Close-out (2026-12-01, master at 0.2.116)
+
+Measured on the day; raw numbers also in the gitignored `.planning/cleanup/metrics.md`.
+
+**Findings.** 1 P0 and 29 P1 (totals line at the top): 27 fixed, 3 accepted (O-1, O-18, O-19). Every second- and third-pass P2 row is fixed. First-pass P2 rows that are not fixed are parked in EC-4, EC-10, EC-13, EC-16 and EC-17 or decided in O-13/O-20, EXCEPT eight that no batch, E-row or O-row covers. They were read against the code on 12-01 (reading only, nothing driven) and are OPEN:
+
+| Row | What a user can hit |
+|---|---|
+| UI-03 | a second saved download with the same name overwrites the first |
+| UI-13 | a mic tap in the gap between two voice notes can lose the new recording |
+| UI-09 | web: a fast double tap on a voice note can start two playbacks that Pause cannot stop |
+| UI-25 | confirming "clear chat" also closes the chat screen |
+| BE-04 | a media upload that dies half-way still counts against the queue's daily media budget |
+| BOX-15 | a linked device's catch-up request that the answering device fails to answer is not retried until the next absence |
+| CONT-13 | on a slow connection the words screen can say "not saved" although the server stored them (a 6 s wait on an answer with no request id) |
+| ENC-09 | the Signal-material wipe leaves the peer account-identity anchors; whether that is a defect is undecided (encryption layer, audit only) |
+
+UI-04 has no fix record but is fixed in code (the audio-cache purge runs before the `mounted` check). "Done means" asks for P0/P1 only, so these do not block the close-out; they are the next batch if the owner wants one.
+
+**The nine P2 test gaps from mutation sampling** (each new test is green on clean code and red under a mutant; the reviewer re-ran them):
+
+| Row | Verdict |
+|---|---|
+| MF-04, MF-05, MB-1, MC-13 | one new test each |
+| MC-08 | two new tests. "E2E ready first" is red under the audit's mutant (the two lines swapped). "socketReady first" is not: it is red when the device-list refresh is removed from `onE2EReady`, which no other test caught |
+| MC-04 | already caught by an existing test in `connection_provider_lifecycle_test.dart` |
+| MB-2 | the code is gone: the receipts-off gate in `onBoxReadsIdle` was removed on purpose in 0.2.113 (commit `acf5c894`, honest ticks) |
+| MC-05 | parked: `[web-only: retire with §7]` code, not touched |
+| MC-W6 | open, accepted: no test proves that logout unregisters push. A test needs `AuthProvider` to take its push service from outside, an app-code change the owner chose not to ship for a test alone |
+
+BOX-02 got four tests (O-19); the 0.2.116 review's flag gap got one.
+
+**Files over 1 000 lines** outside the encryption layer and generated `l10n` (the encryption layer, `signal_stores.dart` included, is exempt):
+
+| File | Lines | Reason it stays |
+|---|---|---|
+| `widgets/hieroglyph_glyphs.dart` | 1521 | hand-maintained paint data, one reason to change |
+| `providers/messaging_provider.dart` | 1238 | O-21. The class core of sending and receiving, already in 26 part files. Fields, message state, `onConnect`/`clearAll` and the typing getters cannot move (test fakes override them; an extension would silently bypass the fakes). What can move is about 280 lines of unrelated helpers, which would leave it near 955: a split would serve the number only, at a release's cost and risk in the most sensitive file. Unchanged since 0.2.113 |
+| `providers/messaging/messaging_provider.send.dart` | 1088 | within 10 % of the line; no audit row names a seam |
+| `providers/conversations_provider.dart` | 1088 | same |
+| `screens/conversations_screen.dart` | 1057 | same |
+| `screens/privacy_safety_screen.dart` | 1045 | same |
+| `providers/messaging/messaging_provider.box_actions.dart` | 1021 | same |
+| `services/contacts/contact_store.dart` | 1013 | same |
+| `services/contacts/contact_backup_service.dart` | 1005 | same |
+
+No backend source file is over 1 000 lines (specs only).
+
+**Before and after.**
+
+| What | Baseline 11-23 (0.2.93) | Close-out 12-01 (0.2.116) |
+|---|---|---|
+| Backend unit tests | 898 / 52 suites | 934 / 58 suites |
+| Flutter tests | 3402 passed, 16 skipped | 4567, 1 skipped (CI) |
+| `frontend/lib` without `l10n` | 429 files, 102 023 lines | 504 files, 113 452 lines |
+| `frontend/lib` files over 800 / over 1 000 lines | 28 / 18 | 25 / 12 |
+| Largest non-encryption, non-data file | 2852 (`messaging_provider.box.dart`) | 1238 |
+| `backend/src` without specs | 108 files, 15 040 lines | 114 files, 15 380 lines |
+| Backend files over 800 / over 1 000 lines | 2 / 1 | 1 / 0 |
+| Dart analyzer infos (ratchet floor) | 2478 | 2463 |
+| Dart unused / dead-code hints | 0 | 0 |
+| Backend ESLint errors / warnings (floors) | 252 / 50 | 250 / 48 |
+| Backend knip | clean | clean |
+
+The code grew because features shipped during and after the program (key-change line, honest ticks, lock by default, held-message notice, delete order). Coverage and test time were not measured again.
+
+**"Done means" (program §8).** P0/P1 fixed or accepted: met. No unreasoned file over 1 000 lines: met by the table above. Knip and Dart unused hints clean, ratchets lowered: met. Metrics: this section. Every batch released and driven on Android and web: released yes; never driven: iOS, the installed PWA on a real phone, the FCM handler's read path, the CONN-01 / CONT-02 / CONT-05 / BOX-01 fault paths (tests only), a linked second phone, link-lock contention. Signal-grade gap report: `2026-11-24-signal-grade-gap.md`. Freeze over: O-17.
+
+**Owner's answer (12-01): NOT signed off yet.** The eight open P2 rows above are to be fixed first, as the next batch (plan first), and the sign-off is asked again after it. The eleven tests of this close-out are merged (PR #327, `fbcc8d2b`, tests only).
+
+**Still owed after the close-out.** Release B (avatar file deletion, TD-13) on or after 2026-12-08. The owner's answers to the gap report's §6 questions, the privacy-policy re-read and the licence question. The "seen, not fixed" notes in the session summaries of 0.2.107 to 0.2.111.

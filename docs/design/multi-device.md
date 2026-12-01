@@ -3261,8 +3261,8 @@ that is the designed outcome).
     enrolment is sent the client asks the server whether the account is already locked, so a lost
     answer never becomes a second enrolment (which would cost the device its DAK). **Clause 3 —
     existing accounts.** A not-locked install on a lock platform whose own identity is the published
-    one is offered "Zabezpiecz konto" once per launch; it can be postponed (7 days per tap, an agent
-    number) and stays reachable from the Czaty line and Settings. An account that already saved
+    one is offered "Zabezpiecz konto" once per launch; it can be postponed (7 days per tap, confirmed
+    by the owner 12-01) and stays reachable from the Czaty line and Settings. An account that already saved
     words may KEEP them: the typed words are proven by opening the stored sealed copy on the device
     before anything is uploaded, then identity + DAK are re-sealed under the same words (this
     restarts the (xlii) phrase-age clock: for 6 h those words cannot shorten a reset). A linked
