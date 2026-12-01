@@ -3283,7 +3283,9 @@ that is the designed outcome).
     says to use it only when the old device is gone. **Clause 5 — the words screen.** "Zapisz jako
     obraz" renders the words in the app (FLAG_SECURE stays) and saves them only after a warning the
     person confirms (Android 10+: gallery via MediaStore; web: a download; hidden elsewhere); "Kopiuj
-    słowa" marks the clip sensitive on Android and wipes the clipboard after 60 s, at confirm and on
+    słowa" marks the clip sensitive on Android and wipes the clipboard 60 s after the copy ONLY
+    WHILE THE APP IS IN FRONT (left in the background, the words stay until the app is opened
+    again: driven on the Xiaomi 2026-12-01, still pasted after 90 s), and also at confirm and on
     leaving, only when it still holds exactly the words, deferring to the next resume when the
     clipboard cannot be read. **Corrections to earlier text.** §6.2 and §6.2.1 are corrected in
     place (6 h / 1 h, no push); (lxxxii) clause 1's "the push … is unchanged" and (xlii)'s
