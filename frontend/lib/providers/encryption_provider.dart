@@ -3428,18 +3428,22 @@ class EncryptionProvider extends ChangeNotifier {
   /// margin, and only RAM holds the phrase meanwhile.
   static const Duration _pendingRecoveryPhraseWindow = Duration(seconds: 15);
 
-  /// A save confirmed only by reading the server's copy (no `recoveryKeySet`
-  /// came): hands the pending phrase to [onRecoveryPhraseEnrolled] exactly as
-  /// [onRecoveryKeySet] does. The phrase is TAKEN (the field is cleared), so
-  /// an answer that arrives later finds nothing and cannot mint it twice.
-  void recoveryKeyStoredByServerCopy() {
-    final pending = _pendingRecoveryPhrase;
+  /// A save PROVEN by reading the server's copy (the exact seal just sent):
+  /// flips the flags and hands [phrase] to [onRecoveryPhraseEnrolled] exactly
+  /// as [onRecoveryKeySet] does, unless [alreadyMinted] (a `true` answer got
+  /// there first). The pending phrase is dropped here, so an answer that
+  /// arrives later finds nothing and cannot mint it twice; [phrase] is passed
+  /// in because a `false` answer may already have dropped the pending one.
+  void recoveryKeyStoredByServerCopy(
+    String phrase, {
+    required bool alreadyMinted,
+  }) {
     _dropPendingRecoveryPhrase();
     _hasIdentityBackup = true;
     _hasRecoveryPhrase = true;
     _recoveryKeyLegacy = false;
     notifyListeners();
-    if (pending != null) onRecoveryPhraseEnrolled?.call(pending);
+    if (!alreadyMinted) onRecoveryPhraseEnrolled?.call(phrase);
   }
 
   void _dropPendingRecoveryPhrase() {

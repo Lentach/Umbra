@@ -210,6 +210,27 @@ void main() {
     expect(minted, [phrase]);
   });
 
+  // The backend answers `success:false` only when nothing was written, so a
+  // `false` beside a read that proves THIS exact copy belongs to another
+  // attempt: the proven copy wins.
+  test('the exact copy beats a late false: stored, wrap minted once',
+      () async {
+    stateAnswer = (sent) => {'exists': true, ...sent};
+    duringRead = false;
+
+    expect(await store(), BackupStoreOutcome.stored);
+    expect(minted, [phrase]);
+    expect(encryption.recoveryKeySetResult, isNull);
+  });
+
+  test('the exact copy beside a late true mints the wrap once', () async {
+    stateAnswer = (sent) => {'exists': true, ...sent};
+    duringRead = true;
+
+    expect(await store(), BackupStoreOutcome.stored);
+    expect(minted, [phrase]);
+  });
+
   test('nothing is minted for notStored or unconfirmed', () async {
     stateAnswer = (_) => {'exists': false};
     expect(await store(), BackupStoreOutcome.notStored);

@@ -581,18 +581,27 @@ Future<BackupStoreOutcome> sealAndStoreBackup({
   // and the server may have stored the copy. Decide from the server's own
   // copy; if that cannot be read either, say so (CONT-13).
   final fromCopy = await _outcomeFromServerCopy(encryption, sealed, storeWait);
-  // The answer may have landed while the copy was being read: a real answer
-  // outranks the read (`onRecoveryKeySet` already handled the phrase wrap).
   final late = encryption.recoveryKeySetResult;
   encryption.clearRecoveryKeySetResult();
+  // The read PROVED the server holds this exact seal (blob and salt): stored,
+  // whatever a late answer says. The backend answers `success:false` only
+  // when nothing was written, so a `false` beside this copy belongs to
+  // another attempt (e.g. attempt A's insert losing to attempt B on first
+  // enrolment). The phrase wrap is handed over once: not again when a late
+  // `true` already minted it in `onRecoveryKeySet`.
+  if (fromCopy == BackupStoreOutcome.stored) {
+    encryption.recoveryKeyStoredByServerCopy(phrase, alreadyMinted: late == true);
+    return BackupStoreOutcome.stored;
+  }
+  // Only when the read did NOT prove the copy does a late answer decide: true
+  // is stored (`onRecoveryKeySet` already handled the wrap), false is not.
+  // ACCEPTED RESIDUAL: a late `true` from an EARLIER attempt arriving during
+  // this attempt's read counts as success although the read saw another
+  // copy. That is harmless where the phrase is the same (the screen and
+  // keep-words reuse the same words across retries), and the answer has no
+  // request id to tell the attempts apart.
   if (late != null) {
     return late ? BackupStoreOutcome.stored : BackupStoreOutcome.notStored;
-  }
-  // Confirmed only by the read: the phrase wrap of the contact backup is
-  // handed over here, once (the pending phrase is taken, so a late answer
-  // finds nothing to mint).
-  if (fromCopy == BackupStoreOutcome.stored) {
-    encryption.recoveryKeyStoredByServerCopy();
   }
   return fromCopy;
 }
