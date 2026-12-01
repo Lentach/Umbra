@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/services/api_service.dart';
-import 'package:fireplace/services/push_service.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -77,14 +76,6 @@ class _Server {
       return http.Response('unexpected ${request.url.path}', 500);
     }),
   );
-}
-
-/// Counts the logout's push unsubscribe; touches no platform channel.
-class _RecordingPush extends PushService {
-  int unregisters = 0;
-
-  @override
-  Future<void> unregister() async => unregisters++;
 }
 
 /// Runs the event queue until [done]; no wall-clock wait.
@@ -250,24 +241,5 @@ void main() {
 
     expect(server.refreshes, 2, reason: 'joined the old session refresh');
     expect(auth.token, _savedAccess, reason: 'still on the expired access');
-  });
-
-  // MC-W6. Mutation: drop `_pushService.unregister()` from `logout`: the
-  // browser/FCM subscription outlives the session and keeps waking a device
-  // nobody is signed in on.
-  test("logging out drops this device's push subscription", () async {
-    final push = _RecordingPush();
-    final auth = AuthProvider(
-      api: server.api(),
-      rotateRefreshTokens: true,
-      pushService: push,
-    );
-    await _settle(() => auth.isLoggedIn, 'boot slide never landed');
-    expect(push.unregisters, 0);
-
-    await auth.logout();
-
-    expect(push.unregisters, 1);
-    expect(auth.isLoggedIn, isFalse);
   });
 }

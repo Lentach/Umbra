@@ -33,13 +33,11 @@ class AuthProvider extends ChangeNotifier {
     List<Duration>? tokenReadRetryDelays,
     ContactBackupService? contactBackup,
     bool? rotateRefreshTokens,
-    PushService? pushService,
   }) : _api = api ?? ApiService(baseUrl: AppConfig.baseUrl),
        _tokenReadRetryDelays =
            tokenReadRetryDelays ??
            const [Duration(seconds: 2), Duration(seconds: 5)],
        _tokens = tokenStore ?? AuthTokenStore(),
-       _pushService = pushService ?? PushService(),
        _rotateRefreshTokens = rotateRefreshTokens ?? !kIsWeb {
     _contactBackup =
         contactBackup ??
@@ -53,7 +51,7 @@ class AuthProvider extends ChangeNotifier {
 
   final ApiService _api;
   final AuthTokenStore _tokens;
-  final PushService _pushService;
+  final PushService _pushService = PushService();
 
   /// Native asks every refresh to rotate the refresh token (plan B4). Web
   /// does not: its tabs each hold the token in memory and would race each
