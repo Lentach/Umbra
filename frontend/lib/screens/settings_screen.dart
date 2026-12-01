@@ -135,8 +135,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  /// A delete runs for seconds (password check, up to 10 s of goodbyes, the
-  /// DELETE): a second tap must not start a second one.
+  /// A delete runs for seconds (password check, up to 10 s sealing goodbyes,
+  /// the DELETE, up to 10 s delivering them): a second tap must not start a
+  /// second one.
   bool _deletingAccount = false;
 
   Future<void> _showDeleteAccountDialog() async {
@@ -155,13 +156,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final conn = context.read<ConnectionProvider>();
       final messaging = context.read<MessagingProvider>();
 
-      // Decision 113: the goodbyes over the box and the retired queues run
-      // after the password check and before the delete.
+      // Decisions 113 and 163: the goodbyes are sealed after the password
+      // check and before the delete, and delivered (with the queues retired)
+      // only once the server deleted the account.
       await auth.deleteAccount(
         password,
-        beforeDelete: messaging.goodbyeToBoxFriends,
+        sealGoodbyes: messaging.sealAccountGoodbyes,
       );
-      // The connection closes FIRST: goodbye work that outlived its budget
+      // The connection closes FIRST: delivery work that outlived its budget
       // would otherwise reach the box and the store while the wipe runs.
       conn.disconnect(isLogout: true);
       await enc.clearEncryptionKeys();

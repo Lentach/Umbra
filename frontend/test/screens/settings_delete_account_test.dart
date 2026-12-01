@@ -26,9 +26,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/l10n.dart';
 import '../support/passcode_fakes.dart';
 
-/// Settings -> Delete account (decision 113): the password is checked, the
-/// goodbyes go out, the server deletes, THEN the device wipes its keys and
-/// closes the connection as a logout. A refused password does none of that.
+/// Settings -> Delete account (decisions 113 and 163): the password is
+/// checked, the goodbyes are sealed, the server deletes, the goodbyes go out
+/// and the queues are retired, THEN the device wipes its keys and closes the
+/// connection as a logout. A refused password does none of that.
 class _Auth extends AuthProvider {
   /// Every call that reached the server-side delete flow.
   int deleteCalls = 0;
@@ -49,17 +50,20 @@ class _Auth extends AuthProvider {
   @override
   Future<bool> deleteAccount(
     String password, {
-    Future<void> Function()? beforeDelete,
+    Future<Future<void> Function()> Function()? sealGoodbyes,
   }) async {
     deleteCalls++;
-    // The real one runs the goodbyes after the password check, best effort.
+    // The real one seals after the password check, best effort, sends once
+    // the delete went through and never sends for a refused one.
+    Future<void> Function()? send;
     try {
-      await beforeDelete?.call();
+      send = await sealGoodbyes?.call();
     } on Object {
       // Never holds the delete (E114i).
     }
     await hold?.future;
     if (refuse != null) throw refuse!;
+    await send?.call();
     return true;
   }
 }
@@ -123,15 +127,15 @@ class _Link implements BoxFirstContactLink {
 
   final _Encryption encryption;
 
-  /// The retirement started although the connection was not yet closed as a
-  /// logout: it ran against the account whose keys were being wiped.
-  bool retiredBeforeLogout = false;
+  /// The retirement ran after the keys were wiped (or while they were): it
+  /// ran against the account whose keys were being wiped.
+  bool retiredDuringWipe = false;
   int retired = 0;
 
   @override
   Future<void> retireAccountQueues() async {
     retired++;
-    if (encryption.logoutResets == 0) retiredBeforeLogout = true;
+    if (encryption.keyWipes > 0) retiredDuringWipe = true;
   }
 
   @override
@@ -262,16 +266,18 @@ void main() {
     expect(encryption.keyWipes, 1);
   });
 
-  // Mutation: wipe the keys before closing the connection as a logout.
+  // Mutation: let a seal that lands after its budget join the send step, or
+  // run the send step after the wipe has begun.
   testWidgets(
-    'a goodbye that outlives its budget cannot run on once the keys are wiped',
+    'a goodbye sealing that outlives its budget neither holds the delete nor '
+    'runs on once the keys are wiped',
     (tester) async {
       final link = _Link(encryption);
       encryption.stuck = Completer<void>();
       await pump(tester, link: link);
       await tapDeleteRow(tester);
       await submitPassword(tester);
-      expect(link.retired, 0, reason: 'the goodbye is stuck on the box');
+      expect(link.retired, 0, reason: 'sealing is stuck on the box');
 
       // The box answers while the wipe is still running.
       encryption.duringWipe = () async {
@@ -281,13 +287,15 @@ void main() {
         }
       };
 
-      // The 10 s budget runs out: the delete goes on, the goodbye work stays.
+      // The 10 s budget runs out: the delete goes on, the send step retires
+      // the queues once, before the wipe.
       await tester.pump(const Duration(seconds: 11));
       await tester.pumpAndSettle();
 
       expect(encryption.keyWipes, 1);
+      expect(link.retired, 1, reason: 'retired once, by the send step');
       expect(
-        link.retiredBeforeLogout,
+        link.retiredDuringWipe,
         isFalse,
         reason: 'late goodbye work ran against the account being wiped',
       );

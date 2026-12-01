@@ -17,19 +17,21 @@ const _validAccessJwt =
 const _expiredAccessJwt =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsInVzZXJuYW1lIjoidGVzdCIsInRhZyI6IjAwMDAiLCJleHAiOjE1MTYyMzkwMjJ9.abc';
 
-/// Account delete (decision 113, E114h, E114i): the password is checked FIRST
-/// (a mistyped one must tell nobody goodbye), then the goodbyes
-/// (`beforeDelete`), then the delete, then the teardown.
+/// Account delete (decisions 113 and 163, E114h, E114i): the password is
+/// checked FIRST (a mistyped one must tell nobody goodbye), then the goodbyes
+/// are sealed (nothing leaves), then the delete, and only an accepted delete
+/// sends them, before the teardown.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// Every request the fake server saw, and `beforeDelete` when it ran.
+  /// Every request the fake server saw, and the seal / send steps when they ran.
   late List<String> calls;
 
   /// The calls the order is about; the boot's own requests are not.
   const flow = {
     'POST /users/verify-password',
-    'beforeDelete',
+    'seal',
+    'send',
     'DELETE /users/account',
     'POST /auth/logout',
   };
@@ -45,6 +47,7 @@ void main() {
   Future<AuthProvider> restoredSession({
     int verifyStatus = 201,
     int deleteStatus = 200,
+    bool deleteThrows = false,
     String access = _validAccessJwt,
     bool Function()? refreshWorks,
     void Function(http.Request request)? onRequest,
@@ -78,6 +81,7 @@ void main() {
         case ('POST', '/users/verify-password'):
           return http.Response('{}', verifyStatus);
         case ('DELETE', '/users/account'):
+          if (deleteThrows) throw http.ClientException('connection lost');
           return http.Response('{}', deleteStatus);
         case ('POST', '/auth/logout'):
           return http.Response('', 200);
@@ -97,17 +101,27 @@ void main() {
     return auth;
   }
 
-  // Mutation: skip the verify call (or run beforeDelete before it) -> red.
+  /// What `deleteAccount` is handed: the prepare step records `seal` and hands
+  /// back the send step, which records `send`.
+  Future<Future<void> Function()> Function() sealing({
+    bool sealThrows = false,
+    bool sendThrows = false,
+  }) => () async {
+    calls.add('seal');
+    if (sealThrows) throw StateError('the box is down');
+    return () async {
+      calls.add('send');
+      if (sendThrows) throw StateError('the box is down');
+    };
+  };
+
+  // Mutation: skip the verify call (or seal before it) -> red.
   test('a wrong password stops everything: no goodbye, no delete, and the '
       'session stays', () async {
     final auth = await restoredSession(verifyStatus: 403);
-    var toldFriends = false;
 
     await expectLater(
-      auth.deleteAccount(
-        'wrong',
-        beforeDelete: () async => toldFriends = true,
-      ),
+      auth.deleteAccount('wrong', sealGoodbyes: sealing()),
       throwsA(
         isA<ApiException>().having(
           (e) => e.statusCode,
@@ -117,26 +131,27 @@ void main() {
       ),
     );
 
-    expect(toldFriends, isFalse, reason: 'a mistyped password tells nobody');
-    expect(calls, isNot(contains('DELETE /users/account')));
+    expect(flowSeen(), ['POST /users/verify-password']);
     expect(auth.isLoggedIn, isTrue, reason: 'nothing happened to the session');
   });
 
-  // Mutation: beforeDelete before the verify, or no logout after -> red.
-  test('the right password runs the check, then beforeDelete, then the '
-      'delete, then logs out', () async {
+  // Mutation: send before the delete, or the delete before the seal, or no
+  // logout after -> red.
+  test('the right password runs the check, seals, deletes, THEN sends, then '
+      'logs out', () async {
     final auth = await restoredSession();
 
     final deleted = await auth.deleteAccount(
       'right',
-      beforeDelete: () async => calls.add('beforeDelete'),
+      sealGoodbyes: sealing(),
     );
 
     expect(deleted, isTrue);
     expect(flowSeen(), [
       'POST /users/verify-password',
-      'beforeDelete',
+      'seal',
       'DELETE /users/account',
+      'send',
       'POST /auth/logout',
     ]);
     expect(auth.token, isNull);
@@ -196,50 +211,73 @@ void main() {
     });
   });
 
-  // Mutation: let beforeDelete's error out (drop the try, or `on Exception`).
-  test('a beforeDelete that throws never holds the delete', () async {
+  // Mutation: let the seal step's error out (drop the try, or `on Exception`).
+  test('a seal step that throws never holds the delete and sends nothing',
+      () async {
     final auth = await restoredSession();
 
     final deleted = await auth.deleteAccount(
       'right',
-      beforeDelete: () async {
-        calls.add('beforeDelete');
-        throw StateError('the box is down');
-      },
+      sealGoodbyes: sealing(sealThrows: true),
     );
 
     expect(deleted, isTrue);
     expect(flowSeen(), [
       'POST /users/verify-password',
-      'beforeDelete',
+      'seal',
       'DELETE /users/account',
       'POST /auth/logout',
     ]);
     expect(auth.isLoggedIn, isFalse);
   });
 
-  // Mutation: swallow the delete's failure, or log out before the delete.
-  test('a delete the server refuses after the goodbyes throws and keeps the '
-      'session, so a retry can finish it', () async {
-    final auth = await restoredSession(deleteStatus: 500);
+  // Mutation: drop the try around the send step -> the logout never runs.
+  test('a send step that throws never holds the logout', () async {
+    final auth = await restoredSession();
 
-    await expectLater(
-      auth.deleteAccount(
-        'right',
-        beforeDelete: () async => calls.add('beforeDelete'),
-      ),
-      throwsA(
-        isA<ApiException>().having((e) => e.statusCode, 'statusCode', 500),
-      ),
+    final deleted = await auth.deleteAccount(
+      'right',
+      sealGoodbyes: sealing(sendThrows: true),
     );
 
+    expect(deleted, isTrue);
     expect(flowSeen(), [
       'POST /users/verify-password',
-      'beforeDelete',
+      'seal',
       'DELETE /users/account',
+      'send',
+      'POST /auth/logout',
     ]);
-    expect(auth.isLoggedIn, isTrue);
+    expect(auth.isLoggedIn, isFalse);
   });
+
+  // Mutation: send (or retire) before the delete answers, swallow the
+  // delete's failure, or log out before the delete -> red.
+  for (final refusal in <(String, int, bool)>[
+    ('a 429', 429, false),
+    ('a 500', 500, false),
+    ('a lost connection', 200, true),
+  ]) {
+    test('a delete refused by ${refusal.$1} sends nothing, throws and keeps '
+        'the session, so a retry can finish it', () async {
+      final auth = await restoredSession(
+        deleteStatus: refusal.$2,
+        deleteThrows: refusal.$3,
+      );
+
+      await expectLater(
+        auth.deleteAccount('right', sealGoodbyes: sealing()),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(flowSeen(), [
+        'POST /users/verify-password',
+        'seal',
+        'DELETE /users/account',
+      ], reason: 'sealed, refused: no send, no logout');
+      expect(auth.isLoggedIn, isTrue);
+    });
+  }
 
   // Mutation: read the token before ensureSessionReady -> the check 401s.
   test('an expired access token is refreshed before the password is checked, '
@@ -276,10 +314,16 @@ void main() {
       ),
     );
     addTearDown(auth.dispose);
-    var toldFriends = false;
+    var sealed = false;
 
     await expectLater(
-      auth.deleteAccount('pw', beforeDelete: () async => toldFriends = true),
+      auth.deleteAccount(
+        'pw',
+        sealGoodbyes: () async {
+          sealed = true;
+          return () async {};
+        },
+      ),
       throwsA(
         isA<Exception>().having(
           (e) => e.toString(),
@@ -289,7 +333,7 @@ void main() {
       ),
     );
 
-    expect(toldFriends, isFalse);
+    expect(sealed, isFalse);
     expect(flowSeen(), isEmpty);
   });
 }

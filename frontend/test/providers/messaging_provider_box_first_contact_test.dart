@@ -1692,12 +1692,21 @@ void main() {
     });
   });
 
-  // ---------- Account delete (decision 113, E114h, E114i) ----------
+  // ---------- Account delete (decisions 113 and 163, E114h, E114i) ----------
 
-  // Mutation: no goodbye is built or sent (skip the friend's addresses).
+  /// What [side]'s box socket was asked since [mark]: the commands that tell a
+  /// friend (`send`) or retire a queue (`deleteQueue`).
+  List<String> leftSince(_Side side, int mark) => [
+    for (final sent in side.socket.emitted.skip(mark))
+      if (sent.event == 'send' || sent.event == 'deleteQueue') sent.event,
+  ];
+
+  // Mutation: the seal step sends or retires (the old order), or the send step
+  // retires before it tells.
   test(
-    'an account delete says goodbye to a box-made friend, then deletes every '
-    'queue the account holds, and names nothing to the server',
+    'an account delete seals the goodbye with nothing leaving, then the send '
+    'step tells the friend and deletes every queue the account holds, naming '
+    'nothing to the server',
     () async {
       await befriend();
       await alice.sendText(5, 'before');
@@ -1712,7 +1721,14 @@ void main() {
       );
       final mark = alice.socket.emitted.length;
 
-      await alice.reader.goodbyeToBoxFriends();
+      final send = await alice.reader.sealAccountGoodbyes();
+      await settle();
+
+      expect(leftSince(alice, mark), isEmpty, reason: 'sealed, nothing left');
+      expect(bob.recordOf(1)?.state, ContactState.friend);
+      expect(_queuesDeletedBy(alice), isEmpty);
+
+      await send();
       await settle();
 
       expect(bob.recordOf(1), isNull, reason: "bob took alice's goodbye");
@@ -1722,9 +1738,7 @@ void main() {
         isEmpty,
       );
       expect(_queuesDeletedBy(alice), unorderedEquals(held));
-      final commands = [
-        for (final sent in alice.socket.emitted.skip(mark)) sent.event,
-      ];
+      final commands = leftSince(alice, mark);
       expect(commands, contains('send'));
       expect(
         commands.lastIndexOf('send'),
@@ -1740,6 +1754,46 @@ void main() {
     },
   );
 
+  // Mutation: the goodbye is sent or the gate / journal / record is marked at
+  // seal time, so a refused delete leaves a trace.
+  test(
+    'a delete the server refused leaves the friendship usable: the sealed '
+    'goodbye is dropped, the next message is delivered and read, and a second '
+    'attempt still tells the friend',
+    () async {
+      await befriend();
+      await alice.sendText(5, 'before');
+      await bob.sendText(1, 'before too');
+      await settle();
+      final held = _queuesHeldBy(alice);
+      final outbound = alice.recordOf(5)!.outbound;
+      final mark = alice.socket.emitted.length;
+
+      // Sealed, then the DELETE is refused: the send step is never called.
+      await alice.reader.sealAccountGoodbyes();
+      await settle();
+
+      expect(leftSince(alice, mark), isEmpty);
+      expect(_queuesHeldBy(alice), held);
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(alice.recordOf(5)!.outbound, outbound);
+
+      // The sealed frame was one skipped message number: the next ordinary
+      // message seals, is delivered and decrypts.
+      await alice.sendText(5, 'after');
+      await settle();
+      expect(await bob.textsFrom(1), ['before', 'after']);
+      expect(bob.recordOf(1)?.state, ContactState.friend);
+
+      // A second delete attempt works.
+      final send = await alice.reader.sealAccountGoodbyes();
+      await send();
+      await settle();
+      expect(bob.recordOf(1), isNull, reason: "bob took alice's goodbye");
+      expect(_queuesDeletedBy(alice), unorderedEquals(held));
+    },
+  );
+
   // Mutation: the friends told are picked by `boxOrigin != null`.
   test(
     'an account delete says goodbye to a friend from before the box too',
@@ -1747,7 +1801,7 @@ void main() {
       await befriendBeforeTheBox();
       final held = _queuesHeldBy(alice);
 
-      await alice.reader.goodbyeToBoxFriends();
+      await (await alice.reader.sealAccountGoodbyes())();
       await settle();
 
       expect(bob.recordOf(1), isNull, reason: "bob took alice's goodbye");
@@ -1772,7 +1826,7 @@ void main() {
     final held = _queuesHeldBy(alice);
     expect(held, hasLength(4), reason: "two friends' queues, self, request");
 
-    await alice.reader.goodbyeToBoxFriends();
+    await (await alice.reader.sealAccountGoodbyes())();
     await settle();
 
     expect(bob.recordOf(1), isNull, reason: "bob took alice's goodbye");
@@ -1781,32 +1835,39 @@ void main() {
   });
 
   // Mutation: no `timer.cancel()`, a `Future.delayed` raced against the work,
-  // or no budget timer at all.
-  test('a goodbye done inside its budget leaves no budget timer running',
+  // or no budget timer at all (either step).
+  test('a goodbye done inside its budgets leaves no budget timer running',
       () async {
     await befriend();
-    const budget = Duration(seconds: 7);
+    const sealBudget = Duration(seconds: 7);
+    const sendBudget = Duration(seconds: 8);
     final started = <(Duration, Timer)>[];
 
-    await recordingTimers(
-      () => alice.reader.goodbyeToBoxFriends(budget: budget),
-      started,
-    );
+    await recordingTimers(() async {
+      final send = await alice.reader.sealAccountGoodbyes(
+        budget: sealBudget,
+        sendBudget: sendBudget,
+      );
+      await send();
+    }, started);
     await settle();
 
     expect(bob.recordOf(1), isNull, reason: 'the goodbye did go out');
-    final budgets = [
-      for (final (duration, timer) in started)
-        if (duration == budget) timer,
-    ];
-    expect(budgets, hasLength(1), reason: 'the budget is one real Timer');
-    expect(budgets.single.isActive, isFalse);
+    for (final budget in [sealBudget, sendBudget]) {
+      final timers = [
+        for (final (duration, timer) in started)
+          if (duration == budget) timer,
+      ];
+      expect(timers, hasLength(1), reason: '$budget is one real Timer');
+      expect(timers.single.isActive, isFalse);
+    }
   });
 
-  // Mutation: await the work with no budget, so the call waits for the box.
+  // Mutation: await the send work with no budget, so the call waits for the
+  // box.
   test(
-    'a box that never answers a send cannot hold the goodbye past its budget, '
-    'and the work goes on once it answers',
+    'a box that never answers a send cannot hold the send step past its '
+    'budget, and the work goes on once it answers',
     () async {
       await befriend();
       final held = _queuesHeldBy(alice);
@@ -1815,10 +1876,10 @@ void main() {
       const budget = Duration(milliseconds: 100);
       final started = <(Duration, Timer)>[];
 
-      await recordingTimers(
-        () => alice.reader.goodbyeToBoxFriends(budget: budget),
-        started,
-      ).timeout(const Duration(seconds: 5));
+      await recordingTimers(() async {
+        final send = await alice.reader.sealAccountGoodbyes(sendBudget: budget);
+        await send().timeout(const Duration(seconds: 5));
+      }, started);
 
       expect(
         bob.recordOf(1)?.state,
