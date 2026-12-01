@@ -63,11 +63,17 @@ class ChatActionTiles extends StatelessWidget {
   /// does nothing).
   final PickedFilesCallback? onPickedFiles;
 
+  /// Fired once the user confirmed "clear chat" and the history is gone, so
+  /// the composer can close this panel. The panel is a plain widget inside the
+  /// chat, not a route: nothing here may pop the navigator.
+  final VoidCallback? onChatCleared;
+
   const ChatActionTiles({
     super.key,
     this.bottomPadding = 0,
     this.onPingSent,
     this.onPickedFiles,
+    this.onChatCleared,
   });
 
   @override
@@ -264,11 +270,8 @@ class ChatActionTiles extends StatelessWidget {
         if (context.mounted) {
           showTopSnackBar(context, l10n.snackbarChatHistoryDeleted);
         }
-
-        // Close action panel (navigate back if possible)
-        if (context.mounted && Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
-        }
+        // The action panel is not a route: popping here left the chat itself.
+        onChatCleared?.call();
       },
     );
   }

@@ -636,6 +636,7 @@ class ChatInputBarState extends State<ChatInputBar>
                   bottomPadding: bottomInteractivePadding,
                   onPingSent: _refocusComposerAfterPing,
                   onPickedFiles: sendPickedFiles,
+                  onChatCleared: _dismissOpenComposerPanels,
                 ),
               ),
 
