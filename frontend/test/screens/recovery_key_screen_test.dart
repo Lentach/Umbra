@@ -308,6 +308,8 @@ void main() {
     expect(find.text(l10n.recoveryKeySaved), findsNothing);
     expect(find.byType(RecoveryKeyScreen), findsOneWidget);
     expect(results, isEmpty, reason: 'never true on an unconfirmed save');
+    // The enrolled phrase is held for 15 s; let that timer run out.
+    await tester.pump(const Duration(seconds: 8));
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(

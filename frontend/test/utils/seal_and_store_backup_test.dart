@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/encryption_service.dart';
@@ -31,6 +32,11 @@ void main() {
   /// never answers.
   Map<String, dynamic>? Function(Map<String, dynamic> sent)? stateAnswer;
 
+  /// When set, a `recoveryKeySet` answer (true/false) lands as the read is
+  /// emitted.
+  bool? duringRead;
+  late List<String> minted;
+
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
@@ -49,6 +55,9 @@ void main() {
     sent = {};
     setAnswer = null;
     stateAnswer = null;
+    duringRead = null;
+    minted = [];
+    encryption.onRecoveryPhraseEnrolled = minted.add;
     encryption.setEmitCallback((event, data) {
       events.add(event);
       if (event == 'setRecoveryKey') {
@@ -63,6 +72,12 @@ void main() {
         if (answer != null) {
           scheduleMicrotask(() => encryption.onIdentityBackup(answer));
         }
+      }
+      if (event == 'getIdentityBackup' && duringRead != null) {
+        final landing = duringRead!;
+        scheduleMicrotask(
+          () => encryption.onRecoveryKeySet({'success': landing}),
+        );
       }
     });
   });
@@ -139,5 +154,79 @@ void main() {
     };
 
     expect(await store(), BackupStoreOutcome.notStored);
+  });
+
+  // Review: a real answer that lands while the server copy is being read must
+  // not be thrown away.
+  test('a positive answer landing during the read is stored (read says old '
+      'copy)', () async {
+    stateAnswer = (sent) => {
+      'exists': true,
+      ...sent,
+      'blob': '${sent['blob']}-older',
+    };
+    duringRead = true;
+
+    expect(await store(), BackupStoreOutcome.stored);
+    expect(encryption.recoveryKeySetResult, isNull,
+        reason: 'cleared as the on-time path does');
+    expect(minted, [phrase]);
+  });
+
+  test('a positive answer landing while the read is silent is stored',
+      () async {
+    stateAnswer = null;
+    duringRead = true;
+
+    expect(await store(), BackupStoreOutcome.stored);
+    expect(minted, [phrase]);
+  });
+
+  test('a negative answer landing during the read is notStored', () async {
+    stateAnswer = null;
+    duringRead = false;
+
+    expect(await store(), BackupStoreOutcome.notStored);
+    expect(minted, isEmpty);
+  });
+
+  // Review P3: the phrase wrap of the contact backup.
+  test('a save confirmed only by the read mints the phrase wrap once',
+      () async {
+    stateAnswer = (sent) => {'exists': true, ...sent};
+
+    expect(await store(), BackupStoreOutcome.stored);
+    expect(minted, [phrase]);
+  });
+
+  test('a positive answer arriving after a read-confirmed save does not mint '
+      'the wrap twice', () async {
+    stateAnswer = (sent) => {'exists': true, ...sent};
+
+    expect(await store(), BackupStoreOutcome.stored);
+    encryption.onRecoveryKeySet(const {'success': true});
+
+    expect(minted, [phrase]);
+  });
+
+  test('nothing is minted for notStored or unconfirmed', () async {
+    stateAnswer = (_) => {'exists': false};
+    expect(await store(), BackupStoreOutcome.notStored);
+    stateAnswer = (_) => {'exists': false, 'error': 'backup_failed'};
+    expect(await store(), BackupStoreOutcome.unconfirmed);
+    expect(minted, isEmpty);
+  });
+
+  test('the pending phrase outlives the whole wait (answer wait + read '
+      'wait)', () {
+    fakeAsync((async) {
+      encryption.setRecoveryKey(
+        phrase,
+        backup: const SealedIdentityBackup(blob: 'b', salt: 's', iterations: 0),
+      );
+      async.elapse(const Duration(seconds: 12));
+      encryption.onRecoveryKeySet(const {'success': true});
+      expect(minted, [phrase]);
+    });
   });
 }

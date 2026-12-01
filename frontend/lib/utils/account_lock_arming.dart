@@ -580,7 +580,21 @@ Future<BackupStoreOutcome> sealAndStoreBackup({
   // No answer is UNKNOWN, not "not stored": the answer carries no request id
   // and the server may have stored the copy. Decide from the server's own
   // copy; if that cannot be read either, say so (CONT-13).
-  return _outcomeFromServerCopy(encryption, sealed, storeWait);
+  final fromCopy = await _outcomeFromServerCopy(encryption, sealed, storeWait);
+  // The answer may have landed while the copy was being read: a real answer
+  // outranks the read (`onRecoveryKeySet` already handled the phrase wrap).
+  final late = encryption.recoveryKeySetResult;
+  encryption.clearRecoveryKeySetResult();
+  if (late != null) {
+    return late ? BackupStoreOutcome.stored : BackupStoreOutcome.notStored;
+  }
+  // Confirmed only by the read: the phrase wrap of the contact backup is
+  // handed over here, once (the pending phrase is taken, so a late answer
+  // finds nothing to mint).
+  if (fromCopy == BackupStoreOutcome.stored) {
+    encryption.recoveryKeyStoredByServerCopy();
+  }
+  return fromCopy;
 }
 
 /// Reads the copy the server holds (`getIdentityBackup`) and compares it with

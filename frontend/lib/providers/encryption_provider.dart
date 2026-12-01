@@ -3421,10 +3421,26 @@ class EncryptionProvider extends ChangeNotifier {
   String? _pendingRecoveryPhrase;
   Timer? _pendingRecoveryPhraseTimer;
 
-  /// Must exceed the enrolment screen's wait for the answer (60 x 100 ms
-  /// after the same emit, plus timer drift): a success in the screen's last
-  /// instants is shown as saved, so the phrase must still be here for it.
-  static const Duration _pendingRecoveryPhraseWindow = Duration(seconds: 10);
+  /// Must exceed the enrolment screen's WHOLE wait ([sealAndStoreBackup]):
+  /// the wait for the answer (6 s) plus the read of the server's copy (6 s),
+  /// 12 s, plus timer drift. A success in the last instants is shown as saved,
+  /// so the phrase must still be here for it. 15 s: the wait plus 3 s of
+  /// margin, and only RAM holds the phrase meanwhile.
+  static const Duration _pendingRecoveryPhraseWindow = Duration(seconds: 15);
+
+  /// A save confirmed only by reading the server's copy (no `recoveryKeySet`
+  /// came): hands the pending phrase to [onRecoveryPhraseEnrolled] exactly as
+  /// [onRecoveryKeySet] does. The phrase is TAKEN (the field is cleared), so
+  /// an answer that arrives later finds nothing and cannot mint it twice.
+  void recoveryKeyStoredByServerCopy() {
+    final pending = _pendingRecoveryPhrase;
+    _dropPendingRecoveryPhrase();
+    _hasIdentityBackup = true;
+    _hasRecoveryPhrase = true;
+    _recoveryKeyLegacy = false;
+    notifyListeners();
+    if (pending != null) onRecoveryPhraseEnrolled?.call(pending);
+  }
 
   void _dropPendingRecoveryPhrase() {
     _pendingRecoveryPhraseTimer?.cancel();
