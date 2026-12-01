@@ -1,4 +1,5 @@
-import 'dart:io' show Directory, File, FileSystemException;
+import 'dart:io'
+    show Directory, File, FileSystemException, PathExistsException;
 
 import 'package:path_provider/path_provider.dart';
 
@@ -16,12 +17,33 @@ const String _savedDirName = 'saved_downloads';
 final RegExp _legacyImageName = RegExp(r'^image_-?\d+\.(png|gif|webp|jpg)$');
 
 /// Save raw [bytes] as a user-visible download (app documents on native).
+/// A name already taken in the folder gets "name (2).ext", "(3)", ... — an
+/// earlier save is never overwritten (UI-03).
 Future<void> saveBytesAsDownload(List<int> bytes, String filename) async {
   final dir = await _savedDir();
   await dir.create(recursive: true);
   final safe = _sanitizeFilename(filename);
-  final file = File('${dir.path}/$safe');
+  final file = await _claimFreeFile(dir, safe);
   await file.writeAsBytes(bytes);
+}
+
+/// Creates (empty, exclusively) the first free file for [name] in [dir]: the
+/// exclusive create is the claim, so two saves of one name started together
+/// never pick the same file.
+Future<File> _claimFreeFile(Directory dir, String name) async {
+  // A leading dot is a dotfile's name, not an extension separator.
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final ext = dot > 0 ? name.substring(dot) : '';
+  for (var n = 1; ; n++) {
+    final candidate = File('${dir.path}/${n == 1 ? name : '$stem ($n)$ext'}');
+    try {
+      await candidate.create(exclusive: true);
+      return candidate;
+    } on PathExistsException {
+      continue;
+    }
+  }
 }
 
 /// Deletes every saved copy: the subfolder, and the legacy top-level images.

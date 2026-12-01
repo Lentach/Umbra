@@ -35,6 +35,59 @@ void main() {
     expect(File('${docs.path}/photo.png').existsSync(), isFalse);
   });
 
+  // UI-03: a second save under the same name must not replace the first.
+  test('a repeated name is saved beside the first as "name (2).ext", then '
+      '"(3)"', () async {
+    await saveBytesAsDownload([1], 'photo.png');
+    await saveBytesAsDownload([2], 'photo.png');
+    await saveBytesAsDownload([3], 'photo.png');
+
+    expect(saved('photo.png').readAsBytesSync(), [1]);
+    expect(saved('photo (2).png').readAsBytesSync(), [2]);
+    expect(saved('photo (3).png').readAsBytesSync(), [3]);
+  });
+
+  test('a repeated name with no extension, a dotfile and a multi-dot name '
+      'each keep both copies', () async {
+    for (final bytes in [1, 2]) {
+      await saveBytesAsDownload([bytes], 'notes');
+      await saveBytesAsDownload([bytes], '.env');
+      await saveBytesAsDownload([bytes], 'a.tar.gz');
+    }
+
+    expect(saved('notes').readAsBytesSync(), [1]);
+    expect(saved('notes (2)').readAsBytesSync(), [2]);
+    expect(saved('.env').readAsBytesSync(), [1]);
+    expect(saved('.env (2)').readAsBytesSync(), [2]);
+    expect(saved('a.tar.gz').readAsBytesSync(), [1]);
+    expect(saved('a.tar (2).gz').readAsBytesSync(), [2]);
+  });
+
+  test('a sender name that looks like a suffix never lands on the copy '
+      'another download was given', () async {
+    await saveBytesAsDownload([1], 'photo.png');
+    await saveBytesAsDownload([2], 'photo.png');
+    // The sanitiser keeps the last word and replaces the brackets.
+    await saveBytesAsDownload([3], 'photo (2).png');
+    await saveBytesAsDownload([4], 'photo (2).png');
+
+    expect(saved('photo.png').readAsBytesSync(), [1]);
+    expect(saved('photo (2).png').readAsBytesSync(), [2]);
+    expect(saved('_2_.png').readAsBytesSync(), [3]);
+    expect(saved('_2_ (2).png').readAsBytesSync(), [4]);
+  });
+
+  test('two saves of one name started together both survive', () async {
+    await Future.wait([
+      saveBytesAsDownload([1], 'photo.png'),
+      saveBytesAsDownload([2], 'photo.png'),
+    ]);
+
+    final first = saved('photo.png').readAsBytesSync();
+    final second = saved('photo (2).png').readAsBytesSync();
+    expect([first.single, second.single]..sort(), [1, 2]);
+  });
+
   test('deleting the saved copies removes the subfolder and only what the '
       'old save code wrote', () async {
     await saveBytesAsDownload([1], 'contract.pdf');
