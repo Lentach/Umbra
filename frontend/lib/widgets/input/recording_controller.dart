@@ -391,7 +391,9 @@ class RecordingControllerState extends State<RecordingController>
   /// Public: idle mic tapped. Parent ([ChatInputBar._onMicTap]) calls this after
   /// iOS keyboard housekeeping.
   Future<void> startRecording() async {
-    if (_isRecording || _isStarting || widget.isSendingVoice) return;
+    if (_isRecording || _isStarting || _isStopping || widget.isSendingVoice) {
+      return;
+    }
     _isStarting = true;
     VoiceAudioCoordinator.instance.pauseActive();
     final messaging = context.read<MessagingProvider>();
@@ -682,6 +684,7 @@ class RecordingControllerState extends State<RecordingController>
     final canceledMessage =
         AppLocalizations.of(context).snackbarVoiceRecordingCanceled;
     final messaging = _messagingProvider ?? context.read<MessagingProvider>();
+    final onRecordingStateChanged = widget.onRecordingStateChanged;
     messaging.setIsRecordingVoice(false);
     _emitRecordingVoiceToRecipient(false);
     _recordingTimer?.cancel();
@@ -714,7 +717,7 @@ class RecordingControllerState extends State<RecordingController>
         _isRecording = false;
         _recordingPath = null;
       });
-      widget.onRecordingStateChanged(false);
+      onRecordingStateChanged(false);
       if (announce) _showNotSentSnackBar(canceledMessage);
     } finally {
       _isStopping = false;
