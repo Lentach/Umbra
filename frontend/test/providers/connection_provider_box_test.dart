@@ -107,6 +107,14 @@ Set<Object?> _deletedOn(FakeBoxSocket socket) => {
     if (f.event == 'deleteQueue') f.frame['rid'],
 };
 
+/// Counts the device-list lookups the connect asks for (decision 21).
+class _CountingMessaging extends MessagingProvider {
+  int refreshes = 0;
+
+  @override
+  void refreshBoxDeviceLists() => refreshes++;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -115,6 +123,7 @@ void main() {
   late _AccountSocket account;
   late _RecordingConnection connection;
   late _QuietEncryption encryption;
+  late _CountingMessaging counting;
   late FakeBoxSockets sockets;
   late List<String> boxUrls;
   // The device id the install's stored session names (every tab shares it).
@@ -145,7 +154,7 @@ void main() {
         encryption: encryption,
         friends: FriendsProvider(),
         conversations: ConversationsProvider(),
-        messaging: MessagingProvider(),
+        messaging: counting = _CountingMessaging(),
         contactStore: store = ContactStore(
           open: () async => kv,
           lock: <T>(_, action) => action(),
@@ -1066,6 +1075,34 @@ void main() {
 
       expect(_ridsSubscribedOn([box]), isEmpty);
       expect(_deletedOn(box), contains(address['rid']));
+    });
+  });
+
+  // Mutation (MC-08): `_accountReady = true` and `_refreshBoxDeviceLists()`
+  // swap places in the `socketReady` handler: the lookup then finds the
+  // account not ready and never runs when E2E got there first.
+  group('the box device lists are looked up once E2E AND the account socket '
+      'are both ready this connect', () {
+    test('E2E ready first: nothing until socketReady, then one lookup', () async {
+      await connection.connect(1, 'token', 'http://api.test');
+      encryption.onE2EReady!();
+      await pumpEventQueue();
+      expect(counting.refreshes, 0, reason: 'the account socket is not ready');
+
+      account.serve('socketReady', {'deviceId': 2});
+      await pumpEventQueue();
+      expect(counting.refreshes, 1);
+    });
+
+    test('socketReady first: E2E ready then asks for the lookup again', () async {
+      await connection.connect(1, 'token', 'http://api.test');
+      account.serve('socketReady', {'deviceId': 2});
+      await pumpEventQueue();
+      final before = counting.refreshes;
+
+      encryption.onE2EReady!();
+      await pumpEventQueue();
+      expect(counting.refreshes, before + 1);
     });
   });
 

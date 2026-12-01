@@ -1506,6 +1506,37 @@ void main() {
     },
   );
 
+  // Mutation: `_handoffDue` drops its `ackedBy` clause: a device that
+  // acknowledged our queue is handed it again every day.
+  test(
+    'a device that acknowledged our queue is never handed it again, however '
+    'many days pass: no lookup and nothing sent on the next connects',
+    () async {
+      await a.start();
+      await b.start();
+      b.deaf = true;
+      a.session.runPass();
+      await settle();
+      final toB = b.store.requestQueue!.sid;
+      int handoffs() => box.sent.where((sid) => sid == toB).length;
+      expect(handoffs(), 1);
+      await a.store.update(
+        5,
+        (c) => c!.copyWith(queues: [for (final q in c.queues) q.withAck(3)]),
+      );
+      expect(a.friend.queues.single.ackedBy, [3]);
+      a.lookups.clear();
+
+      // A day and an hour on, in a new process: due by the clock alone.
+      a.clock = a.clock.add(const Duration(hours: 25));
+      await a.restart(lookupAtStart: true);
+      await reconnect(a);
+      await reconnect(a);
+      expect(a.lookups, isEmpty);
+      expect(handoffs(), 1);
+    },
+  );
+
   // Mutation: `_pass` drops `if (targets.isEmpty) continue` (a queue is made
   // and handed for a device nothing is known about) or looks up again.
   test(
@@ -3369,6 +3400,133 @@ void main() {
       );
       await settle();
       expect(writesTo(fresh), 0, reason: 'sealed under A, written under B');
+    });
+  });
+
+  // EC-12 / BOX-02: a blob on a queue no record holds is acked and dropped,
+  // so every subscribe must come AFTER the write that makes its queue visible
+  // to the inbox's owner lookup. The box can deliver the moment it follows a
+  // queue: these tests deliver then, from inside the subscribe's own answer.
+  // Mutation (per test): subscribe the queue BEFORE its store write; where a
+  // path has no such seam, `_createOwn` subscribes before its `claim`.
+  group('every subscribe follows the store write that makes its queue '
+      'visible (EC-12)', () {
+    bool holds(ContactStore s, String rid) =>
+        s.all.any((r) => r.queues.any((q) => q.rid == rid)) ||
+        s.requestQueue?.rid == rid ||
+        s.selfQueue?.rid == rid ||
+        s.retiringSelfQueues.any((r) => r.queue.rid == rid);
+
+    bool visibleToAny(String rid) {
+      for (final d in [a, b]) {
+        try {
+          if (holds(d.store, rid)) return true;
+          // The late `store` throws a LateInitializationError (an Error)
+          // until `start()` opens it; there is no flag to ask first.
+          // ignore: avoid_catching_errors
+        } on Error {
+          // This device's store is not open yet: it holds nothing.
+        }
+      }
+      return false;
+    }
+
+    /// Every subscribed rid, with whether it was visible at that moment.
+    /// A queue of [a]'s friend record gets a real frame from the friend at
+    /// once, as the box delivers it.
+    List<({String rid, bool visible})> watch() {
+      final seen = <({String rid, bool visible})>[];
+      final route = box.sockets.respond!;
+      var n = 0;
+      box.sockets.respond = (socket, f) {
+        if (f.event == 'subscribe') {
+          for (final s in f.frame['subs']! as List<Object?>) {
+            final rid = (s! as Map)['rid']! as String;
+            seen.add((rid: rid, visible: visibleToAny(rid)));
+            final queue = a.store.byUserId(5)?.queues
+                .where((q) => q.rid == rid)
+                .firstOrNull;
+            if (queue == null) continue;
+            final id = boxB64(_bytes(16, 0x70 + ++n));
+            Timer.run(() async {
+              final blob = await QueueSeal(cipher: PointyGcmSealer()).seal(
+                boxB64Decode(queue.sealPub, 32)!,
+                BoxFrame(
+                  kind: BoxFrameKind.whisper,
+                  senderDeviceId: 3,
+                  signal: Uint8List.fromList(utf8.encode('early:$rid')),
+                ).encode(),
+              );
+              socket.push({'rid': rid, 'id': id, 'blob': boxB64(blob!)});
+            });
+          }
+        }
+        return route(socket, f);
+      };
+      return seen;
+    }
+
+    void expectAllVisible(List<({String rid, bool visible})> seen) {
+      expect(seen, isNotEmpty);
+      expect(
+        [for (final s in seen) if (!s.visible) s.rid],
+        isEmpty,
+        reason: 'a queue was subscribed before its record held it',
+      );
+    }
+
+    test('the request queue and the self-queue, made at the connect, are '
+        'held before they are followed', () async {
+      final seen = watch();
+      await a.start();
+      expectAllVisible(seen);
+      expect(seen.map((s) => s.rid), containsAll([
+        a.store.requestQueue!.rid,
+        a.store.selfQueue!.rid,
+      ]));
+    });
+
+    test('a friend queue made by the handoff pass is held before it is '
+        'followed, and a frame delivered at once is read, not dropped',
+        () async {
+      final seen = watch();
+      await a.start();
+      await b.start();
+      a.session.runPass();
+      await settle();
+
+      final queue = a.friend.queues.single;
+      expect(seen.where((s) => s.rid == queue.rid), isNotEmpty);
+      expectAllVisible(seen);
+      expect(a.bodies, contains('early:${queue.rid}'));
+    });
+
+    test('the queue a revoke rotates to is held before it is followed, and '
+        'a frame delivered at once is read, not dropped', () async {
+      final b2 = _Device(5, 4, 1, box)..friendLive = {2};
+      a.peers.add(b2);
+      b2.peers.add(a);
+      a.friendLive = {3, 4};
+      await a.start();
+      await b.start();
+      await b2.start();
+      a.session.runPass();
+      await settle();
+      final old = a.friend.queues.single;
+      final seen = watch();
+
+      a
+        ..friendLive = {4}
+        ..friendRevoked = {3};
+      a.session.friendDevicesChanged(5);
+      await settle();
+
+      final next = a.friend.queues.first;
+      expect(next.rid, isNot(old.rid), reason: 'the queue rotated');
+      expect(seen.where((s) => s.rid == next.rid), isNotEmpty);
+      expectAllVisible(seen);
+      expect(a.bodies, contains('early:${next.rid}'));
+      b2.session.dispose();
     });
   });
 }

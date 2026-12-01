@@ -379,6 +379,28 @@ void main() {
       expect(subscribedRids(), contains(a.rid));
     });
 
+    // Mutation: `accountLost` drops `_box.holdSubscribes()` (issue #206): a
+    // box connection that outlived the account socket subscribes new queues
+    // under a session nobody confirmed.
+    test('after the account socket dropped, a queue that appears subscribes '
+        'nothing until the next socketReady', () async {
+      await boxUp('S1');
+      await accountReady(2);
+      session.accountLost();
+
+      final a = await friendWithQueue(42, 0x50);
+      session.storeOpened();
+      await pumpEventQueue();
+      expect(
+        subscribedRids(),
+        isNot(contains(a.rid)),
+        reason: 'the session is not confirmed',
+      );
+
+      await accountReady(2);
+      expect(subscribedRids(), contains(a.rid));
+    });
+
     test('a reader wired after deliveries landed is offered them', () async {
       await boxUp('S1');
       await store.journalDelivery(

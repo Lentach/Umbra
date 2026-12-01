@@ -717,6 +717,66 @@ void main() {
       },
     );
 
+    // EC-12 / BOX-02: a blob on a queue no record holds is acked and dropped,
+    // so the rotated self-queue must be held before it is followed.
+    // Mutation: `_createOwn` subscribes before its `claim` (the nearest
+    // expressible "subscribe before the store write").
+    test(
+      'the self-queue a rotation makes is held before it is followed, and a '
+      'frame delivered at once is read, not dropped (EC-12)',
+      () async {
+        await converge([a, b, c]);
+        final old = a.store.selfQueue!;
+        final seen = <({String rid, bool visible})>[];
+        final route = box.sockets.respond!;
+        box.sockets.respond = (socket, f) {
+          if (f.event == 'subscribe') {
+            for (final s in f.frame['subs']! as List<Object?>) {
+              final rid = (s! as Map)['rid']! as String;
+              final queue = a.store.selfQueue?.rid == rid
+                  ? a.store.selfQueue
+                  : null;
+              seen.add((rid: rid, visible: queue != null));
+              if (queue == null) continue;
+              Timer.run(() async {
+                final blob = await QueueSeal(cipher: PointyGcmSealer()).seal(
+                  boxB64Decode(queue.sealPub, 32)!,
+                  BoxFrame(
+                    kind: BoxFrameKind.whisper,
+                    senderDeviceId: 3,
+                    signal: Uint8List.fromList(utf8.encode('early:$rid')),
+                  ).encode(),
+                );
+                socket.push({
+                  'rid': rid,
+                  'id': boxB64(_bytes(16, 0x77)),
+                  'blob': boxB64(blob!),
+                });
+              });
+            }
+          }
+          return route(socket, f);
+        };
+
+        await ownListIs(a, {2, 3});
+
+        final next = a.store.selfQueue!;
+        expect(next.rid, isNot(old.rid), reason: 'the self-queue rotated');
+        expect(seen.where((s) => s.rid == next.rid), isNotEmpty);
+        expect(
+          [for (final s in seen) if (!s.visible) s.rid],
+          isEmpty,
+          reason: 'a queue was subscribed before its record held it',
+        );
+        expect(
+          a.reads.map(
+            (e) => utf8.decode(base64Decode(e.signal!.split(':')[1])),
+          ),
+          contains('early:${next.rid}'),
+        );
+      },
+    );
+
     test(
       'nothing rotates while this device is not live in its own list, or '
       'while every sibling it knows still is',

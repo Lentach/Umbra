@@ -596,6 +596,41 @@ void main() {
         expect(store.byUserId(404), isNull);
       },
     );
+
+    test(
+      'a record that carries a box origin but is not a pending box request '
+      'stays as it is: a friend, a former contact and a request the server '
+      'also carries',
+      () async {
+        final origin = ContactBoxOrigin(at: t0, addresses: const [address]);
+        for (final (id, state, legacy) in [
+          (20, ContactState.friend, const ContactLegacy()),
+          (21, ContactState.former, const ContactLegacy()),
+          (22, ContactState.pendingIn, const ContactLegacy(requestId: 77)),
+        ]) {
+          await store.update(
+            id,
+            (_) => ContactRecord(
+              userId: id,
+              username: 'u$id',
+              tag: '00$id',
+              state: state,
+              legacy: legacy,
+              boxOrigin: origin,
+            ),
+          );
+          expect(
+            await contact.befriend(id, profile: (username: 'x', tag: '9999')),
+            isFalse,
+            reason: 'state $state',
+          );
+          final record = store.byUserId(id)!;
+          expect(record.state, state);
+          expect(record.username, 'u$id');
+          expect(record.legacy.conversationId, legacy.conversationId);
+        }
+      },
+    );
   });
 
   group('a search answer (wire.md "First contact")', () {

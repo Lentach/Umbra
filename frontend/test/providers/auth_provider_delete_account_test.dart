@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -38,7 +39,13 @@ void main() {
 
   List<String> flowSeen() => calls.where(flow.contains).toList();
 
-  setUp(() => calls = []);
+  /// When set, the first `GET /users/me` after the DELETE waits for it.
+  Completer<void>? probeHold;
+
+  setUp(() {
+    calls = [];
+    probeHold = null;
+  });
 
   /// A restored session whose server answers [verifyStatus] to the password
   /// check and [deleteStatus] to the delete. [access] is the saved access
@@ -63,6 +70,11 @@ void main() {
       switch ((request.method, request.url.path)) {
         case ('GET', '/users/me'):
           if (calls.contains('DELETE /users/account')) {
+            final hold = probeHold;
+            if (hold != null) {
+              probeHold = null;
+              await hold.future;
+            }
             if (meAfterDelete == 'throws') {
               throw http.ClientException('connection lost');
             }
@@ -360,6 +372,35 @@ void main() {
       'DELETE /users/account',
     ]);
     expect(auth.isLoggedIn, isTrue);
+  });
+
+  // R2-P3. Mutation: `deleteAccount` lowers `_accountDeleteInFlight` at the
+  // start of the inner `catch`, before the one `GET /users/me` check: the
+  // account-gone probe then runs against the delete's own half-done state.
+  test("while the delete's own account check is in flight, the account-gone "
+      'probe stands down and asks the server nothing', () async {
+    final auth = await restoredSession(
+      deleteStatus: 500,
+      meAfterDelete: 'gone',
+    );
+    final hold = probeHold = Completer<void>();
+    bool checkInFlight() =>
+        calls.contains('DELETE /users/account') &&
+        probesAfterDelete().length == 1;
+
+    final deleting = auth.deleteAccount('right', sealGoodbyes: sealing());
+    for (var i = 0; i < 50 && !checkInFlight(); i++) {
+      await pumpEventQueue();
+    }
+    expect(checkInFlight(), isTrue, reason: 'the check is in flight');
+    final seen = calls.length;
+
+    expect(await auth.endSessionIfAccountGone(), isFalse);
+    expect(calls.length, seen, reason: 'no request while the delete runs');
+
+    hold.complete();
+    expect(await deleting, isTrue);
+    expect(auth.isLoggedIn, isFalse);
   });
 
   // Mutation: probe after a 4xx too.
