@@ -1,9 +1,12 @@
 import 'package:fireplace/l10n/app_localizations.dart';
+import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
+import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
+import 'package:fireplace/widgets/input/reply_preview_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -18,7 +21,14 @@ void main() {
   const chatScreen = ValueKey<String>('chat-screen');
 
   /// A chat opened the way a phone opens it: its own route over the list.
-  Future<({ChatInputBarState bar, ConversationsProvider convs})> openChat(
+  Future<
+    ({
+      ChatInputBarState bar,
+      ConversationsProvider convs,
+      MessagingProvider messaging,
+    })
+  >
+  openChat(
     WidgetTester tester,
   ) async {
     final convs = ConversationsProvider()..setCurrentUserId(1);
@@ -50,6 +60,7 @@ void main() {
         providers: [
           ChangeNotifierProvider<ConversationsProvider>.value(value: convs),
           ChangeNotifierProvider<MessagingProvider>.value(value: messaging),
+          ChangeNotifierProvider(create: (_) => EncryptionProvider()),
           ChangeNotifierProvider(
             create: (_) => SettingsProvider(initialThemePreference: 'light'),
           ),
@@ -89,7 +100,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
     await tester.pumpAndSettle();
     expect(key.currentState!.isActionPanelOpenForTest, isTrue);
-    return (bar: key.currentState!, convs: convs);
+    return (bar: key.currentState!, convs: convs, messaging: messaging);
   }
 
   /// Holds the destructive tile through its 1.5 s accident guard.
@@ -106,6 +117,20 @@ void main() {
   testWidgets('confirming "clear chat" clears it, closes the action panel and '
       'stays in the chat', (tester) async {
     final chat = await openChat(tester);
+    // A reply to a message of this chat is open: it quotes a row the clear
+    // is about to delete, so it must go with the chat.
+    chat.messaging.setReplyingTo(
+      MessageModel(
+        id: 5,
+        content: 'quoted text',
+        senderId: 2,
+        senderUsername: 'bob',
+        conversationId: 10,
+        createdAt: DateTime.utc(2026, 1, 2),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(ReplyPreviewBar), findsOneWidget);
     expect(chat.convs.lastMessages[10], isNotNull);
 
     await holdClearTile(tester);
@@ -121,6 +146,8 @@ void main() {
     );
     expect(find.byKey(const Key('clear-chat-confirm')), findsNothing);
     expect(chat.bar.isActionPanelOpenForTest, isFalse);
+    expect(chat.messaging.replyingToMessage, isNull);
+    expect(find.byType(ReplyPreviewBar), findsNothing);
 
     await tester.pump(const Duration(seconds: 3)); // the notice's own timer
   });

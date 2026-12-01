@@ -133,6 +133,48 @@ void main() {
     });
   });
 
+  // A reply or edit target is a row of the chat it was opened in: clearing
+  // that chat deletes the row, so the bar must go with it (UI-25 keeps the
+  // user in the chat after the clear). Another chat's target is untouched.
+  group('clearing a chat and an open reply / edit target', () {
+    MessageModel rowIn(int conversationId) => MessageModel(
+      id: kFirstLocalMessageId + 300 + conversationId,
+      content: 'quoted text',
+      senderId: 2,
+      senderUsername: 'bob',
+      conversationId: conversationId,
+      createdAt: DateTime.utc(2026, 1, 1),
+    );
+
+    test('a reply target in the cleared chat is dropped', () {
+      provider
+        ..setReplyingTo(rowIn(10))
+        ..clearChatHistory(10);
+      expect(provider.replyingToMessage, isNull);
+    });
+
+    test('a reply target in another chat survives', () {
+      provider
+        ..setReplyingTo(rowIn(11))
+        ..clearChatHistory(10);
+      expect(provider.replyingToMessage?.conversationId, 11);
+    });
+
+    test('an edit target in the cleared chat is dropped', () {
+      provider
+        ..beginEditMessage(rowIn(10))
+        ..clearChatHistory(10);
+      expect(provider.editingMessage, isNull);
+    });
+
+    test('an edit target in another chat survives', () {
+      provider
+        ..beginEditMessage(rowIn(11))
+        ..clearChatHistory(10);
+      expect(provider.editingMessage?.conversationId, 11);
+    });
+  });
+
   group('no account-socket indicators', () {
     test(
       'typing and recording go over the box or nowhere, never the socket',
