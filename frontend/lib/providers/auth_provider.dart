@@ -246,7 +246,7 @@ class AuthProvider extends ChangeNotifier {
       await _api.fetchMe(access);
       return false;
     } on ApiException catch (e) {
-      if (e.statusCode != 401 || e.message != 'Account not found') {
+      if (!_namesMissingAccount(e)) {
         return false;
       }
     } on Object {
@@ -263,6 +263,24 @@ class AuthProvider extends ChangeNotifier {
     if (epoch != _sessionEpoch) return false;
     await _clearLocalAuthState('account_gone', source: 'accountGoneProbe');
     return true;
+  }
+
+  /// The one test for "the server says this account no longer exists": a
+  /// `401 {message: 'Account not found'}` (see [endSessionIfAccountGone]).
+  static bool _namesMissingAccount(ApiException e) =>
+      e.statusCode == 401 && e.message == 'Account not found';
+
+  /// One `GET /users/me` with [token]: true only when it names a missing
+  /// account. Any other answer, or none, is false.
+  Future<bool> _accountIsGone(String token) async {
+    try {
+      await _api.fetchMe(token);
+      return false;
+    } on ApiException catch (e) {
+      return _namesMissingAccount(e);
+    } on Object {
+      return false;
+    }
   }
 
   /// Keeps access JWT valid using the opaque refresh token (messenger-style session).
@@ -543,6 +561,14 @@ class AuthProvider extends ChangeNotifier {
   ///    tells nobody.
   /// 5. [logout].
   ///
+  /// A delete that FAILED without a definite refusal (no answer, a timeout,
+  /// a 5xx: the server may have removed the row and failed afterwards, for
+  /// example on the avatar unlink) is checked once with `GET /users/me` and
+  /// the token used. Only `401 Account not found` says it happened: then the
+  /// send step and the logout run and this returns true. Any other outcome
+  /// rethrows the original failure and sends nothing; a 4xx (401, 403, 429)
+  /// is a refusal and is not probed at all.
+  ///
   /// The delete flag stays up through 4 and 5: the account-gone probe
   /// ([endSessionIfAccountGone]) must not end the session while the server
   /// drops the account's sockets and the send step is still running.
@@ -573,7 +599,14 @@ class AuthProvider extends ChangeNotifier {
     // account-gone probe looks for: it stands down until the logout is done.
     _accountDeleteInFlight = true;
     try {
-      await _api.deleteAccount(token, password);
+      try {
+        await _api.deleteAccount(token, password);
+      } on Object catch (e) {
+        if (e is ApiException && e.statusCode >= 400 && e.statusCode < 500) {
+          rethrow;
+        }
+        if (!await _accountIsGone(token)) rethrow;
+      }
       if (sendGoodbyes != null) {
         try {
           await sendGoodbyes();

@@ -48,6 +48,7 @@ void main() {
     int verifyStatus = 201,
     int deleteStatus = 200,
     bool deleteThrows = false,
+    String meAfterDelete = 'alive',
     String access = _validAccessJwt,
     bool Function()? refreshWorks,
     void Function(http.Request request)? onRequest,
@@ -61,6 +62,18 @@ void main() {
       onRequest?.call(request);
       switch ((request.method, request.url.path)) {
         case ('GET', '/users/me'):
+          if (calls.contains('DELETE /users/account')) {
+            if (meAfterDelete == 'throws') {
+              throw http.ClientException('connection lost');
+            }
+            if (meAfterDelete == 'gone') {
+              return http.Response(
+                jsonEncode({'message': 'Account not found'}),
+                401,
+                headers: {'Content-Type': 'application/json'},
+              );
+            }
+          }
           return http.Response(
             jsonEncode({'id': 1, 'username': 'test', 'tag': '0000'}),
             200,
@@ -278,6 +291,93 @@ void main() {
       expect(auth.isLoggedIn, isTrue);
     });
   }
+
+  /// The `GET /users/me` calls made after the DELETE.
+  List<String> probesAfterDelete() => [
+    for (final c in calls.skip(calls.indexOf('DELETE /users/account') + 1))
+      if (c == 'GET /users/me') c,
+  ];
+
+  // Mutation: treat a 5xx as a plain refusal (no probe), or skip the send.
+  test('a 500 whose probe says the account is gone is a delete that happened: '
+      'the goodbyes go, the session ends and it returns true', () async {
+    final auth = await restoredSession(
+      deleteStatus: 500,
+      meAfterDelete: 'gone',
+    );
+
+    final deleted = await auth.deleteAccount('right', sealGoodbyes: sealing());
+
+    expect(deleted, isTrue);
+    expect(probesAfterDelete(), hasLength(1));
+    expect(flowSeen(), [
+      'POST /users/verify-password',
+      'seal',
+      'DELETE /users/account',
+      'send',
+      'POST /auth/logout',
+    ]);
+    expect(auth.isLoggedIn, isFalse);
+  });
+
+  // Mutation: send on any probe answer, or on a probe that failed.
+  test('a 500 whose probe finds the account alive rethrows the 500 and sends '
+      'nothing', () async {
+    final auth = await restoredSession(deleteStatus: 500);
+
+    await expectLater(
+      auth.deleteAccount('right', sealGoodbyes: sealing()),
+      throwsA(
+        isA<ApiException>().having((e) => e.statusCode, 'statusCode', 500),
+      ),
+    );
+
+    expect(probesAfterDelete(), hasLength(1));
+    expect(flowSeen(), [
+      'POST /users/verify-password',
+      'seal',
+      'DELETE /users/account',
+    ]);
+    expect(auth.isLoggedIn, isTrue);
+  });
+
+  test('a lost connection whose probe also fails rethrows the original error '
+      'and sends nothing', () async {
+    final auth = await restoredSession(
+      deleteThrows: true,
+      meAfterDelete: 'throws',
+    );
+
+    await expectLater(
+      auth.deleteAccount('right', sealGoodbyes: sealing()),
+      throwsA(isA<http.ClientException>()),
+    );
+
+    expect(probesAfterDelete(), hasLength(1));
+    expect(flowSeen(), [
+      'POST /users/verify-password',
+      'seal',
+      'DELETE /users/account',
+    ]);
+    expect(auth.isLoggedIn, isTrue);
+  });
+
+  // Mutation: probe after a 4xx too.
+  test('a 429 is a definite refusal: no probe at all', () async {
+    final auth = await restoredSession(
+      deleteStatus: 429,
+      meAfterDelete: 'gone',
+    );
+
+    await expectLater(
+      auth.deleteAccount('right', sealGoodbyes: sealing()),
+      throwsA(isA<ApiException>()),
+    );
+
+    expect(probesAfterDelete(), isEmpty);
+    expect(flowSeen(), isNot(contains('send')));
+    expect(auth.isLoggedIn, isTrue);
+  });
 
   // Mutation: read the token before ensureSessionReady -> the check 401s.
   test('an expired access token is refreshed before the password is checked, '

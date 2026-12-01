@@ -176,7 +176,7 @@ after 14 or about 30 days (`:101`).
 
 ### Decision 113 and web-only deletion
 
-Decision 113 sends `goodbye` before the delete because only the device holds the box routes. A web
+Decision 113 (order amended by 163: sealed before, sent after the delete) sends `goodbye` because only the device holds the box routes. A web
 deletion cannot do this. Friends then see the following [INFERENCE from 113's text, "no 'gone' answer
 from the box (existence oracle)"]:
 - their messages to the deleted account still get box-accepted, sit for up to 30 days and expire;

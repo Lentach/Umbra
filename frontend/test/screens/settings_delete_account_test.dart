@@ -266,11 +266,11 @@ void main() {
     expect(encryption.keyWipes, 1);
   });
 
-  // Mutation: let a seal that lands after its budget join the send step, or
-  // run the send step after the wipe has begun.
+  // Mutation: let a stuck seal hold the delete, or run the retirement after
+  // the wipe has begun.
   testWidgets(
-    'a goodbye sealing that outlives its budget neither holds the delete nor '
-    'runs on once the keys are wiped',
+    'a seal stuck past its budget does not hold the delete, and the queues '
+    'are retired once, before the wipe',
     (tester) async {
       final link = _Link(encryption);
       encryption.stuck = Completer<void>();
