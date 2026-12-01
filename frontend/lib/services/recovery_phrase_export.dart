@@ -29,8 +29,46 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
   /// Channel name shared with `SensitiveExport.kt`.
   static const MethodChannel channel = MethodChannel('fireplace/sensitive');
 
-  static bool get _android =>
+  /// Whether this is the Android app (the only place with a native half).
+  static bool get isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static bool get _android => isAndroid;
+
+  /// Android only: asks the system to empty the clipboard WITHOUT reading it.
+  /// Never proof: some builds (MIUI) drop a background write silently, so
+  /// true only means the native call did not throw. False elsewhere, without
+  /// a channel call.
+  static Future<bool> clearClipboardBlind() async {
+    if (!isAndroid) return false;
+    try {
+      return await channel.invokeMethod<bool>('clearClipboard') == true;
+    } on PlatformException catch (_) {
+      return false;
+    } on MissingPluginException catch (_) {
+      return false;
+    }
+  }
+
+  /// Android only: a one-shot system alarm that blind-clears the clipboard
+  /// [after] this call even if the process is frozen or gone. A second call
+  /// replaces the first. Nothing elsewhere.
+  static Future<void> scheduleClipboardWipe(Duration after) =>
+      _alarm('scheduleClipboardWipe', {'delayMs': after.inMilliseconds});
+
+  /// Android only: takes back the alarm of [scheduleClipboardWipe].
+  static Future<void> cancelClipboardWipe() => _alarm('cancelClipboardWipe');
+
+  static Future<void> _alarm(String method, [Object? arguments]) async {
+    if (!isAndroid) return;
+    try {
+      await channel.invokeMethod<void>(method, arguments);
+    } on PlatformException catch (_) {
+      // The alarm is a backstop: the Dart timer still runs.
+    } on MissingPluginException catch (_) {
+      // No native half (a test, an old embedding).
+    }
+  }
 
   @override
   Future<bool> savePicture(Uint8List png, String filename) async {

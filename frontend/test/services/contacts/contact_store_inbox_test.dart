@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/sealed_web_content_kv.dart';
@@ -11,6 +13,9 @@ class _SlowCommitKv implements ContentKv {
   _SlowCommitKv(this._inner);
 
   final ContentKv _inner;
+
+  /// Record writes (set or remove) that reached the backend.
+  int writes = 0;
 
   Future<void> _later() => Future<void>.delayed(const Duration(milliseconds: 2));
 
@@ -35,18 +40,21 @@ class _SlowCommitKv implements ContentKv {
 
   @override
   Future<bool> setString(String key, String value) async {
+    writes++;
     await _later();
     return _inner.setString(key, value);
   }
 
   @override
   Future<bool> setInt(String key, int value) async {
+    writes++;
     await _later();
     return _inner.setInt(key, value);
   }
 
   @override
   Future<bool> remove(String key) async {
+    writes++;
     await _later();
     return _inner.remove(key);
   }
@@ -294,6 +302,82 @@ void main() {
     final row = kv.getKeys().singleWhere((k) => k.contains('boxin'));
     expect(row, startsWith('e2e_7_'));
     expect(SealedWebContentKv.isSealedFamilyKey(row), isTrue);
+  });
+
+  group('the held-frame announcement mark (decision 161)', () {
+    test('is claimed once and survives a restart and a redelivery', () async {
+      final e = (await journal('m1'))!;
+      expect(e.heldAnnounced, isFalse);
+
+      expect(await store.claimHeldAnnouncement(e.localId), isTrue);
+      expect(
+        await store.claimHeldAnnouncement(e.localId),
+        isFalse,
+        reason: 'a second offer of the frame announces nothing',
+      );
+
+      store = fresh();
+      await store.open(7);
+      expect(store.pendingInbox.single.heldAnnounced, isTrue);
+      expect(await store.claimHeldAnnouncement(e.localId), isFalse);
+      expect((await journal('m1'))!.heldAnnounced, isTrue);
+    });
+
+    test('is never claimed for a row that is gone or already read', () async {
+      expect(await store.claimHeldAnnouncement(kFirstLocalMessageId + 9), isFalse);
+      final e = (await journal('m1'))!;
+      await store.markInboxConsumed(e);
+      expect(await store.claimHeldAnnouncement(e.localId), isFalse);
+    });
+
+    test('two claims at once announce once', () async {
+      final e = (await journal('m1'))!;
+      final both = await Future.wait([
+        store.claimHeldAnnouncement(e.localId),
+        store.claimHeldAnnouncement(e.localId),
+      ]);
+      expect(both.where((claimed) => claimed), hasLength(1));
+    });
+
+    test('survives the row being acked, and a row without it reads as not '
+        'announced (a build without the field reads this row too)', () async {
+      final e = (await journal('m1'))!;
+      await store.claimHeldAnnouncement(e.localId);
+      await store.markInboxAcked(e);
+      store = fresh();
+      await store.open(7);
+      expect(store.pendingInbox.single.heldAnnounced, isTrue);
+
+      final key = kv.getKeys().singleWhere((k) => k.contains('boxin'));
+      final json = jsonDecode(kv.getString(key)!) as Map<String, dynamic>;
+      expect(json['held'], isTrue);
+      // The row as 0.2.114 wrote it: no `held` key, and a key it has never
+      // heard of must not stop a build from reading it either.
+      json
+        ..remove('held')
+        ..['future'] = 1;
+      await kv.setString(key, jsonEncode(json));
+      store = fresh();
+      await store.open(7);
+      expect(store.pendingInbox.single.heldAnnounced, isFalse);
+      expect(store.pendingInbox.single.signal, isNotNull);
+    });
+
+    test('a second claim of an announced frame does no store I/O', () async {
+      final counting = _SlowCommitKv(kv);
+      store = ContactStore(
+        open: () async => counting,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      await store.open(7);
+      final e = (await journal('m1'))!;
+      expect(await store.claimHeldAnnouncement(e.localId), isTrue);
+      final before = counting.writes;
+
+      expect(await store.claimHeldAnnouncement(e.localId), isFalse);
+      expect(counting.writes, before);
+    });
   });
 
   test('a closed store journals nothing', () async {

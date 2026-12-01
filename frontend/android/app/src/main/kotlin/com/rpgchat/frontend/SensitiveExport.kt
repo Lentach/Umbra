@@ -30,6 +30,11 @@ import java.util.concurrent.Executors
  *    the system honours it by hiding the clip in its preview; older versions
  *    ignore an extra they do not know. It does not remove the words from
  *    clipboard history of a keyboard that ignores the flag.
+ *  - `clearClipboard()` → Boolean. Asks the system to empty the clipboard
+ *    WITHOUT reading it. False only when the call threw; true does NOT mean
+ *    the clipboard is empty (MIUI drops a background write silently).
+ *  - `scheduleClipboardWipe({delayMs})` / `cancelClipboardWipe()` → null. The
+ *    one-shot alarm backstop of the same wipe (`RecoveryClipboardWipeReceiver`).
  */
 class SensitiveExport(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val io = Executors.newSingleThreadExecutor()
@@ -53,6 +58,20 @@ class SensitiveExport(private val activity: Activity) : MethodChannel.MethodCall
                 } else {
                     copySensitive(text, result)
                 }
+            }
+            "clearClipboard" -> result.success(RecoveryClipboardWipeReceiver.clear(activity))
+            "scheduleClipboardWipe" -> {
+                val delayMs = call.argument<Number>("delayMs")
+                if (delayMs == null) {
+                    result.error("bad_args", "delayMs is required", null)
+                } else {
+                    RecoveryClipboardWipeReceiver.schedule(activity, delayMs.toLong())
+                    result.success(null)
+                }
+            }
+            "cancelClipboardWipe" -> {
+                RecoveryClipboardWipeReceiver.cancel(activity)
+                result.success(null)
             }
             else -> result.notImplemented()
         }

@@ -490,6 +490,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **Gboard autocorrects a link code typed on the phone ("fp-link" → "TP-Link")** — in a drive, type the phone's code into the other device instead (`2026-11-24-cleanup-batch-1c.md`).
 - **Xiaomi: the recovery-word confirm button ignores taps after BACK closed the keyboard** — press ENTER in the field (`adb shell input keyevent 66`) to submit the word (`2026-11-24-cleanup-batch-4b.md`).
 - **Xiaomi after a reboot: `input text <pin>` does not unlock** — wake (`keyevent 224`), swipe up, then the PIN as single `keyevent` digits (8 = "1" … 16 = "9", 7 = "0") and `66`; helper `.planning/cleanup/drive/adbui.py` reads and taps by `content-desc` (`2026-11-27-keychange-send-invariant.md`).
+- **MIUI refuses a clipboard WRITE from the background, silently** — `cmd appops get <pkg> WRITE_CLIPBOARD` = `foreground` (Xiaomi, MIUI 12.5 / Android 11) and shows a `rejectTime`; `clearPrimaryClip()` returns normally and nothing is cleared, though AOSP allows the write. Never treat a blind clear as done: keep the read-compare-wipe at the next resume (`RecoveryClipboardWipe`, `2026-12-01-held-notify-0.2.115.md`).
 
 ## Agent tooling / editing
 - **The shared adb server can hang for every agent (`adb devices` never returns)** — killing the `adb fork-server` process restores it in seconds, emulators reappear within about a minute; it is shared with other projects, so say so in the report (`2026-11-26-p3-batch-0.2.110.md`).

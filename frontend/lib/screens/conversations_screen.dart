@@ -1034,6 +1034,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                 conversationId: conv.id,
                 displayName: displayName,
                 lastMessage: lastMsg,
+                heldArrivalAt: convs.heldArrivalOf(conv.id),
                 isActive: conv.id == convs.activeConversationId,
                 unreadCount: unreadCount,
                 isMuted: conv.isNotificationMuted,

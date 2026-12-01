@@ -838,8 +838,9 @@ void main() {
     }
   });
 
-  group('P1-3: the clipboard wipe is not lost when the read cannot see it',
-      () {
+  group('P1-3: the clipboard wipe is not lost when the read cannot see it '
+      'and the blind clear is unavailable (no native half; the Android '
+      'blind clear itself: recovery_clipboard_wipe_test.dart)', () {
     Future<List<String>> copyWords(WidgetTester tester) async {
       final words = await generateWords(tester);
       await tester.tap(find.byKey(const Key('recovery-key-copy')));
@@ -886,6 +887,53 @@ void main() {
           reason: 'the resume finishes the wipe the timer could not');
       expect(RecoveryClipboardWipe.instance.pending, isFalse);
       addTearDown(() => background(tester));
+    });
+
+    testWidgets('Android with the native half: the background timer tries a '
+        'blind clear, which is not proof, and the resume still wipes',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final blindCalls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        PlatformRecoveryPhraseExport.channel,
+        (call) async {
+          blindCalls.add(call.method);
+          if (call.method == 'clearClipboard') {
+            // MIUI: the background write is dropped, the answer is still true.
+            return true;
+          }
+          return null;
+        },
+      );
+      try {
+        mockClipboard(tester);
+        await pumpScreen(tester, results: <bool?>[], export: _FakeExport());
+        await copyWords(tester);
+
+        background(tester);
+        clipboardRead = _Read.empty;
+        await tester.pump(const Duration(seconds: 61));
+        await tester.pump();
+
+        expect(blindCalls, ['scheduleClipboardWipe', 'clearClipboard']);
+        expect(clipboardText, isNotEmpty, reason: 'the system ignored it');
+        expect(RecoveryClipboardWipe.instance.pending, isTrue,
+            reason: 'a blind clear is never proof');
+
+        clipboardRead = _Read.normal;
+        foreground(tester);
+        await tester.pump();
+        await tester.pump();
+        expect(clipboardText ?? '', isEmpty);
+        expect(RecoveryClipboardWipe.instance.pending, isFalse);
+        expect(blindCalls.last, 'cancelClipboardWipe');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          PlatformRecoveryPhraseExport.channel,
+          null,
+        );
+      }
     });
 
     for (final mode in [_Read.empty, _Read.throws]) {

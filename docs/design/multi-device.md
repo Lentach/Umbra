@@ -3293,6 +3293,32 @@ that is the designed outcome).
     next open. Residuals: a lock armed at sign-up means a lost device WITHOUT the words waits 6 h
     and gets new keys; the sensitive mark is a request keyboards may ignore; a saved picture is as
     safe as the gallery it sits in.
+  - **(xcii) — A HELD MESSAGE ANNOUNCES ITSELF, AND THE COPIED WORDS ARE ALSO CLEARED BLIND IN THE
+    BACKGROUND (0.2.115, decisions 161/162, owner 2026-12-01).** Driven on prod 0.2.114: a friend's
+    frame held for a key change (the calm line of decision 152, or the red hold of decision 143)
+    raised no card, no sound and no unread mark while the app process was alive, and the chat row
+    kept the time of the last readable message; only a dead process got the generic wake-up card.
+    Now the FIRST hold of a frame announces it like a normal message minus its content
+    (`MessagingProvider._announceHeld`): the hidden-app card (Android `BoxHiddenNotifier`, web
+    `postHiddenArrivalCard`), the unread mark, the sound for the chat on screen, and a chat deleted
+    on this device comes back to the list. The journal row carries the mark (`BoxInboxEntry
+    .heldAnnounced`, JSON `held`, claimed under the store lock BEFORE anything is announced), so a
+    re-offer or a restart announces nothing; the chat row's time and order follow the frame's
+    arrival on every offer (`ConversationsProvider.noteHeldArrival`, RAM). Nothing is decrypted and
+    no request is made (decision 153 stands); the tap stays. Accepted: whoever can write frames into
+    a friend queue can raise these signals with forged frames (the Android card stays behind the
+    10 s throttle; the web card is one per frame, as for normal messages); a friend's new install
+    sends its first frame at login, so the announcement can precede its first message; the unread
+    mark is not restored after a restart (a calm hold's list preview is). **Clipboard:** on
+    Android the 60 s timer of (xci) also clears WITHOUT a read when the app is not resumed, and Copy
+    schedules one inexact system alarm (65 s, `RecoveryClipboardWipeReceiver`) for a frozen or dead
+    process; a blind clear is never proof, so the words stay pending (RAM only: while the process
+    lives) and the next resume still reads: the words found are wiped, and an EMPTY focused read
+    after a blind attempt settles without a write. Driven: a stock emulator (API 36) pastes nothing
+    after 75 s in the background; the Xiaomi (MIUI 12.5, Android 11) refuses a background clipboard
+    write silently (app-op `WRITE_CLIPBOARD` = foreground), so there the words stay until the app is
+    opened again, as on 0.2.114, and stay for good if the process died first. Accepted: where the
+    blind clear works it can erase something else copied in that minute.
 
 - **Next gate:** T11 implementation review, then the T1–T11 merge decision. The T1–T8 phase
   gate itself is CLOSED 2026-08-22: three reviewers, verdicts SHIP / SHIP WITH FIXES ×2; the

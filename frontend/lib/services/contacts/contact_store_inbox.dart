@@ -45,6 +45,7 @@ class BoxInboxEntry {
     this.viaRequestQueue = false,
     this.carriedList,
     this.carriedClaim,
+    this.heldAnnounced = false,
   });
 
   /// The queue (base64url) and the box's message id on it.
@@ -82,6 +83,15 @@ class BoxInboxEntry {
   /// [signal] once consumed.
   final String? carriedClaim;
 
+  /// This frame was HELD (a friend's frame under a new identity, decision
+  /// 161) and the person was told once: card, unread mark, sound. The journal
+  /// offers a held frame again on every drain and after every restart, and
+  /// what holds it is RAM only, so this row is what keeps a second offer
+  /// silent. Written only when true: a build without the field reads the row
+  /// all the same (unknown keys are ignored) and, if it rewrites the row,
+  /// drops the mark, so a later build tells once more.
+  final bool heldAnnounced;
+
   bool get consumed => signal == null;
 
   String get _slot => '$rid.$id';
@@ -100,9 +110,14 @@ class BoxInboxEntry {
     if (viaRequestQueue) 'req': true,
     'list': ?carriedList,
     'claim': ?carriedClaim,
+    if (heldAnnounced) 'held': true,
   };
 
-  BoxInboxEntry _with({bool? acked, bool consume = false}) => BoxInboxEntry(
+  BoxInboxEntry _with({
+    bool? acked,
+    bool consume = false,
+    bool? heldAnnounced,
+  }) => BoxInboxEntry(
     rid: rid,
     id: id,
     localId: localId,
@@ -115,6 +130,7 @@ class BoxInboxEntry {
     viaRequestQueue: viaRequestQueue,
     carriedList: consume ? null : carriedList,
     carriedClaim: consume ? null : carriedClaim,
+    heldAnnounced: heldAnnounced ?? this.heldAnnounced,
   );
 
   /// Null for anything this build cannot read — a newer `v`, a web row whose
@@ -150,6 +166,7 @@ class BoxInboxEntry {
           carriedClaim: json['claim'] is String
               ? json['claim'] as String
               : null,
+          heldAnnounced: json['held'] == true,
         );
       }
     } on FormatException {
@@ -301,6 +318,23 @@ extension ContactStoreInbox on ContactStore {
   /// The app is finished with [entry] — shown, or refused for good.
   Future<bool> markInboxConsumed(BoxInboxEntry entry) =>
       _rewriteInbox(entry, (e) => e._with(consume: true));
+
+  /// Claims the ONE announcement of the held frame with local id [localId]
+  /// (decision 161): true only for the call that wrote the mark on a row still
+  /// waiting on disk. False when it is marked already, read meanwhile, gone,
+  /// or the write did not commit — then nothing may be announced (the next
+  /// offer asks again).
+  Future<bool> claimHeldAnnouncement(int localId) async {
+    final entry = _inbox.values.where((e) => e.localId == localId).firstOrNull;
+    if (entry == null || entry.heldAnnounced || entry.consumed) return false;
+    var claimed = false;
+    final ok = await _rewriteInbox(entry, (onDisk) {
+      if (onDisk.heldAnnounced || onDisk.consumed) return onDisk;
+      claimed = true;
+      return onDisk._with(heldAnnounced: true);
+    });
+    return ok && claimed;
+  }
 
   /// Drops consumed rows whose ack was never confirmed once the box can no
   /// longer push them ([kBoxRedeliveryWindow]); nothing unconsumed ever goes.
