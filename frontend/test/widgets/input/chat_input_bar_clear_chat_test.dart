@@ -80,7 +80,7 @@ void main() {
                       body: Column(
                         children: [
                           const Spacer(),
-                          ChatInputBar(key: key),
+                          ChatInputBar(key: key, conversationId: 10),
                         ],
                       ),
                     ),

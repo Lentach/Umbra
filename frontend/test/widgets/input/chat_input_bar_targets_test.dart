@@ -66,7 +66,13 @@ void main() {
                 create: (_) => SettingsProvider(initialThemePreference: 'light'),
               ),
             ],
-            child: ChatInputBar(key: key),
+            // As the pane does: the composer is rebuilt for the active chat.
+            child: Consumer<ConversationsProvider>(
+              builder: (_, convs, _) => ChatInputBar(
+                key: key,
+                conversationId: convs.activeConversationId!,
+              ),
+            ),
           ),
         ),
       ),

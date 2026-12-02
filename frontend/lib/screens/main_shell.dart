@@ -245,6 +245,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (MediaQuery.of(context).size.width >=
         AppConstants.layoutBreakpointDesktop) {
       setState(() => _selectedIndex = 0);
+      // A chat route pushed on top (a phone turned sideways) would keep
+      // showing its own chat over the pane: leave it first.
+      Navigator.of(context).popUntil((route) => route.isFirst);
       context.read<ConversationsProvider>().openConversation(conversationId);
       return;
     }
@@ -376,7 +379,18 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               setState(() => _selectedIndex = 0);
             }
             if (decision.action == NotificationNavAction.setActiveDesktop) {
-              provider.setActiveConversation(id!);
+              // A chat route pushed on top (a phone turned sideways) would
+              // keep showing its own chat while the active one became this
+              // one: leave it first, so the pane is what the user sees.
+              // Not when the target is already the active chat under a
+              // pushed route: that route IS the target, and its teardown
+              // would close the chat just opened.
+              final navigator = Navigator.of(context);
+              if (!(navigator.canPop() &&
+                  provider.activeConversationId == id)) {
+                navigator.popUntil((route) => route.isFirst);
+                provider.setActiveConversation(id!);
+              }
             } else if (decision.action ==
                 NotificationNavAction.pushMobileChat) {
               Navigator.of(context).pushAndRemoveUntil(

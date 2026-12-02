@@ -24,7 +24,8 @@ Widget _providerScope({
     if (conversations != null)
       ChangeNotifierProvider<ConversationsProvider>.value(value: conversations)
     else
-      ChangeNotifierProvider(create: (_) => ConversationsProvider()),
+      // The composer sends only while its own chat (42) is the active one.
+      ChangeNotifierProvider(create: (_) => _activeConversationsProvider()),
     ChangeNotifierProvider(create: (_) => MessagingProvider()),
     ChangeNotifierProvider(
       create: (_) => SettingsProvider(initialThemePreference: 'light'),
@@ -42,7 +43,7 @@ Future<ChatInputBarState> _pump(WidgetTester tester) async {
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('en'),
       home: Scaffold(
-        body: _providerScope(child: ChatInputBar(key: key)),
+        body: _providerScope(child: ChatInputBar(key: key, conversationId: 42)),
       ),
     ),
   );
@@ -67,7 +68,7 @@ Future<ChatInputBarState> _pumpWithBottomInset(WidgetTester tester) async {
             viewPadding: const EdgeInsets.only(bottom: 34),
           ),
           child: Scaffold(
-            body: _providerScope(child: ChatInputBar(key: key)),
+            body: _providerScope(child: ChatInputBar(key: key, conversationId: 42)),
           ),
         ),
       ),
@@ -98,7 +99,7 @@ Future<ChatInputBarState> _pumpWithChatSurface(WidgetTester tester) async {
                   child: const SizedBox.expand(),
                 ),
               ),
-              ChatInputBar(key: key),
+              ChatInputBar(key: key, conversationId: 42),
             ],
           ),
         ),
@@ -130,7 +131,7 @@ Future<ChatInputBarState> _pumpWithPlainOutsideSurface(
                   child: const SizedBox.expand(),
                 ),
               ),
-              ChatInputBar(key: key),
+              ChatInputBar(key: key, conversationId: 42),
             ],
           ),
         ),
@@ -175,7 +176,7 @@ Future<ChatInputBarState> _pumpWithActiveConversation(
       home: Scaffold(
         body: _providerScope(
           conversations: convs,
-          child: ChatInputBar(key: key),
+          child: ChatInputBar(key: key, conversationId: 42),
         ),
       ),
     ),
@@ -224,7 +225,7 @@ Future<ChatInputBarState> _pumpWithChatSurfaceAndOutside(
                   ],
                 ),
               ),
-              ChatInputBar(key: key),
+              ChatInputBar(key: key, conversationId: 42),
             ],
           ),
         ),
@@ -588,7 +589,7 @@ void main() {
               ChangeNotifierProvider<ConversationsProvider>.value(value: convs),
               ChangeNotifierProvider(create: (_) => MessagingProvider()),
             ],
-            child: ChatActionTiles(onPingSent: () => pings++),
+            child: ChatActionTiles(conversationId: 42, onPingSent: () => pings++),
           ),
         ),
       ),
@@ -617,7 +618,7 @@ void main() {
                 ChangeNotifierProvider(create: (_) => ConversationsProvider()),
                 ChangeNotifierProvider(create: (_) => MessagingProvider()),
               ],
-              child: ChatActionTiles(onPingSent: () => pings++),
+              child: ChatActionTiles(conversationId: 42, onPingSent: () => pings++),
             ),
           ),
         ),
@@ -632,6 +633,45 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     },
   );
+
+  // The panel belongs to one chat screen; the provider pings the ACTIVE
+  // chat. With another chat active under the screen, a ping would reach the
+  // wrong person.
+  testWidgets('ping tile does nothing while another chat is the active one', (
+    tester,
+  ) async {
+    var pings = 0;
+    final convs = _activeConversationsProvider(); // active: 42
+    addTearDown(convs.dispose);
+    final messaging = MessagingProvider();
+    addTearDown(messaging.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: RpgTheme.themeDataLight,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: Scaffold(
+          body: MultiProvider(
+            providers: [
+              ChangeNotifierProvider<ConversationsProvider>.value(value: convs),
+              ChangeNotifierProvider<MessagingProvider>.value(value: messaging),
+            ],
+            child: ChatActionTiles(
+              conversationId: 7,
+              onPingSent: () => pings++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byType(PingGlyph));
+    await tester.pump();
+
+    expect(pings, 0);
+  });
 
   // Regression: the composer emoji picker must mutate the actual draft field,
   // not just render a detached picker.
@@ -761,7 +801,7 @@ void main() {
     navigator.push(
       MaterialPageRoute<void>(
         builder: (_) =>
-            Scaffold(body: _providerScope(child: ChatInputBar(key: key))),
+            Scaffold(body: _providerScope(child: ChatInputBar(key: key, conversationId: 42))),
       ),
     );
     await tester.pumpAndSettle();
@@ -890,7 +930,7 @@ void main() {
           builder: (context) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: true),
             child: Scaffold(
-              body: _providerScope(child: ChatInputBar(key: key)),
+              body: _providerScope(child: ChatInputBar(key: key, conversationId: 42)),
             ),
           ),
         ),

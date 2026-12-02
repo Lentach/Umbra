@@ -19,7 +19,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
 
     final listIndex = listIndexForMessageId(
       messageId: messageId,
-      messages: messaging.messages,
+      messages: _ownRows(messaging),
     );
 
     if (listIndex == null) {
@@ -37,7 +37,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
 
     var revealed = false;
     const maxRevealAttempts = 12;
-    final itemCount = messaging.messages.length;
+    final itemCount = _ownRows(messaging).length;
     for (var attempt = 0; attempt < maxRevealAttempts; attempt++) {
       if (attempt > 0 && _scrollController.hasClients && itemCount > 1) {
         final maxExtent = _scrollController.position.maxScrollExtent;
@@ -138,7 +138,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
   void _onNewMessages(int currentCount, int added) {
     final messaging = context.read<MessagingProvider>();
     final currentUserId = context.read<AuthProvider>().currentUser?.id;
-    final currentMessages = messaging.messages;
+    final currentMessages = _ownRows(messaging);
     final currentMessageIds = currentMessages.map((m) => m.id).toSet();
 
     if (added <= 0) {

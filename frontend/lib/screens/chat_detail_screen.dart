@@ -77,6 +77,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   StreamSubscription<BoxActionFailure>? _boxActionFailures;
   final _notificationCleaner = createNotificationCleaner();
 
+  /// One pending [_scheduleTakeBackActiveChat] callback at a time.
+  bool _takeBackScheduled = false;
+
   final _scrollController = ScrollController();
   final _composerKey = GlobalKey<ChatInputBarState>();
   bool _showScrollToBottomButton = false;
@@ -140,6 +143,43 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         }
       });
     }
+  }
+
+  /// The rows of THIS screen's chat. The provider's list is the active
+  /// chat's, and the active chat can change under a screen that is still
+  /// showing: a chat screen never lists another chat's messages. While the
+  /// list holds another chat only (the frame after the desktop pane moved
+  /// here, or a covered screen), the rows come from this chat's RAM cache.
+  List<MessageModel> _ownRows(MessagingProvider messaging) {
+    final all = messaging.messages;
+    final id = widget.conversationId;
+    if (all.every((m) => m.conversationId == id)) return all;
+    final own = [
+      for (final m in all)
+        if (m.conversationId == id) m,
+    ];
+    return own.isNotEmpty ? own : messaging.cachedMessagesFor(id);
+  }
+
+  /// This screen is the one the user sees (a pushed route, on top), yet the
+  /// app-wide active chat is another one or none: sends, read receipts and
+  /// live rows would follow that id. Take the active slot back after the
+  /// frame. Only the top route does this, so a route being replaced or one
+  /// covered by another chat never fights the navigation; the desktop pane
+  /// (embedded) follows the active id instead and never calls this.
+  void _scheduleTakeBackActiveChat() {
+    if (_takeBackScheduled) return;
+    _takeBackScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _takeBackScheduled = false;
+      if (!mounted || widget.isEmbedded) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      final id = widget.conversationId;
+      if (_conversations.activeConversationId == id) return;
+      if (_conversations.getConversationById(id) == null) return;
+      reassertOpenConversationOnResume(_conversations, _messaging, id);
+      _closeNotification();
+    });
   }
 
   /// Closes the tray card (and fixes the app badge) of the open chat.
@@ -304,7 +344,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         if (olderAppName != null) BoxFriendOlderAppNote(name: olderAppName),
-        ChatInputBar(key: _composerKey),
+        ChatInputBar(key: _composerKey, conversationId: widget.conversationId),
       ],
     );
   }
@@ -335,7 +375,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final messaging = context.watch<MessagingProvider>();
     final convs = context.watch<ConversationsProvider>();
     final auth = context.watch<AuthProvider>();
-    final messages = messaging.messages;
+    final messages = _ownRows(messaging);
     final contactName = _getContactName();
 
     if (messages.isNotEmpty && messages.length != _lastMessageCount) {
@@ -459,6 +499,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       });
     }
     final activeConv = convs.getConversationById(widget.conversationId);
+    if (!widget.isEmbedded &&
+        activeConv != null &&
+        convs.activeConversationId != widget.conversationId &&
+        (ModalRoute.isCurrentOf(context) ?? false)) {
+      _scheduleTakeBackActiveChat();
+    }
     final statusText = _getHeaderStatusText(context, messaging);
     // Long-press the title toggles the iOS keyboard-diagnostics overlay (dev
     // tool; only renders on iOS WebKit, off by default).
