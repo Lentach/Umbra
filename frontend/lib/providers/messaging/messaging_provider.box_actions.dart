@@ -793,6 +793,11 @@ extension MessagingBoxActions on MessagingProvider {
           !quotes(ReplyToPreview.fromJson(raw))) {
         continue;
       }
+      // As in [_replaceBoxRow]: the snapshot above and every earlier persist
+      // are awaits a removal of this reply can land in (its purge already took
+      // its own snapshot), and a write now would rewrite the WHOLE record of
+      // a deleted message. Checked here, with no await before the write.
+      if (_deletedMessageIds.contains(id)) continue;
       final row =
           shown[id] ?? _boxRowFrom(id, conversationId, record, conversation);
       if (row == null || row.replyTo == null) continue;

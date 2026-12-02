@@ -73,6 +73,21 @@ class _Encryption extends EncryptionProvider {
     return record;
   }
 
+  /// While set, the next [localMessageRecords] answers only once it
+  /// completes: a reader that took its snapshot before a removal.
+  Completer<void>? recordsHoldOnce;
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
+    int conversationId,
+  ) async {
+    final records = await super.localMessageRecords(conversationId);
+    final hold = recordsHoldOnce;
+    recordsHoldOnce = null;
+    if (hold != null) await hold.future;
+    return records;
+  }
+
   @override
   Future<VerifiedDeviceList> getVerifiedDeviceList(
     int userId, {
@@ -1475,6 +1490,62 @@ void main() {
         await pump();
         expect(row(e.localId), isNull);
         expect(await recordOf(e.localId), isNull);
+      },
+    );
+
+    test(
+      'a reply deleted while delete-for-everyone of its quoted message is '
+      'clearing quotes does not get its record back; a reply that stays '
+      'still loses the quote words',
+      () async {
+        await fromBob('secret words', wire: 'wire-bob-0300');
+        const quote = (
+          wireId: 'wire-bob-0300',
+          senderId: 2,
+          type: 'TEXT',
+          snippet: 'secret words',
+        );
+        final gone = await fromBob(
+          'reply that goes',
+          wire: 'wire-bob-0301',
+          ago: const Duration(minutes: 5),
+          quote: quote,
+        );
+        final kept = await fromBob(
+          'reply that stays',
+          wire: 'wire-bob-0302',
+          ago: const Duration(minutes: 4),
+          quote: quote,
+        );
+        final hold = encryption.recordsHoldOnce = Completer<void>();
+
+        var done = false;
+        final delete = bobDoes(
+          action('del', s: 2, w: 'wire-bob-0300'),
+        ).whenComplete(() => done = true);
+        await pump();
+        expect(done, isFalse, reason: 'parked with its snapshot of records');
+        expect(encryption.recordsHoldOnce, isNull, reason: 'the hold was hit');
+
+        // The reply is deleted meanwhile; its purge removes the record.
+        provider.deleteMessage(gone.id, forEveryone: false);
+        await pump();
+        expect(await recordOf(gone.id), isNull);
+
+        hold.complete();
+        await delete;
+        await pump();
+
+        expect(
+          await recordOf(gone.id),
+          isNull,
+          reason: 'a deleted reply must stay deleted',
+        );
+        expect(row(gone.id), isNull);
+        final keptRecord = await recordOf(kept.id);
+        expect(keptRecord?['content'], 'reply that stays');
+        expect(jsonEncode(keptRecord), isNot(contains('secret words')));
+        expect(row(kept.id)!.replyTo?.content, isEmpty);
       },
     );
 
