@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/auth_provider.dart';
@@ -100,55 +102,124 @@ Future<({ConversationsProvider conversations, MessagingProvider messaging})>
 
 /// The app-wide active chat moves to carol while bob's screen stays on top,
 /// as a notification handled for another chat did, and carol's rows are
-/// installed as the open chat's.
-Future<void> _activeChatMovesToCarol(
-  WidgetTester tester,
+/// installed as the open chat's. No frame is pumped.
+void _activeChatMovesToCarol(
   ConversationsProvider conversations,
   MessagingProvider messaging,
-) async {
+) {
   conversations.setActiveConversation(_carolChat);
   messaging.seedMessagesForTest(
     _carolChat,
     [_from(3, _carolChat, 2, 'from carol')],
   );
-  await tester.pump();
-  await tester.pump();
 }
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.pump();
+  }
+}
+
+List<MessageModel> _rowsOf(MessagingProvider messaging, String content) => [
+      for (final m in {
+        ...messaging.messages,
+        ...messaging.cachedMessagesFor(_bobChat),
+        ...messaging.cachedMessagesFor(_carolChat),
+      })
+        if (m.content == content) m,
+    ];
+
+const ValueKey<String> _sendButton = ValueKey('composer_text_send_layer');
 
 Finder _row(String text) => find.textContaining(text, findRichText: true);
 
 void main() {
-  testWidgets("bob's screen never lists carol's messages", (tester) async {
+  testWidgets("bob's screen never lists carol's messages and takes the "
+      'active chat back', (tester) async {
     final (:conversations, :messaging) = await _pumpBobChat(tester);
 
-    await _activeChatMovesToCarol(tester, conversations, messaging);
+    _activeChatMovesToCarol(conversations, messaging);
+    await tester.pump();
 
+    // The very first frame: carol's rows are the provider's list, and none
+    // of them is on bob's screen.
     expect(find.text('bob'), findsWidgets, reason: "still bob's screen");
+    expect(_row('from carol'), findsNothing);
+
+    await _settle(tester);
+
+    expect(conversations.activeConversationId, _bobChat);
+    expect(_row('from bob'), findsOneWidget);
     expect(_row('from carol'), findsNothing);
   });
 
-  testWidgets("text typed on bob's screen is never filed or sent as carol's",
-      (tester) async {
+  testWidgets("text typed on bob's screen after the active chat moved goes "
+      'to bob', (tester) async {
     final (:conversations, :messaging) = await _pumpBobChat(tester);
 
-    await _activeChatMovesToCarol(tester, conversations, messaging);
+    _activeChatMovesToCarol(conversations, messaging);
+    await _settle(tester);
 
     await tester.enterText(find.byType(TextField), 'for bob only');
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('composer_text_send_layer')));
+    await tester.tap(find.byKey(_sendButton));
     await tester.pump();
 
-    final strays = [
-      for (final m in [
-        ...messaging.messages,
-        ...messaging.cachedMessagesFor(_carolChat),
-      ])
-        if (m.content == 'for bob only' && m.conversationId != _bobChat) m,
-    ];
-    expect(strays, isEmpty, reason: 'a row of this text sits in another chat');
+    final rows = _rowsOf(messaging, 'for bob only');
+    expect(rows, isNotEmpty, reason: 'the text was dropped');
+    expect(rows.map((m) => m.conversationId).toSet(), {_bobChat});
     expect(
       conversations.lastMessages[_carolChat]?.content,
       isNot('for bob only'),
     );
+  });
+
+  // The composer's own check, without the screen's help: the send is tapped
+  // in the same frame the active chat moved, before the screen could take
+  // it back.
+  testWidgets('a send tapped while carol is the active chat sends nothing '
+      'and keeps the draft', (tester) async {
+    final (:conversations, :messaging) = await _pumpBobChat(tester);
+    await tester.enterText(find.byType(TextField), 'for bob only');
+    await tester.pump();
+
+    _activeChatMovesToCarol(conversations, messaging);
+    await tester.tap(find.byKey(_sendButton));
+
+    expect(_rowsOf(messaging, 'for bob only'), isEmpty);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'for bob only',
+    );
+    await _settle(tester);
+  });
+
+  testWidgets('a chat opened on top keeps the active chat; closing it gives '
+      "it back to bob's screen", (tester) async {
+    final (:conversations, :messaging) = await _pumpBobChat(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => const ChatDetailScreen(conversationId: _carolChat),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+
+    // Bob's screen is covered: it must not pull the active chat back.
+    expect(conversations.activeConversationId, _carolChat);
+
+    navigator.pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+
+    expect(conversations.activeConversationId, _bobChat);
+    expect(_row('from bob'), findsOneWidget);
+    expect(messaging.messages.map((m) => m.conversationId).toSet(), {_bobChat});
   });
 }

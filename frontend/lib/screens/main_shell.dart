@@ -245,6 +245,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (MediaQuery.of(context).size.width >=
         AppConstants.layoutBreakpointDesktop) {
       setState(() => _selectedIndex = 0);
+      // A chat route pushed on top (a phone turned sideways) would keep
+      // showing its own chat over the pane: leave it first.
+      Navigator.of(context).popUntil((route) => route.isFirst);
       context.read<ConversationsProvider>().openConversation(conversationId);
       return;
     }
@@ -376,6 +379,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               setState(() => _selectedIndex = 0);
             }
             if (decision.action == NotificationNavAction.setActiveDesktop) {
+              // A chat route pushed on top (a phone turned sideways) would
+              // keep showing its own chat while the active one became this
+              // one: leave it first, so the pane is what the user sees.
+              Navigator.of(context).popUntil((route) => route.isFirst);
               provider.setActiveConversation(id!);
             } else if (decision.action ==
                 NotificationNavAction.pushMobileChat) {

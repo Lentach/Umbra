@@ -120,7 +120,7 @@ mixin _ComposerSend on _ComposerFocus {
         final bytes = await file.readBytes();
         if (!mounted ||
             _chatSwitchedFrom(pickedIn) ||
-            !await _sendPickedFile(file, bytes)) {
+            !await _sendPickedFile(file, bytes, pickedIn)) {
           interrupted();
           return;
         }
@@ -132,7 +132,11 @@ mixin _ComposerSend on _ComposerFocus {
 
   /// False only when the user left the chat before the file could go out
   /// (the caller stops the batch); refusals and failures return true.
-  Future<bool> _sendPickedFile(PickedAttachment file, Uint8List? bytes) async {
+  Future<bool> _sendPickedFile(
+    PickedAttachment file,
+    Uint8List? bytes,
+    int pickedIn,
+  ) async {
     final l10n = AppLocalizations.of(context);
     final errorColor = Theme.of(context).colorScheme.error;
     if (bytes == null) {
@@ -159,7 +163,11 @@ mixin _ComposerSend on _ComposerFocus {
           mimeType: file.imageMimeType,
         );
       case PickedAttachmentKind.video:
-        return sendPickedVideo(bytes: bytes, filename: file.name);
+        return sendPickedVideo(
+          bytes: bytes,
+          filename: file.name,
+          pickedIn: pickedIn,
+        );
       case PickedAttachmentKind.document:
         await AttachmentHandler.sendDocument(
           context,
@@ -191,9 +199,10 @@ mixin _ComposerSend on _ComposerFocus {
   Future<bool> sendPickedVideo({
     required Uint8List bytes,
     required String filename,
+    required int pickedIn,
   }) async {
-    final conversationId =
-        context.read<ConversationsProvider>().activeConversationId;
+    if (_chatSwitchedFrom(pickedIn)) return false;
+    final conversationId = pickedIn;
     final l10n = AppLocalizations.of(context);
     final ext = filename.contains('.')
         ? filename.split('.').last.toLowerCase()
@@ -342,6 +351,10 @@ mixin _ComposerSend on _ComposerFocus {
   }
 
   void _send() {
+    // Another chat is the active one under this screen: send nothing and
+    // leave the draft and the focus as they are (the screen takes the active
+    // slot back on its own).
+    if (_chatSwitchedFrom(widget.conversationId)) return;
     if (_attachment.staged != null) {
       _sendStaged().ignore();
       return;
@@ -427,7 +440,9 @@ mixin _ComposerSend on _ComposerFocus {
     final caption = editing != null ? '' : fieldText;
     final convs = context.read<ConversationsProvider>();
     final expiresIn = convs.conversationDisappearingTimer;
-    final conversationId = convs.activeConversationId;
+    // Captured once: on the desktop split view `widget.conversationId`
+    // follows the pane to the next chat while the image is still sending.
+    final conversationId = widget.conversationId;
     // The composer may unmount during the send (mobile: the chat is popped);
     // what the caption needs afterwards is captured while it is mounted.
     final l10n = AppLocalizations.of(context);
@@ -500,6 +515,8 @@ mixin _ComposerSend on _ComposerFocus {
   /// for the keyboard-hidden case). Kept here so RecordingController stays
   /// FocusNode-agnostic.
   void _onMicTap() {
+    // A recording belongs to the chat that is active when it starts.
+    if (_chatSwitchedFrom(widget.conversationId)) return;
     _recordingKey.currentState?.startRecording();
     if (kIsWeb && isIOSWebKit()) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

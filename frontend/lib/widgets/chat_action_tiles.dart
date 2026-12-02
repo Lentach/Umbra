@@ -51,6 +51,11 @@ typedef PickedFilesCallback =
     });
 
 class ChatActionTiles extends StatelessWidget {
+  /// The chat of the screen this panel sits in. Every tile acts on THIS chat
+  /// and only while it is the active one, never on whichever chat the
+  /// app-wide active id points at.
+  final int conversationId;
+
   final double bottomPadding;
 
   /// Fired after a ping send so the composer can restore keyboard focus.
@@ -69,6 +74,7 @@ class ChatActionTiles extends StatelessWidget {
   final VoidCallback? onChatCleared;
 
   const ChatActionTiles({
+    required this.conversationId,
     super.key,
     this.bottomPadding = 0,
     this.onPingSent,
@@ -172,14 +178,16 @@ class ChatActionTiles extends StatelessWidget {
   }
 
   void _showTimerDialog(BuildContext context) {
-    showDisappearingTimerSheet(context);
+    if (!_ensureHasActiveConversation(context)) return;
+    showDisappearingTimerSheet(context, conversationId: conversationId);
   }
 
-  /// Returns (conv, recipientId) if conversation is active; otherwise shows snackbar and returns null.
+  /// Returns (conv, recipientId) of this panel's chat while it is the active
+  /// one; otherwise null (with a snackbar when no chat is open at all).
   (ConversationModel, int)? _requireActiveConversation(BuildContext context) {
     if (!_ensureHasActiveConversation(context)) return null;
     final convs = context.read<ConversationsProvider>();
-    final conv = convs.getConversationById(convs.activeConversationId!);
+    final conv = convs.getConversationById(conversationId);
     if (conv == null) return null;
     return (conv, convs.getOtherUserId(conv));
   }
@@ -191,8 +199,17 @@ class ChatActionTiles extends StatelessWidget {
     onPingSent?.call();
   }
 
+  /// True while this panel's chat is the active one.
+  bool _isThisChatActive(BuildContext context) =>
+      context.read<ConversationsProvider>().activeConversationId ==
+      conversationId;
+
   bool _ensureHasActiveConversation(BuildContext context) {
-    if (context.read<ConversationsProvider>().activeConversationId == null) {
+    final active = context.read<ConversationsProvider>().activeConversationId;
+    // Another chat took the active slot under this screen: the provider
+    // sends into the active chat, so nothing may start from here.
+    if (active != null && active != conversationId) return false;
+    if (active == null) {
       showTopSnackBar(
         context,
         AppLocalizations.of(context).snackbarOpenConversationFirst,
@@ -218,6 +235,7 @@ class ChatActionTiles extends StatelessWidget {
             await messaging.sendAntiQuantumNote(
               content: content,
               expiresInSeconds: ttl,
+              conversationId: conversationId,
             );
             if (context.mounted) {
               Navigator.of(context).pop();
@@ -246,6 +264,8 @@ class ChatActionTiles extends StatelessWidget {
     GifPickerSheet.show(
       context,
       onGifSelected: (gifUrl) {
+        // The sheet covered the chat: re-check when the GIF is chosen.
+        if (!context.mounted || !_isThisChatActive(context)) return;
         messaging.sendGif(gifUrl, result.$2);
       },
     );
@@ -257,10 +277,8 @@ class ChatActionTiles extends StatelessWidget {
   Future<void> _handleClearChatHistory(BuildContext context) async {
     if (!_ensureHasActiveConversation(context)) return;
 
-    final convs = context.read<ConversationsProvider>();
     final messaging = context.read<MessagingProvider>();
     final l10n = AppLocalizations.of(context);
-    final conversationId = convs.activeConversationId!;
 
     await showClearChatDialog(
       context: context,

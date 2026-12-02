@@ -26,7 +26,7 @@ Future<ChatInputBarState> _pump(WidgetTester tester) async {
                   SettingsProvider(initialThemePreference: 'light'),
             ),
           ],
-          child: ChatInputBar(key: key),
+          child: ChatInputBar(key: key, conversationId: 42),
         ),
       ),
     ),

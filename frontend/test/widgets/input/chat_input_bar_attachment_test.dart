@@ -240,6 +240,9 @@ class _ThrowingVideoMessaging extends MessagingProvider {
 /// popped chat on mobile).
 final _barVisible = ValueNotifier<bool>(true);
 
+/// The chat the composer is built for (10 unless a test moves the pane).
+final _barChat = ValueNotifier<int>(10);
+
 Future<
   ({
     GlobalKey<ChatInputBarState> key,
@@ -335,8 +338,12 @@ pumpComposer(
           ],
           child: ValueListenableBuilder<bool>(
             valueListenable: _barVisible,
-            builder: (_, visible, _) =>
-                visible ? ChatInputBar(key: key) : const SizedBox.shrink(),
+            builder: (_, visible, _) => ValueListenableBuilder<int>(
+              valueListenable: _barChat,
+              builder: (_, chat, _) => visible
+                  ? ChatInputBar(key: key, conversationId: chat)
+                  : const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
@@ -358,6 +365,7 @@ void main() {
   // channel call fails asynchronously and lands in whichever test runs then.
   setUp(() {
     _barVisible.value = true;
+    _barChat.value = 10;
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -607,6 +615,7 @@ void main() {
 
       await tester.runAsync(
         () => h.key.currentState!.sendPickedVideo(
+          pickedIn: 10,
           bytes: Uint8List(64),
           filename: 'clip.mp4',
         ),
@@ -631,6 +640,7 @@ void main() {
 
       await tester.runAsync(
         () => h.key.currentState!.sendPickedVideo(
+          pickedIn: 10,
           bytes: Uint8List(64),
           filename: 'clip.mp4',
         ),
@@ -652,6 +662,7 @@ void main() {
 
       await tester.runAsync(
         () => h.key.currentState!.sendPickedVideo(
+          pickedIn: 10,
           bytes: Uint8List(MediaCryptoService.maxBytes + 1),
           filename: 'huge.mp4',
         ),
@@ -681,6 +692,7 @@ void main() {
 
       await tester.runAsync(
         () => h.key.currentState!.sendPickedVideo(
+          pickedIn: 10,
           bytes: Uint8List(MediaCryptoService.maxBytes + 1),
           filename: 'huge.mp4',
         ),
@@ -707,6 +719,7 @@ void main() {
 
       await tester.runAsync(
         () => h.key.currentState!.sendPickedVideo(
+          pickedIn: 10,
           bytes: Uint8List(MediaCryptoService.maxBytes + 1),
           filename: 'huge.mp4',
         ),
@@ -726,6 +739,7 @@ void main() {
 
       await tester.runAsync(
         () => h.key.currentState!.sendPickedVideo(
+          pickedIn: 10,
           bytes: Uint8List(64),
           filename: 'clip.avi',
         ),
@@ -1117,7 +1131,11 @@ void main() {
       // Let the image reach its parked encryption.
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    h.convs.openConversation(11); // the user opens another chat mid-send
+    // The user opens another chat mid-send; the pane rebuilds this same
+    // composer for it.
+    h.convs.openConversation(11);
+    _barChat.value = 11;
+    await tester.pump();
     gate.complete();
     await tester.runAsync(() => sending);
     await tester.pumpAndSettle();

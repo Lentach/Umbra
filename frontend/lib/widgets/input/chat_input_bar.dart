@@ -58,7 +58,13 @@ part 'chat_input_bar/send.dart';
 part 'chat_input_bar/trailing_slot.dart';
 
 class ChatInputBar extends StatefulWidget {
-  const ChatInputBar({super.key});
+  const ChatInputBar({required this.conversationId, super.key});
+
+  /// The chat of the screen this composer sits in. The provider sends into
+  /// the app-wide ACTIVE chat, so every send entry first checks that the
+  /// active chat is this one; on the desktop split view this follows the
+  /// pane as it switches chats.
+  final int conversationId;
 
   @override
   State<ChatInputBar> createState() => ChatInputBarState();
@@ -121,7 +127,9 @@ class ChatInputBarState extends State<ChatInputBar>
       if (_controller.text.trim().isEmpty) return;
       _typingDebounceTimer?.cancel();
       _typingDebounceTimer = Timer(const Duration(milliseconds: 300), () {
-        if (mounted) context.read<MessagingProvider>().emitTyping();
+        if (mounted && !_chatSwitchedFrom(widget.conversationId)) {
+          context.read<MessagingProvider>().emitTyping();
+        }
       });
     });
 
@@ -633,6 +641,7 @@ class ChatInputBarState extends State<ChatInputBar>
                 onPointerDown: (_) =>
                     _actionPanelPointerDownHadFocus = _focusNode.hasFocus,
                 child: ChatActionTiles(
+                  conversationId: widget.conversationId,
                   bottomPadding: bottomInteractivePadding,
                   onPingSent: _refocusComposerAfterPing,
                   onPickedFiles: sendPickedFiles,

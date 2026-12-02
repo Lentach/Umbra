@@ -66,7 +66,10 @@ Future<_RecordingConversations> _openSheet(
           child: Builder(
             builder: (context) => ElevatedButton(
               // Production entry point: exercises the real glass sheet route.
-              onPressed: () => showDisappearingTimerSheet(context),
+              onPressed: () => showDisappearingTimerSheet(
+                context,
+                conversationId: activeConversationId,
+              ),
               child: const Text('Open timer'),
             ),
           ),

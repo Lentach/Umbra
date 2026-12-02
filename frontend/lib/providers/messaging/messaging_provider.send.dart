@@ -469,9 +469,15 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Anti-Quantum Note: encrypt client-side, POST to server, send URL as text message.
+  ///
+  /// [conversationId] is the chat the note was written in. The note goes out
+  /// through [sendMessage], which sends into the ACTIVE chat: if that is
+  /// another chat by the time the upload returns, this throws and sends
+  /// nothing (the uploaded note then just expires unread).
   Future<void> sendAntiQuantumNote({
     required String content,
     required int expiresInSeconds,
+    required int conversationId,
   }) async {
     final token = _tokenForReconnect;
     if (token == null) return;
@@ -502,12 +508,13 @@ extension MessagingSend on MessagingProvider {
     // this chat) and e=<expiry epoch ms> (in-chat self-destruct countdown).
     // Fragments never travel in HTTP requests — the server sees none of it.
     final keyBase64Url = base64Url.encode(keyBytes);
-    final convId = _conversationsProvider?.activeConversationId;
+    if (_conversationsProvider?.activeConversationId != conversationId) {
+      throw StateError('the chat changed while the note was uploading');
+    }
     final expiresAtMs = DateTime.now()
         .add(Duration(seconds: expiresInSeconds))
         .millisecondsSinceEpoch;
-    final fragmentParams =
-        '${convId != null ? '&c=$convId' : ''}&e=$expiresAtMs';
+    final fragmentParams = '&c=$conversationId&e=$expiresAtMs';
     final noteUrl =
         '${AppConfig.baseUrl}/note/$noteToken#$keyBase64Url$fragmentParams';
 

@@ -31,11 +31,18 @@ double disappearingHeroProgress(int totalSeconds) {
   return 0.35 + 0.65 * t.clamp(0.0, 1.0);
 }
 
-/// Opens the Hearth Fade disappearing-messages timer sheet.
-void showDisappearingTimerSheet(BuildContext context) {
+/// Opens the Hearth Fade disappearing-messages timer sheet for
+/// [conversationId]: the chat whose screen opened it, whatever the active
+/// chat is by the time the sheet is submitted.
+void showDisappearingTimerSheet(
+  BuildContext context, {
+  required int conversationId,
+}) {
   final convs = context.read<ConversationsProvider>();
   final settings = context.read<SettingsProvider>();
-  final initialSeconds = convs.conversationDisappearingTimer;
+  final initialSeconds = convs
+      .getConversationById(conversationId)
+      ?.disappearingTimer;
   showGlassSheet<void>(
     context,
     isScrollControlled: true,
@@ -44,16 +51,24 @@ void showDisappearingTimerSheet(BuildContext context) {
         ChangeNotifierProvider<ConversationsProvider>.value(value: convs),
         ChangeNotifierProvider<SettingsProvider>.value(value: settings),
       ],
-      child: DisappearingTimerSheet(initialSeconds: initialSeconds),
+      child: DisappearingTimerSheet(
+        conversationId: conversationId,
+        initialSeconds: initialSeconds,
+      ),
     ),
   );
 }
 
 /// Branded D/H/M/S sheet for conversation disappearing timer (read-based).
 class DisappearingTimerSheet extends StatefulWidget {
+  final int conversationId;
   final int? initialSeconds;
 
-  const DisappearingTimerSheet({super.key, this.initialSeconds});
+  const DisappearingTimerSheet({
+    required this.conversationId,
+    super.key,
+    this.initialSeconds,
+  });
 
   @override
   State<DisappearingTimerSheet> createState() => _DisappearingTimerSheetState();
@@ -120,11 +135,10 @@ class _DisappearingTimerSheetState extends State<DisappearingTimerSheet> {
   }
 
   void _submit(int? seconds) {
-    final convs = context.read<ConversationsProvider>();
-    final convId = convs.activeConversationId;
-    if (convId != null) {
-      convs.setDisappearingTimer(convId, seconds);
-    }
+    context.read<ConversationsProvider>().setDisappearingTimer(
+      widget.conversationId,
+      seconds,
+    );
     Navigator.pop(context);
   }
 
