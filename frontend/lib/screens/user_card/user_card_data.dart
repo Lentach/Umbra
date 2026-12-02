@@ -14,12 +14,8 @@ class UserCardVisualData {
   final int? conversationId;
 
   /// The account's end-to-end photo reference. When set it decides alone:
-  /// the decrypted file, else initials — never [legacyPhotoUrl] behind it.
+  /// the decrypted file, else initials.
   final ProfilePhotoRef? avatar;
-
-  /// The server-side photo path of a pre-E2E account; shown only while
-  /// [avatar] is null.
-  final String? legacyPhotoUrl;
 
   final UserCardMute mute;
 
@@ -30,7 +26,6 @@ class UserCardVisualData {
     int? conversationId,
     UserCardMute mute = UserCardMute.off,
   }) {
-    final legacy = user.profilePictureUrl;
     return UserCardVisualData(
       userId: user.id,
       username: user.username,
@@ -40,7 +35,6 @@ class UserCardVisualData {
       hasConversation: hasConversation,
       conversationId: conversationId,
       avatar: user.avatar,
-      legacyPhotoUrl: legacy == null || legacy.trim().isEmpty ? null : legacy,
       mute: mute,
     );
   }
@@ -54,7 +48,6 @@ class UserCardVisualData {
     required this.hasConversation,
     this.conversationId,
     this.avatar,
-    this.legacyPhotoUrl,
     this.mute = UserCardMute.off,
   });
 
@@ -62,8 +55,7 @@ class UserCardVisualData {
 
   /// Whether the account has a photo at all (shown or not here yet): what
   /// the own card offers to change or remove.
-  bool get hasPhoto =>
-      avatar?.hasPhoto ?? (legacyPhotoUrl?.trim().isNotEmpty ?? false);
+  bool get hasPhoto => avatar?.hasPhoto ?? false;
 }
 
 enum UserCardMute {

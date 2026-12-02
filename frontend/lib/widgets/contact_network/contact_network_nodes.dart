@@ -39,7 +39,6 @@ extension _ContactNetworkNodes on _ContactNetworkViewState {
               LocalNodeCore(
                 radius: radius,
                 displayName: widget.localNodeLabel,
-                avatarUrl: widget.localNodeAvatarUrl,
                 avatar: widget.localNodeAvatar,
               ),
               const SizedBox(height: 6),
@@ -190,7 +189,6 @@ extension _ContactNetworkNodes on _ContactNetworkViewState {
                           builder: (context, armed, _) {
                             final shown = row <= math.max(armed, _armedFloor);
                             return HexAvatarSurface(
-                              imageUrl: shown ? contact.profilePictureUrl : null,
                               avatar: shown ? contact.avatar : null,
                               initials: _initials(contact.username),
                               surface: colors.convItemBg,

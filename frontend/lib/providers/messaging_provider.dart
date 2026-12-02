@@ -550,12 +550,6 @@ class MessagingProvider extends ChangeNotifier {
   /// photo is sent, fetched or changed.
   ProfilePhotos? profilePhotos;
 
-  /// The bytes of this account's own LEGACY server photo, or null when it
-  /// has none (or they cannot be fetched): the one-time migration's source
-  /// (`/users/me` `profilePictureUrl`, release A only). Wired by the screen
-  /// that knows the signed-in profile.
-  Future<Uint8List?> Function()? legacyOwnPhoto;
-
   /// Makes a picked image the ≤256 px JPEG that is sent
   /// ([ProfilePhotoCodec.scale]). A seam for tests only: the platform image
   /// codec is the production one.
@@ -568,15 +562,12 @@ class MessagingProvider extends ChangeNotifier {
   bool _announcingProfile = false;
   bool _profileAnnounceAgain = false;
 
-  /// A connect's weekly / migration / owed-frame pass runs ([syncOwnPhoto]).
+  /// A connect's weekly / owed-frame pass runs ([syncOwnPhoto]).
   bool _syncingProfile = false;
   bool _profileSyncAgain = false;
 
   /// The held references' missing files were looked for this process.
   bool _profileFilesChecked = false;
-
-  /// When the server photo's download was last tried ([_migrateLegacyPhoto]).
-  DateTime? _profileMigrateTriedAt;
 
   /// `user:device:rev` of every profile frame a device's box took in this
   /// process: one that cannot be reached must not cost the others a frame
@@ -1093,7 +1084,6 @@ class MessagingProvider extends ChangeNotifier {
       _calmHolds.clear();
       _profileSent.clear();
       _profileFilesChecked = false;
-      _profileMigrateTriedAt = null;
       _cancelDelayedRetryIfAny();
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
@@ -1160,7 +1150,6 @@ class MessagingProvider extends ChangeNotifier {
     _calmHolds.clear();
     _profileSent.clear();
     _profileFilesChecked = false;
-    _profileMigrateTriedAt = null;
     _emittedSendTempIds.clear();
     _identityRefusedSendTempIds.clear();
     _clearPumpState();

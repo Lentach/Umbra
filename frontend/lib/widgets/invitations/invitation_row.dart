@@ -65,7 +65,6 @@ class InvitationRow extends StatelessWidget {
                   child: HexAvatar(
                     size: 44,
                     displayName: peer.username,
-                    imageUrl: peer.profilePictureUrl,
                     avatar: peer.avatar,
                     surface: colors.convItemBg,
                     // mutedText, not convItemBorder: on blue that border token

@@ -659,7 +659,6 @@ class ContactRecord {
     required this.username,
     required this.tag,
     required this.state,
-    this.avatarUrl,
     this.avatar,
     this.devices = const [],
     this.outbound = const [],
@@ -675,7 +674,6 @@ class ContactRecord {
         userId: user.id,
         username: user.username,
         tag: user.tag,
-        avatarUrl: user.profilePictureUrl,
         avatar: user.avatar,
         state: state,
       );
@@ -691,7 +689,6 @@ class ContactRecord {
       userId: j['userId'] as int,
       username: j['username'] as String,
       tag: j['tag'] as String,
-      avatarUrl: j['avatarUrl'] as String?,
       avatar: ProfilePhotoRef.fromWire(j['avatar']),
       state: ContactState.values.byName(j['state'] as String),
       devices: (j['devices'] as List<dynamic>? ?? const [])
@@ -719,14 +716,10 @@ class ContactRecord {
   final int userId;
   final String username;
   final String tag;
-  final String? avatarUrl;
 
   /// The photo this contact sent end to end (decision 138), at the highest
-  /// counter seen; null until it sends one. Beside [avatarUrl], the server
-  /// path an older build's profile carried: read for release A only, shown
-  /// only while this is null, removed in release B. A restored backup keeps
-  /// the reference but not the file: initials until the contact's next
-  /// re-send.
+  /// counter seen; null until it sends one. A restored backup keeps the
+  /// reference but not the file: initials until the contact's next re-send.
   final ProfilePhotoRef? avatar;
   final ContactState state;
 
@@ -771,7 +764,6 @@ class ContactRecord {
     'userId': userId,
     'username': username,
     'tag': tag,
-    if (avatarUrl != null) 'avatarUrl': avatarUrl,
     if (avatar != null) 'avatar': avatar!.toWire(),
     'state': state.name,
     if (devices.isNotEmpty) 'devices': devices,
@@ -827,15 +819,12 @@ class ContactRecord {
     id: userId,
     username: username,
     tag: tag,
-    profilePictureUrl: avatarUrl,
     avatar: avatar,
   );
 
   ContactRecord copyWith({
     String? username,
     String? tag,
-    String? avatarUrl,
-    bool clearAvatarUrl = false,
     ProfilePhotoRef? avatar,
     bool clearAvatar = false,
     ContactState? state,
@@ -851,7 +840,6 @@ class ContactRecord {
     userId: userId,
     username: username ?? this.username,
     tag: tag ?? this.tag,
-    avatarUrl: clearAvatarUrl ? null : avatarUrl ?? this.avatarUrl,
     avatar: clearAvatar ? null : avatar ?? this.avatar,
     state: state ?? this.state,
     devices: devices ?? this.devices,
@@ -864,10 +852,6 @@ class ContactRecord {
   );
 
   /// Profile fields from a fresh server [user], everything else kept.
-  ContactRecord withProfile(UserModel user) => copyWith(
-    username: user.username,
-    tag: user.tag,
-    avatarUrl: user.profilePictureUrl,
-    clearAvatarUrl: user.profilePictureUrl == null,
-  );
+  ContactRecord withProfile(UserModel user) =>
+      copyWith(username: user.username, tag: user.tag);
 }

@@ -267,8 +267,4 @@ extension MessagingFirstContact on MessagingProvider {
       return BoxRequestSend.failed;
     }
   }
-
-  /// A photo path a profile carried (decision 55), on OUR server.
-  static String? _ownServerAvatar(String? path) =>
-      path == null ? null : '${AppConfig.baseUrl}$path';
 }

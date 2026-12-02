@@ -273,27 +273,18 @@ void main() {
     );
 
     /// A new device: the login already filled the self row from the server
-    /// profile (a legacy photo path, no end-to-end reference) before the
-    /// restore runs.
+    /// profile (no end-to-end reference) before the restore runs.
     Future<ContactBackupService> loggedInThenRestored(UserModel inBackup) async {
       await seedRow(password: 'pw', contacts: [_friend(41)], self: inBackup);
-      await store.setSelf(
-        UserModel(
-          id: 7,
-          username: 'me',
-          tag: '0007',
-          profilePictureUrl: '/media/avatars/old.jpg',
-        ),
-      );
+      await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
       final svc = await service();
       svc.attach(store);
       await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
       return svc;
     }
 
-    test('a restore applies it although the login filled the self row first, '
-        'and marks the server photo as moved (it must never be migrated '
-        'back over a newer or removed one)', () async {
+    test('a restore applies it although the login filled the self row first',
+        () async {
       final backup = photo(500);
       final svc = await loggedInThenRestored(
         UserModel(id: 7, username: 'me', tag: '0007', avatar: backup),
@@ -302,7 +293,6 @@ void main() {
       await svc.applyRestore();
 
       expect(store.selfPhoto.avatar, backup);
-      expect(store.selfPhoto.migrated, isTrue);
       expect(store.selfPhoto.pending, isFalse);
       expect(store.self?.avatar, backup);
     });
@@ -320,7 +310,6 @@ void main() {
       await svc.applyRestore();
 
       expect(store.selfPhoto.avatar?.isCleared, isTrue);
-      expect(store.selfPhoto.migrated, isTrue);
     });
 
     test('a reference this device holds that is newer stays', () async {
@@ -329,22 +318,21 @@ void main() {
       );
       final held = photo(900);
       await store.updateSelfPhoto(
-        (_) => (avatar: held, pending: false, migrated: false),
+        (_) => (avatar: held, pending: false),
       );
 
       await svc.applyRestore();
 
       expect(store.selfPhoto.avatar, held);
-      expect(store.selfPhoto.migrated, isTrue);
     });
 
-    test('a migration that already published a low reference is replaced, '
+    test('a lower reference published before the restore is replaced, '
         'and friends are owed the restored one', () async {
       final svc = await loggedInThenRestored(
         UserModel(id: 7, username: 'me', tag: '0007', avatar: photo(500)),
       );
       await store.updateSelfPhoto(
-        (_) => (avatar: photo(1), pending: false, migrated: true),
+        (_) => (avatar: photo(1), pending: false),
       );
 
       await svc.applyRestore();

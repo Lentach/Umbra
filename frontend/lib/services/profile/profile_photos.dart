@@ -43,10 +43,7 @@ enum ProfilePhotoOutcome {
 ///    that was offline for 8 days must not outrank the photo the phone set
 ///    meanwhile. It commits only if the own reference is still the one it
 ///    started from.
-///  * `migrate` — the server photo moved once: the counter `1`, so any real
-///    change, and a restore of a backup, outranks it. It commits only for an
-///    account that has no reference and never migrated.
-enum _Change { user, refresh, migrate }
+enum _Change { user, refresh }
 
 /// The profile photo of this account and of its friends (decision 138), as
 /// far as the DEVICE keeps it: encrypt, upload once, keep the ciphertext,
@@ -61,9 +58,8 @@ enum _Change { user, refresh, migrate }
 ///   friends is still owed — lives in the contact store's self row. Its
 ///   counter `r` only grows, by who made the change: a user's takes
 ///   `max(last + 1, now in ms)` (a device that lost its row still outruns
-///   every reference its account ever sent), a refresh `last + 1` — never the
-///   clock, so an old device's weekly pass never beats a newer photo — and
-///   the migrated server photo `1`, so every real change outranks it.
+///   every reference its account ever sent), and a refresh `last + 1` — never
+///   the clock, so an old device's weekly pass never beats a newer photo.
 /// * A friend's reference replaces the held one only with a strictly higher
 ///   counter; its file is downloaded at once ([BoxMediaFetcher], decision 40's
 ///   retries) and decrypted into the [ProfilePhotoCache] when it lands.
@@ -97,9 +93,6 @@ class ProfilePhotos {
   /// A frame carrying [own] is still owed to some friend or sibling.
   bool get ownPending => store.selfPhoto.pending;
 
-  /// The one-time move of the server photo was made (or needs none).
-  bool get migrated => store.selfPhoto.migrated;
-
   /// The counter of a change the USER made (a new photo, a removal): one past
   /// the held one and never behind the clock — see [_Change.user].
   int _userRev(ProfilePhotoRef? held) => math.min(
@@ -110,10 +103,8 @@ class ProfilePhotos {
   static bool _sameRef(ProfilePhotoRef? a, ProfilePhotoRef? b) =>
       a != null && b != null && a.rev == b.rev && a.mediaId == b.mediaId;
 
-  static bool _migratable(SelfPhotoState s) => s.avatar == null && !s.migrated;
-
   /// Every change of the own photo — a new one, a removal, the weekly
-  /// refresh, the migration, and the refresh a first contact asks for — runs
+  /// refresh, and the refresh a first contact asks for — runs
   /// through this one queue, so two of them never interleave their upload and
   /// their commit. A frame a sibling sent ([takeSibling]) does NOT wait here:
   /// it lands at any time, and the compare-and-set at each commit lets it win.
@@ -135,14 +126,6 @@ class ProfilePhotos {
     () async => (await _upload(jpeg, _Change.user))!,
   );
 
-  /// The one-time move of the account's server photo ([jpeg], already
-  /// scaled): a photo with the counter 1. Null — nothing uploaded — when the
-  /// account already has a reference of any kind (a sibling's, a restore's, a
-  /// removal) or the move was made; also null when one lands during the
-  /// upload, which then wins.
-  Future<ProfilePhotoOutcome?> migrateOwn(Uint8List jpeg) =>
-      _exclusive(() => _upload(jpeg, _Change.migrate));
-
   Future<ProfilePhotoOutcome?> _upload(
     Uint8List jpeg,
     _Change why, {
@@ -152,7 +135,6 @@ class ProfilePhotos {
     final queue = store.selfQueue;
     if (userId == null || queue == null) return ProfilePhotoOutcome.noRoute;
     if (!ProfilePhotoCodec.isSound(jpeg)) return ProfilePhotoOutcome.unreadable;
-    if (why == _Change.migrate && !_migratable(store.selfPhoto)) return null;
     final EncryptedMedia sealed;
     final BoxResult<BoxMediaRef> answer;
     try {
@@ -197,9 +179,6 @@ class ProfilePhotos {
           // Something else changed the own photo while this one uploaded.
           if (!_sameRef(current.avatar, from)) return null;
           rev = math.min(from!.rev + 1, ProfilePhotoRef.maxRev);
-        case _Change.migrate:
-          if (!_migratable(current)) return null;
-          rev = 1;
       }
       previous = current.avatar;
       made = ProfilePhotoRef(
@@ -209,11 +188,7 @@ class ProfilePhotos {
         iv: sealed.ivBase64,
         uploadedAt: _now(),
       );
-      return (
-        avatar: made,
-        pending: true,
-        migrated: why == _Change.migrate || current.migrated,
-      );
+      return (avatar: made, pending: true);
     });
     final ref = made;
     if (!committed) {
@@ -232,9 +207,9 @@ class ProfilePhotos {
 
   /// Removes the account's photo: a cleared reference with the next counter,
   /// pending delivery, and the file it replaced gone from this device. An
-  /// account that never had an end-to-end photo — its server photo not moved
-  /// yet — gets the clear too: it settles the migration, which would
-  /// otherwise publish the very photo the user just removed.
+  /// account that holds no reference gets the clear too: it outranks any
+  /// photo a friend or sibling still holds of ours, and the friends are owed
+  /// it.
   Future<ProfilePhotoOutcome> clearOwn() => _exclusive(() async {
     if (store.userId == null) return ProfilePhotoOutcome.noRoute;
     ProfilePhotoRef? previous;
@@ -243,7 +218,7 @@ class ProfilePhotos {
       previous = current.avatar;
       if (previous != null && previous!.isCleared) return null;
       made = ProfilePhotoRef.cleared(_userRev(previous), at: _now());
-      return (avatar: made, pending: true, migrated: true);
+      return (avatar: made, pending: true);
     });
     if (!committed) return ProfilePhotoOutcome.failed;
     final ref = made;
@@ -284,19 +259,10 @@ class ProfilePhotos {
 
   /// Every frame carrying [ref] was taken: nothing is owed any more. A newer
   /// reference that landed meanwhile keeps its own debt.
-  Future<void> markAnnounced(ProfilePhotoRef ref) =>
-      store.updateSelfPhoto(
-        (current) => current.avatar?.rev == ref.rev && current.pending
-            ? (avatar: current.avatar, pending: false, migrated: current.migrated)
-            : null,
-      );
-
-  /// The one-time move of the server photo is over — made, or there was none
-  /// to make: it never runs again.
-  Future<void> markMigrated() => store.updateSelfPhoto(
-    (current) => current.migrated
-        ? null
-        : (avatar: current.avatar, pending: current.pending, migrated: true),
+  Future<void> markAnnounced(ProfilePhotoRef ref) => store.updateSelfPhoto(
+    (current) => current.avatar?.rev == ref.rev && current.pending
+        ? (avatar: current.avatar, pending: false)
+        : null,
   );
 
   // ---------- A friend's photo ----------
@@ -348,11 +314,7 @@ class ProfilePhotos {
       if (!ref.supersedes(current.avatar)) return null;
       previous = current.avatar;
       changed = true;
-      return (
-        avatar: ref.copyWith(uploadedAt: at),
-        pending: false,
-        migrated: true,
-      );
+      return (avatar: ref.copyWith(uploadedAt: at), pending: false);
     });
     if (!committed || !changed) return false;
     fetch(ref);

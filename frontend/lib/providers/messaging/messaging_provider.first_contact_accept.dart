@@ -200,15 +200,10 @@ extension MessagingFirstContactAccept on MessagingProvider {
     await _refreshOwnPhotoIfStale();
     final me = link.firstContact.ownProfile;
     if (me == null) return false;
-    final stated = offered.values
-        .map((o) => o.profile?.avatarUrl)
-        .whereType<String>()
-        .firstOrNull;
     final theirs = _newestPhoto(offered.values.map((o) => o.profile?.avatar));
     if (!await link.firstContact.befriend(
       peer.userId,
       profile: peer.profile,
-      avatarUrl: MessagingFirstContact._ownServerAvatar(stated),
       avatar: theirs,
       addresses: peer.addresses,
       bundles: peer.servedBundles,
@@ -283,7 +278,6 @@ extension MessagingFirstContactAccept on MessagingProvider {
     final theirs = E2eEnvelope.profileOf(plaintext);
     if (!await link.firstContact.befriend(
       userId,
-      avatarUrl: MessagingFirstContact._ownServerAvatar(theirs?.avatarUrl),
       avatar: theirs?.avatar,
     )) {
       return false;

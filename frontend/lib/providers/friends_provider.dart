@@ -222,7 +222,7 @@ class FriendsProvider extends ChangeNotifier {
     final self =
         store.self ?? UserModel(id: store.userId!, username: '', tag: '0000');
     UserModel peerOf(ContactRecord r) =>
-        r.toUser().copyWith(clearProfilePicture: true, clearAvatar: true);
+        r.toUser().copyWith(clearAvatar: true);
     return List.unmodifiable([
       for (final r in box)
         FriendRequestModel(
@@ -676,7 +676,6 @@ class FriendsProvider extends ChangeNotifier {
                 userId: userId,
                 username: current.username,
                 tag: current.tag,
-                avatarUrl: current.avatarUrl,
                 avatar: current.avatar,
                 state: ContactState.blocked,
               ),

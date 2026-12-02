@@ -238,118 +238,21 @@ void main() {
     expect(photos.own!.hasPhoto, isTrue);
   });
 
-  group('migration of the server photo (release A)', () {
-    test('an account with a server photo and no reference moves it once: one '
-        'download, one upload, never again', () async {
-      var downloads = 0;
-      h.provider.legacyOwnPhoto = () async {
-        downloads++;
-        return fakeJpeg(5);
-      };
+  test('removing the photo of an account with no reference writes a cleared '
+      'one, and friends are told the removal', () async {
+    expect(photos.own, isNull);
 
-      await h.provider.syncOwnPhoto();
-      await h.pump();
-      await h.provider.syncOwnPhoto();
-      await h.pump();
+    expect(await h.provider.removeOwnProfilePhoto(), ProfilePhotoOutcome.done);
+    await h.pump();
+    await h.provider.syncOwnPhoto();
+    await h.pump();
 
-      expect(downloads, 1);
-      expect(outbox.uploads, hasLength(1));
-      expect(photos.own!.hasPhoto, isTrue);
-      expect(photos.own!.rev, 1, reason: 'any real change outranks it');
-      expect(photos.migrated, isTrue);
-      expect(
-        outbox.delivered.where((d) => _profileOf(d.$2) != null),
-        isNotEmpty,
-        reason: 'friends learn it by the same frame',
-      );
-    });
-
-    test('an account with no server photo is settled at once and never asks '
-        'again', () async {
-      var asked = 0;
-      h.provider.legacyOwnPhoto = () async {
-        asked++;
-        return null;
-      };
-
-      await h.provider.syncOwnPhoto();
-      await h.provider.syncOwnPhoto();
-
-      expect(asked, 1);
-      expect(photos.own, isNull);
-      expect(photos.migrated, isTrue);
-      expect(outbox.uploads, isEmpty);
-    });
-
-    test('a failed download decides nothing: not marked migrated, nothing '
-        'uploaded', () async {
-      var asked = 0;
-      h.provider.legacyOwnPhoto = () async {
-        asked++;
-        throw Exception('offline');
-      };
-
-      await h.provider.syncOwnPhoto();
-
-      expect(photos.migrated, isFalse);
-      expect(photos.own, isNull);
-      expect(outbox.uploads, isEmpty);
-      expect(asked, 1);
-    });
-
-    test('removing the photo before the migration ran settles it: the '
-        'server photo is never published afterwards, and friends are told '
-        'the removal', () async {
-      var asked = 0;
-      h.provider.legacyOwnPhoto = () async {
-        asked++;
-        return fakeJpeg(8);
-      };
-
-      expect(await h.provider.removeOwnProfilePhoto(), ProfilePhotoOutcome.done);
-      await h.pump();
-      await h.provider.syncOwnPhoto();
-      await h.pump();
-
-      expect(asked, 0);
-      expect(outbox.uploads, isEmpty);
-      expect(photos.own!.isCleared, isTrue);
-      final told = {
-        for (final d in outbox.delivered)
-          if (_profileOf(d.$2)?.isCleared ?? false) d.$1.peerDeviceId,
-      };
-      expect(told, {1, 2});
-    });
-
-    test('a removal made while the server photo downloads is not undone by '
-        'the migration', () async {
-      h.provider.legacyOwnPhoto = () async {
-        await h.provider.removeOwnProfilePhoto();
-        return fakeJpeg(8);
-      };
-
-      await h.provider.syncOwnPhoto();
-      await h.pump();
-
-      expect(outbox.uploads, isEmpty);
-      expect(photos.own!.isCleared, isTrue);
-    });
-
-    test('an account that already has an end-to-end reference is never '
-        'migrated', () async {
-      await h.provider.setOwnProfilePhoto(fakeJpeg(6));
-      await h.pump();
-      outbox.uploads.clear();
-      var asked = 0;
-      h.provider.legacyOwnPhoto = () async {
-        asked++;
-        return fakeJpeg(7);
-      };
-
-      await h.provider.syncOwnPhoto();
-
-      expect(asked, 0);
-      expect(outbox.uploads, isEmpty);
-    });
+    expect(outbox.uploads, isEmpty);
+    expect(photos.own!.isCleared, isTrue);
+    final told = {
+      for (final d in outbox.delivered)
+        if (_profileOf(d.$2)?.isCleared ?? false) d.$1.peerDeviceId,
+    };
+    expect(told, {1, 2});
   });
 }

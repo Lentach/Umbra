@@ -54,12 +54,10 @@ typedef E2eBoxAction = ({
 /// A profile carried inside E2E (metadata-privacy slice (f), decision 55):
 /// the sender's name and tag and its photo. Authenticated by the Signal
 /// session, still only the sender's own word. `avatar` is decision 138's
-/// end-to-end photo reference (`av`); `avatarUrl` is the legacy server path
-/// (`a`) an older build still sends — read for release A, never written.
+/// end-to-end photo reference (`av`).
 typedef E2eProfile = ({
   String username,
   String tag,
-  String? avatarUrl,
   ProfilePhotoRef? avatar,
 });
 
@@ -167,28 +165,18 @@ class E2eEnvelope {
   static const String _keyProfile = 'p';
   static const String _keyProfileUsername = 'u';
   static const String _keyProfileTag = 'g';
-  static const String _keyProfileAvatar = 'a';
 
   /// A profile photo reference ([ProfilePhotoRef], decision 138): `av` in a
-  /// request's or an accept's `p` in place of the server path `a`, and the
-  /// whole payload of a [typeProfile] envelope.
+  /// request's or an accept's `p`, and the whole payload of a [typeProfile]
+  /// envelope. An older build's server-path key `a` in `p` is never read.
   static const String _keyProfileAvatarRef = 'av';
 
   /// The quiet profile update (decision 138): `{t: 'profile', av, ts}` to
   /// every live device of every friend this device holds an address for and
-  /// to every own sibling, on a photo change, on the first launch of the
-  /// migrating build, and when the last upload is 7 days old. `ts` is when
-  /// the file was made (the receiver clamps it to its own receive time).
+  /// to every own sibling, on a photo change, and when the last upload is 7
+  /// days old. `ts` is when the file was made (the receiver clamps it to its
+  /// own receive time).
   static const String typeProfile = 'profile';
-
-  /// A photo is only ever a file on OUR server's avatar path: the server
-  /// serves `<its base>/media/avatars/<file>` (`LocalStorageService
-  /// .uploadAvatar`). Only that PATH is kept — the reader puts its own
-  /// server in front — so a peer can never make the app fetch from a host
-  /// it picked.
-  static final RegExp _avatarPath = RegExp(
-    r'^/media/avatars/[A-Za-z0-9._-]{1,128}$',
-  );
 
   /// What a device tells its own siblings about a first contact, over the
   /// self-queues (E15e): `{t, peer}`, where `peer` is the search answer for
@@ -622,19 +610,16 @@ class E2eEnvelope {
             username.length <= 64 &&
             tag.isNotEmpty &&
             tag.length <= 16) {
-      final avatar = raw[_keyProfileAvatar];
-      final path = avatar is String ? Uri.tryParse(avatar)?.path : null;
       return (
         username: username,
         tag: tag,
-        avatarUrl: path != null && _avatarPath.hasMatch(path) ? path : null,
         avatar: ProfilePhotoRef.fromWire(raw[_keyProfileAvatarRef]),
       );
     }
     return null;
   }
 
-  /// Never writes the legacy `a`: only the end-to-end reference travels.
+  /// Only the end-to-end reference travels.
   static Map<String, dynamic> _profileJson(E2eProfile profile) => {
     _keyProfileUsername: profile.username,
     _keyProfileTag: profile.tag,

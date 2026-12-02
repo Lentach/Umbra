@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../config/app_config.dart';
 import '../models/profile_photo.dart';
 import '../services/profile/profile_photo_cache.dart';
 
@@ -53,93 +52,49 @@ class HexClipper extends CustomClipper<Path> {
 }
 
 /// The hex fill: the user's avatar covering the whole box, or the themed
-/// surface + initials when there is no (loadable) avatar. Unclipped — the
+/// surface + initials when there is no avatar. Unclipped — the
 /// caller owns the clip so it can also paint chrome over the result.
 ///
 /// [avatar] (decision 138) — the end-to-end photo reference — decides when
-/// it is set: the decrypted file when this device holds it, else initials,
-/// and NEVER the legacy [imageUrl] behind it (a removed photo must not
-/// bring the server copy back). Without one, [imageUrl] is the legacy
-/// server photo of a friend on an older build.
-class HexAvatarSurface extends StatefulWidget {
+/// it is set: the decrypted file when this device holds it, else initials.
+/// Without one, initials.
+class HexAvatarSurface extends StatelessWidget {
   const HexAvatarSurface({
     super.key,
-    required this.imageUrl,
     required this.initials,
     required this.surface,
     required this.initialsStyle,
     this.avatar,
   });
 
-  final String? imageUrl;
   final ProfilePhotoRef? avatar;
   final String initials;
   final Color surface;
   final TextStyle initialsStyle;
 
-  @override
-  State<HexAvatarSurface> createState() => _HexAvatarSurfaceState();
-}
-
-class _HexAvatarSurfaceState extends State<HexAvatarSurface> {
-  bool _imageLoadError = false;
-
-  @override
-  void didUpdateWidget(HexAvatarSurface oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.imageUrl != widget.imageUrl) {
-      _imageLoadError = false;
-    }
-  }
-
-  String _resolvedUrl() {
-    final url = widget.imageUrl!;
-    final isAbsolute = url.startsWith('http://') || url.startsWith('https://');
-    // Same resolution as AvatarCircle: the per-upload UUID filename is the
-    // cache key, no cache-busting query.
-    return isAbsolute ? url : '${AppConfig.baseUrl}$url';
-  }
-
   Widget _fallback() {
     return ColoredBox(
-      color: widget.surface,
-      child: Center(child: Text(widget.initials, style: widget.initialsStyle)),
+      color: surface,
+      child: Center(child: Text(initials, style: initialsStyle)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final avatar = widget.avatar;
-    if (avatar != null) {
-      return ListenableBuilder(
-        listenable: ProfilePhotoCache.shared,
-        builder: (context, _) {
-          final bytes = ProfilePhotoCache.shared.bytesFor(avatar);
-          if (bytes == null) return _fallback();
-          return Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (context, error, stackTrace) => _fallback(),
-          );
-        },
-      );
-    }
-    final url = widget.imageUrl;
-    if (url == null || url.trim().isEmpty || _imageLoadError) {
-      return _fallback();
-    }
-    return Image.network(
-      _resolvedUrl(),
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _imageLoadError = true);
-        });
-        return _fallback();
+    final ref = avatar;
+    if (ref == null) return _fallback();
+    return ListenableBuilder(
+      listenable: ProfilePhotoCache.shared,
+      builder: (context, _) {
+        final bytes = ProfilePhotoCache.shared.bytesFor(ref);
+        if (bytes == null) return _fallback();
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stackTrace) => _fallback(),
+        );
       },
-      loadingBuilder: (context, child, loadingProgress) =>
-          loadingProgress == null ? child : _fallback(),
     );
   }
 }
@@ -151,7 +106,6 @@ class HexAvatar extends StatelessWidget {
     super.key,
     required this.size,
     required this.displayName,
-    required this.imageUrl,
     required this.surface,
     required this.borderColor,
     required this.initialsStyle,
@@ -163,7 +117,6 @@ class HexAvatar extends StatelessWidget {
   /// Hexagon height; width follows [kHexWidthRatio].
   final double size;
   final String displayName;
-  final String? imageUrl;
   final ProfilePhotoRef? avatar;
   final Color surface;
   final Color borderColor;
@@ -185,7 +138,6 @@ class HexAvatar extends StatelessWidget {
         child: ClipPath(
           clipper: const HexClipper(),
           child: HexAvatarSurface(
-            imageUrl: imageUrl,
             avatar: avatar,
             initials: hexInitials(displayName),
             surface: surface,

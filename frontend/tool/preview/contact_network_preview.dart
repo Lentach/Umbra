@@ -1,7 +1,7 @@
 // Throwaway visual harness for ContactNetworkView (not part of flutter test).
 // Run: flutter run -d web-server -t tool/preview/contact_network_preview.dart
 // Query parameters: ?theme=cosmic|blue|dark|light|teal&count=0|1|3|8|15|25|40
-// Optional: &textScale=1.6&reduceMotion=1&avatars=1&pending=N&invites=N
+// Optional: &textScale=1.6&reduceMotion=1&pending=N&invites=N
 // screen=1: renders the REAL ContactsScreen (seeded providers) so the
 // search bar and both view modes are reviewable without a backend.
 // ignore_for_file: invalid_use_of_visible_for_testing_member
@@ -46,14 +46,12 @@ class ContactNetworkPreviewApp extends StatelessWidget {
     final count = int.tryParse(query['count'] ?? '') ?? 1;
     final textScale = double.tryParse(query['textScale'] ?? '') ?? 1;
     final reduceMotion = query['reduceMotion'] == '1';
-    // avatars=1: placeholder photos to review the avatar-in-hex rendering.
-    final avatars = query['avatars'] == '1';
     final screenMode = query['screen'] == '1';
     // pending=N: inbound friend requests docking at the core.
     final pending = int.tryParse(query['pending'] ?? '') ?? 0;
     // invites=N: outbound invitations still awaiting an answer (ghost cells).
     final invites = int.tryParse(query['invites'] ?? '') ?? 0;
-    final contacts = _previewContacts(count, avatars: avatars);
+    final contacts = _previewContacts(count);
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -98,7 +96,6 @@ class ContactNetworkPreviewApp extends StatelessWidget {
             userId: contact.id,
             username: contact.username,
             tag: contact.tag,
-            avatarUrl: contact.profilePictureUrl,
             state: ContactState.friend,
           ),
         for (var i = 0; i < pending; i++)
@@ -234,7 +231,7 @@ class _ContactNetworkPreviewPage extends StatelessWidget {
   }
 }
 
-List<UserModel> _previewContacts(int count, {bool avatars = false}) {
+List<UserModel> _previewContacts(int count) {
   const names = [
     'Ada',
     'Borys',
@@ -267,9 +264,6 @@ List<UserModel> _previewContacts(int count, {bool avatars = false}) {
             ? names[index]
             : '${names[index % names.length]}${index + 1}',
         tag: (index + 1).toString().padLeft(4, '0'),
-        profilePictureUrl: avatars && index % 3 != 2
-            ? 'https://picsum.photos/seed/fireplace$index/128'
-            : null,
       ),
   ];
 }

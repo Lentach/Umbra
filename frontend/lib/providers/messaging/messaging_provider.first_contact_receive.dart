@@ -139,7 +139,6 @@ extension MessagingFirstContactReceive on MessagingProvider {
     final theirs = offered.profile?.avatar;
     if (!await link.firstContact.befriend(
       user,
-      avatarUrl: MessagingFirstContact._ownServerAvatar(offered.profile?.avatarUrl),
       avatar: theirs,
     )) {
       return false;

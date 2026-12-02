@@ -16,7 +16,6 @@ class LocalNodeCore extends StatelessWidget {
     super.key,
     required this.radius,
     required this.displayName,
-    this.avatarUrl,
     this.avatar,
     this.focused = false,
     this.initialsFontSize = 16,
@@ -24,7 +23,6 @@ class LocalNodeCore extends StatelessWidget {
 
   final double radius;
   final String displayName;
-  final String? avatarUrl;
   final ProfilePhotoRef? avatar;
 
   /// Draws the keyboard-focus ring just outside the rim.
@@ -48,7 +46,6 @@ class LocalNodeCore extends StatelessWidget {
         ),
         child: ClipOval(
           child: HexAvatarSurface(
-            imageUrl: avatarUrl,
             avatar: avatar,
             initials: hexInitials(displayName),
             surface: colors.convItemBg,

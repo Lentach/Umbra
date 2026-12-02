@@ -204,8 +204,6 @@ class ContactBackupPayload {
     'id': user.id,
     'username': user.username,
     'tag': user.tag,
-    if (user.profilePictureUrl != null)
-      'profilePictureUrl': user.profilePictureUrl,
     if (user.avatar != null) 'avatar': user.avatar!.toWire(),
   };
 

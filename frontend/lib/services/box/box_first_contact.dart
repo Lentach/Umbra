@@ -271,8 +271,7 @@ class BoxFirstContact {
   /// This account's own profile as a request and an accept carry it
   /// (decision 55): the store's self row, seeded from the auth profile.
   /// Its photo is the end-to-end reference (decision 138) when there is a
-  /// photo — never a cleared one, never the legacy server path. Null before
-  /// the store knows it.
+  /// photo — never a cleared one. Null before the store knows it.
   E2eProfile? get ownProfile {
     final self = _store.self;
     if (self == null) return null;
@@ -280,7 +279,6 @@ class BoxFirstContact {
     return (
       username: self.username,
       tag: self.tag,
-      avatarUrl: null,
       avatar: avatar != null && avatar.hasPhoto ? avatar : null,
     );
   }
@@ -668,7 +666,6 @@ class BoxFirstContact {
   Future<bool> befriend(
     int userId, {
     FirstContactClaim? profile,
-    String? avatarUrl,
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
@@ -684,7 +681,6 @@ class BoxFirstContact {
         state: ContactState.friend,
         username: profile?.username,
         tag: profile?.tag,
-        avatarUrl: avatarUrl,
         avatar: avatar,
         legacy: current.legacy.copyWith(
           conversationId: localConversationIdFor(userId),

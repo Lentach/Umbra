@@ -363,8 +363,6 @@ void main() {
       expect(own.rev, greaterThan(held.rev));
       expect(own.uploadedAt, clock);
       expect(photos.ownPending, isTrue);
-      expect(photos.migrated, isTrue, reason: 'a removed photo is not '
-          'migrated back from the server');
       expect(await files.has(1, held.mediaIdBytes!), isFalse);
       expect(cache.bytesFor(held), isNull);
     });
@@ -386,10 +384,9 @@ void main() {
       expect(photos.own, cleared);
     });
 
-    test('removing before any photo was made — the server photo of an '
-        'account not migrated yet — still writes a clear: owed to friends, '
-        'the migration settled (it would otherwise publish the photo the '
-        'user removed)', () async {
+    test('removing before any photo was made still writes a clear: it is '
+        'owed to friends, which may hold a photo this device never saw',
+        () async {
       expect(photos.own, isNull);
 
       expect(await photos.clearOwn(), ProfilePhotoOutcome.done);
@@ -398,7 +395,6 @@ void main() {
       expect(own.isCleared, isTrue);
       expect(own.rev, clock.millisecondsSinceEpoch);
       expect(photos.ownPending, isTrue);
-      expect(photos.migrated, isTrue);
     });
   });
 
@@ -464,7 +460,7 @@ void main() {
         iv: (await sealPhoto(friendCrypto, plain)).ref.iv!,
       );
       await store.updateSelfPhoto(
-        (_) => (avatar: restored, pending: false, migrated: true),
+        (_) => (avatar: restored, pending: false),
       );
       await after(const Duration(days: 365));
       expect(await photos.refreshIfDue(), isNull);
@@ -790,61 +786,6 @@ void main() {
     });
   });
 
-  group('migration of the server photo', () {
-    test('is a photo with the counter 1 — owed to friends, the migration '
-        'made — and any real change outranks it', () async {
-      expect(await photos.migrateOwn(plain), ProfilePhotoOutcome.done);
-      final migrated = photos.own!;
-      expect(migrated.rev, 1);
-      expect(migrated.hasPhoto, isTrue);
-      expect(photos.ownPending, isTrue);
-      expect(photos.migrated, isTrue);
-
-      await photos.setOwn(fakeJpeg(2));
-      expect(photos.own!.rev, clock.millisecondsSinceEpoch);
-      expect(photos.own!.supersedes(migrated), isTrue);
-      expect(migrated.supersedes(photos.own), isFalse);
-    });
-
-    test('does nothing for an account that already has a reference — a '
-        "sibling's or a restore's — and uploads nothing", () async {
-      final theirs = await onBox(0x61, rev: 9000);
-      await photos.takeSibling(theirs);
-
-      expect(await photos.migrateOwn(plain), isNull);
-
-      expect(outbox.uploads, isEmpty);
-      expect(photos.own!.rev, 9000);
-      await settle();
-      expect(photos.own!.mediaId, theirs.mediaId);
-    });
-
-    test('does nothing for an account that removed its photo', () async {
-      await photos.clearOwn();
-      final cleared = photos.own;
-
-      expect(await photos.migrateOwn(plain), isNull);
-
-      expect(outbox.uploads, isEmpty);
-      expect(photos.own, cleared);
-    });
-
-    test("a sibling's photo that lands while the migration uploads wins",
-        () async {
-      final theirs = await onBox(0x62, rev: 9000);
-      outbox.duringUpload = () async {
-        outbox.duringUpload = null;
-        await photos.takeSibling(theirs);
-      };
-
-      expect(await photos.migrateOwn(plain), isNull);
-      await settle();
-
-      expect(photos.own!.mediaId, theirs.mediaId);
-      expect(photos.own!.rev, 9000);
-    });
-  });
-
   group('a friend cannot name a file someone else holds', () {
     Future<ProfilePhotoRef> naming(ProfilePhotoRef held, {required int rev}) async {
       // Never the key the own photo got: the fake seals under a counter.
@@ -951,7 +892,6 @@ void main() {
       expect(own.rev, theirs.rev);
       expect(own.uploadedAt, madeAt);
       expect(photos.ownPending, isFalse);
-      expect(photos.migrated, isTrue);
       expect(cache.bytesFor(own), fakeJpeg(0x41));
       expect(await files.has(1, mine.mediaIdBytes!), isFalse);
     });
@@ -1027,7 +967,7 @@ void main() {
     });
   });
 
-  group('markAnnounced / markMigrated', () {
+  group('markAnnounced', () {
     test('the debt is paid for the reference it was owed on', () async {
       await photos.setOwn(plain);
       await photos.markAnnounced(photos.own!);
@@ -1041,18 +981,6 @@ void main() {
       final announced = photos.own!;
       await photos.setOwn(fakeJpeg(2));
       await photos.markAnnounced(announced);
-      expect(photos.ownPending, isTrue);
-    });
-
-    test('the one-time move is marked once and keeps the photo and the debt',
-        () async {
-      await photos.setOwn(plain);
-      expect(photos.migrated, isFalse);
-      final held = photos.own;
-      await photos.markMigrated();
-      await photos.markMigrated();
-      expect(photos.migrated, isTrue);
-      expect(photos.own, held);
       expect(photos.ownPending, isTrue);
     });
   });
@@ -1116,7 +1044,7 @@ void main() {
         () async {
       final ref = (await sealPhoto(friendCrypto, plain, idFill: 0x71, rev: 5)).ref;
       await store.updateSelfPhoto(
-        (_) => (avatar: ref, pending: false, migrated: true),
+        (_) => (avatar: ref, pending: false),
       );
       await photos.fetchMissing();
       await settle();

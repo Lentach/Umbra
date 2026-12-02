@@ -116,7 +116,7 @@ void main() {
         expect(record.state, ContactState.pendingIn);
         expect(record.username, 'ana');
         expect(record.tag, '0342');
-        expect(record.avatarUrl, isNull, reason: 'no photo before the accept');
+        expect(record.avatar, isNull, reason: 'no photo before the accept');
         expect(record.boxOrigin?.at, t0);
         expect(record.boxOrigin?.kept.single.signal, '3:AAAA');
       },
@@ -358,7 +358,6 @@ void main() {
               profile: (
                 username: 'ż' * 64,
                 tag: '9' * 16,
-                avatarUrl: null,
                 avatar: ProfilePhotoRef(
                   rev: ProfilePhotoRef.maxRev,
                   mediaId: '${'A' * 42}E',
@@ -547,7 +546,6 @@ void main() {
           await contact.befriend(
             342,
             profile: (username: 'ana', tag: '0342'),
-            avatarUrl: 'https://h/media/avatars/a.jpg',
             addresses: [address],
           ),
           isTrue,
@@ -555,7 +553,6 @@ void main() {
         final record = store.byUserId(342)!;
         expect(record.state, ContactState.friend);
         expect(record.legacy.conversationId, 281474976710656 + 342);
-        expect(record.avatarUrl, 'https://h/media/avatars/a.jpg');
         expect(record.boxOrigin?.kept, isEmpty);
         expect(record.boxOrigin?.addresses.single.sid, 'req-sid');
 

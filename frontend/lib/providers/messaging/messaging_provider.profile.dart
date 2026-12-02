@@ -14,12 +14,11 @@ ProfilePhotoRef? _newestPhoto(Iterable<ProfilePhotoRef?> refs) {
   return best;
 }
 
-/// Profile photos over the box (decision 138, release A): the SENDING and
+/// Profile photos over the box (decision 138): the SENDING and
 /// READING half. The files, references and downloads are `ProfilePhotos`;
 /// this is what knows the friends' and siblings' queues.
 ///
-/// * A change of the own photo — and the first launch of the build that
-///   moves the server photo, and a photo whose upload is 7 days old — is
+/// * A change of the own photo — and a photo whose upload is 7 days old — is
 ///   one quiet `{t: 'profile', av}` frame to every live device of every
 ///   friend this device holds an address for and to every live sibling
 ///   (the fan-out of `announceOwnList`, E50d). A frame is sealed only to a
@@ -55,21 +54,15 @@ extension MessagingProfile on MessagingProvider {
     return outcome;
   }
 
-  // ---------- Connect: migration, the weekly upload, frames still owed ----------
+  // ---------- Connect: the weekly upload, frames still owed ----------
 
   /// One pass per box (re)connect, cheap when there is nothing to do:
-  ///  1. the one-time MIGRATION — an account with a server photo and no
-  ///     end-to-end reference downloads it, runs the change path once, and
-  ///     stops (a failed download is tried again; an account with none, or
-  ///     a file that is gone, is settled);
-  ///  2. the WEEKLY upload — a photo made more than 7 days ago is made
+  ///  1. the WEEKLY upload — a photo made more than 7 days ago is made
   ///     again (the box keeps a file 14, D8) and announced;
-  ///  3. the frames a change still owes;
-  ///  4. the files of references held with no copy here.
+  ///  2. the frames a change still owes;
+  ///  3. the files of references held with no copy here.
   /// At most one runs at a time; a request that lands meanwhile — the next
   /// friend's session came up, the box published — asks for one more pass.
-  /// A migration whose download failed is not asked again within a minute,
-  /// however often the box reconnects.
   Future<void> syncOwnPhoto() async {
     final photos = profilePhotos;
     final enc = _encryptionProvider;
@@ -92,11 +85,6 @@ extension MessagingProfile on MessagingProvider {
   }
 
   Future<void> _syncOwnPhotoOnce(ProfilePhotos photos) async {
-    if (photos.own == null && !photos.migrated) {
-      await _migrateLegacyPhoto(photos);
-    } else if (!photos.migrated) {
-      await photos.markMigrated();
-    }
     final refreshed = await photos.refreshIfDue();
     if (refreshed != null) {
       _e2eFlowLog('PROFILE_PHOTO_REFRESHED', {'outcome': refreshed.name});
@@ -106,42 +94,6 @@ extension MessagingProfile on MessagingProvider {
       _profileFilesChecked = true;
       unawaited(photos.fetchMissing());
     }
-  }
-
-  /// How long a failed server-photo download waits before it is asked again.
-  static const Duration _profileMigrateRetry = Duration(minutes: 1);
-
-  Future<void> _migrateLegacyPhoto(ProfilePhotos photos) async {
-    final fetch = legacyOwnPhoto;
-    if (fetch == null) return;
-    final tried = _profileMigrateTriedAt;
-    final now = clock.now();
-    if (tried != null && now.difference(tried) < _profileMigrateRetry) return;
-    _profileMigrateTriedAt = now;
-    final Uint8List? file;
-    try {
-      file = await fetch();
-    } on Object catch (e) {
-      // A transient failure: nothing is decided, the next pass asks again.
-      _e2eFlowLog('PROFILE_MIGRATE_FETCH_FAILED', {
-        'error': e.runtimeType.toString(),
-      });
-      return;
-    }
-    // No server photo, or a file the server no longer holds: settled.
-    if (file == null) {
-      await photos.markMigrated();
-      return;
-    }
-    final jpeg = await profilePhotoScaler(file);
-    if (jpeg == null) {
-      // The server holds bytes that are no image: asking again changes
-      // nothing.
-      await photos.markMigrated();
-      return;
-    }
-    final outcome = await photos.migrateOwn(jpeg);
-    _e2eFlowLog('PROFILE_MIGRATED', {'outcome': outcome?.name ?? 'superseded'});
   }
 
   /// A request or an accept is about to carry the own profile: a photo whose

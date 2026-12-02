@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
 
 void main() {
@@ -13,7 +14,6 @@ void main() {
       expect(user.id, 1);
       expect(user.username, 'testuser');
       expect(user.tag, '0427');
-      expect(user.profilePictureUrl, isNull);
       expect(user.displayHandle, 'testuser#0427');
     });
 
@@ -22,13 +22,13 @@ void main() {
         'id': 2,
         'username': 'testuser',
         'tag': '1234',
-        'profilePictureUrl': 'https://example.com/avatar.png',
+        'about': 'about me',
       };
       final user = UserModel.fromJson(json);
       expect(user.id, 2);
       expect(user.username, 'testuser');
       expect(user.tag, '1234');
-      expect(user.profilePictureUrl, 'https://example.com/avatar.png');
+      expect(user.about, 'about me');
     });
 
     test('copyWith preserves unchanged fields', () {
@@ -44,26 +44,26 @@ void main() {
         id: 1,
         username: 'old',
         tag: '0001',
-        profilePictureUrl: 'https://example.com/avatar.png',
+        avatar: ProfilePhotoRef.cleared(5),
         about: 'hello world',
       );
 
-      final avatarCleared = user.copyWith(clearProfilePicture: true);
-      expect(avatarCleared.profilePictureUrl, isNull);
+      final avatarCleared = user.copyWith(clearAvatar: true);
+      expect(avatarCleared.avatar, isNull);
       expect(avatarCleared.about, 'hello world');
 
       final aboutCleared = user.copyWith(clearAbout: true);
       expect(aboutCleared.about, isNull);
-      expect(aboutCleared.profilePictureUrl, 'https://example.com/avatar.png');
+      expect(aboutCleared.avatar, isNotNull);
 
       // Clear flags must win even when a replacement value is also passed.
       final both = user.copyWith(
-        profilePictureUrl: 'https://example.com/new.png',
-        clearProfilePicture: true,
+        avatar: ProfilePhotoRef.cleared(6),
+        clearAvatar: true,
         about: 'new about',
         clearAbout: true,
       );
-      expect(both.profilePictureUrl, isNull);
+      expect(both.avatar, isNull);
       expect(both.about, isNull);
     });
 
@@ -77,8 +77,8 @@ void main() {
     });
 
     test(
-      'fromJson reads about and the legacy photo path, and never takes an '
-      'end-to-end avatar or a photo list from the server (decision 138)',
+      'fromJson reads about and ignores the photo keys an older server sent '
+      '(decision 138)',
       () {
         final user = UserModel.fromJson({
           'id': 4,
@@ -91,8 +91,10 @@ void main() {
             {'id': 11, 'url': 'https://example.com/p1.png'},
           ],
         });
+        expect(user.id, 4);
+        expect(user.username, 'photos');
+        expect(user.tag, '9999');
         expect(user.about, 'bio text');
-        expect(user.profilePictureUrl, '/media/avatars/a.jpg');
         expect(user.avatar, isNull);
       },
     );
