@@ -40,7 +40,6 @@ The box has NO account on its path: it imports nothing from `auth/`, `auth-core/
 | `JWT_SECRET` | Required; validation requires at least 32 chars. Generate once, persist in the VM `.env` and encrypted backups, and copy the current valid value during host moves. Do not regenerate on normal deploy/recreate. If exposed, rotate after sticky-session refresh is deployed: `/auth/refresh` uses the opaque refresh-token hash, not the old access JWT signature, so valid sessions can silently obtain new access JWTs. It also keys refresh-token rotation (plan B4, `RefreshTokensService.successorOf`): after a change, a session caught between a rotation and its retry gets its successor derived again under the new value; every other session is unaffected, except a native install whose store refused its newest token (its next refresh presents a token the server no longer knows and it must sign in again). |
 | `ALLOWED_ORIGINS` | Required in prod. |
 | `MEDIA_DIR` | Filesystem root of self-hosted media. |
-| `MEDIA_X_ACCEL_REDIRECT` | Use only when nginx has matching internal media route. |
 | `FIREBASE_SERVICE_ACCOUNT` | Optional FCM for the box wake-up push only; absent means FCM disabled. |
 | `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY`, `WEB_PUSH_VAPID_SUBJECT` | Web Push for the box wake-up push only. Public key must match frontend build. |
 | `APP_VERSION`, `GIT_COMMIT`, `BUILD_TIME` | `/version`; set by deploy script. |

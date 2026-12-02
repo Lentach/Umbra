@@ -3,7 +3,6 @@ import { join } from 'path';
 import { Client } from 'pg';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { runMigrations } from '../database/migration-runner';
-import { ProfilePhoto } from './profile-photo.entity';
 import { User } from './user.entity';
 
 /**
@@ -76,7 +75,7 @@ describeWithDb('users: case-insensitive unique name on real Postgres', () => {
     db = new DataSource({
       type: 'postgres',
       ...connection,
-      entities: [User, ProfilePhoto],
+      entities: [User],
       synchronize: false,
     });
     await db.initialize();

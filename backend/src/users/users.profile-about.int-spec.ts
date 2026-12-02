@@ -12,9 +12,7 @@ import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../auth-core/jwt-auth.guard';
 import { runMigrations } from '../database/migration-runner';
-import { LocalStorageService } from '../media/local-storage.service';
 import { RefreshTokensService } from '../refresh-tokens/refresh-tokens.service';
-import { ProfilePhoto } from './profile-photo.entity';
 import { User } from './user.entity';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
@@ -84,7 +82,7 @@ describeWithDb('PATCH /users/profile-about on real Postgres', () => {
     db = new DataSource({
       type: 'postgres',
       ...connection,
-      entities: [User, ProfilePhoto],
+      entities: [User],
       synchronize: false,
     });
     await db.initialize();
@@ -98,11 +96,6 @@ describeWithDb('PATCH /users/profile-about on real Postgres', () => {
       providers: [
         UsersService,
         { provide: getRepositoryToken(User), useValue: db.getRepository(User) },
-        {
-          provide: getRepositoryToken(ProfilePhoto),
-          useValue: db.getRepository(ProfilePhoto),
-        },
-        { provide: LocalStorageService, useValue: {} },
         { provide: RefreshTokensService, useValue: {} },
       ],
     })

@@ -143,7 +143,6 @@ Widget _wrap(
 UserModel _selfUser({
   String? about,
   ProfilePhotoRef? avatar,
-  String? legacyUrl,
 }) {
   return UserModel(
     id: 1,
@@ -151,7 +150,6 @@ UserModel _selfUser({
     tag: '7004',
     about: about,
     avatar: avatar,
-    profilePictureUrl: legacyUrl,
   );
 }
 
@@ -162,17 +160,13 @@ UserCardVisualData _selfCard(_FakeAuthProvider auth) =>
       hasConversation: false,
     );
 
-UserCardVisualData _otherCard({
-  ProfilePhotoRef? avatar,
-  String? legacyPhotoUrl,
-}) => UserCardVisualData(
+UserCardVisualData _otherCard({ProfilePhotoRef? avatar}) => UserCardVisualData(
   userId: 2,
   username: 'alice',
   tag: '0042',
   isSelf: false,
   hasConversation: false,
   avatar: avatar,
-  legacyPhotoUrl: legacyPhotoUrl,
 );
 
 /// The images inside the collapsing hero (the ambient backdrop is not).
@@ -181,8 +175,8 @@ Finder _heroImages() => find.descendant(
   matching: find.byType(Image),
 );
 
-/// Every image of the card, hero and backdrop, whose source is a legacy
-/// server URL.
+/// Every image of the card, hero and backdrop, whose source is a network
+/// URL.
 Finder _networkImages() => find.byWidgetPredicate(
   (widget) => widget is Image && widget.image is NetworkImage,
 );
@@ -246,10 +240,7 @@ void main() {
       ProfilePhotoCache.shared.putForTest(photo.mediaId!, _photoBytes);
       await tester.pumpWidget(
         _wrap(
-          _otherCard(
-            avatar: photo,
-            legacyPhotoUrl: 'https://example.test/old.jpg',
-          ),
+          _otherCard(avatar: photo),
         ),
       );
       await tester.pump();
@@ -260,7 +251,7 @@ void main() {
         isA<MemoryImage>().having((m) => m.bytes, 'bytes', _photoBytes),
       );
       expect(image.fit, BoxFit.cover);
-      // The decrypted photo decides alone: the legacy URL is never fetched.
+      // The decrypted photo decides alone: nothing is fetched from the network.
       expect(_networkImages(), findsNothing);
       expect(find.text('A'), findsNothing, reason: 'no initials placeholder');
     });
@@ -284,13 +275,12 @@ void main() {
     });
 
     testWidgets(
-      'a removed photo shows initials and never brings back the legacy photo',
+      'a removed photo shows initials',
       (tester) async {
         await tester.pumpWidget(
           _wrap(
             _otherCard(
               avatar: const ProfilePhotoRef.cleared(4),
-              legacyPhotoUrl: 'https://example.test/old.jpg',
             ),
           ),
         );
@@ -303,14 +293,12 @@ void main() {
     );
 
     testWidgets(
-      'a photo whose file is not on this device shows initials, not the '
-      'legacy photo',
+      'a photo whose file is not on this device shows initials',
       (tester) async {
         await tester.pumpWidget(
           _wrap(
             _otherCard(
               avatar: _photo(),
-              legacyPhotoUrl: 'https://example.test/old.jpg',
             ),
           ),
         );
@@ -321,26 +309,6 @@ void main() {
         expect(find.text('A'), findsOneWidget);
       },
     );
-
-    testWidgets('an account without a reference shows its legacy photo', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _wrap(_otherCard(legacyPhotoUrl: 'https://example.test/old.jpg')),
-      );
-      await tester.pump();
-
-      final image = tester.widget<Image>(_heroImages());
-      expect(
-        image.image,
-        isA<NetworkImage>().having(
-          (n) => n.url,
-          'url',
-          'https://example.test/old.jpg',
-        ),
-      );
-      expect(image.fit, BoxFit.cover);
-    });
 
     testWidgets('no photo anywhere shows the initials placeholder', (
       tester,
@@ -517,11 +485,8 @@ void main() {
     Future<(_FakeAuthProvider, _FakePhotoActions)> pumpSelf(
       WidgetTester tester, {
       ProfilePhotoRef? avatar,
-      String? legacyUrl,
     }) async {
-      final auth = _FakeAuthProvider(
-        _selfUser(avatar: avatar, legacyUrl: legacyUrl),
-      );
+      final auth = _FakeAuthProvider(_selfUser(avatar: avatar));
       final actions = _FakePhotoActions(auth);
       await tester.pumpWidget(
         _wrap(_selfCard(auth), auth: auth, photoActions: actions),
@@ -553,26 +518,13 @@ void main() {
       expect(find.text(l10n.userCardAddPhoto), findsNothing);
     });
 
-    testWidgets('a removed photo offers to set one again, not the legacy one', (
+    testWidgets('a removed photo offers to set one again', (
       tester,
     ) async {
-      await pumpSelf(
-        tester,
-        avatar: const ProfilePhotoRef.cleared(4),
-        legacyUrl: 'https://example.test/old.jpg',
-      );
+      await pumpSelf(tester, avatar: const ProfilePhotoRef.cleared(4));
 
       expect(find.text(l10n.userCardAddPhoto), findsOneWidget);
       expect(find.text(l10n.userCardDeletePhoto), findsNothing);
-    });
-
-    testWidgets('a legacy-photo account can change or remove its photo', (
-      tester,
-    ) async {
-      await pumpSelf(tester, legacyUrl: 'https://example.test/old.jpg');
-
-      expect(find.text(l10n.userCardChangePhoto), findsOneWidget);
-      expect(find.text(l10n.userCardDeletePhoto), findsOneWidget);
     });
 
     testWidgets(
@@ -716,11 +668,10 @@ void main() {
       );
     }
 
-    Map<String, dynamic> alice({String? profilePictureUrl}) => {
+    Map<String, dynamic> alice() => {
       'id': 1,
       'username': 'alice',
       'tag': '0042',
-      'profilePictureUrl': profilePictureUrl,
     };
 
     test('uses compact no-avatar state when a profile has no photo', () {
@@ -728,7 +679,6 @@ void main() {
 
       expect(card.handle, 'alice#0042');
       expect(card.avatar, isNull);
-      expect(card.legacyPhotoUrl, isNull);
       expect(card.hasPhoto, isFalse);
     });
 
@@ -739,28 +689,8 @@ void main() {
       expect(card.hasPhoto, isTrue);
     });
 
-    test('keeps the legacy server photo for an account without a reference', () {
-      final card = cardFor(
-        alice(profilePictureUrl: 'https://media.example/avatar.jpg'),
-      );
-
-      expect(card.avatar, isNull);
-      expect(card.legacyPhotoUrl, 'https://media.example/avatar.jpg');
-      expect(card.hasPhoto, isTrue);
-    });
-
-    test('a blank legacy photo path is no photo', () {
-      final card = cardFor(alice(profilePictureUrl: '  '));
-
-      expect(card.legacyPhotoUrl, isNull);
-      expect(card.hasPhoto, isFalse);
-    });
-
-    test('a removed photo is no photo even while the legacy path lingers', () {
-      final card = cardFor(
-        alice(profilePictureUrl: 'https://media.example/old.jpg'),
-        avatar: const ProfilePhotoRef.cleared(4),
-      );
+    test('a removed photo is no photo', () {
+      final card = cardFor(alice(), avatar: const ProfilePhotoRef.cleared(4));
 
       expect(card.avatar?.isCleared, isTrue);
       expect(card.hasPhoto, isFalse);

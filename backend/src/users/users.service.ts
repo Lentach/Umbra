@@ -10,8 +10,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { hashPassword, verifyPassword } from '../auth-core/password-hash';
 import { User } from './user.entity';
-import { ProfilePhoto } from './profile-photo.entity';
-import { LocalStorageService } from '../media/local-storage.service';
 import { RefreshTokensService } from '../refresh-tokens/refresh-tokens.service';
 
 /** Postgres unique-violation SQLSTATE. */
@@ -48,9 +46,6 @@ export class UsersService {
   constructor(
     @InjectRepository(User)
     private usersRepo: Repository<User>,
-    @InjectRepository(ProfilePhoto)
-    private profilePhotoRepo: Repository<ProfilePhoto>,
-    private storageService: LocalStorageService,
     private refreshTokensService: RefreshTokensService,
   ) {}
 
@@ -98,13 +93,6 @@ export class UsersService {
     return this.usersRepo.findOne({ where: { id } });
   }
 
-  async findProfileById(id: number): Promise<User | null> {
-    return this.usersRepo.findOne({
-      where: { id },
-      relations: { profilePhotos: true },
-    });
-  }
-
   async findByUsername(username: string): Promise<User[]> {
     return this.usersRepo
       .createQueryBuilder('user')
@@ -131,13 +119,6 @@ export class UsersService {
     if (!user) throw new NotFoundException('User not found');
     user.about = about?.trim() || null;
     return this.usersRepo.save(user);
-  }
-
-  async getProfilePhotos(userId: number): Promise<ProfilePhoto[]> {
-    return this.profilePhotoRepo.find({
-      where: { userId },
-      order: { position: 'ASC', id: 'ASC' },
-    });
   }
 
   /**
@@ -250,22 +231,10 @@ export class UsersService {
     // loginable zombie.
     await this.refreshTokensService.revokeAllForUser(userId);
 
-    // Collect filesystem targets BEFORE the removal (read-only query). The
-    // actual, irreversible unlinks are deferred until AFTER a successful
-    // commit so a failed removal never leaves a half-deleted, still-loginable
-    // account whose avatars/keys are already gone.
-    const profilePhotos = await this.getProfilePhotos(userId);
-    const storageKeys = new Set(
-      [
-        user.profilePicturePublicId,
-        ...profilePhotos.map((photo) => photo.storageKey),
-      ].filter((storageKey): storageKey is string => storageKey != null),
-    );
-
     // Every table that points at the user (key bundles, one-time pre-keys,
-    // devices, profile photos, recovery/identity rows, contact backup) falls
-    // away by ON DELETE CASCADE when the user row is removed. The old chat
-    // tables are gone (Phase 4 step 5), so this is one statement.
+    // devices, recovery/identity rows, contact backup) falls away by ON
+    // DELETE CASCADE when the user row is removed. The old chat tables are
+    // gone (Phase 4 step 5), so this is one statement.
     await this.usersRepo.remove(user);
 
     // The row is gone: tell the realtime layer (it drops the account's
@@ -277,14 +246,6 @@ export class UsersService {
         // best effort
       }
     }
-
-    // Only after the account is durably gone do we run the irreversible
-    // avatar unlinks. A failure here cannot resurrect the account.
-    await Promise.all(
-      [...storageKeys].map((storageKey) =>
-        this.storageService.deleteAvatar(storageKey),
-      ),
-    );
 
     this.auditLogger.log(`deleteAccount success`);
   }

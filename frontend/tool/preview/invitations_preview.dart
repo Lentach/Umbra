@@ -208,7 +208,6 @@ class _ChatHeaderPreview extends StatelessWidget {
         avatar: HexAvatar(
           size: GlassTopBar.capsuleHeight,
           displayName: 'Ada',
-          imageUrl: null,
           surface: FireplaceColors.of(context).convItemBg,
           borderColor: FireplaceColors.of(context).convItemBorder,
           initialsStyle: RpgTheme.bodyFont(

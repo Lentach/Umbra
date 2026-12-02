@@ -28,7 +28,7 @@ extension AuthSessionLifecycle on AuthProvider {
       final existing = _currentUser;
       if (existing != null && existing.id == id) {
         // Same account (e.g. silent 15-min token refresh): keep the fully
-        // hydrated profile (about, profilePictureUrl, the photo, ...) and
+        // hydrated profile (about, the photo, ...) and
         // only refresh the identity fields the JWT actually carries. Rebuilding
         // from claims alone would drop about.
         _currentUser = existing.copyWith(id: id, username: username, tag: tag);
@@ -39,7 +39,6 @@ extension AuthSessionLifecycle on AuthProvider {
           id: id,
           username: username,
           tag: tag,
-          profilePictureUrl: existing?.profilePictureUrl,
           avatar: _ownAvatar,
         );
       }

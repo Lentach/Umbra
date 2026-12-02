@@ -512,7 +512,6 @@ void main() {
             'id': 1,
             'username': 'test',
             'tag': '0000',
-            'profilePictureUrl': 'https://cdn/p1.jpg',
             'about': 'hello world',
           }),
           200,
@@ -530,8 +529,8 @@ void main() {
     );
 
     test(
-      'same-user token restore preserves the hydrated about, the legacy photo '
-      'path and the own end-to-end avatar',
+      'same-user token restore preserves the hydrated about and the own '
+      'end-to-end avatar',
       () async {
         SharedPreferences.setMockInitialValues({
           'jwt_token': _validAccessJwt,
@@ -550,7 +549,6 @@ void main() {
 
         expect(auth.currentUser?.id, 1);
         expect(auth.currentUser?.about, 'hello world');
-        expect(auth.currentUser?.profilePictureUrl, 'https://cdn/p1.jpg');
         expect(auth.currentUser?.avatar, photo);
       },
     );

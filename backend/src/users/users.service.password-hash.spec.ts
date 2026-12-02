@@ -23,8 +23,6 @@ describe('UsersService passwords (plan D4: bcrypt → Argon2id)', () => {
     jest.clearAllMocks();
     service = new UsersService(
       mockRepo as never,
-      {} as never,
-      {} as never,
       mockRefreshTokens as never,
     );
   });

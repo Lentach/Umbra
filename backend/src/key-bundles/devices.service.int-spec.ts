@@ -3,7 +3,6 @@ import { join } from 'path';
 import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { runMigrations } from '../database/migration-runner';
-import { ProfilePhoto } from '../users/profile-photo.entity';
 import { User } from '../users/user.entity';
 import { Device } from './device.entity';
 import { DevicesService } from './devices.service';
@@ -98,7 +97,7 @@ describeWithDb(
       db = new DataSource({
         type: 'postgres',
         ...connection,
-        entities: [Device, User, ProfilePhoto],
+        entities: [Device, User],
         synchronize: false,
       });
       await db.initialize();

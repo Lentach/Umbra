@@ -351,57 +351,6 @@ void main() {
     });
 
     group('first contact p / timer (slice (f), decision 55, E15k)', () {
-      final sid = '${'A' * 42}E';
-      final sealPub = '${'b' * 42}w';
-
-      /// A request as an OLDER build wrote it: this build never writes the
-      /// legacy `a`, so it is put in by hand.
-      String requestWith(String? avatar) {
-        final built = E2eEnvelope.buildFriendRequest(
-          sid: sid,
-          sealPub: sealPub,
-          profile: (
-            username: 'ann',
-            tag: '1412',
-            avatarUrl: null,
-            avatar: null,
-          ),
-        );
-        if (avatar != null) (built['p'] as Map<String, dynamic>)['a'] = avatar;
-        return jsonEncode(built);
-      }
-
-      test('a photo is kept as the path of a file on our avatar route, '
-          'whatever host it names', () {
-        for (final (sent, kept) in [
-          ('https://fireplace.example/media/avatars/a1b2.jpg', '/media/avatars/a1b2.jpg'),
-          ('http://127.0.0.1:3000/media/avatars/x_y-z.png', '/media/avatars/x_y-z.png'),
-          ('https://evil.example/media/avatars/a.jpg?t=1', '/media/avatars/a.jpg'),
-          ('/media/avatars/a.jpg', '/media/avatars/a.jpg'),
-        ]) {
-          expect(
-            E2eEnvelope.parseFriendRequest(requestWith(sent))?.profile,
-            (username: 'ann', tag: '1412', avatarUrl: kept, avatar: null),
-            reason: sent,
-          );
-        }
-      });
-
-      test('a photo anywhere else is dropped, the name kept', () {
-        for (final sent in [
-          'https://evil.example/track.png',
-          '/media/msgs/a.bin',
-          '/media/avatars/../msgs/a.bin',
-          '/avatars/a.jpg',
-        ]) {
-          expect(
-            E2eEnvelope.parseFriendRequest(requestWith(sent))?.profile,
-            (username: 'ann', tag: '1412', avatarUrl: null, avatar: null),
-            reason: sent,
-          );
-        }
-      });
-
       test('a timer round-trips its setting and time; off is null; a ttl '
           'outside the sheet is refused', () {
         final at = DateTime.utc(2026, 9, 27, 12);
@@ -603,7 +552,6 @@ void main() {
             profile: (
               username: 'ann',
               tag: '1412',
-              avatarUrl: null,
               avatar: photo(7, at: DateTime.utc(2026, 11, 8)),
             ),
           );
@@ -614,7 +562,6 @@ void main() {
           )?.profile;
           expect(profile?.username, 'ann');
           expect(profile?.tag, '1412');
-          expect(profile?.avatarUrl, isNull);
           expect(profile?.avatar?.toWire(), wire(7));
           expect(profile?.avatar?.uploadedAt, isNull);
         });
@@ -626,7 +573,6 @@ void main() {
             profile: (
               username: 'bob',
               tag: '0002',
-              avatarUrl: null,
               avatar: const ProfilePhotoRef.cleared(9),
             ),
           );
@@ -641,33 +587,16 @@ void main() {
           expect(profile?.username, 'bob');
         });
 
-        test('the legacy `a` is never written, whatever the profile holds', () {
+        test('the retired `a` is never written', () {
           final built = E2eEnvelope.buildFriendRequest(
             sid: sid,
             sealPub: sealPub,
-            profile: (
-              username: 'ann',
-              tag: '1412',
-              avatarUrl: '/media/avatars/a1b2.jpg',
-              avatar: photo(7),
-            ),
+            profile: (username: 'ann', tag: '1412', avatar: photo(7)),
           );
           final p = built['p'] as Map<String, dynamic>;
           expect(p.containsKey('a'), isFalse);
           expect(p['av'], wire(7));
           expect(jsonEncode(built), isNot(contains('avatars')));
-
-          final onlyLegacy = E2eEnvelope.buildQueueHandoff(
-            sid: sid,
-            sealPub: sealPub,
-            profile: (
-              username: 'ann',
-              tag: '1412',
-              avatarUrl: '/media/avatars/a1b2.jpg',
-              avatar: null,
-            ),
-          );
-          expect(onlyLegacy['p'], {'u': 'ann', 'g': '1412'});
         });
 
         test('no photo at all writes no photo key', () {
@@ -677,14 +606,14 @@ void main() {
             profile: (
               username: 'ann',
               tag: '1412',
-              avatarUrl: null,
               avatar: null,
             ),
           );
           expect(built['p'], {'u': 'ann', 'g': '1412'});
         });
 
-        test('an older build\'s `a` is still read, into the legacy path', () {
+        test('an older build\'s `a` is ignored: the frame is not refused, '
+            'name and tag are read, there is no photo', () {
           final profile = E2eEnvelope.parseFriendRequest(
             requestWithP({
               'u': 'ann',
@@ -692,11 +621,14 @@ void main() {
               'a': 'https://fireplace.example/media/avatars/a1b2.jpg',
             }),
           )?.profile;
-          expect(profile?.avatarUrl, '/media/avatars/a1b2.jpg');
-          expect(profile?.avatar, isNull);
+          expect(profile, isNotNull);
+          expect(profile!.username, 'ann');
+          expect(profile.tag, '1412');
+          expect(profile.avatar, isNull);
         });
 
-        test('both may arrive: each is read on its own', () {
+        test('with an older build\'s `a` and an `av` together, the photo is '
+            'read from `av` only', () {
           final profile = E2eEnvelope.profileOf(
             requestWithP({
               'u': 'ann',
@@ -705,7 +637,8 @@ void main() {
               'av': wire(7),
             }),
           );
-          expect(profile?.avatarUrl, '/media/avatars/a1b2.jpg');
+          expect(profile?.username, 'ann');
+          expect(profile?.tag, '1412');
           expect(profile?.avatar?.toWire(), wire(7));
         });
 
@@ -730,7 +663,8 @@ void main() {
           }
         });
 
-        test('a malformed `av` does not cost the legacy path beside it', () {
+        test('a malformed `av` is no photo even with a retired `a` beside it, '
+            'and the frame is not refused', () {
           final profile = E2eEnvelope.profileOf(
             requestWithP({
               'u': 'ann',
@@ -739,8 +673,10 @@ void main() {
               'av': {...wire(7), 'r': 0},
             }),
           );
-          expect(profile?.avatar, isNull);
-          expect(profile?.avatarUrl, '/media/avatars/a1b2.jpg');
+          expect(profile, isNotNull);
+          expect(profile!.username, 'ann');
+          expect(profile.tag, '1412');
+          expect(profile.avatar, isNull);
         });
 
         test('a cleared `av` is a photo removed, read as such', () {
@@ -753,7 +689,6 @@ void main() {
           );
           expect(profile?.avatar?.isCleared, isTrue);
           expect(profile?.avatar?.rev, 7);
-          expect(profile?.avatarUrl, isNull);
         });
       });
     });

@@ -4,7 +4,6 @@ import { join } from 'path';
 import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { runMigrations } from '../database/migration-runner';
-import { ProfilePhoto } from '../users/profile-photo.entity';
 import { User } from '../users/user.entity';
 import { AccountAuthorization } from './account-authorization.entity';
 import { IdentityChangeAudit } from './identity-change-audit.entity';
@@ -107,7 +106,6 @@ describeWithDb(
           IdentityChangeAudit,
           AccountAuthorization,
           User,
-          ProfilePhoto,
         ],
         synchronize: false,
       });

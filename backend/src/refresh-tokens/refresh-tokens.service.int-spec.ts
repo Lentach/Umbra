@@ -5,7 +5,6 @@ import { UnauthorizedException } from '@nestjs/common';
 import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { runMigrations } from '../database/migration-runner';
-import { ProfilePhoto } from '../users/profile-photo.entity';
 import { User } from '../users/user.entity';
 import { RefreshToken } from './refresh-token.entity';
 import { RefreshTokensService } from './refresh-tokens.service';
@@ -89,7 +88,7 @@ describeWithDb('RefreshTokensService rotation on real Postgres', () => {
     db = new DataSource({
       type: 'postgres',
       ...connection,
-      entities: [RefreshToken, User, ProfilePhoto],
+      entities: [RefreshToken, User],
       synchronize: false,
     });
     await db.initialize();

@@ -2,13 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/contact_network_view.dart';
 import 'package:fireplace/widgets/hex_avatar.dart';
 
-UserModel _contact(int id, String name, {String? avatar}) =>
-    UserModel(id: id, username: name, tag: '0001', profilePictureUrl: avatar);
+import '../support/profile_photo_fakes.dart';
+
+UserModel _contact(int id, String name, {bool photo = false}) => UserModel(
+  id: id,
+  username: name,
+  tag: '0001',
+  avatar: photo
+      ? ProfilePhotoRef(
+          rev: id,
+          mediaId: mediaIdOf(id),
+          key: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+          iv: 'AAAAAAAAAAAAAAAA',
+        )
+      : null,
+);
 
 List<ContactHexLayoutInput> _inputs(int count) => [
   for (var i = 0; i < count; i++)
@@ -637,7 +651,7 @@ void main() {
     ) async {
       final contacts = [
         for (var i = 1; i <= 60; i++)
-          _contact(i, 'user$i', avatar: 'https://example.test/$i.png'),
+          _contact(i, 'user$i', photo: true),
       ];
       await tester.pumpWidget(
         _host(_view(contacts: contacts), size: const Size(390, 700)),
@@ -649,10 +663,9 @@ void main() {
           .where((surface) => surface.initials == 'U');
       int mounted() => contactSurfaces().length;
       int armed() =>
-          contactSurfaces().where((surface) => surface.imageUrl != null).length;
-      bool armedFor(int id) => contactSurfaces().any(
-        (surface) => surface.imageUrl == 'https://example.test/$id.png',
-      );
+          contactSurfaces().where((surface) => surface.avatar != null).length;
+      bool armedFor(int id) =>
+          contactSurfaces().any((surface) => surface.avatar?.rev == id);
 
       // Focus and semantics still cover all 60 in the resident control
       // layer, but only nearby visual rows exist. The last overscan row is
@@ -686,7 +699,7 @@ void main() {
         'stale high-water mark', (tester) async {
       List<UserModel> board(int count) => [
         for (var i = 1; i <= count; i++)
-          _contact(i, 'user$i', avatar: 'https://example.test/$i.png'),
+          _contact(i, 'user$i', photo: true),
       ];
       Widget hosted(int count) =>
           _host(_view(contacts: board(count)), size: const Size(390, 700));
@@ -699,10 +712,9 @@ void main() {
           .where((surface) => surface.initials == 'U');
       int mounted() => contactSurfaces().length;
       int armed() =>
-          contactSurfaces().where((surface) => surface.imageUrl != null).length;
-      bool armedFor(int id) => contactSurfaces().any(
-        (surface) => surface.imageUrl == 'https://example.test/$id.png',
-      );
+          contactSurfaces().where((surface) => surface.avatar != null).length;
+      bool armedFor(int id) =>
+          contactSurfaces().any((surface) => surface.avatar?.rev == id);
 
       // Walk to the bottom so the high-water mark reaches the last row.
       await tester.drag(

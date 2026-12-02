@@ -136,7 +136,6 @@ class ContactStore {
   final Map<int, ContactRecord> _records = <int, ContactRecord>{};
   UserModel? _self;
   bool _selfPending = false;
-  bool _selfMigrated = false;
   ContactQueue? _requestQueue;
   bool _requestQueueUnsupported = false;
 
@@ -303,7 +302,6 @@ class ContactStore {
     _kv = kv;
     _self = selfRow?.user;
     _selfPending = selfRow?.pending ?? false;
-    _selfMigrated = selfRow?.migrated ?? false;
     _requestQueue = request.queue;
     _requestQueueUnsupported = request.unsupported;
     for (final adopt in books) {
@@ -348,7 +346,6 @@ class ContactStore {
     _kv = null;
     _self = null;
     _selfPending = false;
-    _selfMigrated = false;
     _requestQueue = null;
     _requestQueueUnsupported = false;
     for (final row in _bookRows) {
@@ -597,10 +594,7 @@ class ContactStore {
         final onDisk = _decodeSelf(kv.getString(key));
         final merged = _mergeSelf(user, onDisk?.user.avatar);
         final pending = onDisk?.pending ?? false;
-        final migrated = onDisk?.migrated ?? false;
-        final encoded = jsonEncode(
-          _selfToJson(merged, pending: pending, migrated: migrated),
-        );
+        final encoded = jsonEncode(_selfToJson(merged, pending: pending));
         if (kv.getString(key) != encoded) {
           if (!await kv.setString(key, encoded)) return false;
           _mutated = true;
@@ -608,7 +602,6 @@ class ContactStore {
         if (_generation == generation) {
           _self = merged;
           _selfPending = pending;
-          _selfMigrated = migrated;
           _tellSelfAvatar();
         }
         return true;
@@ -617,11 +610,10 @@ class ContactStore {
   }
 
   /// This account's own photo as the self row holds it: the reference (a
-  /// cleared one included), whether a frame to a friend or sibling is still
-  /// owed (`pending`), and whether the one-time move of the
-  /// server photo was made (`migrated`).
+  /// cleared one included) and whether a frame to a friend or sibling is
+  /// still owed (`pending`).
   SelfPhotoState get selfPhoto =>
-      (avatar: _self?.avatar, pending: _selfPending, migrated: _selfMigrated);
+      (avatar: _self?.avatar, pending: _selfPending);
 
   /// Read-modify-write of [selfPhoto] on the self row, seen as it is ON
   /// DISK. [mutate] returns the state to keep, or null to leave it. False
@@ -644,15 +636,12 @@ class ContactStore {
         final next = mutate((
           avatar: base.avatar,
           pending: onDisk?.pending ?? _selfPending,
-          migrated: onDisk?.migrated ?? _selfMigrated,
         ));
         if (next == null) return true;
         final user = next.avatar == null
             ? base.copyWith(clearAvatar: true)
             : base.copyWith(avatar: next.avatar);
-        final encoded = jsonEncode(
-          _selfToJson(user, pending: next.pending, migrated: next.migrated),
-        );
+        final encoded = jsonEncode(_selfToJson(user, pending: next.pending));
         if (row != encoded) {
           if (!await kv.setString(key, encoded)) return false;
           _mutated = true;
@@ -660,7 +649,6 @@ class ContactStore {
         if (_generation == generation) {
           _self = user;
           _selfPending = next.pending;
-          _selfMigrated = next.migrated;
           _tellSelfAvatar();
         }
         return true;
@@ -914,7 +902,6 @@ class ContactStore {
           decoded,
         ).copyWith(avatar: ProfilePhotoRef.fromJson(decoded['avatar'])),
         pending: decoded['avPending'] == true,
-        migrated: decoded['avMigrated'] == true,
       );
     } on Object {
       return null;
@@ -924,27 +911,19 @@ class ContactStore {
   static Map<String, dynamic> _selfToJson(
     UserModel user, {
     required bool pending,
-    required bool migrated,
   }) => {
     'id': user.id,
     'username': user.username,
     'tag': user.tag,
-    if (user.profilePictureUrl != null)
-      'profilePictureUrl': user.profilePictureUrl,
     if (user.avatar != null) 'avatar': user.avatar!.toJson(),
     if (pending) 'avPending': true,
-    if (migrated) 'avMigrated': true,
   };
 }
 
 /// What this account's own photo is on this device ([ContactStore.selfPhoto]).
-typedef SelfPhotoState = ({
-  ProfilePhotoRef? avatar,
-  bool pending,
-  bool migrated,
-});
+typedef SelfPhotoState = ({ProfilePhotoRef? avatar, bool pending});
 
-typedef _DecodedSelf = ({UserModel user, bool pending, bool migrated});
+typedef _DecodedSelf = ({UserModel user, bool pending});
 
 class _Decoded {
   const _Decoded(this.record, {this.unsupported = false});

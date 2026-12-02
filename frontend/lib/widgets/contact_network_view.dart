@@ -40,7 +40,6 @@ class ContactNetworkView extends StatefulWidget {
     this.pendingInviteLabel,
     this.pendingInviteSemanticLabel,
     required this.localNodeLabel,
-    this.localNodeAvatarUrl,
     this.localNodeAvatar,
     required this.localNodeCaption,
     required this.emptyTitle,
@@ -80,7 +79,6 @@ class ContactNetworkView extends StatefulWidget {
   final String localNodeLabel;
 
   /// The local user's avatar, shown inside the core reticle when set.
-  final String? localNodeAvatarUrl;
   final ProfilePhotoRef? localNodeAvatar;
   final String localNodeCaption;
   final String emptyTitle;

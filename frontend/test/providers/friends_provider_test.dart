@@ -714,13 +714,11 @@ void main() {
       key: base64.encode(List.filled(32, 7)),
       iv: base64.encode(List.filled(12, 9)),
     );
-    const legacy = '/media/avatars/old.jpg';
 
-    ContactRecord withPhoto(ContactRecord r) =>
-        r.copyWith(avatar: photo, avatarUrl: legacy);
+    ContactRecord withPhoto(ContactRecord r) => r.copyWith(avatar: photo);
 
-    test('the peer of an incoming request has no photo of either kind, '
-        'although its record holds both', () async {
+    test('the peer of an incoming request has no photo, although its record '
+        'holds one', () async {
       final store = await openContactStore([
         withPhoto(contactRecord(2, 'bob', ContactState.pendingIn, box: true)),
       ]);
@@ -729,11 +727,10 @@ void main() {
       final request = friendsOver(store).friendRequests.single;
       expect(request.sender.id, 2);
       expect(request.sender.avatar, isNull);
-      expect(request.sender.profilePictureUrl, isNull);
       expect(request.sender.username, 'bob', reason: 'only the photo is cut');
     });
 
-    test('the peer of a sent request has no photo of either kind', () async {
+    test('the peer of a sent request has no photo', () async {
       final store = await openContactStore([
         withPhoto(contactRecord(3, 'cara', ContactState.pendingOut, box: true)),
       ]);
@@ -741,7 +738,6 @@ void main() {
       final request = friendsOver(store).sentRequests.single;
       expect(request.receiver.id, 3);
       expect(request.receiver.avatar, isNull);
-      expect(request.receiver.profilePictureUrl, isNull);
     });
 
     test('a cleared reference on a request is no photo either', () async {
@@ -753,7 +749,7 @@ void main() {
       expect(friendsOver(store).friendRequests.single.sender.avatar, isNull);
     });
 
-    test('a friend of the same store keeps both photos', () async {
+    test('a friend of the same store keeps its photo', () async {
       final store = await openContactStore([
         withPhoto(contactRecord(2, 'bob', ContactState.pendingIn, box: true)),
         withPhoto(contactRecord(4, 'dan', ContactState.friend, box: true)),
@@ -764,7 +760,6 @@ void main() {
       final friend = friends.friends.single;
       expect(friend.id, 4);
       expect(friend.avatar, photo);
-      expect(friend.profilePictureUrl, legacy);
       expect(friends.friendRequests.single.sender.avatar, isNull);
       expect(friends.sentRequests.single.receiver.avatar, isNull);
     });
@@ -782,7 +777,6 @@ void main() {
       ]);
       expect(friends.friendRequests, isEmpty);
       expect(friends.friends.single.avatar, photo);
-      expect(friends.friends.single.profilePictureUrl, legacy);
     });
 
     test('a blocked contact keeps the photo its record holds', () async {

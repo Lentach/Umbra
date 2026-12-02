@@ -20,15 +20,13 @@ void main() {
   ProfilePhotoRef photo(int rev) =>
       ProfilePhotoRef(rev: rev, mediaId: mediaId, key: key, iv: iv);
 
-  ContactRecord record({ProfilePhotoRef? avatar, String? avatarUrl}) =>
-      ContactRecord(
-        userId: 2,
-        username: 'bob',
-        tag: '0002',
-        avatarUrl: avatarUrl,
-        avatar: avatar,
-        state: ContactState.friend,
-      );
+  ContactRecord record({ProfilePhotoRef? avatar}) => ContactRecord(
+    userId: 2,
+    username: 'bob',
+    tag: '0002',
+    avatar: avatar,
+    state: ContactState.friend,
+  );
 
   /// What a disk read sees: the record through real JSON.
   ContactRecord reread(ContactRecord r) => ContactRecord.fromJson(
@@ -83,23 +81,32 @@ void main() {
     expect(reread(r).avatar?.uploadedAt, isNull);
   });
 
-  test('toUser carries the reference beside the legacy path', () {
-    final user = record(
-      avatar: photo(7),
-      avatarUrl: '/media/avatars/old.jpg',
-    ).toUser();
+  test('toUser carries the reference', () {
+    final user = record(avatar: photo(7)).toUser();
     expect(user.avatar, photo(7));
-    expect(user.profilePictureUrl, '/media/avatars/old.jpg');
     expect(record().toUser().avatar, isNull);
+  });
+
+  test('a stored record carrying the retired avatarUrl key loads with every '
+      'other field intact, and is written back without it', () {
+    final json = record(avatar: photo(7)).copyWith(devices: [1, 2]).toJson()
+      ..['avatarUrl'] = '/media/avatars/old.jpg';
+    final back = ContactRecord.fromJson(json);
+    expect(back.userId, 2);
+    expect(back.username, 'bob');
+    expect(back.tag, '0002');
+    expect(back.state, ContactState.friend);
+    expect(back.avatar, photo(7));
+    expect(back.devices, [1, 2]);
+    expect(back.toJson().containsKey('avatarUrl'), isFalse);
+    expect(back.toJson()['devices'], [1, 2]);
   });
 
   test('a server profile refresh never wipes the end-to-end photo', () {
     final refreshed = record(
       avatar: photo(7),
-      avatarUrl: '/media/avatars/old.jpg',
     ).withProfile(UserModel(id: 2, username: 'bobby', tag: '0002'));
     expect(refreshed.username, 'bobby');
-    expect(refreshed.avatarUrl, isNull);
     expect(refreshed.avatar, photo(7));
   });
 
@@ -132,7 +139,6 @@ void main() {
               jsonEncode(
                 record(
                   avatar: const ProfilePhotoRef.cleared(8),
-                  avatarUrl: '/media/avatars/old.jpg',
                 ).toBackupJson(),
               ),
             )
@@ -144,6 +150,28 @@ void main() {
 
     test('a friend without one has no `avatar` key in the backup', () {
       expect(record().toBackupJson().containsKey('avatar'), isFalse);
+    });
+
+    test('a backup row an older build wrote, with the retired avatarUrl key, '
+        'restores with every other field intact', () {
+      final json =
+          jsonDecode(
+                jsonEncode(
+                  record(
+                    avatar: photo(7),
+                  ).copyWith(devices: [1, 2]).toBackupJson(),
+                ),
+              )
+              as Map<String, dynamic>
+            ..['avatarUrl'] = '/media/avatars/old.jpg';
+      final restored = ContactRecord.fromJson(json);
+      expect(restored.userId, 2);
+      expect(restored.username, 'bob');
+      expect(restored.tag, '0002');
+      expect(restored.state, ContactState.friend);
+      expect(restored.avatar, photo(7));
+      expect(restored.devices, [1, 2]);
+      expect(restored.toBackupJson().containsKey('avatarUrl'), isFalse);
     });
   });
 }
