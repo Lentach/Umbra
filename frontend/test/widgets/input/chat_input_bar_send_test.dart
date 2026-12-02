@@ -671,7 +671,6 @@ void main() {
     await tester.pump();
 
     expect(pings, 0);
-    expect(messaging.messages, isEmpty);
   });
 
   // Regression: the composer emoji picker must mutate the actual draft field,

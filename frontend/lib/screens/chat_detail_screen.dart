@@ -147,15 +147,18 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
 
   /// The rows of THIS screen's chat. The provider's list is the active
   /// chat's, and the active chat can change under a screen that is still
-  /// showing: a chat screen never lists another chat's messages.
+  /// showing: a chat screen never lists another chat's messages. While the
+  /// list holds another chat only (the frame after the desktop pane moved
+  /// here, or a covered screen), the rows come from this chat's RAM cache.
   List<MessageModel> _ownRows(MessagingProvider messaging) {
     final all = messaging.messages;
     final id = widget.conversationId;
     if (all.every((m) => m.conversationId == id)) return all;
-    return [
+    final own = [
       for (final m in all)
         if (m.conversationId == id) m,
     ];
+    return own.isNotEmpty ? own : messaging.cachedMessagesFor(id);
   }
 
   /// This screen is the one the user sees (a pushed route, on top), yet the

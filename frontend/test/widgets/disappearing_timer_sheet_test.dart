@@ -150,6 +150,18 @@ void main() {
       expect(convs.timerCalls, [(1, null)]);
     });
 
+    // The sheet belongs to the chat whose screen opened it, not to whichever
+    // chat is active when it is submitted.
+    testWidgets('writes the chat it was opened for after the active chat '
+        'changed', (tester) async {
+      final convs = await _openSheet(tester, initialSeconds: 300);
+      convs.closeConversation();
+
+      await _tapSheetButton(tester, l10n.disappearingTimerSetTimer);
+
+      expect(convs.timerCalls, [(1, 300)]);
+    });
+
     testWidgets('set timer keeps selected seconds', (tester) async {
       final convs = await _openSheet(tester, initialSeconds: 300);
 
