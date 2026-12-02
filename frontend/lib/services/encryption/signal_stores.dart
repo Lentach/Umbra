@@ -600,13 +600,19 @@ class SecureIdentityKeyStore extends IdentityKeyStore {
     // self-heal because an unchanged key deliberately never re-writes.
     // A genuine account-level change goes through [promotePendingAccountIdentity],
     // which the human acknowledgement calls.
-    final accountKey = _accountKey(address.getName());
-    if (!_trustedMemo.containsKey(accountKey) &&
-        await _storage.read(key: accountKey) == null) {
-      await _storage.write(key: accountKey, value: encoded);
-      _trustedMemo[accountKey] = identityKey;
-      onAccountPinned?.call(address.getName(), encoded);
-    }
+    final name = address.getName();
+    final accountKey = _accountKey(name);
+    // The read-then-write below shares the anchor with
+    // [stageAccountIdentity]; both run on the per-name chain so the first
+    // writer pins and the second sees what is stored.
+    await _serializePending(name, () async {
+      if (!_trustedMemo.containsKey(accountKey) &&
+          await _storage.read(key: accountKey) == null) {
+        await _storage.write(key: accountKey, value: encoded);
+        _trustedMemo[accountKey] = identityKey;
+        onAccountPinned?.call(name, encoded);
+      }
+    });
     return true;
   }
 
@@ -649,13 +655,18 @@ class SecureIdentityKeyStore extends IdentityKeyStore {
     String name,
     IdentityKey identityKey,
   ) async {
-    final held = await getAccountIdentity(name);
-    if (held != null) return _sameIdentity(held, identityKey);
-    final key = _accountKey(name);
-    await _storage.write(key: key, value: encodedOf(identityKey));
-    _trustedMemo[key] = identityKey;
-    onAccountPinned?.call(name, encodedOf(identityKey));
-    return true;
+    // On the per-name chain with [saveIdentity]'s first-contact write: the
+    // first writer pins, the second reads the stored value. Leaf work only —
+    // [getAccountIdentity] is not itself queued.
+    return _serializePending(name, () async {
+      final held = await getAccountIdentity(name);
+      if (held != null) return _sameIdentity(held, identityKey);
+      final key = _accountKey(name);
+      await _storage.write(key: key, value: encodedOf(identityKey));
+      _trustedMemo[key] = identityKey;
+      onAccountPinned?.call(name, encodedOf(identityKey));
+      return true;
+    });
   }
 
   @override

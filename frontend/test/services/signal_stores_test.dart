@@ -39,6 +39,41 @@ class _HoldPendingDeleteStorage extends DualStorage {
   Future<Map<String, String>> readAll() async => Map.of(store);
 }
 
+/// In-memory [DualStorage] that parks the next write of an ACCOUNT anchor row
+/// (before it lands) until the test releases it: a writer caught between its
+/// read of the anchor and its write.
+class _HoldAnchorWriteStorage extends DualStorage {
+  _HoldAnchorWriteStorage() : super(const FlutterSecureStorage());
+
+  final Map<String, String> store = {};
+  bool armed = false;
+  final Completer<void> parked = Completer<void>();
+  final Completer<void> _released = Completer<void>();
+
+  void release() => _released.complete();
+
+  @override
+  Future<void> write({required String key, required String value}) async {
+    if (armed && key.contains('account_identity_')) {
+      armed = false;
+      parked.complete();
+      await _released.future;
+    }
+    store[key] = value;
+  }
+
+  @override
+  Future<String?> read({required String key}) async => store[key];
+
+  @override
+  Future<void> delete({required String key}) async {
+    store.remove(key);
+  }
+
+  @override
+  Future<Map<String, String>> readAll() async => Map.of(store);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -182,6 +217,96 @@ void main() {
       final result =
           await store.isTrustedIdentity(address, null, Direction.receiving);
       expect(result, isFalse);
+    });
+  });
+
+  group('first-contact account anchor: stage and saveIdentity', () {
+    late _HoldAnchorWriteStorage storage;
+    late SecureIdentityKeyStore store;
+    late List<String> pinned;
+    late IdentityKey k1;
+    late IdentityKey k2;
+    const anchorRow = 'test_account_identity_peer';
+
+    setUp(() {
+      storage = _HoldAnchorWriteStorage();
+      store = SecureIdentityKeyStore(storage, 'test_');
+      pinned = [];
+      store.onAccountPinned = (name, identity) => pinned.add(identity);
+      k1 = generateIdentityKeyPair().getPublicKey();
+      k2 = generateIdentityKeyPair().getPublicKey();
+    });
+
+    String enc(IdentityKey k) => SecureIdentityKeyStore.encodedOf(k);
+
+    test('saveIdentity pins first, stage runs in between: one key stored, '
+        'stage reports it truthfully', () async {
+      storage.armed = true;
+      final saved = store.saveIdentity(
+        const SignalProtocolAddress('peer', 2),
+        k2,
+      );
+      await storage.parked.future;
+      final staged = store.stageAccountIdentity('peer', k1);
+      await pumpEventQueue();
+      storage.release();
+      final stagedResult = await staged;
+      await saved;
+
+      expect(storage.store[anchorRow], enc(k2), reason: 'first writer pins');
+      expect(stagedResult, isFalse, reason: 'the stored key is not K1');
+      expect(pinned, [enc(k2)], reason: 'one pin, announced once');
+      expect(store.accountAnchorSync('peer'), enc(k2));
+    });
+
+    test('stage pins first, saveIdentity runs in between: the pin stays '
+        "stage's and saveIdentity does not move it", () async {
+      storage.armed = true;
+      final staged = store.stageAccountIdentity('peer', k1);
+      await storage.parked.future;
+      final saved = store.saveIdentity(
+        const SignalProtocolAddress('peer', 2),
+        k2,
+      );
+      await pumpEventQueue();
+      storage.release();
+      final stagedResult = await staged;
+      await saved;
+
+      expect(storage.store[anchorRow], enc(k1), reason: 'first writer pins');
+      expect(stagedResult, isTrue);
+      expect(pinned, [enc(k1)], reason: 'one pin, announced once');
+      expect(store.accountAnchorSync('peer'), enc(k1));
+    });
+
+    test('two concurrent stages with different keys: one wins, the other '
+        'returns false and the store is unchanged', () async {
+      storage.armed = true;
+      final first = store.stageAccountIdentity('peer', k1);
+      await storage.parked.future;
+      final second = store.stageAccountIdentity('peer', k2);
+      await pumpEventQueue();
+      storage.release();
+
+      expect([await first, await second], [true, false]);
+      expect(storage.store[anchorRow], enc(k1));
+      expect(pinned, [enc(k1)]);
+    });
+
+    test('sequential paths never wait on themselves: first contact through '
+        'isTrustedIdentity, then stage of the same and of another key', () async {
+      const address = SignalProtocolAddress('peer', 1);
+      expect(
+        await store.isTrustedIdentity(address, k1, Direction.receiving),
+        isTrue,
+      );
+      expect(storage.store[anchorRow], enc(k1));
+      expect(await store.stageAccountIdentity('peer', k1), isTrue);
+      expect(await store.stageAccountIdentity('peer', k2), isFalse);
+      expect(storage.store[anchorRow], enc(k1), reason: 'stage never moves');
+      await store.saveIdentity(const SignalProtocolAddress('peer', 2), k2);
+      expect(storage.store[anchorRow], enc(k1), reason: 'save never moves');
+      expect(pinned, [enc(k1)]);
     });
   });
 }
