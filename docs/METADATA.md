@@ -8,7 +8,7 @@ This document describes what the Fireplace (Umbra) server stores and can observe
 - **Who sends to whom.** A message goes into an anonymous box queue. The queue row names no account, device, sender or peer (`box_queues`, invariant I2), and a `send` is unsigned and carries no sender key (`box_msgs` has no sender column).
 - **Your friends, chats and blocks.** These live only on your devices. The server keeps no friendship, request, conversation, message or block table: `friend_requests`, `conversations`, `messages`, `message_envelopes` and `blocked_users` were dropped in 0.2.76. A block is device-only (decision 126).
 - **Read and delivery state.** Receipts travel inside the encryption. The server only learns that a blob was taken (`ack` deletes it).
-- **Profile photos.** Since 0.2.79 a photo travels as encrypted box media, and search returns no photo (decision 138). Old server copies are deleted in release B (see below).
+- **Profile photos.** Since 0.2.79 a photo travels as encrypted box media, and search returns no photo (decision 138). The old server copies, their table and columns were deleted in 0.2.119.
 
 ## What the server stores
 
@@ -25,7 +25,6 @@ This document describes what the Fireplace (Umbra) server stores and can observe
 | Push notifiers | `box_notifiers` | One verified push endpoint (FCM token or Web Push subscription) per inbound queue | Deleted with its queue |
 | Contact backup | `contact_backups` | One opaque encrypted blob per account (see below) | Until account deletion |
 | Secret notes | `secret_notes` | Random token, ciphertext and expiry; no creator id | Deleted on reveal, on expired access, or by the per-minute cleanup |
-| Old profile photos | `user_profile_photos`, `users.profilePictureUrl` | Pre-0.2.79 server photos, kept only for migration | Deleted by release B, about 30 days after 0.2.79 (decision 138) |
 
 `contact_messages` and `contact_push_subscriptions` (migrations 0009 and 0010) are dormant tables from an old contact form: no backend code reads or writes them, and both held 0 rows on prod on 2026-11-11.
 

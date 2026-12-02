@@ -592,8 +592,7 @@ class E2eEnvelope {
 
   /// The profile `p` any envelope carries (a request, an accept's handoff);
   /// null when absent or not sound. Its photo is the end-to-end reference
-  /// `av` and/or — from an older build — the PATH `a` of a file on our
-  /// server's avatar route (host and query dropped); either may be null.
+  /// `av`, which may be null.
   static E2eProfile? profileOf(String jsonStr) {
     final envelope = _object(jsonStr);
     return envelope == null ? null : _profileOf(envelope);
