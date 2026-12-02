@@ -72,7 +72,7 @@ every avatar file about 30 days after the release.
 - `GET /media/avatars/:file` and `/users/me` `profilePictureUrl` stay, for the migration
   window only.
 
-## Release B (≥ 30 days after A)
+## Release B (shipped as 0.2.119 on 2026-12-02, 24 days after A by the owner's call)
 - Delete every file under `MEDIA_DIR/avatars/`, drop `users.profilePictureUrl`,
   `profilePicturePublicId` and `user_profile_photos`, remove `GET /media/avatars/*`, the
   client's `avatarUrl` fallback and the `a` field reader.
