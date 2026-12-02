@@ -136,8 +136,12 @@ extension MessagingActions on MessagingProvider {
         _updateCache(original.conversationId);
       }
     }
-    // Roll back the persisted plaintext written with the optimistic edit.
-    _persistDecryptedContent(original).ignore();
+    // Roll back the persisted plaintext written with the optimistic edit —
+    // unless the message was deleted meanwhile: [original] is a whole record
+    // and its purge already ran (as in [_replaceBoxRow]).
+    if (!_deletedMessageIds.contains(messageId)) {
+      _persistDecryptedContent(original).ignore();
+    }
     final lastMessages = _conversationsProvider?.lastMessages;
     if (lastMessages != null &&
         lastMessages[original.conversationId]?.id == messageId) {
