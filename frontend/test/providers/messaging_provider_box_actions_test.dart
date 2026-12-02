@@ -976,6 +976,34 @@ void main() {
     });
 
     test(
+      'an edit nobody took, failing after the message was deleted for me, '
+      'does not bring its record back',
+      () async {
+        final msg = await mine('typo');
+        outbox.refuse.addAll([1, 2, 3]);
+        final slow = outbox.gate = Completer<void>();
+        provider.editMessage(msg.id, 'fixed');
+        await pump();
+        outbox.gate = null;
+
+        provider.deleteMessage(msg.id, forEveryone: false);
+        await pump();
+        expect(await recordOf(msg.id), isNull);
+
+        slow.complete();
+        await pump();
+
+        expect(failures, [BoxActionFailure.edit]);
+        expect(
+          await recordOf(msg.id),
+          isNull,
+          reason: 'a deleted message must stay deleted',
+        );
+        expect(row(msg.id), isNull);
+      },
+    );
+
+    test(
       'an edit whose encrypt throws reverts the row and the record, sends '
       'nothing and says so',
       () async {
