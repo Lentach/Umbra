@@ -74,6 +74,58 @@ class _HoldAnchorWriteStorage extends DualStorage {
   Future<Map<String, String>> readAll() async => Map.of(store);
 }
 
+/// In-memory [DualStorage] that parks each of the next [armed] writes of an
+/// ACCOUNT anchor row (before it lands), in arrival order, until released.
+class _GatedAnchorStorage extends DualStorage {
+  _GatedAnchorStorage() : super(const FlutterSecureStorage());
+
+  final Map<String, String> store = {};
+  int armed = 0;
+  final List<Completer<void>> gates = [];
+
+  @override
+  Future<void> write({required String key, required String value}) async {
+    if (armed > 0 && key.contains('account_identity_')) {
+      armed--;
+      final gate = Completer<void>();
+      gates.add(gate);
+      await gate.future;
+    }
+    store[key] = value;
+  }
+
+  @override
+  Future<String?> read({required String key}) async => store[key];
+
+  @override
+  Future<void> delete({required String key}) async {
+    store.remove(key);
+  }
+
+  @override
+  Future<Map<String, String>> readAll() async => Map.of(store);
+
+  /// Event-queue turns until [n] writes are parked.
+  Future<void> parkedWrites(int n) async {
+    while (gates.length < n) {
+      await pumpEventQueue();
+    }
+  }
+
+  /// Releases parked writes in arrival order, as they arrive, until [done].
+  Future<void> drain(Future<void> done) async {
+    var finished = false;
+    unawaited(done.whenComplete(() => finished = true));
+    var next = 0;
+    while (!finished) {
+      await pumpEventQueue();
+      while (next < gates.length) {
+        gates[next++].complete();
+      }
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -307,6 +359,91 @@ void main() {
       await store.saveIdentity(const SignalProtocolAddress('peer', 2), k2);
       expect(storage.store[anchorRow], enc(k1), reason: 'save never moves');
       expect(pinned, [enc(k1)]);
+    });
+
+    group('legacy adopt in getAccountIdentity', () {
+      late _GatedAnchorStorage gated;
+      late SecureIdentityKeyStore gatedStore;
+      late List<String> gatedPins;
+
+      setUp(() {
+        gated = _GatedAnchorStorage();
+        gatedStore = SecureIdentityKeyStore(gated, 'test_');
+        gatedPins = [];
+        gatedStore.onAccountPinned = (name, identity) => gatedPins.add(
+          '$name:$identity',
+        );
+      });
+
+      test('a getter adopting the device-1 key while stage and saveIdentity '
+          'race: the first pin stands, stage is truthful, one pin', () async {
+        gated.armed = 2;
+        final staged = gatedStore.stageAccountIdentity('peer', k1);
+        await gated.parkedWrites(1);
+        final saved = gatedStore.saveIdentity(
+          const SignalProtocolAddress('peer', 1),
+          k2,
+        );
+        await pumpEventQueue();
+        final read = gatedStore.getAccountIdentity('peer');
+        await pumpEventQueue();
+        final all = Future.wait<Object?>([staged, saved, read]);
+        await gated.drain(all);
+        final results = await all;
+
+        expect(gated.store[anchorRow], enc(k1), reason: 'first writer pins');
+        expect(results[0], isTrue);
+        expect(
+          (results[2]! as IdentityKey).serialize(),
+          k1.serialize(),
+          reason: 'the getter sees the stored anchor',
+        );
+        expect(gatedPins, ['peer:${enc(k1)}']);
+      });
+
+      test('getter adopting first (device-1 row, no anchor): stage reads the '
+          'adopted key and does not move it', () async {
+        gated.store['test_trusted_identity_peer_1'] = enc(k2);
+        gated.armed = 1;
+        final read = gatedStore.getAccountIdentity('peer');
+        await gated.parkedWrites(1);
+        final staged = gatedStore.stageAccountIdentity('peer', k1);
+        await pumpEventQueue();
+        final all = Future.wait<Object?>([read, staged]);
+        await gated.drain(all);
+        final results = await all;
+
+        expect(gated.store[anchorRow], enc(k2));
+        expect(results[1], isFalse);
+        expect(gatedPins, ['peer:${enc(k2)}']);
+      });
+
+      test('stage that has to adopt inside its own lock completes', () async {
+        gated.store['test_trusted_identity_peer_1'] = enc(k2);
+        expect(await gatedStore.stageAccountIdentity('peer', k1), isFalse);
+        expect(gated.store[anchorRow], enc(k2));
+        expect(gatedPins, ['peer:${enc(k2)}']);
+      });
+
+      test('loadAccountAnchors adopts each legacy peer once', () async {
+        final keys = {
+          for (final n in ['a', 'b', 'c'])
+            n: generateIdentityKeyPair().getPublicKey(),
+        };
+        for (final e in keys.entries) {
+          gated.store['test_trusted_identity_${e.key}_1'] = enc(e.value);
+        }
+        await gatedStore.loadAccountAnchors();
+        await gatedStore.loadAccountAnchors();
+
+        for (final e in keys.entries) {
+          expect(gated.store['test_account_identity_${e.key}'], enc(e.value));
+        }
+        expect(gatedPins.toSet(), {
+          for (final e in keys.entries) '${e.key}:${enc(e.value)}',
+        });
+        expect(gatedPins, hasLength(3), reason: 'each adopted exactly once');
+      });
     });
   });
 }

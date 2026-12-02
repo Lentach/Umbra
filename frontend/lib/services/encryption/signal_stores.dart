@@ -623,24 +623,42 @@ class SecureIdentityKeyStore extends IdentityKeyStore {
   /// backfill an upgrade would fail-close every existing conversation at once
   /// — far worse than the defect being fixed.
   Future<IdentityKey?> getAccountIdentity(String name) async {
-    final key = _accountKey(name);
     // [web-only: retire with §7]: always read the store, never serve
     // the memo. The anchor moves on a human acknowledgement, possibly in a
     // sibling tab; this engine's memo kept the OLD key, so buildSession
     // compared the peer's new bundle to a stale anchor and every send failed
     // closed until a reload. Callers are the gates and the mismatch path, not
     // the per-message check ([isTrustedIdentity] reads the per-device row).
+    final stored = await _readAnchor(name);
+    if (stored != null) return stored;
+    // No anchor: the legacy adopt WRITES it, so it runs on the per-name chain
+    // with [stageAccountIdentity] and [saveIdentity]'s pin (the first writer
+    // pins; the adopt re-reads inside). Never call this from inside the chain
+    // — a chain action calls [_anchorOrAdoptLegacy] instead.
+    return _serializePending(name, () => _anchorOrAdoptLegacy(name));
+  }
+
+  /// The stored anchor of [name], refreshing the memo; null when none.
+  Future<IdentityKey?> _readAnchor(String name) async {
+    final key = _accountKey(name);
     final stored = await _storage.read(key: key);
-    if (stored != null) {
-      final identity = IdentityKey.fromBytes(base64Decode(stored), 0);
-      _trustedMemo[key] = identity;
-      return identity;
-    }
+    if (stored == null) return null;
+    final identity = IdentityKey.fromBytes(base64Decode(stored), 0);
+    _trustedMemo[key] = identity;
+    return identity;
+  }
+
+  /// [_readAnchor], else adopts the legacy `(name, 1)` row as the anchor.
+  /// MUST run inside [_serializePending] for [name] (or be the chain's own
+  /// action): it is the read-then-write of the anchor and does not queue.
+  Future<IdentityKey?> _anchorOrAdoptLegacy(String name) async {
+    final stored = await _readAnchor(name);
+    if (stored != null) return stored;
     final legacy = await getIdentity(SignalProtocolAddress(name, 1));
     if (legacy == null) return null;
     final encoded = base64Encode(legacy.serialize());
-    await _storage.write(key: key, value: encoded);
-    _trustedMemo[key] = legacy;
+    await _storage.write(key: _accountKey(name), value: encoded);
+    _trustedMemo[_accountKey(name)] = legacy;
     onAccountPinned?.call(name, encoded);
     return legacy;
   }
@@ -655,11 +673,12 @@ class SecureIdentityKeyStore extends IdentityKeyStore {
     String name,
     IdentityKey identityKey,
   ) async {
-    // On the per-name chain with [saveIdentity]'s first-contact write: the
-    // first writer pins, the second reads the stored value. Leaf work only —
-    // [getAccountIdentity] is not itself queued.
+    // On the per-name chain with [saveIdentity]'s first-contact write and the
+    // legacy adopt: the first writer pins, the second reads the stored value.
+    // Inside the chain, so the NON-queueing [_anchorOrAdoptLegacy], never
+    // [getAccountIdentity] (it would wait on the chain this action holds).
     return _serializePending(name, () async {
-      final held = await getAccountIdentity(name);
+      final held = await _anchorOrAdoptLegacy(name);
       if (held != null) return _sameIdentity(held, identityKey);
       final key = _accountKey(name);
       await _storage.write(key: key, value: encodedOf(identityKey));
