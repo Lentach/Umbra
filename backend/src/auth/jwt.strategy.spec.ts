@@ -38,7 +38,6 @@ describe('JwtStrategy.validate', () => {
       id: 1,
       username: 'a',
       tag: '1234',
-      profilePictureUrl: null,
       passwordChangedAt: new Date(900 * 1000),
     });
     const result = await strategy.validate({
@@ -55,7 +54,6 @@ describe('JwtStrategy.validate', () => {
       id: 1,
       username: 'a',
       tag: '1234',
-      profilePictureUrl: null,
       passwordChangedAt: new Date(1000 * 1000),
     });
     await expect(
@@ -68,7 +66,6 @@ describe('JwtStrategy.validate', () => {
       id: 1,
       username: 'a',
       tag: '1234',
-      profilePictureUrl: null,
       passwordChangedAt: new Date(1000 * 1000),
     });
     await expect(
@@ -81,7 +78,6 @@ describe('JwtStrategy.validate', () => {
       id: 1,
       username: 'a',
       tag: '1234',
-      profilePictureUrl: null,
       passwordChangedAt: null,
     });
     const result = await strategy.validate({
@@ -98,7 +94,6 @@ describe('JwtStrategy.validate', () => {
       id: 1,
       username: 'a',
       tag: '1234',
-      profilePictureUrl: null,
       passwordChangedAt: null,
     };
 

@@ -23,7 +23,7 @@ Production backend deploy runs on the VM only: `cd ~/fireplace && ./deploy-backe
 
 ## 2. Runtime architecture
 
-- `AppModule` imports Config, Schedule, Throttler, TypeORM, and the domain modules: auth, media (avatars only), users, key bundles, backup (contact backups), chat, link preview, secret notes, health, version, and the **box** (`src/box/`).
+- `AppModule` imports Config, Schedule, Throttler, TypeORM, and the domain modules: auth, users, key bundles, backup (contact backups), chat, link preview, secret notes, health, version, and the **box** (`src/box/`).
 - **The old server chat path is gone (Phase 4 step 5, migration `0027`).** There are no conversations, messages, friend requests, blocks, reaction keys, mute preferences or account push tables, no modules or services for them, no `msgs/` attachment routes or sweep, and no `LEGACY_*` env flags. Friends, chats, history and blocks live on devices and travel over the box. Contract: `docs/contracts/wire.md` "Step 5: the old path is gone".
 - **The box is registered only when `BOX_ENABLED=true`** and imports nothing from `auth/`, `auth-core/`, `refresh-tokens/`, `users/`, `chat/`, even transitively (I1, `scripts/verify-box-imports.mjs`, CI); contract `docs/contracts/wire.md` "Box"; suite `npm run test:int` (→ rt "Box module").
 - Folder layout: `auth-core/` is the leaf (password hashing, JWT secret, `JwtAuthGuard`) and `refresh-tokens/` holds the sessions; both were split out of `auth/` to break the `auth`↔`users` and `auth`↔`key-bundles` folder cycles. `refresh-tokens`↔`users` remains (the `User` relation and session revocation).
@@ -65,7 +65,7 @@ Entities in `backend/src/**/*.entity.ts` define the dev schema (TypeORM `synchro
 - `POST /auth/logout` ends the session its current or just-replaced refresh token names (an older one is ignored). Password reset sets `passwordChangedAt`, revokes all refresh tokens, and `JwtStrategy.validate()` rejects old tokens with `iat <= passwordChangedAt`.
 - Register/login use username#tag model; tag is a 4-digit string.
 - Passwords are Argon2id (m=19 MiB, t=2, p=1; `auth-core/password-hash.ts`), 2 hashes at once, 64 waiting, then `503 {error:'busy'}`; a bcrypt hash still verifies and `/auth/login` swaps it for Argon2id (`UsersService.checkPassword`). `/auth/login` also backs off per (NAME, client IP, IPv6 as /64) (`LoginBackoffService`, in memory): 5 free tries, then 15 s doubling to 15 min, `429 {error:'rate_limited', retryAfterMs}` before any hash runs; unknown names count too; every failed login pays both hash formats' cost. Detail: `docs/security-reference.md`.
-- Delete account revokes all refresh tokens FIRST, then removes the user row (key bundles/OTPs, devices, profile photos, recovery rows and the contact backup fall away by FK cascade). Only after that does it run the avatar-file unlinks. Friends are told over the box by the client BEFORE this call (decision 113); the server tells nobody.
+- Delete account revokes all refresh tokens FIRST, then removes the user row (key bundles/OTPs, devices, recovery rows and the contact backup fall away by FK cascade). Friends are told over the box by the client BEFORE this call (decision 113); the server tells nobody.
 
 ## 6. Socket.IO contracts and rate limits
 
@@ -83,11 +83,9 @@ Entities in `backend/src/**/*.entity.ts` define the dev schema (TypeORM `synchro
 
 ## 8. Media and cleanup
 
-- Avatars are the only account-keyed files, and nothing writes them any more (decision 138): `POST /users/profile-picture` and every `/users/profile-photos/*` route are gone (404), and `searchUsers` answers carry no photo field. `GET /media/avatars/:filename` (public, basename only; types and layout → sec "Media storage") and `GET /users/me` `profilePictureUrl` stay for the one-time client migration; account delete still unlinks the files. Release B deletes the rest.
+- The server keeps no account-keyed file and no profile photo (decision 138, release B: migration `0033` dropped `user_profile_photos` and `users."profilePictureUrl"`/`"profilePicturePublicId"`; hand-run inverse `migrations/down/0033_drop_legacy_avatars.down.sql` re-creates the empty shape). `GET /users/me` answers `id`, `username`, `tag`, `about` only; `GET /media/avatars/:filename` is a 404. The avatar files on the prod volume are deleted by hand at deploy, never by code.
 - There is no `POST /media/upload`, no `GET /media/msgs/*` and no media sweep. Old `msgs/` files that survive on a volume are read, served and swept by nothing; the deploy that applied `0027` archives and removes them.
 - Box media lives in `MEDIA_DIR/box/` (→ sec "Box media location"). The uploader can delete its file with `DELETE /box/media/:id` (secret hash in `box_media.deleteHash`, migration `0029`; file first, then row; all failures `404`); the box still imports nothing account-keyed (I1).
-- `LocalStorageService.deleteFile()` has a resolved-path containment check against `MEDIA_DIR`. Keep it even if DTO validation looks strict.
-- `MEDIA_X_ACCEL_REDIRECT=true` only works with nginx internal `/internal/media/`; otherwise media responses can become empty 200s.
 
 ## 9. Push notifications
 
@@ -118,4 +116,3 @@ Entities in `backend/src/**/*.entity.ts` define the dev schema (TypeORM `synchro
 - New REST endpoint: DTO if input is non-trivial, service method, controller route, `JwtAuthGuard` unless deliberately public, throttle if user-triggered, frontend `ApiService` update.
 - New WS event: DTO + service handler + gateway `@SubscribeMessage`, throttle decision, frontend socket emit/listener, provider state update, regression test.
 - New DB field: entity + mapper payload + frontend model + numbered migration in `backend/migrations/` + test-count update if backend tests change.
-- Any destructive path involving media must delete self-hosted files before row deletion.

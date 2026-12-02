@@ -36,8 +36,6 @@ describe('UsersService.resetPassword – refresh revocation ordering', () => {
 
     service = new UsersService(
       mockRepo as any,
-      {} as any,
-      {} as any,
       mockRefreshTokens as any,
     );
   });

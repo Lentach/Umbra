@@ -5,10 +5,8 @@ import {
   CreateDateColumn,
   Unique,
   Index,
-  OneToMany,
   Check,
 } from 'typeorm';
-import { ProfilePhoto } from './profile-photo.entity';
 
 /**
  * Prod truth is migration 0031: a case-insensitive unique name. TypeORM cannot
@@ -34,21 +32,12 @@ export class User {
   @Column()
   password: string;
 
-  @Column({ type: 'varchar', nullable: true })
-  profilePictureUrl: string | null;
-
-  @Column({ type: 'varchar', nullable: true })
-  profilePicturePublicId: string | null;
-
   /**
    * Migration 0032: text + CHECK (640 code points). The DTO limits it to 80
    * grapheme clusters; the CHECK is the backstop.
    */
   @Column({ type: 'text', nullable: true })
   about: string | null;
-
-  @OneToMany(() => ProfilePhoto, (photo) => photo.user)
-  profilePhotos: ProfilePhoto[];
 
   @CreateDateColumn()
   createdAt: Date;

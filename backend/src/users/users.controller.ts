@@ -31,24 +31,13 @@ export class UsersController {
   @Get('me')
   @UseGuards(JwtAuthGuard)
   async getMe(@Request() req) {
-    const user = await this.usersService.findProfileById(req.user.id);
+    const user = await this.usersService.findById(req.user.id);
     if (!user) throw new UnauthorizedException('Account not found');
     return {
       id: user.id,
       username: user.username,
       tag: user.tag,
-      profilePictureUrl: user.profilePictureUrl ?? null,
       about: user.about ?? null,
-      profilePhotos: [...user.profilePhotos]
-        .sort(
-          (left, right) => left.position - right.position || left.id - right.id,
-        )
-        .map((photo) => ({
-          id: photo.id,
-          url: photo.url,
-          isPrimary: photo.isPrimary,
-          createdAt: photo.createdAt,
-        })),
     };
   }
 

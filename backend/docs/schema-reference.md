@@ -26,7 +26,7 @@ Column casing is PER ENTITY — `secret_notes` is camelCase but `refresh_tokens`
 
 - FKs to `users` with `ON DELETE CASCADE` exist on `key_bundles.userId` and `one_time_pre_keys.userId` (migration `0002_user_foreign_keys.sql`; entities carry matching `@ManyToOne` relations, scalar `userId` columns stay the API).
 - `secret_notes.creatorId` and its FK were dropped by `0020_drop_secret_notes_creator.sql` (metadata privacy step 0), reversing 0002's "a note must not outlive its creator" rationale: a note is token + ciphertext + expiry, owned by nobody the server knows, bounded by its ≤24h TTL instead.
-- `DELETE /users/account` (`UsersService.deleteAccount`) revokes refresh tokens first, removes the user row (the rest cascades by FK, e.g. refresh token `user_id`), then purges key bundles and unlinks avatar files; the FKs are the backstop against orphan rows.
+- `DELETE /users/account` (`UsersService.deleteAccount`) revokes refresh tokens first, then removes the user row (the rest cascades by FK, e.g. refresh token `user_id`); the FKs are the backstop against orphan rows.
 
 ## devices request queue (§4)
 

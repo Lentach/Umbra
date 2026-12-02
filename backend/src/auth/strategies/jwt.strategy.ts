@@ -61,7 +61,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       id: user.id,
       username: user.username,
       tag: user.tag,
-      profilePictureUrl: user.profilePictureUrl,
       deviceId,
     };
   }

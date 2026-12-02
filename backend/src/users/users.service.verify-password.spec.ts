@@ -34,11 +34,9 @@ describe('UsersService.verifyPassword', () => {
     });
 
     // Only the users repo and the refresh-token service are reachable from
-    // verifyPassword; the other collaborators stay empty stubs.
+    // verifyPassword.
     const deps = [
       mockRepo,
-      {},
-      {},
       mockRefreshTokens,
     ] as unknown as ConstructorParameters<typeof UsersService>;
     service = new UsersService(...deps);

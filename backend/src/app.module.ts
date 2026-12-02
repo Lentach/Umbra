@@ -4,7 +4,6 @@ import { ConditionalModule, ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AuthModule } from './auth/auth.module';
-import { MediaModule } from './media/media.module';
 import { UsersModule } from './users/users.module';
 import { ChatModule } from './chat/chat.module';
 import { LinkPreviewModule } from './link-preview/link-preview.module';
@@ -24,7 +23,6 @@ import { RefreshToken } from './refresh-tokens/refresh-token.entity';
 import { APP_GUARD } from '@nestjs/core';
 import { HttpThrottlerGuard } from './common/http-throttler.guard';
 
-import { ProfilePhoto } from './users/profile-photo.entity';
 import { Device } from './key-bundles/device.entity';
 import { AccountAuthorization } from './key-bundles/account-authorization.entity';
 import { ContactBackup } from './backup/contact-backup.entity';
@@ -70,14 +68,12 @@ import { BoxModule, BOX_ENTITIES } from './box/box.module';
           IdentityResetRequest,
           RecoveryKey,
           SecretNote,
-          ProfilePhoto,
           ContactBackup,
           ...BOX_ENTITIES,
         ],
         synchronize: process.env.NODE_ENV !== 'production',
       }),
     }),
-    MediaModule,
     AuthModule,
     UsersModule,
     KeyBundlesModule,

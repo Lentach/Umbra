@@ -17,7 +17,7 @@ describe('UsersController', () => {
   describe('profile photo routes (decision 138: a photo travels over the box)', () => {
     let app: INestApplication;
     let base: string;
-    const usersService = { findProfileById: jest.fn() };
+    const usersService = { findById: jest.fn() };
 
     beforeAll(async () => {
       const moduleRef = await Test.createTestingModule({
@@ -54,25 +54,27 @@ describe('UsersController', () => {
       },
     );
 
-    it('GET /users/me still serves the legacy server photo the one-time migration reads', async () => {
-      usersService.findProfileById.mockResolvedValue({
+    it('GET /users/me answers id, username, tag and about, and nothing else', async () => {
+      usersService.findById.mockResolvedValue({
         id: 7,
         username: 'alice',
         tag: '1234',
         about: null,
-        profilePictureUrl: '/avatars/alice.jpg',
-        profilePhotos: [],
+        password: 'stored-hash',
+        nextDeviceId: 2,
       });
       const res = await fetch(`${base}/users/me`);
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      expect(await res.json()).toEqual({
         id: 7,
-        profilePictureUrl: '/avatars/alice.jpg',
+        username: 'alice',
+        tag: '1234',
+        about: null,
       });
     });
 
     it('GET /users/me names a missing account, so a device can tell it from a bad token', async () => {
-      usersService.findProfileById.mockResolvedValue(null);
+      usersService.findById.mockResolvedValue(null);
       const res = await fetch(`${base}/users/me`);
       expect(res.status).toBe(401);
       expect(await res.json()).toMatchObject({ message: 'Account not found' });
