@@ -31,19 +31,14 @@ class UserCardPreviewApp extends StatelessWidget {
     final variant = params['variant'] ?? 'self';
     // ?style= removed: S2 "Frosted Backdrop" shipped; losing styles stripped.
 
-    // The card shows ONE photo now (decision 138); the harness has no
-    // decrypted file, so it uses the legacy server photo path.
-    const photoUrl = 'https://picsum.photos/seed/fireplace2/800/1200';
-
     final data = switch (variant) {
-      'other' => UserCardVisualData(
+      'other' => const UserCardVisualData(
         userId: 2,
         username: 'maoi',
         tag: '3049',
         about: 'see you by the fire',
         isSelf: false,
         hasConversation: true,
-        legacyPhotoUrl: photoUrl,
       ),
       'noPhoto' => const UserCardVisualData(
         userId: 3,
@@ -52,14 +47,13 @@ class UserCardPreviewApp extends StatelessWidget {
         isSelf: false,
         hasConversation: true,
       ),
-      _ => UserCardVisualData(
+      _ => const UserCardVisualData(
         userId: 1,
         username: 'bob208',
         tag: '9939',
         about: 'just a random bob',
         isSelf: true,
         hasConversation: false,
-        legacyPhotoUrl: photoUrl,
       ),
     };
 

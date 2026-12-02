@@ -163,4 +163,42 @@ void main() {
     expect(opened.contacts.single.userId, 42);
     expect(opened.contacts.single.avatar, isNull);
   });
+
+  test('a backup an older build wrote, with the retired photo paths, opens '
+      'with every other field intact and the references kept', () async {
+    final opened = ContactBackupPayload.fromJson({
+      'v': kContactBackupVersion,
+      'domain': kContactBackupDomain,
+      'userId': 7,
+      'self': {
+        'id': 7,
+        'username': 'me',
+        'tag': '0007',
+        'profilePictureUrl': '/media/avatars/old.jpg',
+        'avatar': photo(11).toWire(),
+      },
+      'contacts': [
+        {
+          ...friend(42, avatar: photo(5, id: friendMediaId)).toBackupJson(),
+          'avatarUrl': '/media/avatars/friend.jpg',
+        },
+      ],
+    });
+    expect(opened.self?.id, 7);
+    expect(opened.self?.username, 'me');
+    expect(opened.self?.tag, '0007');
+    expect(opened.self?.avatar, photo(11));
+    final contact = opened.contacts.single;
+    expect(contact.userId, 42);
+    expect(contact.username, 'peer42');
+    expect(contact.state, ContactState.friend);
+    expect(contact.avatar, photo(5, id: friendMediaId));
+
+    final plain = jsonDecode(await plaintextOf(opened)) as Map<String, dynamic>;
+    expect((plain['self'] as Map).containsKey('profilePictureUrl'), isFalse);
+    expect(
+      ((plain['contacts'] as List).single as Map).containsKey('avatarUrl'),
+      isFalse,
+    );
+  });
 }

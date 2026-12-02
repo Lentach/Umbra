@@ -108,7 +108,6 @@ class _BlockedUserTile extends StatelessWidget {
           HexAvatar(
             size: kConsoleHexHeight,
             displayName: user.username,
-            imageUrl: user.profilePictureUrl,
             avatar: user.avatar,
             surface: FireplaceColors.of(context).convItemBg,
             borderColor: FireplaceColors.of(context).convItemBorder,

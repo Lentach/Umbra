@@ -416,26 +416,13 @@ class ApiService {
     return response.bodyBytes;
   }
 
-  /// This account's own LEGACY server photo (decision 138's one-time
-  /// migration, release A only): the bytes, or null when the server no
-  /// longer holds the file (404 / 410). Any other failure throws — the
-  /// caller asks again later, since nothing was decided.
-  Future<Uint8List?> fetchLegacyAvatarBytes(String url) async {
-    final response = await _getMedia(url);
-    if (response.statusCode == 404 || response.statusCode == 410) return null;
-    if (response.statusCode != 200) {
-      throw Exception('Media fetch failed: ${response.statusCode}');
-    }
-    return response.bodyBytes;
-  }
-
   Future<http.Response> _getMedia(String url) async {
     final resolved = _effectiveMediaUrl(url);
     final resolvedUri = Uri.tryParse(resolved);
     final baseUri = Uri.tryParse(baseUrl);
     // The media `mediaUrl` arrives in the (sender-controlled, server-unvalidated)
     // E2E envelope, so only ever talk to the backend origin or the legacy
-    // Cloudinary host. No credentials are sent: avatars are public.
+    // Cloudinary host. No credentials are sent.
     final sameOrigin = resolvedUri != null &&
         baseUri != null &&
         resolvedUri.scheme == baseUri.scheme &&

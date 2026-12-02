@@ -482,7 +482,7 @@ class _FirstContactSide {
     if (E2eEnvelope.parseQueueHandoff(json) case final handoff?) {
       await session.firstContact.befriend(
         entry.peerUserId,
-        avatarUrl: E2eEnvelope.profileOf(json)?.avatarUrl,
+        avatar: E2eEnvelope.profileOf(json)?.avatar,
       );
       return await session.takeFriendHandoff(
             entry.peerUserId,
@@ -509,7 +509,7 @@ class _FirstContactSide {
   ContactRecord? get record => store.byUserId(peer.userId);
 
   E2eProfile get profile =>
-      (username: me.username, tag: me.tag, avatarUrl: null, avatar: null);
+      (username: me.username, tag: me.tag, avatar: null);
 }
 
 void main() {

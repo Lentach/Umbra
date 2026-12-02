@@ -581,7 +581,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                     child: HexAvatar(
                       size: 36,
                       displayName: contactName,
-                      imageUrl: otherUser?.profilePictureUrl,
                       avatar: otherUser?.avatar,
                       surface: FireplaceColors.of(context).convItemBg,
                       // mutedText, not convItemBorder: the blue border token is
@@ -630,7 +629,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
             child: HexAvatar(
               size: GlassTopBar.capsuleHeight,
               displayName: contactName,
-              imageUrl: otherUser?.profilePictureUrl,
               avatar: otherUser?.avatar,
               surface: FireplaceColors.of(context).convItemBg,
               // mutedText for the same 3:1 boundary reason as the embedded

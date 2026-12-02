@@ -255,7 +255,6 @@ void main() {
       const E2eProfile profile = (
         username: 'me',
         tag: '0001',
-        avatarUrl: null,
         avatar: null,
       );
 

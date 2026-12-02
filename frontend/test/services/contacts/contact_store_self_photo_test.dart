@@ -30,17 +30,8 @@ void main() {
     uploadedAt: at,
   );
 
-  UserModel profile({
-    String name = 'alice',
-    String? url,
-    ProfilePhotoRef? avatar,
-  }) => UserModel(
-    id: 1,
-    username: name,
-    tag: '0001',
-    profilePictureUrl: url,
-    avatar: avatar,
-  );
+  UserModel profile({String name = 'alice', ProfilePhotoRef? avatar}) =>
+      UserModel(id: 1, username: name, tag: '0001', avatar: avatar);
 
   late ContentKv kv;
 
@@ -66,23 +57,22 @@ void main() {
   });
 
   SelfPhotoState owed(ProfilePhotoRef? avatar) =>
-      (avatar: avatar, pending: true, migrated: true);
+      (avatar: avatar, pending: true);
 
-  test('a fresh account holds no photo, owes nothing, has not migrated', () async {
+  test('a fresh account holds no photo and owes nothing', () async {
     final store = await opened();
     expect(store.selfPhoto.avatar, isNull);
     expect(store.selfPhoto.pending, isFalse);
-    expect(store.selfPhoto.migrated, isFalse);
   });
 
   group('updateSelfPhoto', () {
-    test('the reference, the debt and the migration flag survive a re-open, '
+    test('the reference and the debt survive a re-open, '
         'with the time the file was made', () async {
       final store = await opened();
       final at = DateTime.utc(2026, 11, 1, 8);
       expect(
         await store.updateSelfPhoto(
-          (_) => (avatar: photo(5, at: at), pending: true, migrated: true),
+          (_) => (avatar: photo(5, at: at), pending: true),
         ),
         isTrue,
       );
@@ -92,19 +82,17 @@ void main() {
       expect(again.selfPhoto.avatar, photo(5, at: at));
       expect(again.selfPhoto.avatar?.uploadedAt, at);
       expect(again.selfPhoto.pending, isTrue);
-      expect(again.selfPhoto.migrated, isTrue);
       expect(again.self?.avatar, photo(5, at: at));
     });
 
-    test('a debt paid and a flag unset are persisted as such', () async {
+    test('a debt paid is persisted as such', () async {
       final store = await opened();
       await store.updateSelfPhoto((_) => owed(photo(5)));
       await store.updateSelfPhoto(
-        (c) => (avatar: c.avatar, pending: false, migrated: c.migrated),
+        (c) => (avatar: c.avatar, pending: false),
       );
       final again = await opened();
       expect(again.selfPhoto.pending, isFalse);
-      expect(again.selfPhoto.migrated, isTrue);
       expect(again.selfPhoto.avatar?.rev, 5);
     });
 
@@ -124,7 +112,7 @@ void main() {
       final store = await opened();
       await store.updateSelfPhoto((_) => owed(photo(5)));
       await store.updateSelfPhoto(
-        (_) => (avatar: null, pending: false, migrated: true),
+        (_) => (avatar: null, pending: false),
       );
       expect(store.selfPhoto.avatar, isNull);
       expect((await opened()).selfPhoto.avatar, isNull);
@@ -162,7 +150,7 @@ void main() {
       ProfilePhotoRef? seen;
       await other.updateSelfPhoto((current) {
         seen = current.avatar;
-        return (avatar: photo(6), pending: true, migrated: true);
+        return (avatar: photo(6), pending: true);
       });
       expect(seen?.rev, 5);
       expect((await opened()).selfPhoto.avatar?.rev, 6);
@@ -177,22 +165,11 @@ void main() {
       expect(await store.setSelf(profile(name: 'alice2')), isTrue);
       expect(store.selfPhoto.avatar, photo(5));
       expect(store.selfPhoto.pending, isTrue);
-      expect(store.selfPhoto.migrated, isTrue);
       expect(store.self?.username, 'alice2', reason: 'the rest is refreshed');
 
       final again = await opened(selfProfile: () => profile(name: 'alice2'));
       expect(again.selfPhoto.avatar, photo(5));
       expect(again.selfPhoto.pending, isTrue);
-      expect(again.selfPhoto.migrated, isTrue);
-    });
-
-    test('the legacy server path is refreshed beside the kept reference',
-        () async {
-      final store = await opened();
-      await store.updateSelfPhoto((_) => owed(photo(5)));
-      await store.setSelf(profile(url: '/media/avatars/new.jpg'));
-      expect(store.self?.profilePictureUrl, '/media/avatars/new.jpg');
-      expect(store.self?.avatar, photo(5));
     });
 
     test('a re-open under a fresh auth profile keeps what the row holds',
@@ -201,7 +178,7 @@ void main() {
       await store.updateSelfPhoto((_) => owed(photo(5)));
 
       final again = await opened(
-        selfProfile: () => profile(url: '/media/avatars/x.jpg'),
+        selfProfile: () => profile(name: 'alice3'),
       );
       expect(again.selfPhoto.avatar, photo(5));
       expect(again.self?.avatar, photo(5));
@@ -215,7 +192,6 @@ void main() {
       await store.setSelf(profile(avatar: photo(6)));
       expect(store.selfPhoto.avatar?.rev, 6);
       expect(store.selfPhoto.pending, isTrue);
-      expect(store.selfPhoto.migrated, isTrue);
       expect((await opened()).selfPhoto.avatar?.rev, 6);
     });
 
@@ -317,25 +293,51 @@ void main() {
         'tag': '0001',
         'avatar': {'m': 'short', 'k': key, 'i': iv, 'r': 4},
         'avPending': true,
-        'avMigrated': true,
       });
       final store = newStore();
       await store.open(1);
       expect(store.self?.username, 'alice');
       expect(store.selfPhoto.avatar, isNull);
       expect(store.selfPhoto.pending, isTrue);
-      expect(store.selfPhoto.migrated, isTrue);
       expect(store.undeterminedCount, 0);
     });
 
-    test('from before the photo has none, owes nothing, has not migrated',
-        () async {
+    test('from before the photo has none and owes nothing', () async {
       await writeRow({'id': 1, 'username': 'alice', 'tag': '0001'});
       final store = newStore();
       await store.open(1);
       expect(store.selfPhoto.avatar, isNull);
       expect(store.selfPhoto.pending, isFalse);
-      expect(store.selfPhoto.migrated, isFalse);
+    });
+
+    test('carrying the retired keys loads with every other field intact, and '
+        'a rewrite drops only those keys', () async {
+      await writeRow({
+        'id': 1,
+        'username': 'alice',
+        'tag': '0001',
+        'profilePictureUrl': '/media/avatars/old.jpg',
+        'avatar': photo(5).toJson(),
+        'avPending': true,
+        'avMigrated': true,
+      });
+      final store = newStore();
+      await store.open(1);
+      expect(store.self?.id, 1);
+      expect(store.self?.username, 'alice');
+      expect(store.self?.tag, '0001');
+      expect(store.selfPhoto.avatar, photo(5));
+      expect(store.selfPhoto.pending, isTrue);
+
+      await store.updateSelfPhoto(
+        (c) => (avatar: c.avatar, pending: false),
+      );
+      final stored =
+          jsonDecode(kv.getString(ContactStore.selfKey(1))!)
+              as Map<String, dynamic>;
+      expect(stored.keys.toSet(), {'id', 'username', 'tag', 'avatar'});
+      expect(stored['username'], 'alice');
+      expect((await opened()).selfPhoto.avatar, photo(5));
     });
 
     test('a stored reference with its time is read whole', () async {

@@ -5,15 +5,10 @@ class UserModel {
   final String username;
   final String tag;
 
-  /// The server photo path a pre-decision-138 account still has: read for
-  /// release A only (the own migration source, an older friend's `a`), shown
-  /// only while [avatar] names nothing. Removed in release B.
-  final String? profilePictureUrl;
-
   /// The end-to-end photo reference (decision 138) — the photo this account
-  /// itself sent, never the server's word. When set it decides what shows,
-  /// a cleared one included: a removed photo is initials, never the legacy
-  /// URL behind it.
+  /// itself sent, never the server's word. It decides what shows: the
+  /// decrypted file, else initials (a removed photo, a cleared reference,
+  /// included).
   final ProfilePhotoRef? avatar;
   final String? about;
 
@@ -21,7 +16,6 @@ class UserModel {
     required this.id,
     required this.username,
     required this.tag,
-    this.profilePictureUrl,
     this.avatar,
     this.about,
   });
@@ -33,7 +27,6 @@ class UserModel {
       id: json['id'] as int,
       username: json['username'] as String,
       tag: json['tag'] as String? ?? '0000',
-      profilePictureUrl: json['profilePictureUrl'] as String?,
       about: json['about'] as String?,
     );
   }
@@ -42,8 +35,6 @@ class UserModel {
     int? id,
     String? username,
     String? tag,
-    String? profilePictureUrl,
-    bool clearProfilePicture = false,
     ProfilePhotoRef? avatar,
     bool clearAvatar = false,
     String? about,
@@ -53,9 +44,6 @@ class UserModel {
       id: id ?? this.id,
       username: username ?? this.username,
       tag: tag ?? this.tag,
-      profilePictureUrl: clearProfilePicture
-          ? null
-          : profilePictureUrl ?? this.profilePictureUrl,
       avatar: clearAvatar ? null : avatar ?? this.avatar,
       about: clearAbout ? null : about ?? this.about,
     );

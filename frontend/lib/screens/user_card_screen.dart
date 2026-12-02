@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/friends_provider.dart';
 import '../providers/messaging_provider.dart';
@@ -40,8 +39,7 @@ part 'user_card/user_card_parts.dart';
 ///
 /// The card shows the account's ONE profile photo (decision 138): the
 /// decrypted file from [ProfilePhotoCache] when [UserCardVisualData.avatar]
-/// names one this device holds, initials otherwise — and only a contact
-/// without any end-to-end reference falls back to the legacy server photo.
+/// names one this device holds, initials otherwise.
 class UserCardScreen extends StatefulWidget {
   final UserCardVisualData data;
   final VoidCallback? onMessage;
@@ -509,16 +507,10 @@ class _UserCardScreenState extends State<UserCardScreen> {
 
 /// The image the card shows for [data], or null for none (initials): the
 /// decrypted file when [UserCardVisualData.avatar] names one this device
-/// holds; with an avatar but no file (removed, or not here) nothing; only
-/// without an avatar the legacy server photo.
+/// holds; with an avatar but no file (removed, or not here) nothing.
 ImageProvider? _cardPhotoOf(UserCardVisualData data) {
   final avatar = data.avatar;
-  if (avatar != null) {
-    final bytes = ProfilePhotoCache.shared.bytesFor(avatar);
-    return bytes == null ? null : MemoryImage(bytes);
-  }
-  final url = data.legacyPhotoUrl;
-  if (url == null || url.trim().isEmpty) return null;
-  final isAbsolute = url.startsWith('http://') || url.startsWith('https://');
-  return NetworkImage(isAbsolute ? url : '${AppConfig.baseUrl}$url');
+  if (avatar == null) return null;
+  final bytes = ProfilePhotoCache.shared.bytesFor(avatar);
+  return bytes == null ? null : MemoryImage(bytes);
 }

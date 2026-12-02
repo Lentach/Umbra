@@ -13,10 +13,8 @@ import '../support/profile_photo_fakes.dart';
 
 /// Which photo an avatar shows (decision 138): a profile photo reference
 /// decides ALONE — the decrypted file when this device holds it, else
-/// initials, never the legacy server photo behind it; without a reference the
-/// legacy path still shows; with neither, initials.
+/// initials; with no reference, initials.
 void main() {
-  const legacyUrl = 'https://umbra.example/media/avatars/old.jpg';
 
   late TagMediaCrypto sender;
   late ProfilePhotoCache cache;
@@ -74,16 +72,15 @@ void main() {
   // The same rule on both avatar widgets.
   final variants = <({
     String name,
-    Widget Function(ProfilePhotoRef? avatar, String? url) build,
+    Widget Function(ProfilePhotoRef? avatar) build,
     Finder initials,
   })>[
     (
       name: 'HexAvatarSurface',
-      build: (avatar, url) => SizedBox(
+      build: (avatar) => SizedBox(
         width: 80,
         height: 80,
         child: HexAvatarSurface(
-          imageUrl: url,
           avatar: avatar,
           initials: 'AL',
           surface: Colors.grey,
@@ -94,10 +91,9 @@ void main() {
     ),
     (
       name: 'AvatarCircle',
-      build: (avatar, url) => AvatarCircle(
+      build: (avatar) => AvatarCircle(
         displayName: 'alice',
         radius: 30,
-        profilePictureUrl: url,
         avatar: avatar,
       ),
       initials: find.text('A'),
@@ -106,31 +102,31 @@ void main() {
 
   for (final v in variants) {
     group(v.name, () {
-      testWidgets('a held photo is shown from its decrypted bytes, and the '
-          'legacy URL beside it is never fetched', (tester) async {
+      testWidgets('a held photo is shown from its decrypted bytes, and '
+          'nothing is fetched from the network', (tester) async {
         final photo = ref(1);
         cache.putForTest(photo.mediaId!, png);
 
-        await tester.pumpWidget(wrap(v.build(photo, legacyUrl)));
+        await tester.pumpWidget(wrap(v.build(photo)));
 
         expect(shownBytes(png), findsOneWidget);
         expect(v.initials, findsNothing);
         expect(networkImage(), findsNothing);
       });
 
-      testWidgets('a photo this device does not hold is initials — not the '
-          'legacy URL, not a spinner', (tester) async {
-        await tester.pumpWidget(wrap(v.build(ref(1), legacyUrl)));
+      testWidgets('a photo this device does not hold is initials, not a '
+          'spinner', (tester) async {
+        await tester.pumpWidget(wrap(v.build(ref(1))));
 
         expect(v.initials, findsOneWidget);
         expect(anyMemoryImage(), findsNothing);
         expect(networkImage(), findsNothing);
       });
 
-      testWidgets('a removed photo (cleared reference) is initials, and the '
-          'server photo behind it never comes back', (tester) async {
+      testWidgets('a removed photo (cleared reference) is initials',
+          (tester) async {
         await tester.pumpWidget(
-          wrap(v.build(const ProfilePhotoRef.cleared(7), legacyUrl)),
+          wrap(v.build(const ProfilePhotoRef.cleared(7))),
         );
 
         expect(v.initials, findsOneWidget);
@@ -138,16 +134,8 @@ void main() {
         expect(anyMemoryImage(), findsNothing);
       });
 
-      testWidgets('without a reference the legacy server photo still shows',
-          (tester) async {
-        await tester.pumpWidget(wrap(v.build(null, legacyUrl)));
-
-        expect(networkImage(legacyUrl), findsOneWidget);
-        expect(anyMemoryImage(), findsNothing);
-      });
-
-      testWidgets('with neither, initials', (tester) async {
-        await tester.pumpWidget(wrap(v.build(null, null)));
+      testWidgets('with no reference, initials', (tester) async {
+        await tester.pumpWidget(wrap(v.build(null)));
 
         expect(v.initials, findsOneWidget);
         expect(networkImage(), findsNothing);
@@ -157,7 +145,7 @@ void main() {
       testWidgets('a photo that lands later replaces the initials, and one '
           'that is forgotten goes back to them', (tester) async {
         final s = await sealPhoto(sender, jpeg, idFill: 3);
-        await tester.pumpWidget(wrap(v.build(s.ref, legacyUrl)));
+        await tester.pumpWidget(wrap(v.build(s.ref)));
         expect(v.initials, findsOneWidget);
         expect(anyMemoryImage(), findsNothing);
 
@@ -183,23 +171,23 @@ void main() {
           ..putForTest(first.mediaId!, png)
           ..putForTest(second.mediaId!, png2);
 
-        await tester.pumpWidget(wrap(v.build(first, null)));
+        await tester.pumpWidget(wrap(v.build(first)));
         expect(shownBytes(png), findsOneWidget);
 
-        await tester.pumpWidget(wrap(v.build(second, null)));
+        await tester.pumpWidget(wrap(v.build(second)));
         expect(shownBytes(png2), findsOneWidget);
         expect(shownBytes(png), findsNothing);
       });
 
       testWidgets('a photo that is removed after being shown goes back to '
-          'initials, not to the legacy URL', (tester) async {
+          'initials', (tester) async {
         final first = ref(1);
         cache.putForTest(first.mediaId!, png);
-        await tester.pumpWidget(wrap(v.build(first, legacyUrl)));
+        await tester.pumpWidget(wrap(v.build(first)));
         expect(shownBytes(png), findsOneWidget);
 
         await tester.pumpWidget(
-          wrap(v.build(const ProfilePhotoRef.cleared(2), legacyUrl)),
+          wrap(v.build(const ProfilePhotoRef.cleared(2))),
         );
         expect(v.initials, findsOneWidget);
         expect(anyMemoryImage(), findsNothing);
@@ -211,7 +199,7 @@ void main() {
         final photo = ref(5);
         cache.putForTest(photo.mediaId!, fakeJpeg(5));
 
-        await tester.pumpWidget(wrap(v.build(photo, legacyUrl)));
+        await tester.pumpWidget(wrap(v.build(photo)));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 300)),
         );
@@ -223,26 +211,6 @@ void main() {
       });
     });
   }
-
-  testWidgets('HexAvatarSurface: a blank legacy URL is initials',
-      (tester) async {
-    await tester.pumpWidget(
-      wrap(
-        const SizedBox(
-          width: 80,
-          height: 80,
-          child: HexAvatarSurface(
-            imageUrl: '   ',
-            initials: 'AL',
-            surface: Colors.grey,
-            initialsStyle: TextStyle(),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('AL'), findsOneWidget);
-    expect(networkImage(), findsNothing);
-  });
 
   testWidgets('AvatarCircle: the shown photo fills the circle of its radius',
       (tester) async {

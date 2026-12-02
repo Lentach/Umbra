@@ -514,7 +514,6 @@ class _SearchIdentityRow extends StatelessWidget {
           HexAvatar(
             size: 44,
             displayName: user.username,
-            imageUrl: user.profilePictureUrl,
             avatar: user.avatar,
             surface: colors.convItemBg,
             // mutedText, not convItemBorder — same 3:1 ring-boundary reason
@@ -768,7 +767,6 @@ class _WaitingComb extends StatelessWidget {
               HexAvatar(
                 size: hexHeight,
                 displayName: request.sender.username,
-                imageUrl: request.sender.profilePictureUrl,
                 avatar: request.sender.avatar,
                 surface: colors.convItemBg,
                 borderColor: expanded ? colorScheme.primary : colors.mutedText,

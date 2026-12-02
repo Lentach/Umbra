@@ -926,7 +926,6 @@ class BoxSession
         userId: userId,
         username: current.username,
         tag: current.tag,
-        avatarUrl: current.avatarUrl,
         avatar: current.avatar,
         state: block ? ContactState.blocked : ContactState.former,
         queues: current.queues,
