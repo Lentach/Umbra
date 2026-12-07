@@ -140,7 +140,7 @@ class WebPushBridge {
   }
 
   /// Whether this page is on screen: the push SW hands a challenge code to
-  /// open pages, and posts no notification only for a visible one.
+  /// open pages (and on an Apple endpoint posts a card it closes at once, decision 164).
   bool get pageVisible => web.document.visibilityState == 'visible';
 
   static final StreamController<String> _boxChallengeCodes =

@@ -55,7 +55,7 @@ typedef _Owed = ({ContactQueue queue, BoxQueueAuth auth, Uint8List nid});
 /// further challenge would only spend the 30 / 15 min budget, shared by
 /// every device behind the same IP, and a web page re-runs on every return
 /// to the screen. A new target goes ahead at once. A code that arrives
-/// AFTER its pass gave up (a slow push) is still tried once, with no new
+/// AFTER its pass gave up (a slow push) is still tried once, before any new
 /// challenge: the box keeps it live 10 min. A queue the box refuses in a
 /// batch is gone; the store remembers the refusal and the queue is offered
 /// again only after `refusedRest` (24 h), across launches: each offer costs
@@ -65,8 +65,8 @@ typedef _Owed = ({ContactQueue queue, BoxQueueAuth auth, Uint8List nid});
 /// The box keeps a code live 10 min and takes more queues under it, so the
 /// last code that activated is reused, in memory only, for queues owed
 /// within `codeReuse` (9 min) of its challenge on the same target (decision
-/// 79): every challenge is a push, and a push the web SW answers with no
-/// card counts toward Safari's revocation (decision 137). A reused code the box refuses whole
+/// 79): every challenge is a push, and on an Apple endpoint a card that
+/// flashes (decision 164). A reused code the box refuses whole
 /// (expired, box restarted) is dropped, and the pass challenges as before.
 ///
 /// What was activated, and under which target, is kept in the store's
@@ -115,7 +115,10 @@ class BoxNotifiers {
   final Set<String> _gone = {};
 
   /// A code that arrived while no pass was waiting for one, and when.
-  ({Uint8List code, DateTime at})? _late;
+  ({Uint8List code, DateTime at, String? target})? _late;
+
+  /// The target of the last challenge the box took: whose code a late one is.
+  String? _challenged;
   StreamSubscription<Uint8List>? _codes;
   bool _running = false;
   bool _again = false;
@@ -140,7 +143,7 @@ class BoxNotifiers {
   /// for a new one.
   void _onCode(Uint8List code) {
     if (_running || _disposed) return;
-    _late = (code: code, at: _now());
+    _late = (code: code, at: _now(), target: _challenged);
     run();
   }
 
@@ -230,20 +233,38 @@ class BoxNotifiers {
           return;
       }
     }
-    if (late != null && _now().difference(late.at) < _codeReuse) {
-      switch (await _activate(owed, late.code, id)) {
-        case BoxCode.authFailed:
-          // Dead, or not this target's: a resting target keeps resting.
-          if (id == _parked || !_live) return;
-        case null:
-          if (id == _parked) {
-            _parked = null;
-            _retry?.cancel();
-          }
-          return;
-        case _:
-          return;
+    if (late != null &&
+        late.target == id &&
+        _now().difference(late.at) < _codeReuse) {
+      final refused = await _activate(owed, late.code, id);
+      // `_activate` answers null for a success AND for a frame that never
+      // reached the box (offline, a closed store): only an owed queue the
+      // box has now answered for proves the code was used.
+      final reached = owed.any(
+        (o) =>
+            _gone.contains(o.queue.nid) ||
+            _store.notifierActive(o.queue.nid, id),
+      );
+      if (refused == null && reached) {
+        if (id == _parked) {
+          _parked = null;
+          _retry?.cancel();
+        }
+        return;
       }
+      if (refused == null) {
+        // Not used: still good for the next pass.
+        _late = late;
+        return;
+      }
+      if (refused == BoxCode.rateLimited) {
+        // `_later` took the timer that ends the rest: rest again, or this
+        // target would stay parked until a restart.
+        if (id == _parked) _park(id);
+        return;
+      }
+      // Dead (`auth_failed`): a resting target keeps resting.
+      if (refused != BoxCode.authFailed || id == _parked || !_live) return;
     } else if (id == _parked) {
       return;
     }
@@ -256,7 +277,7 @@ class BoxNotifiers {
       final asked = _now();
       switch (await _box.challengeNotifier(target.platform, target.token)) {
         case BoxOk():
-          break;
+          _challenged = id;
         case BoxRefused(code: BoxCode.rateLimited, :final retryAfter):
           _later(retryAfter);
           return;
