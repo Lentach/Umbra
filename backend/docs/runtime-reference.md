@@ -57,7 +57,7 @@ Disconnect needs no presence bookkeeping: Socket.IO drops the socket from `user:
 
 Source of truth is `chat.gateway.ts` (`@Throttle` per handler); this is an orientation summary of the handlers left after Phase 4 step 5.
 
-- Key-exchange, identity-reset/recovery, device-list/revocation and provisioning events carry explicit limits (10–60/15min; `getDeviceList` 300/15min; `searchUsers` 100/15min; `setRequestQueue` / `getOwnRequestQueues` 30/15min); `fetchPreKeyBundle` / `checkOwnKeyBundle` use the guard's global default (100/15min).
+- Key-exchange, identity-reset/recovery, device-list/revocation and provisioning events carry explicit limits (10–60/15min; `getDeviceList` 300/15min; `searchUsers` 600/15min, answered in arrival order per socket; `setRequestQueue` / `getOwnRequestQueues` 30/15min); `fetchPreKeyBundle` / `checkOwnKeyBundle` use the guard's global default (100/15min).
 - `uploadKeyBundle` is the only handler without a `WsThrottlerGuard`.
 - Per TARGET, not per caller: `searchUsers` spends at most 5 one-time pre-keys per target device per hour, whoever searches (`SEARCH_OTP_BUDGET` in `chat-search.service.ts`, plan B5); past it the bundle carries no OTP. In-memory per process. A slot that spent nothing (empty pool) is refunded. The table holds 10k live devices; when full, a new target is served without an OTP (fail-closed) and no entry is evicted, so the bound never resets a budget.
 - The old chat events (`sendMessage`, friends/blocks/reactions/…) have NO handler and no throttle row: an unknown event is unanswered silence. Their `WsThrottlerGuard` refusal-answer entries went with them.

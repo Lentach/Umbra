@@ -520,11 +520,13 @@ export class ChatGateway
 
   // ========== FIRST CONTACT AND REQUEST QUEUES ==========
 
-  // The fetch tier, not a lookup tier: since metadata-privacy PR3.2 every
-  // stranger search CLAIMS one one-time pre-key per target device, so it may
-  // not drain a pool faster than `fetchPreKeyBundle` can (100 / 15 min).
+  // A restored or reinstalled device looks up every friend's handle at each
+  // start until all have answered, and asks an unanswered one again: 100 /
+  // 15 min locked a 27-friend account out of sending (2026-12-07). Pools are
+  // protected by the per-target budget (`SEARCH_OTP_BUDGET`, plan B5), not by
+  // this limit.
   @UseGuards(WsThrottlerGuard)
-  @Throttle({ default: { limit: 100, ttl: 900000 } })
+  @Throttle({ default: { limit: 600, ttl: 900000 } })
   @SubscribeMessage('searchUsers')
   async handleSearchUsers(
     @ConnectedSocket() client: Socket,

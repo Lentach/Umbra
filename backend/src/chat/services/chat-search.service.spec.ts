@@ -121,6 +121,44 @@ describe('ChatSearchService', () => {
       expect(client.emit).not.toHaveBeenCalled();
     });
 
+    it('answers one socket in the order it asked, though a later search is quicker: the client pairs answers by order', async () => {
+      let releaseSlow!: () => void;
+      const slow = new Promise<void>((resolve) => (releaseSlow = resolve));
+      users.findByUsernameAndTag.mockImplementation(
+        async (username: string) => {
+          if (username === 'alice') await slow;
+          return { id: username === 'alice' ? 2 : 3, username, tag: '1234' };
+        },
+      );
+
+      const first = search('alice#1234');
+      const second = search('bob#1234');
+      // Long enough for the quick search to answer, were it not queued.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(client.emit).not.toHaveBeenCalled();
+      releaseSlow();
+      await Promise.all([first, second]);
+
+      expect(
+        client.emit.mock.calls.map(
+          ([, answer]) => (answer as Array<{ username: string }>)[0].username,
+        ),
+      ).toEqual(['alice', 'bob']);
+    });
+
+    it('answers the search after one that failed', async () => {
+      users.findByUsernameAndTag
+        .mockRejectedValueOnce(new Error('db down'))
+        .mockResolvedValue(stranger);
+
+      await Promise.all([search('carol#1234'), search('alice#1234')]);
+
+      expect(client.emit.mock.calls.map(([name]) => name)).toEqual([
+        'error',
+        'searchUsersResult',
+      ]);
+    });
+
     it('serves every addressable device of any other account, a friend exactly like a stranger (owner decision 4): its bundle, its request queue, and the signed list', async () => {
       // Box on (the default here): a friendship made over the box has no
       // server row, so the answer cannot (and must not) depend on one.

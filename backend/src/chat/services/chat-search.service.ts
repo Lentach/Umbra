@@ -45,6 +45,16 @@ export class ChatSearchService {
   private readonly logger = new Logger(ChatSearchService.name);
   /** `userId:deviceId` → times a search spent one of its OTPs, in window. */
   private readonly searchOtpSpends = new Map<string, number[]>();
+  /**
+   * Each socket's last search. The answer carries no correlation id and the
+   * client pairs answers with its searches by order (`FriendsProvider`
+   * drops every search queued ahead of the one an answer names), so a
+   * socket's searches are answered one after another, in arrival order: a
+   * quick lookup overtaking a slow one cost a restored device with 27
+   * friends 25 of 27 answers, and the retries its whole throttle allowance
+   * (2026-12-07).
+   */
+  private readonly searchTail = new WeakMap<Socket, Promise<void>>();
 
   constructor(
     private readonly usersService: UsersService,
@@ -61,7 +71,20 @@ export class ChatSearchService {
   ): Promise<void> {
     const currentUserId = socketData(client).user?.id;
     if (!currentUserId) return;
+    // [answerSearch] never throws, so one failed search cannot break the chain.
+    const answered = (this.searchTail.get(client) ?? Promise.resolve()).then(
+      () => this.answerSearch(client, currentUserId, data, server),
+    );
+    this.searchTail.set(client, answered);
+    return answered;
+  }
 
+  private async answerSearch(
+    client: Socket,
+    currentUserId: number,
+    data: unknown,
+    server: Server,
+  ): Promise<void> {
     try {
       const dto = validateDto(SearchUsersDto, data);
       const [username, tag] = dto.handle.split('#');
