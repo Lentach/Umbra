@@ -27,6 +27,7 @@ import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_expiry.dart' show kExpiryPurgeGrace;
 import '../utils/message_ids.dart';
 import '../utils/boot_markers.dart';
+import '../utils/secure_store_probe.dart';
 
 part 'encryption/encryption_provider.keep_keys.dart';
 
@@ -2344,6 +2345,30 @@ class EncryptionProvider extends ChangeNotifier {
             'cache: ${payload['cache']}',
           ],
         );
+      }
+    } catch (_) {}
+    try {
+      // Read-only look at the web secure store (owner's iPhone, 2026-12-07:
+      // `keys-unavailable` with every storage marker present). Recorded
+      // durably only when the store is not fully readable.
+      final probe = await probeSecureStore().timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => const <String, Object>{'key': 'timeout'},
+      );
+      if (probe == null) return;
+      if (secureStoreProbeUnhealthy(probe)) {
+        E2ePersistentDiag.recordDeduped(
+          'SECURE_STORE_PROBE',
+          probe,
+          matchAll: [
+            'key: ${probe['key']},',
+            'ok: ${probe['ok']},',
+            'fail: ${probe['fail']},',
+            'malformed: ${probe['malformed']},',
+          ],
+        );
+      } else {
+        _e2eFlowLog('SECURE_STORE_PROBE', probe);
       }
     } catch (_) {}
   }
