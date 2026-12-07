@@ -20,7 +20,7 @@
 // scope controls no page, so no navigation triggers an update check, and
 // WebKit does not soft-update after a push the way Chrome does — the page
 // calls `registration.update()` instead (web_push_bridge_web.dart).
-const SW_VERSION = 6;
+const SW_VERSION = 7;
 
 // A new copy takes over as soon as it is installed. This worker controls no
 // page (scope `/web-push-scope/`), so there is no page state to hand over.
@@ -340,12 +340,16 @@ function postAndClose(title, body, tag, data) {
 
 // Box push registration (metadata-privacy E9): a `notifier_challenge` code
 // proves this subscription reaches the page that holds the queue key. It is
-// handed to every open page — the one registering answers it — and posts NO
-// notification (decision 137, overriding 96 by the owner's call): the
-// "Setting up notifications" flash showed on every launch. Known cost: a push
-// that posts nothing breaks the `userVisibleOnly` promise, so Safari may
-// revoke an iPhone's subscription after three, and Chrome may post its own
-// generic card when no page of ours is visible.
+// handed to every open page — the one registering answers it. On an Apple
+// endpoint it then posts a silent card and closes it at once (decision 164,
+// amending 137): a push that posts nothing counts toward Safari's
+// revoke-after-3, the count never resets, and a restore or a new
+// subscription challenges again, so iPhones lost their notifications for
+// good. Elsewhere it still posts nothing (137: the "Setting up
+// notifications" flash showed on every launch); Chrome may post its own
+// generic card when no page of ours is visible. The card never carries the
+// code.
+var NOTIFIER_SETUP_TAG = 'notifier-setup';
 function handleNotifierChallenge(code) {
   return clients
     .matchAll({ type: 'window', includeUncontrolled: true })
@@ -354,6 +358,15 @@ function handleNotifierChallenge(code) {
       for (var i = 0; i < all.length; i++) {
         all[i].postMessage({ type: 'box-notifier-challenge', code: code });
       }
+    })
+    .catch(function () {})
+    .then(isApplePushEndpoint)
+    .then(function (apple) {
+      return apple
+        ? postAndClose('Umbra', 'Notifications are on', NOTIFIER_SETUP_TAG, {
+            type: 'notifier_setup',
+          })
+        : undefined;
     })
     .catch(function () {});
 }

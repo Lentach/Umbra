@@ -335,7 +335,7 @@ describe('web-push-sw.js', () => {
       expect(sw.tray).toEqual([]);
     });
 
-    it('the setup challenge hands the code to every page and posts no card (decision 137)', async () => {
+    it('the setup challenge hands the code to every page; on an Apple endpoint it posts a card and closes it at once, elsewhere none (decisions 137, 164)', async () => {
       for (const endpoint of [APPLE, CHROME]) {
         const got: unknown[] = [];
         const pages = [...visiblePage(), ...hiddenPage()].map((p, i) => ({
@@ -347,7 +347,8 @@ describe('web-push-sw.js', () => {
 
         await sw.push({ type: 'notifier_challenge', code: 'x' });
 
-        expect(sw.shown).toEqual([]);
+        expect(sw.shown).toHaveLength(endpoint === APPLE ? 1 : 0);
+        expect(sw.tray).toEqual([]);
         expect(got).toEqual([
           { type: 'box-notifier-challenge', code: 'x' },
           { type: 'box-notifier-challenge', code: 'x' },
@@ -355,8 +356,18 @@ describe('web-push-sw.js', () => {
       }
     });
 
-    it('a challenge with no page open posts no card either', async () => {
+    it('an Apple challenge with no page open still posts and closes its card, and the card never carries the code', async () => {
       const sw = makeWorker({ endpoint: APPLE, pages: [] });
+
+      await sw.push({ type: 'notifier_challenge', code: 'secret-code' });
+
+      expect(sw.shown).toHaveLength(1);
+      expect(sw.tray).toEqual([]);
+      expect(JSON.stringify(sw.shown)).not.toContain('secret-code');
+    });
+
+    it('a Chrome challenge with no page open posts no card', async () => {
+      const sw = makeWorker({ endpoint: CHROME, pages: [] });
 
       await sw.push({ type: 'notifier_challenge', code: 'x' });
 

@@ -372,6 +372,54 @@ void main() {
   );
 
   test(
+    'a code that arrives after its pass gave up (a slow push) activates the '
+    'resting target with NO second challenge',
+    () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(codeWait: const Duration(milliseconds: 30))..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+      expect(frames(), ['challenge']);
+
+      // The code that challenge issued, late.
+      push.codes.add(_bytes(16, 0x90));
+      await settle();
+
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isTrue);
+    },
+  );
+
+  test(
+    'a late code the box refuses leaves a resting target resting: no '
+    'challenge is pushed for it',
+    () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(codeWait: const Duration(milliseconds: 30))..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+
+      push.codes.add(_bytes(16, 0x77));
+      await settle();
+
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isFalse);
+    },
+  );
+
+  test(
     'a push target the box refuses (invalid_payload) ends the pass and '
     'rests; a new target goes ahead',
     () async {
@@ -458,6 +506,38 @@ void main() {
             'the box already said the '
             'queue is gone; another pass would only ring the device',
       );
+    },
+  );
+
+  test(
+    'a refused queue is remembered across a restart: the next launch pushes '
+    'no challenge for it, and offers it again only a day later',
+    () async {
+      final a = _queue(0x10);
+      final b = _queue(0x20);
+      await contact(42, [a]);
+      await contact(43, [b]);
+      gone.add(b.nid);
+      notifiers = build()..run();
+      await settle();
+      expect(frames(), hasLength(2));
+
+      notifiers.dispose();
+      clock = clock.add(const Duration(hours: 23));
+      notifiers = build()..run();
+      await settle();
+      expect(frames(), hasLength(2), reason: 'a new instance, the same day');
+
+      gone.clear();
+      clock = clock.add(const Duration(hours: 2));
+      notifiers.run();
+      await settle();
+      expect(frames().skip(2), [
+        'challenge',
+        [b.nid],
+      ]);
+      expect(store.notifierActive(b.nid, target()), isTrue);
+      expect(store.notifierRefusedAt(b.nid), isNull);
     },
   );
 
