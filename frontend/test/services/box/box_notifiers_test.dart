@@ -372,6 +372,130 @@ void main() {
   );
 
   test(
+    'a code that arrives after its pass gave up (a slow push) activates the '
+    'resting target with NO second challenge',
+    () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(codeWait: const Duration(milliseconds: 30))..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+      expect(frames(), ['challenge']);
+
+      // The code that challenge issued, late.
+      push.codes.add(_bytes(16, 0x90));
+      await settle();
+
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isTrue);
+    },
+  );
+
+  test(
+    'a late code the box refuses leaves a resting target resting: no '
+    'challenge is pushed for it',
+    () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(codeWait: const Duration(milliseconds: 30))..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+
+      push.codes.add(_bytes(16, 0x77));
+      await settle();
+
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isFalse);
+
+      notifiers.run();
+      await settle();
+      expect(frames(), hasLength(2), reason: 'still resting');
+    },
+  );
+
+  test(
+    'a late code the box rate-limits does not leave the target resting for '
+    'good: it is challenged again once the rest is over',
+    () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(
+        codeWait: const Duration(milliseconds: 30),
+        park: const Duration(milliseconds: 1500),
+      )..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+
+      final answer = sockets.respond!;
+      sockets.respond = (socket, f) =>
+          f.event == 'registerNotifier' && !f.frame.containsKey('token')
+          ? {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 200}
+          : answer(socket, f);
+      push.codes.add(_bytes(16, 0x90));
+      await settle();
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+
+      sockets.respond = answer;
+      deliver = true;
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      await settle();
+      expect(frames().skip(2), [
+        'challenge',
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isTrue);
+    },
+  );
+
+  test(
+    'a late code tried while the box is unreachable is kept, and the target '
+    'keeps resting: it activates on the next pass with no new challenge',
+    () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(codeWait: const Duration(milliseconds: 30))..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+      expect(frames(), ['challenge']);
+
+      sockets.last.serverDrop();
+      await pumpEventQueue();
+      push.codes.add(_bytes(16, 0x90));
+      await settle();
+      expect(store.notifierActive(a.nid, target()), isFalse);
+
+      // The client dials again by itself after its backoff.
+      final dropped = sockets.sockets.length;
+      for (var i = 0; i < 80 && sockets.sockets.length == dropped; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      sockets.last.serverConnect('S2');
+      await pumpEventQueue();
+      notifiers.run();
+      await settle();
+      expect(frames().where((f) => f == 'challenge'), hasLength(1));
+      expect(store.notifierActive(a.nid, target()), isTrue);
+    },
+  );
+
+  test(
     'a push target the box refuses (invalid_payload) ends the pass and '
     'rests; a new target goes ahead',
     () async {
@@ -458,6 +582,38 @@ void main() {
             'the box already said the '
             'queue is gone; another pass would only ring the device',
       );
+    },
+  );
+
+  test(
+    'a refused queue is remembered across a restart: the next launch pushes '
+    'no challenge for it, and offers it again only a day later',
+    () async {
+      final a = _queue(0x10);
+      final b = _queue(0x20);
+      await contact(42, [a]);
+      await contact(43, [b]);
+      gone.add(b.nid);
+      notifiers = build()..run();
+      await settle();
+      expect(frames(), hasLength(2));
+
+      notifiers.dispose();
+      clock = clock.add(const Duration(hours: 23));
+      notifiers = build()..run();
+      await settle();
+      expect(frames(), hasLength(2), reason: 'a new instance, the same day');
+
+      gone.clear();
+      clock = clock.add(const Duration(hours: 2));
+      notifiers.run();
+      await settle();
+      expect(frames().skip(2), [
+        'challenge',
+        [b.nid],
+      ]);
+      expect(store.notifierActive(b.nid, target()), isTrue);
+      expect(store.notifierRefusedAt(b.nid), isNull);
     },
   );
 

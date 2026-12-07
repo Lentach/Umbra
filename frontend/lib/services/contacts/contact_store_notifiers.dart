@@ -1,19 +1,29 @@
 part of 'contact_store.dart';
 
-/// The `boxntf_v1` row: the push target this device last registered, and
-/// the queues (by nid) whose box notifier is ACTIVE under it.
+/// The `boxntf_v1` row: the push target this device last registered, the
+/// queues (by nid) whose box notifier is ACTIVE under it, and the queues the
+/// box refused a notifier for, with when (ms since the epoch).
 class _NotifierBook {
-  const _NotifierBook({required this.target, required this.nids});
+  const _NotifierBook({
+    required this.target,
+    required this.nids,
+    this.refused = const {},
+  });
 
   static const _NotifierBook empty = _NotifierBook(target: null, nids: {});
 
   final String? target;
   final Set<String> nids;
+  final Map<String, int> refused;
 
   String encode() => jsonEncode({
     'v': ContactStore.notifiersVersion,
     'target': target,
     'nids': nids.toList()..sort(),
+    if (refused.isNotEmpty)
+      'refused': {
+        for (final nid in refused.keys.toList()..sort()) nid: refused[nid],
+      },
   });
 
   /// Null = a newer build's row (off limits). Absent or unreadable reads
@@ -27,8 +37,22 @@ class _NotifierBook {
       if (v is int && v > ContactStore.notifiersVersion) return null;
       final target = decoded['target'];
       final nids = decoded['nids'];
-      if (target is! String || nids is! List) return empty;
-      return _NotifierBook(target: target, nids: {...nids.whereType<String>()});
+      final refused = decoded['refused'];
+      final kept = <String, int>{
+        if (refused is Map<String, dynamic>)
+          for (final MapEntry(:key, :value) in refused.entries)
+            if (value is int) key: value,
+      };
+      if (target is! String || nids is! List) {
+        return kept.isEmpty
+            ? empty
+            : _NotifierBook(target: null, nids: const {}, refused: kept);
+      }
+      return _NotifierBook(
+        target: target,
+        nids: {...nids.whereType<String>()},
+        refused: kept,
+      );
     } on Object {
       return empty;
     }
@@ -53,6 +77,12 @@ extension ContactStoreNotifiers on ContactStore {
       _notifierRow.book.target == target &&
       _notifierRow.book.nids.contains(nid);
 
+  /// When the box last refused queue [nid] a notifier, or null.
+  DateTime? notifierRefusedAt(String nid) {
+    final at = _notifierRow.book.refused[nid];
+    return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+  }
+
   /// Records the notifiers of queues [nids] as active under [target], in one
   /// write. A different target on disk means the token changed: every other
   /// nid is stale and dropped. So is any nid no contact record holds any
@@ -60,17 +90,42 @@ extension ContactStoreNotifiers on ContactStore {
   /// uncommitted, a newer build's row).
   Future<bool> markNotifiers(Iterable<String> nids, String target) =>
       _updateBook(_notifierRow, (current) {
-        final held = {
-          for (final record in _records.values)
-            for (final queue in record.queues) queue.nid,
+        final held = _heldNids();
+        final active = {
+          if (current.target == target) ...current.nids.where(held.contains),
+          ...nids,
         };
         return _NotifierBook(
           target: target,
-          nids: {
-            if (current.target == target)
-              ...current.nids.where(held.contains),
-            ...nids,
+          nids: active,
+          refused: {
+            for (final MapEntry(:key, :value) in current.refused.entries)
+              if (held.contains(key) && !active.contains(key)) key: value,
           },
         );
       });
+
+  /// Records that the box refused queues [nids] a notifier at [at]: they are
+  /// not offered again for a while, across launches (each offer costs the
+  /// device a push). The refusal of a nid no contact record holds any more
+  /// is dropped. False when nothing was written.
+  Future<bool> markNotifiersRefused(Iterable<String> nids, DateTime at) =>
+      _updateBook(_notifierRow, (current) {
+        final held = _heldNids();
+        return _NotifierBook(
+          target: current.target,
+          nids: current.nids,
+          refused: {
+            for (final MapEntry(:key, :value) in current.refused.entries)
+              if (held.contains(key)) key: value,
+            for (final nid in nids)
+              if (held.contains(nid)) nid: at.millisecondsSinceEpoch,
+          },
+        );
+      });
+
+  Set<String> _heldNids() => {
+    for (final record in _records.values)
+      for (final queue in record.queues) queue.nid,
+  };
 }
