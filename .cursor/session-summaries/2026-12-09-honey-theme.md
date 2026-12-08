@@ -18,7 +18,7 @@
 - New: `frontend/lib/widgets/input/bee_icon.dart`, `test/theme/honey_theme_test.dart`, `test/support/wcag_contrast.dart` (helpers moved out of `cosmic_theme_test.dart`), `test/widgets/message/text_message_content_read_more_test.dart`.
 
 ## Verification
-- CI: see the follow-up line; filled after push.
+- CI: all 13 check runs `success` on `5995e381` (4 Flutter test legs, test-count verify, analyze, backend, e2e-wire, isolated probes, Web Lock probe, gitleaks, CodeQL x2).
 - `flutter analyze --no-fatal-infos`: 0 errors/warnings. Dart lint ratchet (`scripts/dart-lint-ratchet.mjs`): 2463 → 2460, floor lowered.
 - `node scripts/verify-csp-inline-hashes.mjs`: OK.
 - Full `flutter test`: 4622 passed, 14 skipped (= CI 4635 + 1; 13 webcrypto skip locally). After the bee: `test/widgets/input` 145 passed.
