@@ -312,6 +312,81 @@ void main() {
     expect(provider.peersWithChangedIdentity, isNot(contains(peerId)));
   });
 
+  // A restored friend's handoff (2026-12-07): this device had dropped the
+  // friend's list on a rebuild request, the lookup that owed had not
+  // answered, and the handoff carrying the very version pinned came back
+  // `stale` with nothing held — its sender was then refused `not_live`.
+  group('a carried list at the PINNED version while none is held', () {
+    late EncryptionProvider next;
+
+    /// The next process holds v2 from disk, then a rebuild request drops it
+    /// and no lookup answers.
+    setUp(() async {
+      await serverVerified();
+      await provider.adoptCarriedDeviceList(peerId, genuine(2, devicesUpTo(3)));
+      next = await freshProvider();
+      next
+        ..listsByHandle = ((user) => user == peerId)
+        ..lookupBoxPeerList = (user) async {
+          emitted.add({
+            'event': 'lookup',
+            'data': {'userId': user},
+          });
+          throw StateError('unanswered');
+        };
+      next.onSessionRebuildNeeded({'fromUserId': peerId});
+      await pumpEventQueue();
+      expect(next.cachedDeviceList(peerId), isNull);
+      emitted.clear();
+    });
+
+    test('is held again with no lookup', () async {
+      final outcome = await next.adoptCarriedDeviceList(
+        peerId,
+        genuine(2, devicesUpTo(3)),
+      );
+
+      expect(outcome, CarriedListOutcome.adopted);
+      expect(next.cachedDeviceList(peerId)?.version, 2);
+      expect(next.cachedDeviceList(peerId)?.liveDeviceIds, [1, 2, 3]);
+      expect(lookups(), 0);
+    });
+
+    test('under a DAK the server never served stays stale: nothing held, '
+        'no lookup bought', () async {
+      final outcome = await next.adoptCarriedDeviceList(
+        peerId,
+        forgedByRevokedDevice(2, devicesUpTo(4)),
+      );
+
+      expect(outcome, CarriedListOutcome.stale);
+      expect(next.cachedDeviceList(peerId), isNull);
+      expect(lookups(), 0);
+    });
+
+    test('a stranger cannot have one held', () async {
+      final outcome = await next.adoptCarriedDeviceList(
+        peerId,
+        forgedByStranger(2, devicesUpTo(4)),
+      );
+
+      expect(outcome, CarriedListOutcome.stale);
+      expect(next.cachedDeviceList(peerId), isNull);
+      expect(lookups(), 0);
+    });
+
+    test('below the pin is still ignored', () async {
+      final outcome = await next.adoptCarriedDeviceList(
+        peerId,
+        genuine(1, devicesUpTo(2)),
+      );
+
+      expect(outcome, CarriedListOutcome.stale);
+      expect(next.cachedDeviceList(peerId), isNull);
+      expect(lookups(), 0);
+    });
+  });
+
   test('a carried list for an account never verified from the server is not '
       'adopted: the pin comes only from the server', () async {
     serve(() => genuine(2, devicesUpTo(3)));

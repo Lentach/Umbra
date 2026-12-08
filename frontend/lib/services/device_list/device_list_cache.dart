@@ -198,7 +198,13 @@ class DeviceListCache {
   /// so it is held to more than [adopt]:
   ///  * at or below the version held it is [CarriedAdoption.stale] BEFORE
   ///    any check, never a rollback: anyone who ever held an old signed
-  ///    list can replay it;
+  ///    list can replay it. One exception: the PINNED version while no list
+  ///    is held ([invalidate] dropped it and its lookup has not answered) is
+  ///    held again when it passes every check below — the same version is
+  ///    no rollback, and without it the new device whose handoff carries
+  ///    that list is refused as not live. It never comes back
+  ///    [CarriedAdoption.unpinned] or refused, so it buys no lookup and
+  ///    raises nothing;
   ///  * `not enrolled`, or anything unparseable, is refused: enrollment is
   ///    durable, and only the server may say an account has none;
   ///  * then the full I7 chain, anchored on [tofuIdentityKeyBase64] —
@@ -233,10 +239,11 @@ class DeviceListCache {
       );
     }
     final pinned = _pinnedVersion[userId];
-    if (pinned != null && version <= pinned) {
-      return (outcome: CarriedAdoption.stale, list: null, reason: null);
-    }
+    const stale = (outcome: CarriedAdoption.stale, list: null, reason: null);
+    final rehold = pinned == version && !_byUser.containsKey(userId);
+    if (pinned != null && version <= pinned && !rehold) return stale;
     if (tofuIdentityKeyBase64 == null || tofuIdentityKeyBase64.isEmpty) {
+      if (rehold) return stale;
       return (
         outcome: CarriedAdoption.refused,
         list: null,
@@ -247,9 +254,10 @@ class DeviceListCache {
       authorization: authorization,
       tofuIdentityKeyBase64: tofuIdentityKeyBase64,
       expectedUserId: userId,
-      previousVersion: pinned,
+      previousVersion: rehold ? version - 1 : pinned,
     );
     if (!verification.ok) {
+      if (rehold) return stale;
       return (
         outcome: CarriedAdoption.refused,
         list: null,
@@ -260,6 +268,7 @@ class DeviceListCache {
     if (dak == null ||
         dak.dakPub != dakPub ||
         dak.enrollmentSig != enrollmentSig) {
+      if (rehold) return stale;
       return (outcome: CarriedAdoption.unpinned, list: null, reason: null);
     }
     return (

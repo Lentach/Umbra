@@ -350,6 +350,30 @@ void main() {
     expect(lookups, 0);
   });
 
+  // Mutation: `adoptCarried` calls the pinned version stale while no list is
+  // held (the restored friend of 2026-12-07: refused `not_live`, and the
+  // handoff is not sent again for 24 h).
+  test("a friend's new device is taken on the list its handoff carries when "
+      'that version is pinned but the list was dropped — no lookup', () async {
+    served = () => genuine(2, devices({3, 4}));
+    enc.invalidateDeviceList(_friend, byPerson: true);
+    await enc.getVerifiedDeviceList(_friend);
+    enc.invalidateDeviceList(_friend, byPerson: true);
+    expect(enc.cachedDeviceList(_friend), isNull);
+    lookups = 0;
+
+    expect(
+      await handoffFromDevice4(
+        carried: jsonEncode(genuine(2, devices({3, 4}))),
+      ),
+      isTrue,
+    );
+
+    expect(link.learned, [_sid('N')]);
+    expect(enc.cachedDeviceList(_friend)?.liveDeviceIds, [3, 4]);
+    expect(lookups, 0);
+  });
+
   test('with no list carried, a device the held list does not name is '
       'refused, as before slice (e)', () async {
     expect(await handoffFromDevice4(), isTrue);
