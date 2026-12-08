@@ -4,12 +4,14 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 /// IndexedDB shared with the push service worker. Names must match
-/// `DEEPLINK_DB` / `DEEPLINK_STORE` / `BOX_NIDS_KEY` / `BOX_WAKE_KEY` in
-/// `web/web-push-sw.js` (the open below is `pending_deep_link_web.dart`'s).
+/// `DEEPLINK_DB` / `DEEPLINK_STORE` / `BOX_NIDS_KEY` / `BOX_WAKE_KEY` /
+/// `NOTIFIER_CODE_KEY` in `web/web-push-sw.js` (the open below is
+/// `pending_deep_link_web.dart`'s).
 const String _dbName = 'fireplace-push';
 const String _storeName = 'kv';
 const String _nidsKey = 'box-nids';
 const String _wakeKey = 'box-wake';
+const String _codeKey = 'notifier-code';
 
 /// Replaces the worker's nid → chat table (`{ <nid>: <chat id> }`).
 Future<void> writeBoxPushNids(Map<String, int> table) async {
@@ -40,6 +42,54 @@ Future<void> clearBoxPushNids() async {
     await _done(store.delete(_wakeKey.toJS));
   } on Object {
     // Nothing to remove, or the store is gone: the next write replaces it.
+  } finally {
+    db.close();
+  }
+}
+
+/// Takes the `notifier_challenge` code the worker kept (`keepNotifierCode`):
+/// the code, when it came (ms since the epoch), the endpoint it was pushed
+/// to, and how many pages, and visible ones, the worker saw then. The read
+/// removes it. Null when there is none or it cannot be read.
+Future<({String code, int at, String endpoint, int clients, int visible})?>
+takeKeptNotifierCode() async {
+  final db = await _openDb();
+  if (db == null) return null;
+  try {
+    // Usually empty, and asked every second while a code is awaited: a
+    // read-only look first.
+    final peek = db
+        .transaction(_storeName.toJS, 'readonly')
+        .objectStore(_storeName)
+        .get(_codeKey.toJS);
+    await _done(peek);
+    if (peek.result == null) return null;
+    // Both requests before any await: the transaction closes at the first
+    // idle moment, and the worker may write a newer code in between.
+    final store = db
+        .transaction(_storeName.toJS, 'readwrite')
+        .objectStore(_storeName);
+    final get = store.get(_codeKey.toJS);
+    await _done(store.delete(_codeKey.toJS));
+    return switch (get.result.dartify()) {
+      {
+        'code': final String code,
+        'at': final num at,
+        'endpoint': final String endpoint,
+        'clients': final num clients,
+        'visible': final num visible,
+      } =>
+        (
+          code: code,
+          at: at.toInt(),
+          endpoint: endpoint,
+          clients: clients.toInt(),
+          visible: visible.toInt(),
+        ),
+      _ => null,
+    };
+  } on Object {
+    return null;
   } finally {
     db.close();
   }

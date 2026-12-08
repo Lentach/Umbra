@@ -28,6 +28,12 @@ abstract interface class BoxPushSource {
 
   /// The code of every `notifier_challenge` push, decoded ([kBoxCodeBytes]).
   Stream<Uint8List> get challengeCodes;
+
+  /// A code the platform kept for [target] while no running app took it
+  /// (web: the push worker's copy in IndexedDB), and when it arrived. Taking
+  /// it removes it. Null when there is none, or it was pushed to another
+  /// target.
+  Future<({Uint8List code, DateTime at})?> keptCode(BoxPushTarget target);
 }
 
 /// A queue owed a notifier: its record entry, its key, its nid bytes.
@@ -62,6 +68,15 @@ typedef _Owed = ({ContactQueue queue, BoxQueueAuth auth, Uint8List nid});
 /// a push to the device, and an iPhone that challenged on every launch lost
 /// its notifications (decisions 137, 164).
 ///
+/// A challenge with no code is remembered in the store too, per target, and
+/// the rest GROWS with every one in a row: `park`, then ×4 each time, up to
+/// `restMax` (15 min, 1 h, 4 h, 16 h, 24 h). In memory alone, every launch
+/// asked again, and on an iPhone every ask is a card (an iPhone where the
+/// worker's message never reached the page showed one per launch). While it
+/// waits, and at the start of every pass, the registrar also takes the code
+/// the platform kept ([BoxPushSource.keptCode]): the same code by a second
+/// road, and a push that came after the app was closed.
+///
 /// The box keeps a code live 10 min and takes more queues under it, so the
 /// last code that activated is reused, in memory only, for queues owed
 /// within `codeReuse` (9 min) of its challenge on the same target (decision
@@ -81,6 +96,8 @@ class BoxNotifiers {
     Duration park = const Duration(minutes: 15),
     Duration codeReuse = const Duration(minutes: 9),
     Duration refusedRest = const Duration(hours: 24),
+    Duration codePoll = const Duration(seconds: 1),
+    Duration restMax = const Duration(hours: 24),
     DateTime Function()? now,
   }) : _box = box,
        _store = store,
@@ -89,6 +106,8 @@ class BoxNotifiers {
        _parkFor = park,
        _codeReuse = codeReuse,
        _refusedRest = refusedRest,
+       _codePoll = codePoll,
+       _restMax = restMax,
        _now = now ?? DateTime.now;
 
   final BoxClient _box;
@@ -98,6 +117,8 @@ class BoxNotifiers {
   final Duration _parkFor;
   final Duration _codeReuse;
   final Duration _refusedRest;
+  final Duration _codePoll;
+  final Duration _restMax;
   final DateTime Function() _now;
 
   StreamSubscription<void>? _changes;
@@ -200,9 +221,8 @@ class BoxNotifiers {
     if (target == null) return;
     final id = targetId(target);
     if (_code?.target != id) _code = null;
-    final late = _late;
+    var late = _late;
     _late = null;
-    if (id == _parked && late == null) return;
     final now = _now();
     final owed = <_Owed>[
       for (final record in _store.all)
@@ -219,6 +239,17 @@ class BoxNotifiers {
                 (queue: queue, auth: auth, nid: nid),
     ];
     if (owed.isEmpty || !_live) return;
+    // Taken only now that it can be used: the read removes it, and a pass on
+    // a store still closed, or with nothing owed, would have thrown it away.
+    if (await _kept(target) case final kept?) {
+      late = (code: kept.code, at: kept.at, target: id);
+    }
+    if (!_live) {
+      // The store closed during the read: the code waits for the next pass.
+      if (!_disposed) _late = late;
+      return;
+    }
+    if (id == _parked && late == null) return;
     final cached = _code;
     if (cached != null && _now().difference(cached.at) < _codeReuse) {
       switch (await _activate(owed, cached.code, id)) {
@@ -246,6 +277,7 @@ class BoxNotifiers {
             _store.notifierActive(o.queue.nid, id),
       );
       if (refused == null && reached) {
+        await _delivered(id);
         if (id == _parked) {
           _parked = null;
           _retry?.cancel();
@@ -268,11 +300,19 @@ class BoxNotifiers {
     } else if (id == _parked) {
       return;
     }
-    // Listening BEFORE the challenge — the push may beat its ack — into a
-    // buffer: a StreamIterator alone subscribes only on its first moveNext.
-    final inbox = StreamController<Uint8List>();
-    final listening = _push.challengeCodes.listen(inbox.add);
-    final codes = StreamIterator(inbox.stream);
+    if (_restLeft(id, _now()) case final left?) {
+      // A launch inside the rest of an earlier one: no challenge, no card.
+      _park(id, left);
+      return;
+    }
+    // Listening BEFORE the challenge: the push may beat its ack.
+    final inbox = <Uint8List>[];
+    Completer<void>? wake;
+    final listening = _push.challengeCodes.listen((code) {
+      inbox.add(code);
+      final waiting = wake;
+      if (waiting != null && !waiting.isCompleted) waiting.complete();
+    });
     try {
       final asked = _now();
       switch (await _box.challengeNotifier(target.platform, target.token)) {
@@ -289,33 +329,98 @@ class BoxNotifiers {
           return;
       }
       final clock = Stopwatch()..start();
+      final tried = <String>{};
       while (_live) {
-        final left = _codeWait - clock.elapsed;
-        final got =
-            left > Duration.zero &&
-            await codes.moveNext().timeout(left, onTimeout: () => false);
-        if (!got) {
-          E2eDiagLog.add('BOX_NOTIFIER_NO_CODE', {
-            'platform': target.platform.name,
+        Uint8List? code;
+        if (inbox.isNotEmpty) {
+          code = inbox.removeAt(0);
+        } else {
+          final kept = await _kept(target);
+          if (kept != null && _now().difference(kept.at) < _codeReuse) {
+            code = kept.code;
+          } else if (inbox.isNotEmpty) {
+            code = inbox.removeAt(0);
+          }
+        }
+        // The same code by both roads is tried once.
+        if (code != null && !tried.add(boxB64(code))) code = null;
+        if (code == null) {
+          final left = _codeWait - clock.elapsed;
+          if (left <= Duration.zero) {
+            final now = _now();
+            final count = await _store.markNotifierNoCode(id, now)
+                ? _store.notifierNoCode(id)?.count ?? 1
+                : 1;
+            E2eDiagLog.add('BOX_NOTIFIER_NO_CODE', {
+              'platform': target.platform.name,
+              'n': count,
+            });
+            _park(id, _restAfter(count));
+            return;
+          }
+          // Until a code comes by the stream, or the next look at the kept
+          // one.
+          final waiting = wake = Completer<void>();
+          final tick = Timer(left < _codePoll ? left : _codePoll, () {
+            if (!waiting.isCompleted) waiting.complete();
           });
-          _park(id);
-          return;
+          await waiting.future;
+          tick.cancel();
+          wake = null;
+          continue;
         }
         // A stray code (an earlier challenge's) is refused whole on the first
         // frame; then the next code is awaited.
-        final code = codes.current;
         final refused = await _activate(owed, code, id);
         if (refused == BoxCode.authFailed) continue;
+        await _delivered(id);
+        // Used: the platform's copy of it goes too (a no-op if it came that
+        // way).
+        await _kept(target);
         if (refused == null) _code = (code: code, target: id, at: asked);
         return;
       }
     } finally {
       await listening.cancel();
-      await codes.cancel();
-      // Never awaited: a buffer nobody listened to (a refused challenge)
-      // completes its close only once listened to — that is, never.
-      unawaited(inbox.close());
     }
+  }
+
+  /// The code the platform kept for [target], or null: none, or a read that
+  /// failed or did not answer in 3 s (the stream and the next pass still
+  /// stand; a read with no end would hold the whole registrar).
+  Future<({Uint8List code, DateTime at})?> _kept(BoxPushTarget target) async {
+    try {
+      return await _push
+          .keptCode(target)
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// A code reached the app (and the box did not call it a stray): the
+  /// no-code count of [id] starts again.
+  Future<void> _delivered(String id) async {
+    if (_store.notifierNoCode(id) != null) await _store.clearNotifierNoCode();
+  }
+
+  /// The rest after [count] challenges in a row with no code.
+  Duration _restAfter(int count) {
+    var rest = _parkFor;
+    for (var i = 1; i < count && rest < _restMax; i++) {
+      rest *= 4;
+    }
+    return rest < _restMax ? rest : _restMax;
+  }
+
+  /// What is left at [now] of the rest the store recorded for [id], or null.
+  /// A miss stamped in the future (the clock moved back) rests nothing.
+  Duration? _restLeft(String id, DateTime now) {
+    final miss = _store.notifierNoCode(id);
+    if (miss == null) return null;
+    final age = now.difference(miss.at);
+    final rest = _restAfter(miss.count);
+    return age.isNegative || age >= rest ? null : rest - age;
   }
 
   /// Activates [owed] with [code], a frame at a time, recording each frame's
@@ -379,11 +484,12 @@ class BoxNotifiers {
     _retry = Timer(retryAfter ?? const Duration(minutes: 1), run);
   }
 
-  void _park(String id) {
+  /// Rests [id] for [rest] (`park` when not given), then runs a pass.
+  void _park(String id, [Duration? rest]) {
     _parked = id;
     _code = null;
     _retry?.cancel();
-    _retry = Timer(_parkFor, () {
+    _retry = Timer(rest ?? _parkFor, () {
       _parked = null;
       run();
     });

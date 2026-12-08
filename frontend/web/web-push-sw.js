@@ -20,7 +20,7 @@
 // scope controls no page, so no navigation triggers an update check, and
 // WebKit does not soft-update after a push the way Chrome does — the page
 // calls `registration.update()` instead (web_push_bridge_web.dart).
-const SW_VERSION = 7;
+const SW_VERSION = 8;
 
 // A new copy takes over as soon as it is installed. This worker controls no
 // page (scope `/web-push-scope/`), so there is no page state to hand over.
@@ -340,33 +340,64 @@ function postAndClose(title, body, tag, data) {
 
 // Box push registration (metadata-privacy E9): a `notifier_challenge` code
 // proves this subscription reaches the page that holds the queue key. It is
-// handed to every open page — the one registering answers it. On an Apple
-// endpoint it then posts a silent card and closes it at once (decision 164,
-// amending 137): a push that posts nothing counts toward Safari's
-// revoke-after-3, the count never resets, and a restore or a new
+// handed to every open page — the one registering answers it — AND kept in
+// IndexedDB (`notifier-code`, with the endpoint it was pushed to, when, and
+// how many pages this worker saw): on some iPhones the message never reaches
+// the open page, which then asked again at every launch, a card each time.
+// The page takes the kept code (and deletes it) while it waits and at its
+// next pass; the box accepts a code for 10 min only. On an Apple
+// endpoint the worker then posts a silent card and closes it at once
+// (decision 164, amending 137): a push that posts nothing counts toward
+// Safari's revoke-after-3, the count never resets, and a restore or a new
 // subscription challenges again, so iPhones lost their notifications for
 // good. Elsewhere it still posts nothing (137: the "Setting up
 // notifications" flash showed on every launch); Chrome may post its own
 // generic card when no page of ours is visible. The card never carries the
 // code.
 var NOTIFIER_SETUP_TAG = 'notifier-setup';
+const NOTIFIER_CODE_KEY = 'notifier-code';
+function keepNotifierCode(code, seen) {
+  return self.registration.pushManager
+    .getSubscription()
+    .then(function (sub) {
+      return kvWrite(NOTIFIER_CODE_KEY, {
+        code: code,
+        at: Date.now(),
+        endpoint: sub && sub.endpoint ? sub.endpoint : '',
+        clients: seen.clients,
+        visible: seen.visible,
+      });
+    })
+    .catch(function () {});
+}
 function handleNotifierChallenge(code) {
+  var seen = { clients: 0, visible: 0 };
   return clients
     .matchAll({ type: 'window', includeUncontrolled: true })
     .then(function (all) {
       if (typeof code !== 'string') return;
+      seen.clients = all.length;
       for (var i = 0; i < all.length; i++) {
+        if (all[i].visibilityState === 'visible') seen.visible++;
         all[i].postMessage({ type: 'box-notifier-challenge', code: code });
       }
     })
     .catch(function () {})
-    .then(isApplePushEndpoint)
-    .then(function (apple) {
-      return apple
-        ? postAndClose('Umbra', 'Notifications are on', NOTIFIER_SETUP_TAG, {
-            type: 'notifier_setup',
+    .then(function () {
+      // Side by side: the card never waits for the write (a push that posts
+      // nothing costs a Safari strike).
+      return Promise.all([
+        typeof code === 'string' ? keepNotifierCode(code, seen) : undefined,
+        isApplePushEndpoint()
+          .then(function (apple) {
+            return apple
+              ? postAndClose('Umbra', 'Notifications are on', NOTIFIER_SETUP_TAG, {
+                  type: 'notifier_setup',
+                })
+              : undefined;
           })
-        : undefined;
+          .catch(function () {}),
+      ]);
     })
     .catch(function () {});
 }

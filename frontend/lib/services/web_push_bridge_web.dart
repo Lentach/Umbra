@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 import '../utils/e2e_diag_log.dart';
 import '../utils/web_ios_webkit_web.dart';
+import 'box/box_push_nids_web.dart';
 
 @JS()
 extension type _NavigatorStandalone(JSObject _) {
@@ -156,6 +157,11 @@ class WebPushBridge {
     _listenToWorker();
     return _boxChallengeCodes.stream;
   }
+
+  /// The challenge code the push SW kept in IndexedDB, taken (see
+  /// `takeKeptNotifierCode`): the SW's message does not reach every page.
+  Future<({String code, int at, String endpoint, int clients, int visible})?>
+  takeKeptBoxCode() async => isSupported ? takeKeptNotifierCode() : null;
 
   /// The subscription may be new or different (the SW's
   /// `pushsubscriptionchange`, a subscribe from a user gesture), or the page
