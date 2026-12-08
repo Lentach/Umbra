@@ -324,8 +324,7 @@ void main() {
     setUp(() async {
       await serverVerified();
       await provider.adoptCarriedDeviceList(peerId, genuine(2, devicesUpTo(3)));
-      next = await freshProvider();
-      next
+      next = (await freshProvider())
         ..listsByHandle = ((user) => user == peerId)
         ..lookupBoxPeerList = (user) async {
           emitted.add({
@@ -333,8 +332,8 @@ void main() {
             'data': {'userId': user},
           });
           throw StateError('unanswered');
-        };
-      next.onSessionRebuildNeeded({'fromUserId': peerId});
+        }
+        ..onSessionRebuildNeeded({'fromUserId': peerId});
       await pumpEventQueue();
       expect(next.cachedDeviceList(peerId), isNull);
       emitted.clear();
