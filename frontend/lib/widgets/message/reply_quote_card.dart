@@ -28,6 +28,10 @@ class ReplyQuoteCard extends StatelessWidget {
   /// The signed-in user: a quote of their own message is labelled "You".
   final int? currentUserId;
 
+  /// Quoted-text color; null derives the theme muted from [isDark]. Set where
+  /// the bubble fill needs its own (Honey's own bubble).
+  final Color? mutedColor;
+
   const ReplyQuoteCard({
     super.key,
     required this.replyTo,
@@ -35,14 +39,15 @@ class ReplyQuoteCard extends StatelessWidget {
     required this.borderColor,
     required this.content,
     this.currentUserId,
+    this.mutedColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final mutedColor = isDark
-        ? RpgTheme.timeColorDark
-        : RpgTheme.textSecondaryLight;
+    final muted =
+        mutedColor ??
+        (isDark ? RpgTheme.timeColorDark : RpgTheme.textSecondaryLight);
     return Container(
       padding: const EdgeInsets.only(left: 10, top: 6, bottom: 6, right: 8),
       decoration: BoxDecoration(
@@ -70,7 +75,7 @@ class ReplyQuoteCard extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             content,
-            style: RpgTheme.bodyFont(fontSize: 12, color: mutedColor),
+            style: RpgTheme.bodyFont(fontSize: 12, color: muted),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),

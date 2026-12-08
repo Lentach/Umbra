@@ -53,7 +53,7 @@ class AppearancePreview extends StatelessWidget {
                     ? Border.all(color: colors.convItemBorder)
                     : null,
               ),
-              child: background == ChatBackgroundLayer.glyphs
+              child: _upscaled(background)
                   ? FittedBox(
                       fit: BoxFit.fill,
                       child: SizedBox(
@@ -107,12 +107,19 @@ const double kPreviewContentBottom =
 const double kPreviewMinHeight =
     kPreviewContentBottom + kPreviewComposerBottom + kPreviewComposerHeight;
 
-/// The `glyphs` background lays the scene out this many times over and then
-/// `FittedBox`es it back down to the box — which also halves every ABSOLUTE
-/// offset in [_AppearancePreviewScene]. Callers that do their own layout
-/// arithmetic on the `kPreview*` constants must therefore either avoid that
-/// layer or fold the scaling in; the Settings hex avoids it.
+/// The `glyphs` and `honeycomb` backgrounds lay the scene out this many
+/// times over and then `FittedBox` it back down to the box — which also
+/// halves every ABSOLUTE offset in [_AppearancePreviewScene]. Callers that do
+/// their own layout arithmetic on the `kPreview*` constants must therefore
+/// either avoid those layers or fold the scaling in; the Settings hex avoids
+/// them.
 const double _kGlyphsSceneUpscale = 2;
+
+/// Patterned layers whose motif is sized for a phone screen and would read as
+/// a few stray lines at miniature size.
+bool _upscaled(ChatBackgroundLayer layer) =>
+    layer == ChatBackgroundLayer.glyphs ||
+    layer == ChatBackgroundLayer.honeycomb;
 
 /// Vertical alignment for an [OverflowBox] holding the miniature inside a
 /// SHORTER terminal, chosen so the midpoint of the two BUBBLES lands on the

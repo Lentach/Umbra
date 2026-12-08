@@ -184,19 +184,44 @@ class VoiceMessageContent extends StatelessWidget {
     final borderColor = isMine
         ? Theme.of(context).colorScheme.primary
         : FireplaceColors.of(context).borderColor;
-    final waveformColor = isMine && !isDark && themePreference == 'light'
-        ? RpgTheme.textSecondaryLight
-        : (isMine && themePreference == 'teal'
-              ? Colors.white.withValues(alpha: 0.82)
-              : borderColor);
+    final waveformColor = !isMine
+        ? borderColor
+        : switch (themePreference) {
+            'light' when !isDark => RpgTheme.textSecondaryLight,
+            'teal' => Colors.white.withValues(alpha: 0.82),
+            'honey' => RpgTheme.inkHoney.withValues(alpha: 0.7),
+            _ => borderColor,
+          };
     final metaColor = RpgTheme.messageBubbleMetaColor(
       context,
       isMine: isMine,
       themePreference: themePreference,
     );
-    final textColor = isMine && themePreference == 'teal'
-        ? Colors.white
-        : (isDark ? RpgTheme.textColor : RpgTheme.textColorLight);
+    final textColor = !isMine
+        ? (isDark ? RpgTheme.textColor : RpgTheme.textColorLight)
+        : switch (themePreference) {
+            'teal' => Colors.white,
+            'honey' => RpgTheme.inkHoney,
+            _ => isDark ? RpgTheme.textColor : RpgTheme.textColorLight,
+          };
+    // Play/pause + spinner on own bubbles whose fill needs its own
+    // foreground; null keeps the theme default.
+    final spinnerColor = !isMine
+        ? null
+        : switch (themePreference) {
+            'light' when !isDark => RpgTheme.textSecondaryLight,
+            'teal' => Colors.white.withValues(alpha: 0.85),
+            'honey' => RpgTheme.inkHoney,
+            _ => null,
+          };
+    final playColor = !isMine
+        ? null
+        : switch (themePreference) {
+            'light' when !isDark => RpgTheme.textColorLight,
+            'teal' => Colors.white,
+            'honey' => RpgTheme.inkHoney,
+            _ => null,
+          };
     final currentUserId = context.read<AuthProvider>().currentUser?.id;
     final messaging = context.read<MessagingProvider>();
 
@@ -252,7 +277,11 @@ class VoiceMessageContent extends StatelessWidget {
                                 ReplyQuoteCard(
                                   replyTo: message.replyTo!,
                                   isDark: isDark,
-                                  borderColor: borderColor,
+                                  // Own bubble: its foreground for the bar +
+                                  // label, its meta color for the quote (the
+                                  // accent sits on or next to the fill).
+                                  borderColor: isMine ? textColor : borderColor,
+                                  mutedColor: isMine ? metaColor : null,
                                   content: _replyQuoteContent(context),
                                   currentUserId: context
                                       .read<AuthProvider>()
@@ -274,19 +303,7 @@ class VoiceMessageContent extends StatelessWidget {
                                             height: 32,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
-                                              color:
-                                                  isMine &&
-                                                      !isDark &&
-                                                      themePreference == 'light'
-                                                  ? RpgTheme.textSecondaryLight
-                                                  : (isMine &&
-                                                            themePreference ==
-                                                                'teal'
-                                                        ? Colors.white
-                                                              .withValues(
-                                                                alpha: 0.85,
-                                                              )
-                                                        : null),
+                                              color: spinnerColor,
                                             ),
                                           ),
                                         )
@@ -302,16 +319,7 @@ class VoiceMessageContent extends StatelessWidget {
                                           iconSize: 32,
                                           color: _isExpired()
                                               ? Colors.grey
-                                              : (isMine &&
-                                                        !isDark &&
-                                                        themePreference ==
-                                                            'light'
-                                                    ? RpgTheme.textColorLight
-                                                    : (isMine &&
-                                                              themePreference ==
-                                                                  'teal'
-                                                          ? Colors.white
-                                                          : null)),
+                                              : playColor,
                                         ),
 
                                   const SizedBox(width: 8),

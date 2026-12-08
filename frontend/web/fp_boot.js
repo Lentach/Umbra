@@ -23,7 +23,8 @@
     // web_document_background_test.dart; keep this copy in sync with it.
     var accents = {
       dark: '#5C9EAD', blue: '#2AABEE', cosmic: '#8FD8FF',
-      teal: '#0F766E', light: '#C2410C'
+      teal: '#0F766E', light: '#C2410C',
+      honey: '#F5A524'
     };
     var boot = document.getElementById('fp-boot');
     if (boot) {

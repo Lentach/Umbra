@@ -69,6 +69,10 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    // Six theme cards push this one to the viewport's edge, where
+    // scrollUntilVisible stops with its centre still off-screen.
+    await tester.ensureVisible(glyphs);
+    await tester.pumpAndSettle();
     await tester.tap(glyphs);
     await tester.pumpAndSettle();
 
@@ -76,11 +80,10 @@ void main() {
     expect(settings.resolvedChatBackground, ChatBackgroundLayer.glyphs);
 
     final blue = find.byKey(const ValueKey('appearance-theme-blue'));
-    await tester.scrollUntilVisible(
-      blue,
-      -300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    // Back to the top, where the blue card sits clear of the floating bar
+    // (scrolling up only until "visible" leaves it under the bar).
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    await tester.pumpAndSettle();
     await tester.tap(blue);
     await tester.pumpAndSettle();
 

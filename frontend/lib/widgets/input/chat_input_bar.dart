@@ -40,6 +40,7 @@ import '../hearth_fade_hex.dart';
 import '../top_snackbar.dart' show showTopSnackBar;
 import '../emoji/fireplace_emoji_picker.dart';
 import 'attachment_handler.dart';
+import 'bee_icon.dart';
 import 'composer_attachment_bar.dart';
 import 'composer_attachment_controller.dart';
 import 'focus_guard_area.dart';
@@ -486,11 +487,13 @@ class ChatInputBarState extends State<ChatInputBar>
                               child: IconButton(
                                 key: const ValueKey('composer-emoji-toggle'),
                                 tooltip: l10n.chatComposerEmojiTooltip,
-                                icon: Icon(
-                                  _showEmojiPicker
-                                      ? Icons.keyboard_alt_outlined
-                                      : Icons.emoji_emotions_outlined,
-                                ),
+                                // Honey shows a bee where other themes show
+                                // the smiley; same size, colour and tap target.
+                                icon: _showEmojiPicker
+                                    ? const Icon(Icons.keyboard_alt_outlined)
+                                    : themePref == 'honey'
+                                    ? const BeeIcon()
+                                    : const Icon(Icons.emoji_emotions_outlined),
                                 iconSize: 24,
                                 color: _showEmojiPicker
                                     ? glass.onGlassAccent

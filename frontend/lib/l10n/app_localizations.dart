@@ -2792,6 +2792,12 @@ abstract class AppLocalizations {
   /// **'Kosmos'**
   String get appearanceThemeCosmic;
 
+  /// No description provided for @appearanceThemeHoney.
+  ///
+  /// In pl, this message translates to:
+  /// **'Miód'**
+  String get appearanceThemeHoney;
+
   /// No description provided for @themeOptionLight.
   ///
   /// In pl, this message translates to:
@@ -2822,6 +2828,12 @@ abstract class AppLocalizations {
   /// **'Ciemny kosmos z lodowoniebieskim światłem'**
   String get themeOptionCosmic;
 
+  /// No description provided for @themeOptionHoney.
+  ///
+  /// In pl, this message translates to:
+  /// **'Ciepła czerń z miodowozłotymi akcentami'**
+  String get themeOptionHoney;
+
   /// No description provided for @appearanceChatBackground.
   ///
   /// In pl, this message translates to:
@@ -2845,6 +2857,12 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Animowane gwiazdy dla motywu Kosmos'**
   String get appearanceBackgroundThemeDefaultCosmicSubtitle;
+
+  /// No description provided for @appearanceBackgroundThemeDefaultHoneySubtitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wzór plastra miodu dla motywu Miód'**
+  String get appearanceBackgroundThemeDefaultHoneySubtitle;
 
   /// No description provided for @appearanceBackgroundPlain.
   ///
@@ -2875,6 +2893,12 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Gwiazdy'**
   String get appearanceBackgroundStarfield;
+
+  /// No description provided for @appearanceBackgroundHoneycomb.
+  ///
+  /// In pl, this message translates to:
+  /// **'Plaster miodu'**
+  String get appearanceBackgroundHoneycomb;
 
   /// No description provided for @rotateDeviceTitle.
   ///

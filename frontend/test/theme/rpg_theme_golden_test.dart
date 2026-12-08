@@ -349,4 +349,52 @@ void main() {
     expect(RpgTheme.themeDataBlue.extension<CosmicBackdrop>(), isNull);
     expect(RpgTheme.themeDataDarkGray.extension<CosmicBackdrop>(), isNull);
   });
+
+  testWidgets('themeDataHoney golden', (tester) async {
+    final t = await capture(tester, RpgTheme.themeDataHoney);
+    checkTheme(
+      t,
+      brightness: Brightness.dark,
+      primary: RpgTheme.accentHoney,
+      secondary: RpgTheme.secondaryHoney,
+      surface: RpgTheme.surfaceHoney,
+      // Honey and burnt honey are too bright for white → dark ink.
+      onPrimary: RpgTheme.inkHoney,
+      onSecondary: RpgTheme.inkHoney,
+      onSurface: RpgTheme.textColorHoney,
+      appBarBg: RpgTheme.surfaceHoney,
+      appBarTitle: RpgTheme.accentHoney,
+      inputFill: RpgTheme.inputBgHoney,
+      inputHint: RpgTheme.mutedTextHoney,
+      inputLabel: RpgTheme.mutedTextHoney,
+      inputFocused: RpgTheme.accentHoney,
+      elevatedBg: RpgTheme.accentHoney,
+      elevatedSide: RpgTheme.accentHoney,
+      // readableOn(honey) picks black over white (both read; black wins).
+      elevatedFg: Colors.black,
+      textButtonFg: RpgTheme.accentHoney,
+      fab: RpgTheme.accentHoney,
+      fabFg: Colors.black,
+      selectedTile: RpgTheme.activeTabBgHoney,
+      divider: RpgTheme.convItemBorderHoney,
+      titleLarge: RpgTheme.accentHoney,
+      bodyMedium: RpgTheme.textColorHoney,
+      bodySmall: RpgTheme.mutedTextHoney,
+      fc: const FireplaceColors(
+        inputBg: RpgTheme.inputBgHoney,
+        convItemBorder: RpgTheme.convItemBorderHoney,
+        convItemBg: RpgTheme.convItemBgHoney,
+        messagesAreaBg: RpgTheme.messagesAreaBgHoney,
+        mineMsgBg: RpgTheme.accentHoney,
+        theirsMsgBg: RpgTheme.theirsMsgBgHoney,
+        settingsTileBg: RpgTheme.surfaceHoney,
+        settingsTileBorder: RpgTheme.convItemBorderHoney,
+        tabBorder: RpgTheme.tabBorderHoney,
+        borderColor: RpgTheme.secondaryHoney,
+        mutedText: RpgTheme.mutedTextHoney,
+      ),
+      glass: GlassTheme.honey,
+    );
+    expect(t.extension<CosmicBackdrop>(), isNull);
+  });
 }

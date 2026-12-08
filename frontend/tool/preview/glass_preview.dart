@@ -29,6 +29,7 @@ import 'package:fireplace/screens/appearance_screen.dart';
 import 'package:fireplace/providers/connection_provider.dart';
 
 import 'package:fireplace/l10n/app_localizations.dart';
+import 'package:fireplace/models/chat_background_preference.dart';
 
 import 'publish_stub.dart' if (dart.library.js_interop) 'publish_web.dart';
 import 'package:fireplace/models/message_model.dart';
@@ -55,6 +56,7 @@ ThemeData _theme(String name) => switch (name) {
   'light' => RpgTheme.themeDataLight,
   'teal' => RpgTheme.themeDataTealStone,
   'cosmic' => RpgTheme.themeDataCosmic,
+  'honey' => RpgTheme.themeDataHoney,
   _ => RpgTheme.themeDataDarkGray,
 };
 
@@ -112,11 +114,32 @@ class GlassPreviewApp extends StatelessWidget {
       'Uploading tonight. It’s 40MB of pure smoke and bad focus.',
     ];
     // 48 rows so the list is genuinely scrollable (bench + visual parity).
+    // The newest own rows (minutes wrap at i=18, so i=13..17 sort last) carry
+    // what plain short texts never show: a reply quote (i=13), reactions
+    // (i=15) and a body long enough for "Read more" (i=17).
+    final longText = List.filled(
+      8,
+      'Packing list so far: blankets, two lanterns, the cast-iron pan, '
+      'matches in a jar, wool socks, the good coffee.',
+    ).join(' ');
     messaging.seedCacheForTest(10, [
       for (var i = 0; i < 48; i++)
         MessageModel.fromJson({
           'id': 1000 + i,
-          'content': texts[i % texts.length],
+          'content': i == 17 ? longText : texts[i % texts.length],
+          if (i == 13)
+            'replyTo': {
+              'id': 1042,
+              'content': texts[42 % texts.length],
+              'senderUsername': 'Zosia',
+              'senderId': 2,
+              'messageType': 'TEXT',
+            },
+          if (i == 15)
+            'reactions': {
+              '❤️': [1, 2],
+              '🔥': [2],
+            },
           'senderId': i.isOdd ? 1 : 2,
           'senderUsername': i.isOdd ? 'alice' : 'Zosia',
           'conversationId': 10,
@@ -182,8 +205,18 @@ class GlassPreviewApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ConnectionProvider()),
         ChangeNotifierProvider(create: (_) => EncryptionProvider()),
         ChangeNotifierProvider.value(value: EncryptionProvider()),
+        // ?bg=plain|glyphs overrides the theme-default chat background.
         ChangeNotifierProvider(
-          create: (_) => SettingsProvider(initialThemePreference: themeName),
+          create: (_) {
+            final settings = SettingsProvider(initialThemePreference: themeName);
+            final bg = switch (Uri.base.queryParameters['bg']) {
+              'plain' => ChatBackgroundPreference.plain,
+              'glyphs' => ChatBackgroundPreference.glyphs,
+              _ => null,
+            };
+            if (bg != null) settings.setChatBackground(1, bg).ignore();
+            return settings;
+          },
         ),
       ],
       child: MaterialApp(

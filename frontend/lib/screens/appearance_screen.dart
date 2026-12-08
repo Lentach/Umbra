@@ -63,7 +63,7 @@ class AppearanceScreen extends StatelessWidget {
                     themeData: choice.themeData,
                     background: resolveChatBackground(
                       preference: ChatBackgroundPreference.themeDefault,
-                      isCosmicTheme: choice.value == 'cosmic',
+                      themePreference: choice.value,
                     ),
                   ),
                   title: choice.name,
@@ -151,6 +151,12 @@ class AppearanceScreen extends StatelessWidget {
       description: l10n.themeOptionCosmic,
       themeData: RpgTheme.themeDataCosmic,
     ),
+    _ThemeChoice(
+      value: 'honey',
+      name: l10n.appearanceThemeHoney,
+      description: l10n.themeOptionHoney,
+      themeData: RpgTheme.themeDataHoney,
+    ),
   ];
 
   List<_BackgroundChoice> _backgroundChoices(
@@ -159,13 +165,16 @@ class AppearanceScreen extends StatelessWidget {
   ) => [
     _BackgroundChoice(
       preference: ChatBackgroundPreference.themeDefault,
-      layer: settings.themePreference == 'cosmic'
-          ? ChatBackgroundLayer.starfield
-          : ChatBackgroundLayer.plain,
+      layer: resolveChatBackground(
+        preference: ChatBackgroundPreference.themeDefault,
+        themePreference: settings.themePreference,
+      ),
       name: l10n.appearanceBackgroundThemeDefault,
-      description: settings.themePreference == 'cosmic'
-          ? l10n.appearanceBackgroundThemeDefaultCosmicSubtitle
-          : l10n.appearanceBackgroundThemeDefaultSubtitle,
+      description: switch (settings.themePreference) {
+        'cosmic' => l10n.appearanceBackgroundThemeDefaultCosmicSubtitle,
+        'honey' => l10n.appearanceBackgroundThemeDefaultHoneySubtitle,
+        _ => l10n.appearanceBackgroundThemeDefaultSubtitle,
+      },
     ),
     _BackgroundChoice(
       preference: ChatBackgroundPreference.plain,

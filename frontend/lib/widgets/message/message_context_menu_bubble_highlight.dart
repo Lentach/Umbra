@@ -150,9 +150,11 @@ class MessageContextMenuBubbleHighlight extends StatelessWidget {
         ? FireplaceColors.of(context).mineMsgBg
         : FireplaceColors.of(context).theirsMsgBg;
     final textColor = isMine
-        ? (themePreference == 'teal'
-              ? Colors.white
-              : (isDark ? RpgTheme.textColor : RpgTheme.textColorLight))
+        ? switch (themePreference) {
+            'teal' => Colors.white,
+            'honey' => RpgTheme.inkHoney,
+            _ => isDark ? RpgTheme.textColor : RpgTheme.textColorLight,
+          }
         : (isDark ? RpgTheme.textColor : RpgTheme.textColorLight);
     final timeColor = RpgTheme.messageBubbleMetaColor(
       context,
@@ -302,9 +304,14 @@ class _VoiceBubbleHighlight extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = isMine && !isDark && themePreference == 'light'
-        ? RpgTheme.textColorLight
-        : (isMine && themePreference == 'teal' ? Colors.white : null);
+    final iconColor = !isMine
+        ? null
+        : switch (themePreference) {
+            'light' when !isDark => RpgTheme.textColorLight,
+            'teal' => Colors.white,
+            'honey' => RpgTheme.inkHoney,
+            _ => null,
+          };
 
     return Row(
       mainAxisSize: MainAxisSize.min,

@@ -1,35 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fireplace/theme/glass_theme.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/starfield_background.dart';
 
-// --- WCAG contrast helpers (sRGB) ---------------------------------------------
-double _lin(double c) {
-  c /= 255.0;
-  return c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
-}
-
-double _lum(Color c) =>
-    0.2126 * _lin((c.r * 255).roundToDouble()) +
-    0.7152 * _lin((c.g * 255).roundToDouble()) +
-    0.0722 * _lin((c.b * 255).roundToDouble());
-
-double _contrast(Color a, Color b) {
-  final la = _lum(a), lb = _lum(b);
-  final hi = math.max(la, lb), lo = math.min(la, lb);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/// Composite [fg] at [alpha] over opaque [bg] in sRGB (how the canvas paints).
-Color _over(Color fg, double alpha, Color bg) => Color.fromARGB(
-      255,
-      ((fg.r * 255) * alpha + (bg.r * 255) * (1 - alpha)).round(),
-      ((fg.g * 255) * alpha + (bg.g * 255) * (1 - alpha)).round(),
-      ((fg.b * 255) * alpha + (bg.b * 255) * (1 - alpha)).round(),
-    );
+import '../support/wcag_contrast.dart';
 
 void main() {
   const base = RpgTheme.messagesAreaBgCosmic; // #04060C starfield base
@@ -41,9 +16,9 @@ void main() {
     test('opaque bubbles hold ≥4.5:1 regardless of stars', () {
       // Bubbles are opaque content painted ON TOP of the field, so star
       // brightness cannot affect them — but assert the palette anyway.
-      expect(_contrast(Colors.white, RpgTheme.mineMsgBgCosmic),
+      expect(wcagContrast(Colors.white, RpgTheme.mineMsgBgCosmic),
           greaterThanOrEqualTo(4.5));
-      expect(_contrast(const Color(0xFFCFE2F2), RpgTheme.theirsMsgBgCosmic),
+      expect(wcagContrast(const Color(0xFFCFE2F2), RpgTheme.theirsMsgBgCosmic),
           greaterThanOrEqualTo(4.5));
     });
 
@@ -51,13 +26,13 @@ void main() {
       // Worst case: a max-alpha star fully behind glass text, then the glass
       // fill composited over it. (Blur would only average this DOWN.)
       for (final starAlpha in [dimStar, brightStar]) {
-        final backdrop = _over(starTint, starAlpha, base);
+        final backdrop = compositeOver(starTint, starAlpha, base);
         final glass = GlassTheme.cosmic;
-        final glassPixel = _over(glass.fill, glass.fill.a, backdrop);
-        expect(_contrast(glass.onGlassMuted, glassPixel),
+        final glassPixel = compositeOver(glass.fill, glass.fill.a, backdrop);
+        expect(wcagContrast(glass.onGlassMuted, glassPixel),
             greaterThanOrEqualTo(4.5),
             reason: 'onGlassMuted over star=$starAlpha');
-        expect(_contrast(glass.onGlassAccent, glassPixel),
+        expect(wcagContrast(glass.onGlassAccent, glassPixel),
             greaterThanOrEqualTo(4.5),
             reason: 'onGlassAccent over star=$starAlpha');
       }
@@ -65,9 +40,9 @@ void main() {
 
     test('date pill text holds ≥4.5:1 over a full-bright star', () {
       final glass = GlassTheme.cosmic;
-      final backdrop = _over(starTint, brightStar, base);
-      final pill = _over(glass.datePillBg, glass.datePillBg.a, backdrop);
-      expect(_contrast(glass.datePillText, pill), greaterThanOrEqualTo(4.5));
+      final backdrop = compositeOver(starTint, brightStar, base);
+      final pill = compositeOver(glass.datePillBg, glass.datePillBg.a, backdrop);
+      expect(wcagContrast(glass.datePillText, pill), greaterThanOrEqualTo(4.5));
     });
   });
 

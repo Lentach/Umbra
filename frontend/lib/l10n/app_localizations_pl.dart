@@ -1630,6 +1630,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get appearanceThemeCosmic => 'Kosmos';
 
   @override
+  String get appearanceThemeHoney => 'Miód';
+
+  @override
   String get themeOptionLight => 'Jasny ciepły papier z żarowymi akcentami';
 
   @override
@@ -1647,6 +1650,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get themeOptionCosmic => 'Ciemny kosmos z lodowoniebieskim światłem';
 
   @override
+  String get themeOptionHoney => 'Ciepła czerń z miodowozłotymi akcentami';
+
+  @override
   String get appearanceChatBackground => 'TŁO CZATU';
 
   @override
@@ -1659,6 +1665,10 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get appearanceBackgroundThemeDefaultCosmicSubtitle =>
       'Animowane gwiazdy dla motywu Kosmos';
+
+  @override
+  String get appearanceBackgroundThemeDefaultHoneySubtitle =>
+      'Wzór plastra miodu dla motywu Miód';
 
   @override
   String get appearanceBackgroundPlain => 'Gładkie';
@@ -1675,6 +1685,9 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get appearanceBackgroundStarfield => 'Gwiazdy';
+
+  @override
+  String get appearanceBackgroundHoneycomb => 'Plaster miodu';
 
   @override
   String get rotateDeviceTitle => 'Obróć urządzenie';

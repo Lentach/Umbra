@@ -245,6 +245,29 @@ class RpgTheme {
     0xFF1A2531,
   ); // .bar border (site)
 
+  // Honey (dark) — warm black chrome, honey-gold accent; own bubbles are
+  // SOLID honey with dark ink (owner pick 2026-12-08). Contrast measured:
+  // ink on honey 9.1:1, cream on surface 15.4:1, muted on surface 6.4:1,
+  // muted on conv row 6.8:1, honey on background 9.7:1.
+  static const Color accentHoney = Color(0xFFF5A524);
+  static const Color secondaryHoney = Color(0xFFB8740A); // burnt honey
+  static const Color backgroundHoney = Color(0xFF0B0907);
+  static const Color surfaceHoney = Color(0xFF1A1510);
+  static const Color messagesAreaBgHoney = Color(0xFF080605);
+  static const Color textColorHoney = Color(0xFFF5EBDD); // cream
+  static const Color mutedTextHoney = Color(0xFFA8977C);
+  // Foreground on honey fills (own bubble text, meta, ticks, waveform).
+  static const Color inkHoney = Color(0xFF1A1206);
+  // Read tick on the honey bubble: 6.4:1, red-brown to split from the ink
+  // sent tick (ink·0.75 flattens to #51370E, 5.4:1).
+  static const Color readTickHoney = Color(0xFF5A1E00);
+  static const Color theirsMsgBgHoney = Color(0xFF211A12);
+  static const Color inputBgHoney = Color(0xFF14110D);
+  static const Color convItemBgHoney = Color(0xFF110E0A);
+  static const Color convItemBorderHoney = Color(0xFF2A2117);
+  static const Color tabBorderHoney = Color(0xFF3A2E1F);
+  static const Color activeTabBgHoney = Color(0xFF2A1F0E);
+
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
 
@@ -255,13 +278,19 @@ class RpgTheme {
   }
 
   /// Time + disappearing-message countdown on bubbles.
-  /// Blue (Telegram) theme only: light meta on sent bubbles; `mutedText` on received.
-  /// Dark gray / light themes keep the legacy single meta color (unchanged).
+  /// Blue/teal/cosmic: light meta on sent bubbles; honey: ink on the solid
+  /// honey bubble; `mutedText` on received. Dark gray / light themes keep the
+  /// legacy single meta color (unchanged).
   static Color messageBubbleMetaColor(
     BuildContext context, {
     required bool isMine,
     required String themePreference,
   }) {
+    if (themePreference == 'honey') {
+      return isMine
+          ? inkHoney.withValues(alpha: 0.75)
+          : FireplaceColors.of(context).mutedText;
+    }
     if (themePreference == 'blue' ||
         themePreference == 'teal' ||
         themePreference == 'cosmic') {
@@ -293,6 +322,8 @@ class RpgTheme {
         return accentDarkGray;
       case 'cosmic':
         return accentCosmic;
+      case 'honey':
+        return accentHoney;
       default:
         return Theme.of(context).colorScheme.primary;
     }
@@ -315,6 +346,9 @@ class RpgTheme {
         Colors.white.withValues(alpha: 0.88),
         const Color(0xFFCCFBF1), // teal-100, read state on teal bubble
       );
+    }
+    if (isMine && themePreference == 'honey') {
+      return (inkHoney.withValues(alpha: 0.75), readTickHoney);
     }
     return (const Color(0xFFE0E0E0), const Color(0xFF64B5F6));
   }
@@ -377,6 +411,9 @@ class RpgTheme {
 
   /// Cosmic – dark starfield (ported from the landing hero); ice accent.
   static ThemeData get themeDataCosmic => _buildTheme(_cosmicSpec);
+
+  /// Honey – warm black with a honey-gold accent and solid honey own bubbles.
+  static ThemeData get themeDataHoney => _buildTheme(_honeySpec);
 
   // ── Theme factory ────────────────────────────────────────────────────────
   // The four themes share one structure and differ only by a color set
@@ -682,6 +719,39 @@ class RpgTheme {
     ),
     glass: GlassTheme.cosmic,
     backdrop: CosmicBackdrop.starfield,
+  );
+
+  static const _ThemeSpec _honeySpec = _ThemeSpec(
+    brightness: Brightness.dark,
+    background: backgroundHoney,
+    primary: accentHoney,
+    secondary: secondaryHoney,
+    surface: surfaceHoney,
+    // Honey is bright: white on it is ~2:1, ink is 9.1:1. Burnt honey takes
+    // ink too (white 3.8:1, ink 4.9:1).
+    onPrimary: inkHoney,
+    onSecondary: inkHoney,
+    onSurface: textColorHoney,
+    hint: mutedTextHoney,
+    label: mutedTextHoney,
+    buttonBg: accentHoney,
+    buttonSide: accentHoney,
+    fab: accentHoney,
+    selectedTile: activeTabBgHoney,
+    fireplace: FireplaceColors(
+      inputBg: inputBgHoney,
+      convItemBorder: convItemBorderHoney,
+      convItemBg: convItemBgHoney,
+      messagesAreaBg: messagesAreaBgHoney,
+      mineMsgBg: accentHoney,
+      theirsMsgBg: theirsMsgBgHoney,
+      settingsTileBg: surfaceHoney,
+      settingsTileBorder: convItemBorderHoney,
+      tabBorder: tabBorderHoney,
+      borderColor: secondaryHoney,
+      mutedText: mutedTextHoney,
+    ),
+    glass: GlassTheme.honey,
   );
 
   static InputDecoration rpgInputDecoration({

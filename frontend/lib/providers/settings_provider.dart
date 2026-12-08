@@ -13,15 +13,19 @@ class SettingsProvider extends ChangeNotifier {
   /// still maps old dark/system choices to 'dark'.
   static const String kDefaultThemePreference = 'light';
 
-  static bool _isValidTheme(String? value) =>
-      value == 'light' ||
-      value == 'teal' ||
-      value == 'dark' ||
-      value == 'cosmic' ||
-      value == 'blue';
+  static const Set<String> _themes = {
+    'light',
+    'teal',
+    'dark',
+    'cosmic',
+    'blue',
+    'honey',
+  };
+
+  static bool _isValidTheme(String? value) => _themes.contains(value);
 
   /// 'light' (Hot Stone) | 'teal' (Teal+stone, light) | 'dark' (Wire gray) |
-  /// 'blue' (Telegram dark) | 'cosmic' (starfield dark)
+  /// 'blue' (Telegram dark) | 'cosmic' (starfield dark) | 'honey' (warm black)
   String _themePreference = kDefaultThemePreference;
 
   /// 'pl' | 'en' — app UI language (default Polish)
@@ -56,6 +60,8 @@ class SettingsProvider extends ChangeNotifier {
         return RpgTheme.themeDataDarkGray;
       case 'cosmic':
         return RpgTheme.themeDataCosmic;
+      case 'honey':
+        return RpgTheme.themeDataHoney;
       case 'blue':
         return RpgTheme.themeDataBlue;
       case 'light':
@@ -70,6 +76,8 @@ class SettingsProvider extends ChangeNotifier {
         return RpgTheme.themeDataDarkGray;
       case 'cosmic':
         return RpgTheme.themeDataCosmic;
+      case 'honey':
+        return RpgTheme.themeDataHoney;
       default:
         return RpgTheme.themeDataBlue;
     }
@@ -248,13 +256,7 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<void> setThemePreference(String preference) async {
-    if (preference != 'light' &&
-        preference != 'teal' &&
-        preference != 'dark' &&
-        preference != 'cosmic' &&
-        preference != 'blue') {
-      return;
-    }
+    if (!_isValidTheme(preference)) return;
     _themePreference = preference;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -275,7 +277,7 @@ class SettingsProvider extends ChangeNotifier {
 
   ChatBackgroundLayer get resolvedChatBackground => resolveChatBackground(
     preference: _chatBackground,
-    isCosmicTheme: _themePreference == 'cosmic',
+    themePreference: _themePreference,
   );
 
   static String _backgroundKey(int userId) => 'chat_wallpaper_$userId';

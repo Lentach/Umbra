@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/chat_background_preference.dart';
 import '../theme/glass_theme.dart';
+import 'hex_avatar.dart';
 import 'hieroglyph_glyphs.dart';
 import '../theme/cosmic_theme.dart';
 import 'starfield_background.dart';
@@ -68,7 +69,8 @@ class _ChatBackgroundPatternState extends State<ChatBackgroundPattern> {
       );
     }
 
-    if (widget.layer != ChatBackgroundLayer.glyphs) {
+    if (widget.layer != ChatBackgroundLayer.glyphs &&
+        widget.layer != ChatBackgroundLayer.honeycomb) {
       return ColoredBox(color: bg, child: widget.child);
     }
 
@@ -93,7 +95,9 @@ class _ChatBackgroundPatternState extends State<ChatBackgroundPattern> {
           ),
           RepaintBoundary(
             child: CustomPaint(
-              painter: _TempleColumnsPainter(color: color, seed: _seed),
+              painter: widget.layer == ChatBackgroundLayer.honeycomb
+                  ? _HoneycombPainter(color: color, seed: _seed)
+                  : _TempleColumnsPainter(color: color, seed: _seed),
             ),
           ),
           widget.child,
@@ -198,5 +202,58 @@ class _TempleColumnsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TempleColumnsPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.seed != seed;
+}
+
+/// Honey theme's own wallpaper: a static pointy-top honeycomb (the app's
+/// [hexPath] geometry) stroked in the wallpaper tint, with a sparse scatter
+/// of faintly filled "capped" cells re-seeded once per screen mount like the
+/// temple columns. One `drawPath` per paint: shared edges are stroked once,
+/// so the translucent tint never doubles up where cells touch.
+class _HoneycombPainter extends CustomPainter {
+  final Color color;
+  final int seed;
+
+  _HoneycombPainter({required this.color, required this.seed});
+
+  static const double _radius = 26;
+  static const double _cappedShare = 0.07;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rnd = math.Random(seed);
+    const dx = _radius * 2 * kHexWidthRatio;
+    const dy = _radius * 1.5;
+    final grid = Path();
+    final capped = Path();
+    for (var row = 0; row * dy < size.height + _radius; row++) {
+      final offset = row.isOdd ? dx / 2 : 0.0;
+      for (var x = offset; x < size.width + dx; x += dx) {
+        final cell = hexPath(Offset(x, row * dy), _radius);
+        grid.addPath(cell, Offset.zero);
+        if (rnd.nextDouble() < _cappedShare) {
+          capped.addPath(hexPath(Offset(x, row * dy), _radius - 4), Offset.zero);
+        }
+      }
+    }
+    canvas
+      ..drawPath(
+        capped,
+        Paint()
+          ..color = color.withValues(alpha: color.a * 0.6)
+          ..style = PaintingStyle.fill,
+      )
+      ..drawPath(
+        grid,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeJoin = StrokeJoin.round,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_HoneycombPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.seed != seed;
 }

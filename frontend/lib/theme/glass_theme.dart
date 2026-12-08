@@ -149,6 +149,23 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
     opaqueFill: Color(0xFF0E1826),
   );
 
+  /// `honey` theme — warm black glass with a honey rim. Fill alpha 0x99 so
+  /// text on the glass stays ≥4.5:1 even over a solid honey bubble (muted
+  /// 5.0:1, accent 5.1:1 there; 0x80 measured 3.9:1).
+  static const honey = GlassTheme(
+    fill: Color(0x99140F0A),
+    border: Color(0x2AF5A524),
+    highlight: Color(0x12FFFFFF),
+    activeCapsule: Color(0x3DF5A524),
+    onGlassMuted: Color(0xFFDCCDB6),
+    onGlassAccent: Color(0xFFFFC94D),
+    wallpaperTint: Color(0x1FF5A524),
+    datePillBg: Color(0xC0080605),
+    datePillText: Color(0xFFC9B48F),
+    shadow: _shadowDark,
+    opaqueFill: Color(0xFF1A1510),
+  );
+
   @override
   ThemeExtension<GlassTheme> copyWith() => this;
 

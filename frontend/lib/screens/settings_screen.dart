@@ -246,13 +246,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'teal' => l10n.appearanceThemeTeal,
       'dark' => l10n.appearanceThemeDark,
       'cosmic' => l10n.appearanceThemeCosmic,
+      'honey' => l10n.appearanceThemeHoney,
       _ => l10n.appearanceThemeBlue,
     };
     final backgroundName = switch (settings.chatBackground) {
-      ChatBackgroundPreference.themeDefault =>
-        settings.themePreference == 'cosmic'
-            ? l10n.appearanceBackgroundStarfield
-            : l10n.appearanceBackgroundPlain,
+      ChatBackgroundPreference.themeDefault => switch (settings.themePreference) {
+        'cosmic' => l10n.appearanceBackgroundStarfield,
+        'honey' => l10n.appearanceBackgroundHoneycomb,
+        _ => l10n.appearanceBackgroundPlain,
+      },
       ChatBackgroundPreference.plain => l10n.appearanceBackgroundPlain,
       ChatBackgroundPreference.glyphs => l10n.appearanceBackgroundGlyphs,
     };

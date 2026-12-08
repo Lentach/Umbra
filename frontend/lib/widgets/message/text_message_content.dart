@@ -152,9 +152,13 @@ class _TextMessageContentState extends State<TextMessageContent> {
     if (!overflows) return textWidget;
 
     final l10n = AppLocalizations.of(context);
-    // Accent color on both sides so the toggle never blends into the body text
-    // (which is white on sent bubbles); mirrors the app's link/tab treatment.
-    final toggleColor = Theme.of(context).colorScheme.primary;
+    // On the own bubble the toggle takes the body color and stands out by
+    // weight: the theme accent sits on or next to the own-bubble fill in
+    // every theme (1.0:1 on Honey, 1.5:1 on Blue/Teal). Received bubbles
+    // keep the accent, mirroring the app's link/tab treatment.
+    final toggleColor = widget.isMine
+        ? widget.textColor
+        : Theme.of(context).colorScheme.primary;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,

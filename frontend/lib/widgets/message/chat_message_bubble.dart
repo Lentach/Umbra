@@ -142,6 +142,7 @@ class ChatMessageBubble extends StatelessWidget {
     Color textColor,
     Color borderColor, {
     required double contentAreaWidth,
+    Color? quoteMutedColor,
     bool withRetry = true,
   }) {
     return Column(
@@ -155,6 +156,7 @@ class ChatMessageBubble extends StatelessWidget {
             replyTo: message.replyTo!,
             isDark: isDark,
             borderColor: borderColor,
+            mutedColor: quoteMutedColor,
             content: _replyDisplayContent(context, message.replyTo!),
             currentUserId: context.read<AuthProvider>().currentUser?.id,
           ),
@@ -199,15 +201,24 @@ class ChatMessageBubble extends StatelessWidget {
         : FireplaceColors.of(context).borderColor;
     final themePreference = context.read<SettingsProvider>().themePreference;
     final textColor = isMine
-        ? (themePreference == 'teal'
-              ? Colors.white
-              : (isDark ? RpgTheme.textColor : RpgTheme.textColorLight))
+        ? switch (themePreference) {
+            'teal' => Colors.white,
+            'honey' => RpgTheme.inkHoney,
+            _ => isDark ? RpgTheme.textColor : RpgTheme.textColorLight,
+          }
         : (isDark ? RpgTheme.textColor : RpgTheme.textColorLight);
     final timeColor = RpgTheme.messageBubbleMetaColor(
       context,
       isMine: isMine,
       themePreference: themePreference,
     );
+    // Accent details drawn ON the own bubble (the reply quote's bar + sender
+    // label) take the bubble's own foreground, and the quoted text its meta
+    // color: the theme accent sits on or next to the own-bubble fill in
+    // every theme (1.0:1 on Honey, 1.5:1 on Blue/Teal). Emoji-only rows have
+    // no bubble and keep [borderColor].
+    final quoteAccent = isMine ? textColor : borderColor;
+    final quoteMuted = isMine ? timeColor : null;
 
     final currentUserId = context.read<AuthProvider>().currentUser?.id;
     final messaging = context.read<MessagingProvider>();
@@ -342,8 +353,9 @@ class ChatMessageBubble extends StatelessWidget {
                               context,
                               isDark,
                               textColor,
-                              borderColor,
+                              quoteAccent,
                               contentAreaWidth: contentAreaWidth,
+                              quoteMutedColor: quoteMuted,
                               withRetry: false,
                             ),
                             mediaTimeOverlay,
@@ -374,8 +386,9 @@ class ChatMessageBubble extends StatelessWidget {
                             context,
                             isDark,
                             textColor,
-                            borderColor,
+                            quoteAccent,
                             contentAreaWidth: contentAreaWidth,
+                            quoteMutedColor: quoteMuted,
                           ),
                           standardTimeWidget,
                         ],
@@ -391,8 +404,9 @@ class ChatMessageBubble extends StatelessWidget {
                             context,
                             isDark,
                             textColor,
-                            borderColor,
+                            quoteAccent,
                             contentAreaWidth: contentAreaWidth,
+                            quoteMutedColor: quoteMuted,
                           ),
                           const SizedBox(height: 4),
                           standardTimeWidget,

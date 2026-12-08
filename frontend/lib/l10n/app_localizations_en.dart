@@ -1602,6 +1602,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceThemeCosmic => 'Cosmos';
 
   @override
+  String get appearanceThemeHoney => 'Honey';
+
+  @override
   String get themeOptionLight => 'Light warm ivory with ember accents';
 
   @override
@@ -1615,6 +1618,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themeOptionCosmic => 'Dark space with ice-blue light';
+
+  @override
+  String get themeOptionHoney => 'Warm black with honey-gold accents';
 
   @override
   String get appearanceChatBackground => 'CHAT BACKGROUND';
@@ -1631,6 +1637,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Animated starfield for Cosmic';
 
   @override
+  String get appearanceBackgroundThemeDefaultHoneySubtitle =>
+      'Honeycomb pattern for Honey';
+
+  @override
   String get appearanceBackgroundPlain => 'Plain';
 
   @override
@@ -1644,6 +1654,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceBackgroundStarfield => 'Starfield';
+
+  @override
+  String get appearanceBackgroundHoneycomb => 'Honeycomb';
 
   @override
   String get rotateDeviceTitle => 'Rotate your device';

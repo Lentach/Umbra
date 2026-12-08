@@ -75,6 +75,7 @@ void main() {
         'dark': RpgTheme.backgroundDarkGray,
         'blue': RpgTheme.backgroundBlue,
         'cosmic': RpgTheme.backgroundCosmic,
+        'honey': RpgTheme.backgroundHoney,
         'teal': RpgTheme.backgroundTealStone,
         'light': RpgTheme.backgroundLight,
       };
@@ -123,6 +124,7 @@ void main() {
         'dark': RpgTheme.accentDarkGray,
         'blue': RpgTheme.accentBlue,
         'cosmic': RpgTheme.accentCosmic,
+        'honey': RpgTheme.accentHoney,
         'teal': RpgTheme.primaryTealStone,
         'light': RpgTheme.primaryLight,
       };
