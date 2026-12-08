@@ -374,6 +374,37 @@ describe('web-push-sw.js', () => {
       expect(sw.shown).toEqual([]);
     });
 
+    it('the setup challenge also keeps the code for the page, with its endpoint and the pages the worker saw; a newer code replaces it', async () => {
+      const sw = makeWorker({
+        endpoint: APPLE,
+        pages: [...visiblePage(), ...hiddenPage()],
+      });
+
+      await sw.push({ type: 'notifier_challenge', code: 'first' });
+      sw.clock.now += 5_000;
+      await sw.push({ type: 'notifier_challenge', code: 'second' });
+
+      expect(sw.kv.get('notifier-code')).toEqual({
+        code: 'second',
+        at: sw.clock.now,
+        endpoint: APPLE,
+        clients: 2,
+        visible: 1,
+      });
+    });
+
+    it('a challenge with no page open keeps its code all the same', async () => {
+      const sw = makeWorker({ endpoint: APPLE, pages: [] });
+
+      await sw.push({ type: 'notifier_challenge', code: 'x' });
+
+      expect(sw.kv.get('notifier-code')).toMatchObject({
+        code: 'x',
+        clients: 0,
+        visible: 0,
+      });
+    });
+
     // WEB-01 [web-only: retire with §7]: both handlers are started before either has read `box-wake`.
     it('two wake-ups that overlap both keep their count', async () => {
       const sw = makeWorker({ store: NIDS });

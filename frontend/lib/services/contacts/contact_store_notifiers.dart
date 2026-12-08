@@ -1,13 +1,15 @@
 part of 'contact_store.dart';
 
 /// The `boxntf_v1` row: the push target this device last registered, the
-/// queues (by nid) whose box notifier is ACTIVE under it, and the queues the
-/// box refused a notifier for, with when (ms since the epoch).
+/// queues (by nid) whose box notifier is ACTIVE under it, the queues the
+/// box refused a notifier for, with when (ms since the epoch), and the
+/// challenges in a row whose code never reached the app ([noCode]).
 class _NotifierBook {
   const _NotifierBook({
     required this.target,
     required this.nids,
     this.refused = const {},
+    this.noCode,
   });
 
   static const _NotifierBook empty = _NotifierBook(target: null, nids: {});
@@ -15,6 +17,7 @@ class _NotifierBook {
   final String? target;
   final Set<String> nids;
   final Map<String, int> refused;
+  final ({String target, int count, int at})? noCode;
 
   String encode() => jsonEncode({
     'v': ContactStore.notifiersVersion,
@@ -24,7 +27,21 @@ class _NotifierBook {
       'refused': {
         for (final nid in refused.keys.toList()..sort()) nid: refused[nid],
       },
+    if (noCode case final miss?)
+      'noCode': {'target': miss.target, 'n': miss.count, 'at': miss.at},
   });
+
+  static ({String target, int count, int at})? _noCode(Object? raw) =>
+      switch (raw) {
+        {
+          'target': final String target,
+          'n': final int count,
+          'at': final int at,
+        }
+            when count > 0 =>
+          (target: target, count: count, at: at),
+        _ => null,
+      };
 
   /// Null = a newer build's row (off limits). Absent or unreadable reads
   /// [empty]: the only cost is one more challenge and activation pass.
@@ -43,15 +60,22 @@ class _NotifierBook {
           for (final MapEntry(:key, :value) in refused.entries)
             if (value is int) key: value,
       };
+      final noCode = _noCode(decoded['noCode']);
       if (target is! String || nids is! List) {
-        return kept.isEmpty
+        return kept.isEmpty && noCode == null
             ? empty
-            : _NotifierBook(target: null, nids: const {}, refused: kept);
+            : _NotifierBook(
+                target: null,
+                nids: const {},
+                refused: kept,
+                noCode: noCode,
+              );
       }
       return _NotifierBook(
         target: target,
         nids: {...nids.whereType<String>()},
         refused: kept,
+        noCode: noCode,
       );
     } on Object {
       return empty;
@@ -83,11 +107,55 @@ extension ContactStoreNotifiers on ContactStore {
     return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
   }
 
+  /// How many challenges in a row ended with no code for push [target], and
+  /// when the last one did; null when the last challenge of [target]
+  /// delivered.
+  ({int count, DateTime at})? notifierNoCode(String target) {
+    final miss = _notifierRow.book.noCode;
+    if (miss == null || miss.target != target) return null;
+    return (
+      count: miss.count,
+      at: DateTime.fromMillisecondsSinceEpoch(miss.at),
+    );
+  }
+
+  /// Records one more challenge of [target] whose code never came, at [at]
+  /// (a different target starts the count again). False when nothing was
+  /// written.
+  Future<bool> markNotifierNoCode(String target, DateTime at) =>
+      _updateBook(_notifierRow, (current) {
+        final before = current.noCode;
+        return _NotifierBook(
+          target: current.target,
+          nids: current.nids,
+          refused: current.refused,
+          noCode: (
+            target: target,
+            count: before != null && before.target == target
+                ? before.count + 1
+                : 1,
+            at: at.millisecondsSinceEpoch,
+          ),
+        );
+      });
+
+  /// A code reached the app: the count of [notifierNoCode] starts again.
+  /// False when nothing was written.
+  Future<bool> clearNotifierNoCode() => _updateBook(
+    _notifierRow,
+    (current) => _NotifierBook(
+      target: current.target,
+      nids: current.nids,
+      refused: current.refused,
+    ),
+  );
+
   /// Records the notifiers of queues [nids] as active under [target], in one
   /// write. A different target on disk means the token changed: every other
   /// nid is stale and dropped. So is any nid no contact record holds any
-  /// more (the queue is gone). False when nothing was written (closed,
-  /// uncommitted, a newer build's row).
+  /// more (the queue is gone), and the [notifierNoCode] count (a code came).
+  /// False when nothing was written (closed, uncommitted, a newer build's
+  /// row).
   Future<bool> markNotifiers(Iterable<String> nids, String target) =>
       _updateBook(_notifierRow, (current) {
         final held = _heldNids();
@@ -115,6 +183,7 @@ extension ContactStoreNotifiers on ContactStore {
         return _NotifierBook(
           target: current.target,
           nids: current.nids,
+          noCode: current.noCode,
           refused: {
             for (final MapEntry(:key, :value) in current.refused.entries)
               if (held.contains(key)) key: value,

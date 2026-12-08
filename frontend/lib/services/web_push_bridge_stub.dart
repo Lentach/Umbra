@@ -26,6 +26,9 @@ class WebPushBridge {
 
   Stream<String> get boxChallengeCodes => const Stream.empty();
 
+  Future<({String code, int at, String endpoint, int clients, int visible})?>
+  takeKeptBoxCode() async => null;
+
   Stream<void> get subscriptionChanged => const Stream.empty();
 
   void listenForNotificationClicks(

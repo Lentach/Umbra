@@ -47,6 +47,18 @@ class _Push implements BoxPushSource {
 
   @override
   Stream<Uint8List> get challengeCodes => codes.stream;
+
+  /// What the platform kept (the push worker's copy); a read takes it.
+  ({Uint8List code, DateTime at})? kept;
+
+  @override
+  Future<({Uint8List code, DateTime at})?> keptCode(
+    BoxPushTarget target,
+  ) async {
+    final taken = kept;
+    kept = null;
+    return taken;
+  }
 }
 
 void main() {
@@ -118,6 +130,7 @@ void main() {
     Duration codeWait = const Duration(seconds: 5),
     Duration park = const Duration(minutes: 15),
     Duration codeReuse = const Duration(minutes: 9),
+    Duration codePoll = const Duration(seconds: 1),
   }) => BoxNotifiers(
     box: box,
     store: store,
@@ -125,6 +138,7 @@ void main() {
     codeWait: codeWait,
     park: park,
     codeReuse: codeReuse,
+    codePoll: codePoll,
     now: () => clock,
   )..start();
 
@@ -337,7 +351,7 @@ void main() {
   });
 
   test(
-    'a challenge whose code never arrives ends the pass and records nothing; '
+    'a challenge whose code never arrives ends the pass and activates nothing; '
     'that target rests (a web page re-runs on every return to the screen), '
     'then is asked again',
     () async {
@@ -358,10 +372,12 @@ void main() {
       expect(store.notifierActive(a.nid, target()), isFalse);
 
       deliver = true;
+      clock = clock.add(const Duration(milliseconds: 500));
       notifiers.run();
       await settle();
       expect(frames(), hasLength(1), reason: 'resting');
 
+      clock = clock.add(const Duration(milliseconds: 2500));
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       await settle();
       expect(frames().skip(1), [
@@ -452,6 +468,7 @@ void main() {
 
       sockets.respond = answer;
       deliver = true;
+      clock = clock.add(const Duration(milliseconds: 2500));
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       await settle();
       expect(frames().skip(2), [
@@ -814,5 +831,141 @@ void main() {
       expect(activationCodes(), hasLength(2));
       expect(activationCodes().last, isNot(activationCodes().first));
     });
+  });
+
+  group("a code the platform kept (the push worker's copy)", () {
+    test('with a silent stream it activates inside the wait: ONE challenge, '
+        'nothing recorded as missed', () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      deliver = false;
+      notifiers = build(
+        codeWait: const Duration(seconds: 2),
+        codePoll: const Duration(milliseconds: 20),
+      )..run();
+      await settle();
+      expect(frames(), ['challenge']);
+
+      push.kept = (code: _bytes(16, 0x90), at: clock);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await settle();
+
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isTrue);
+      expect(store.notifierNoCode(target()), isNull);
+    });
+
+    test('kept while the app was closed, it activates at the next launch '
+        'with NO challenge', () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      final code = _bytes(16, 0x77);
+      issued.add(boxB64(code));
+      push.kept = (code: code, at: clock);
+
+      notifiers = build()..run();
+      await settle();
+
+      expect(frames(), [
+        [a.nid],
+      ]);
+      expect(store.notifierActive(a.nid, target()), isTrue);
+    });
+
+    test('one older than the reuse window is not tried: the box has dropped '
+        'it', () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      final code = _bytes(16, 0x77);
+      issued.add(boxB64(code));
+      push.kept = (
+        code: code,
+        at: clock.subtract(const Duration(minutes: 10)),
+      );
+
+      notifiers = build()..run();
+      await settle();
+
+      expect(frames().first, 'challenge');
+      expect(activationCodes(), [isNot(boxB64(code))]);
+    });
+
+    test('it is left where it is by a pass on a store still closed, and by '
+        'both roads it is tried once', () async {
+      final a = _queue(0x10);
+      await contact(42, [a]);
+      final code = _bytes(16, 0x90);
+      store.close();
+      push.kept = (code: code, at: clock);
+      notifiers = build()..run();
+      await settle();
+      expect(push.kept, isNotNull, reason: 'the store is closed');
+
+      // Open again: the challenge's code comes by the stream AND is kept.
+      await store.open(1);
+      push.kept = null;
+      final answer = sockets.respond!;
+      sockets.respond = (socket, f) {
+        final out = answer(socket, f);
+        if (f.event == 'registerNotifier' && f.frame.containsKey('token')) {
+          push.kept = (code: code, at: clock);
+        }
+        return out;
+      };
+      notifiers.run();
+      await settle();
+      expect(frames(), [
+        'challenge',
+        [a.nid],
+      ]);
+
+      notifiers.run();
+      await settle();
+      expect(frames(), hasLength(2), reason: 'nothing owed: no frame');
+    });
+  });
+
+  test('a challenge with no code is remembered across launches and the rest '
+      'grows (15 min, then 1 h): a relaunch inside it asks nothing; a code '
+      'that comes starts the count again', () async {
+    final a = _queue(0x10);
+    await contact(42, [a]);
+    deliver = false;
+    Future<void> launch(Duration later) async {
+      notifiers.dispose();
+      store.close();
+      await store.open(1);
+      clock = clock.add(later);
+      notifiers = build(codeWait: const Duration(milliseconds: 30))..run();
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await settle();
+    }
+
+    notifiers = build();
+    await launch(Duration.zero);
+    expect(frames(), ['challenge']);
+    expect(store.notifierNoCode(target())?.count, 1);
+
+    await launch(const Duration(minutes: 10));
+    expect(frames(), hasLength(1), reason: 'inside the first rest');
+
+    await launch(const Duration(minutes: 6));
+    expect(frames(), hasLength(2), reason: '16 min after the first miss');
+    expect(store.notifierNoCode(target())?.count, 2);
+
+    await launch(const Duration(minutes: 30));
+    expect(frames(), hasLength(2), reason: 'the second rest is an hour');
+
+    deliver = true;
+    await launch(const Duration(minutes: 31));
+    expect(frames().skip(2), [
+      'challenge',
+      [a.nid],
+    ]);
+    expect(store.notifierNoCode(target()), isNull);
   });
 }
