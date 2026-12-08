@@ -417,6 +417,12 @@ class MessagingProvider extends ChangeNotifier {
   /// Serializes box reads per sender so Signal ratchet order is preserved.
   final Map<int, Future<void>> _decryptChainBySender = {};
 
+  /// By friend, the journal id of the newest request-queue handoff kept
+  /// because this device holds no list of that friend yet
+  /// ([MessagingBoxFriendRead._keepForList]). RAM only: the journal keeps
+  /// the frames, and a new process finds the newest again as it reads them.
+  final Map<int, int> _handoffsAwaitingList = {};
+
   // Monotonic counter for temporary negative message IDs — prevents collision
   // if two messages are sent within the same millisecond.
   static int _tempIdSeq = 0;
@@ -1066,6 +1072,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxUnsentTempIds.clear();
       _boxMediaBodies.clear();
       _boxLists.reset();
+      _handoffsAwaitingList.clear();
       _staleViewsAnswered.clear();
       _cancelBoxOwedTimer();
       _boxReadReported.clear();

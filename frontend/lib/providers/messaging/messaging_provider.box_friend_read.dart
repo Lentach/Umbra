@@ -3,6 +3,11 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
+/// How long a friend's request-queue handoff waits for that friend's list
+/// ([MessagingBoxFriendRead._keepForList]): the friend hands the same queue
+/// again after `kFriendHandoffResend` (24 h), so an older one is moot.
+const Duration _kHandoffAwaitsList = Duration(hours: 24);
+
 /// The friend side of the box read, out of [MessagingBox]: a friend's
 /// `queue_handoff` on our public request queue, the device lists a friend's
 /// frame is checked against, and what this device encrypts for a friend's
@@ -11,8 +16,9 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// Reads a friend's frame from our public request queue (item 5, E20c):
   /// only its `queue_handoff` is taken. Same finishing contract as
   /// [MessagingBox._consumeBox]; everything refused here is FINISHED, because anyone can
-  /// fill a request queue and a real friend hands off again on its next
-  /// connect.
+  /// fill a request queue and a real friend hands off again a day later —
+  /// except ONE frame per friend whose list this device does not hold yet
+  /// ([_keepForList]), offered again by the next drain.
   Future<bool> _consumeFriendRequest(
     BoxInboxEntry entry,
     String signal,
@@ -94,8 +100,10 @@ extension MessagingBoxFriendRead on MessagingProvider {
         return true;
     }
     // Only a device the friend's VERIFIED list names live is ever given an
-    // answer (E2); a list that cannot be verified now refuses too.
+    // answer (E2); a list that cannot be verified now refuses too. With no
+    // list held at all nothing was judged: the newest such frame waits.
     if (!await _friendDeviceIsLive(user, device)) {
+      if (_keepForList(entry)) return false;
       refused('not_live');
       return true;
     }
@@ -160,6 +168,40 @@ extension MessagingBoxFriendRead on MessagingProvider {
     } on Object {
       return false;
     }
+  }
+
+  /// Whether [entry], a friend's request-queue handoff that could not be
+  /// judged, is kept for the next drain: this device holds NO list of that
+  /// friend (and none is looked up on a frame read, E114e), so "not live"
+  /// would be a guess. A restored install holds no list until its first
+  /// lookup of each friend answers; a friend's handoff that arrived before
+  /// that was thrown away, the friend waited a day to hand again, and
+  /// meanwhile could not write (a friend of the owner, 2026-12-07).
+  ///
+  /// Bounded, because anyone can fill a request queue with frames that name
+  /// a friend: ONE per friend, the newest (an older one is finished when it
+  /// is offered again), and none older than [_kHandoffAwaitsList].
+  bool _keepForList(BoxInboxEntry entry) {
+    final enc = _encryptionProvider;
+    final user = entry.peerUserId;
+    if (enc == null ||
+        enc.cachedDeviceList(user) != null ||
+        !(enc.listIsByHandle(user) || _boxOnlyPeer(user))) {
+      return false;
+    }
+    final newest = _handoffsAwaitingList[user];
+    if ((newest != null && newest > entry.localId) ||
+        DateTime.now().difference(entry.receivedAt) >= _kHandoffAwaitsList) {
+      return false;
+    }
+    if (newest != entry.localId) {
+      _handoffsAwaitingList[user] = entry.localId;
+      _e2eFlowLog('BOX_FRIEND_HANDOFF_KEPT', {
+        'peer': user,
+        'device': entry.senderDeviceId,
+      });
+    }
+    return true;
   }
 
   /// Adopts the device list friend [userId]'s device carried ([json]: the

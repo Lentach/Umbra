@@ -2014,39 +2014,47 @@ void main() {
     () => expectRoutedByLookupAlone(listsHeld: true),
   );
 
+  /// Alice holds bob as a friend with a pinned key and NO list of his (a
+  /// restored install before its first lookup of him answered); bob's pass
+  /// looks her up and hands his queue into her request queue. Returns the
+  /// frames that reached that queue.
+  Future<List<EmittedFrame>> bobHandsBeforeAliceHoldsHisList() async {
+    E2eDiagLog.clear();
+    await befriendBeforeTheBoxWithNoRoute();
+    await alice.enc.adoptServedAccount(
+      5,
+      identityKey: servedKey(bob.searchEntry),
+      authorization: null,
+    );
+    alice.enc.invalidateDeviceList(5);
+    expect(alice.enc.cachedDeviceList(5), isNull);
+    final intoRequestQueue = <EmittedFrame>[];
+    final inner = box.sockets.respond!;
+    box.sockets.respond = (s, f) {
+      if (f.event == 'send' &&
+          f.frame['sid'] == alice.store.requestQueue!.sid) {
+        intoRequestQueue.add(f);
+      }
+      return inner(s, f);
+    };
+    bob.session.accountReady(1);
+    await settleUntil(
+      () => E2eDiagLog.entries.any(
+        (e) =>
+            e.contains('BOX_FRIEND_HANDOFF_KEPT') ||
+            e.contains('BOX_FRIEND_HANDOFF_REFUSED'),
+      ),
+    );
+    return intoRequestQueue;
+  }
+
   // Mutation: `_friendDeviceIsLive` looks the friend up again (the by-handle
-  // lookup restored).
+  // lookup restored), or the unjudged frame is stored as an address.
   test(
     'a handoff read from a friend whose list this device does not hold is '
-    'refused not_live, with no lookup',
+    'kept unjudged: no lookup, no address, not refused',
     () async {
-      E2eDiagLog.clear();
-      await befriendBeforeTheBoxWithNoRoute();
-      // Alice pinned bob's key long ago (a session from before the box did)
-      // but holds no list of his: a connect before its refresh landed.
-      await alice.enc.adoptServedAccount(
-        5,
-        identityKey: servedKey(bob.searchEntry),
-        authorization: null,
-      );
-      alice.enc.invalidateDeviceList(5);
-      expect(alice.enc.cachedDeviceList(5), isNull);
-      final intoRequestQueue = <EmittedFrame>[];
-      final inner = box.sockets.respond!;
-      box.sockets.respond = (s, f) {
-        if (f.event == 'send' &&
-            f.frame['sid'] == alice.store.requestQueue!.sid) {
-          intoRequestQueue.add(f);
-        }
-        return inner(s, f);
-      };
-      bool refused() => E2eDiagLog.entries.any(
-        (e) => e.contains('BOX_FRIEND_HANDOFF_REFUSED') && e.contains('not_live'),
-      );
-
-      // Bob's pass looks alice up and hands his queue into her request queue.
-      bob.session.accountReady(1);
-      await settleUntil(refused);
+      final intoRequestQueue = await bobHandsBeforeAliceHoldsHisList();
 
       expect(intoRequestQueue, hasLength(1), reason: "bob's handoff reached her");
       expect(alice.lookups, isEmpty, reason: 'a frame read looks nothing up');
@@ -2055,10 +2063,94 @@ void main() {
       expect(
         alice.recordOf(5)!.outbound,
         isEmpty,
-        reason: 'the refused handoff stored no address',
+        reason: 'an unjudged handoff stores no address',
       );
-      // The control that the branch under test is where the read ended.
-      expect(refused(), isTrue, reason: 'the read ended at the liveness check');
+      expect(
+        E2eDiagLog.entries.where(
+          (e) =>
+              e.contains('BOX_FRIEND_HANDOFF_KEPT') ||
+              e.contains('BOX_FRIEND_HANDOFF_REFUSED'),
+        ),
+        [contains('BOX_FRIEND_HANDOFF_KEPT')],
+        reason: 'the read ended at the liveness check, unjudged',
+      );
+    },
+  );
+
+  // Mutation: the unjudged handoff is finished at once (`not_live`, as up to
+  // 0.2.124): the friend hands again only a day later and meanwhile cannot
+  // write (a friend of a restored account, 2026-12-07).
+  test(
+    "a handoff kept unjudged is taken once the friend's list is held and "
+    'the journal is offered again: no second frame from the friend, no '
+    'lookup by the reader',
+    () async {
+      final intoRequestQueue = await bobHandsBeforeAliceHoldsHisList();
+      expect(alice.recordOf(5)!.outbound, isEmpty);
+
+      // The list arrives by another road (a send's fetch); the next connect
+      // offers the journal again.
+      await alice.enc.adoptServedAccount(
+        5,
+        identityKey: servedKey(bob.searchEntry),
+        authorization: null,
+      );
+      expect(alice.enc.cachedDeviceList(5), isNotNull);
+      await alice.session.drainInboxSettled();
+      await settle();
+
+      expect(
+        alice.recordOf(5)!.outbound,
+        hasLength(1),
+        reason: "bob's queue, from the frame kept",
+      );
+      expect(
+        intoRequestQueue,
+        hasLength(1),
+        reason: 'bob sent it once',
+      );
+      expect(alice.lookups, isEmpty);
+    },
+  );
+
+  // Mutation: a list that IS held and does not name the device keeps the
+  // frame too (a revoked device's frames would pile up in the journal).
+  test(
+    'a handoff from a device the held list does not name live is refused '
+    'not_live and finished',
+    () async {
+      E2eDiagLog.clear();
+      await befriendBeforeTheBoxWithNoRoute(listsHeld: true);
+      alice.enc.servedList = null;
+      final real = alice.reader.consumeBoxEntry;
+      alice.session.consumer = (entry) => real(
+        entry.viaRequestQueue && entry.peerUserId == 5
+            ? BoxInboxEntry(
+                rid: entry.rid,
+                id: entry.id,
+                localId: entry.localId,
+                peerUserId: entry.peerUserId,
+                senderDeviceId: 9,
+                signal: entry.signal,
+                receivedAt: entry.receivedAt,
+                acked: entry.acked,
+                viaRequestQueue: true,
+              )
+            : entry,
+        alice.store.byUserId(entry.peerUserId),
+      );
+      bool refused() => E2eDiagLog.entries.any(
+        (e) => e.contains('BOX_FRIEND_HANDOFF_REFUSED') && e.contains('not_live'),
+      );
+
+      bob.session.accountReady(1);
+      await settleUntil(refused);
+
+      expect(
+        E2eDiagLog.entries.any((e) => e.contains('BOX_FRIEND_HANDOFF_KEPT')),
+        isFalse,
+      );
+      expect(alice.recordOf(5)!.outbound, isEmpty);
     },
   );
 }
