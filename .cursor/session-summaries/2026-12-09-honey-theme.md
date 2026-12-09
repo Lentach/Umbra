@@ -23,11 +23,12 @@
 - `node scripts/verify-csp-inline-hashes.mjs`: OK.
 - Full `flutter test`: 4622 passed, 14 skipped (= CI 4635 + 1; 13 webcrypto skip locally). After the bee: `test/widgets/input` 145 passed.
 - Deploy: `deploy-web.ps1` published 0.2.126 / `63041ed6`, `post-deploy-smoke.mjs` SMOKE PASSED (bundle commit, headers, boot). VM `security-headers.conf` re-installed (backup `~/nginx-security-headers.bak.<epoch>`), `nginx -t` ok; live CSP sha256 pair = `verify-csp-inline-hashes.mjs --print`.
+- Owner drove 0.2.126 on his phone (installed PWA, Honey): works, "looks amazing".
 - Drives (preview harness, release build `--no-web-resources-cdn`, no backend): headless WebKit + real Chrome 158 headless. Honey chat on honeycomb and plain, chat list, appearance picker, boot splash with Honey saved (`#0B0907` page, honey loader), reply quote + Read more + reactions on own bubbles; the bee in the Honey composer next to the smiley in Graphite. Emoji in chips render only in real Chrome.
-- NOT verified: the real app against a backend, Android, iPhone, voice/image bubbles in Honey, other five themes after the accent change (unit-pinned only).
+- NOT verified: Android native app, voice/image bubbles in Honey, other five themes after the accent change (unit-pinned only).
 
 ## Notes for next session
-- Next action: drive Honey on a phone (owner: close + reopen the PWA, Appearance -> Honey): chat, voice/image own bubbles, reply quote, Read more.
+- Next action: none for Honey (owner confirmed on his phone).
 - NOT verified: real device, voice/image own bubbles in Honey, the five older themes' new own-bubble quote/toggle colours.
 - Recipe: preview = `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn -t tool/preview/glass_preview.dart -o build/honey_preview`, serve with `npx http-server`, `?theme=honey&screen=chat[&bg=plain]`.
 - Traps (also in traps.md):
