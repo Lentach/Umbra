@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/e2e_persistent_diag.dart';
 import '../api_exception.dart';
@@ -70,15 +73,49 @@ class ContactBackupService {
     required AuthTokenStore tokens,
     ContactBackupCodec? codec,
     Duration uploadDebounce = const Duration(seconds: 5),
+    Duration uploadJitter = Duration.zero,
+    Random? random,
+    DateTime Function()? now,
   }) : _api = api,
        _tokens = tokens,
        _codec = codec ?? ContactBackupCodec(),
-       _uploadDebounce = uploadDebounce;
+       _uploadDebounce = uploadDebounce,
+       _uploadJitter = uploadJitter,
+       _random = random ?? Random.secure(),
+       _now = now ?? DateTime.now;
 
   final ApiService _api;
   final AuthTokenStore _tokens;
   final ContactBackupCodec _codec;
   final Duration _uploadDebounce;
+
+  /// Upper bound of the random delay put before every store-driven upload
+  /// (metadata audit F2): a friend's new photo or address changes THEIR
+  /// friends' backups too, so un-jittered PUTs from different accounts
+  /// would line up in time and show the server the friend graph. Zero turns
+  /// the delay off (tests). The stamp the server keeps is its own clock; a
+  /// delay of hours is what decorrelates it.
+  final Duration _uploadJitter;
+  final Random _random;
+  final DateTime Function() _now;
+
+  /// When the pending jittered upload falls due, ms since the epoch. Mirrored
+  /// in SharedPreferences (`contact_backup_due_<uid>`) so a restart neither
+  /// uploads at once nor forgets the owed write.
+  int? _dueAtMs;
+  Timer? _dueTimer;
+
+  /// Bumped by every [scheduleUpload]: an upload whose snapshot predates a
+  /// change must not settle the due that change was folded into.
+  int _changeGen = 0;
+
+  static String _dueKey(int userId) => 'contact_backup_due_$userId';
+
+  /// Account deletion: drops [userId]'s owed-upload time from this device.
+  /// Logout keeps it (the write is still owed to the next login).
+  static Future<void> forgetAccount(int userId) async {
+    await (await SharedPreferences.getInstance()).remove(_dueKey(userId));
+  }
 
   ContactStore? _store;
   int? _userId;
@@ -461,14 +498,91 @@ class ContactBackupService {
   /// Debounced upload. Coalesces the burst of write-throughs a reconnect's
   /// four server lists produce into one PUT.
   void scheduleUpload() {
+    _changeGen++;
     if (_state != ContactBackupState.ready) {
       _dirty = true;
+      return;
+    }
+    if (_uploadJitter > Duration.zero) {
+      // One pending write absorbs every later change: the delay is fixed
+      // when the first one lands, never pushed back by the next.
+      if (_dueAtMs == null) {
+        final span = _uploadJitter.inMilliseconds;
+        _setDue(_now().millisecondsSinceEpoch + _random.nextInt(span + 1));
+      }
       return;
     }
     _debounce?.cancel();
     _debounce = Timer(_uploadDebounce, () {
       unawaited(uploadNow());
     });
+  }
+
+  void _setDue(int atMs) {
+    _dueAtMs = atMs;
+    final userId = _userId;
+    if (userId != null) {
+      SharedPreferences.getInstance()
+          .then((p) => p.setInt(_dueKey(userId), atMs))
+          .ignore();
+    }
+    _armDueTimer();
+  }
+
+  void _armDueTimer() {
+    _dueTimer?.cancel();
+    final at = _dueAtMs;
+    if (at == null) return;
+    final wait = at - _now().millisecondsSinceEpoch;
+    _dueTimer = Timer(Duration(milliseconds: wait < 0 ? 0 : wait), () async {
+      _dueTimer = null;
+      final ok = await uploadNow();
+      if (ok) return;
+      // A refused or failed write stays owed — `_dirty` (some refusals, a
+      // store not open yet, do not set it), and the disk due for a restart —
+      // but must not hold the slot: with `_dueAtMs` still set, every later
+      // change would be absorbed by a timer that already fired. The next
+      // change draws a new delay; the next connect's [flushPending] carries
+      // it if none comes.
+      _dirty = true;
+      if (_dueAtMs == at) _dueAtMs = null;
+    });
+  }
+
+  /// An upload the server now holds covers whatever was owed — unless a
+  /// change landed after its snapshot ([gen] is the [_changeGen] read before
+  /// it): a timer still pending then carries that change, and a slot whose
+  /// timer already fired (or was freed by a timer refused during this very
+  /// upload) draws a fresh delay.
+  void _settleDue(int gen) {
+    if (gen == _changeGen) {
+      _clearDue();
+    } else if (_dueTimer == null) {
+      _dueAtMs = null;
+      scheduleUpload();
+    }
+  }
+
+  void _clearDue() {
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    _dueAtMs = null;
+    final userId = _userId;
+    if (userId != null) {
+      SharedPreferences.getInstance()
+          .then((p) => p.remove(_dueKey(userId)))
+          .ignore();
+    }
+  }
+
+  /// Re-arms an upload a previous run owed (its due time is kept on disk).
+  Future<void> _resumeDue() async {
+    final userId = _userId;
+    if (userId == null || _uploadJitter <= Duration.zero) return;
+    final at = (await SharedPreferences.getInstance()).getInt(_dueKey(userId));
+    if (at == null || _userId != userId || _dueAtMs != null) return;
+    _dueAtMs = at;
+    _armDueTimer();
   }
 
   /// Writes the CURRENT wraps against the blob the server already holds.
@@ -540,6 +654,7 @@ class ContactBackupService {
     // listed into a conversation at T" — data deliberately excluded from the
     // backup in the first place.
     await store.settled;
+    final gen = _changeGen;
     final payload = ContactBackupPayload(
       userId: userId,
       self: store.self,
@@ -548,10 +663,14 @@ class ContactBackupService {
     final fingerprint = jsonEncode(payload.toJson());
     if (fingerprint == _uploadedPayload) {
       _dirty = false;
+      _settleDue(gen);
       return true;
     }
     final ok = await _commit(() async => _codec.sealPayload(_ck!, payload));
-    if (ok) _uploadedPayload = fingerprint;
+    if (ok) {
+      _uploadedPayload = fingerprint;
+      _settleDue(gen);
+    }
     return ok;
   }
 
@@ -559,6 +678,7 @@ class ContactBackupService {
   /// password login unwraps it again from the row.
   Future<void> clear() async {
     _debounce?.cancel();
+    _dueTimer?.cancel();
     _store?.onChanged = null;
     _store = null;
     _resetSession();
@@ -572,6 +692,9 @@ class ContactBackupService {
   void _resetSession() {
     _debounce?.cancel();
     _debounce = null;
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    _dueAtMs = null;
     _ck = null;
     _ckId = null;
     _salt = null;
@@ -755,6 +878,7 @@ class ContactBackupService {
       }
     }
     _state = ContactBackupState.ready;
+    await _resumeDue();
     if (_dirty) scheduleUpload();
   }
 
@@ -990,3 +1114,6 @@ class ContactBackupService {
     }
   }
 }
+
+/// Production upper bound of the random delay before a store-driven upload.
+const Duration kContactBackupUploadJitter = Duration(hours: 6);

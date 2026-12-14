@@ -11,6 +11,18 @@ import {
   PutContactBackupDto,
 } from './dto/contact-backup.dto';
 
+/**
+ * The stamp a write records: the start of its UTC day. The upload itself is
+ * jittered by the client (0-6 h, `kContactBackupUploadJitter`), and a stamp
+ * to the millisecond would still tell a database reader the hour this account
+ * changed its contact graph (audit 2026-12-14, F2). No client reads it.
+ */
+function stampDay(now: Date = new Date()): Date {
+  const day = new Date(now);
+  day.setUTCHours(0, 0, 0, 0);
+  return day;
+}
+
 /** What a GET hands back: the stored triple plus its rev and stamp. */
 export interface ContactBackupView {
   v: number;
@@ -78,7 +90,7 @@ export class ContactBackupService {
       if (dto.baseRev !== 0) {
         throw new ConflictException({ error: 'stale_backup', rev: 0 });
       }
-      const updatedAt = new Date();
+      const updatedAt = stampDay();
       const created = this.repo.create({
         userId,
         version: dto.v,
@@ -127,7 +139,7 @@ export class ContactBackupService {
       return { rev: existing.rev, updatedAt: existing.updatedAt };
     }
 
-    const updatedAt = new Date();
+    const updatedAt = stampDay();
     const result = await this.repo
       .createQueryBuilder()
       .update(ContactBackup)
