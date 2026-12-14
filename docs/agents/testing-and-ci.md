@@ -33,7 +33,7 @@ These spend the shared `/auth/register` bucket, so they are opt-in and run on th
 
 - `encryption_proof_test.dart` — gated on `--dart-define=ENCRYPTION_PROOF=true`. Its 2
   registrations tipped the shared `/auth/register` bucket into a 429 on `f86a43de`. See
-  `frontend/CLAUDE.md` §1.
+  root `CLAUDE.md` §3 (opt-in probes) and the `e2e-isolated-probes` job in `ci.yml`.
 - `box_roundtrip_test.dart` (metadata-privacy PR1.3) — gated on `--dart-define=BOX_PROBE=true`.
 - The §6.2 reset teardown + falsification 12 probe —
   `flutter test test_e2e/identity_reset_teardown_test.dart --dart-define=RESET_PROBE=true`.
