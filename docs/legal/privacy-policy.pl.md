@@ -22,7 +22,7 @@ Ta osoba jest administratorem danych osobowych opisanych poniżej w rozumieniu R
 
 - Twoje wiadomości, zdjęcia, notatki głosowe, pliki, reakcje i potwierdzenia odczytu są **szyfrowane end-to-end** (protokół Signal). Czytać je mogą tylko urządzenia osób w rozmowie. My nie możemy.
 - **Nie** pytamy o numer telefonu, adres e-mail ani prawdziwe imię. Konto to nazwa użytkownika i hasło.
-- Serwer nie widzi, kto wysyła wiadomości do kogo. Wiadomości przechodzą przez anonimowe kolejki doręczeń, które nie wskazują żadnego konta ani nadawcy.
+- Z tego, co serwer przechowuje, nie wynika, kto wysyła wiadomości do kogo: wiadomości przechodzą przez anonimowe kolejki doręczeń, które nie wskazują żadnego konta ani nadawcy. Gdy Twoje urządzenie jest połączone, serwer mógłby je jednak powiązać, gdyby jego operator zdecydował się obserwować bieżący ruch (punkt 3).
 - Lista kontaktów, czaty i blokady są przechowywane **na Twoich urządzeniach**, nie na naszym serwerze.
 - **Nie ma reklam, analityki, śledzenia ani usług zbierających raporty o awariach** i niczego nie sprzedajemy.
 - Niektórych rzeczy nie da się uniknąć: serwer widzi Twój adres IP, gdy jesteś połączony, a Google budzi Twój telefon, gdy przychodzi wiadomość. Oba przypadki opisujemy niżej.
@@ -30,7 +30,8 @@ Ta osoba jest administratorem danych osobowych opisanych poniżej w rozumieniu R
 ## 3. Czego serwer nie widzi
 
 - **Treści wiadomości.** Wszystko, co wysyłasz, jest szyfrowane na Twoim urządzeniu, zanim je opuści, w blokach o stałym rozmiarze 16 KiB, więc serwer nie widzi nawet długości wiadomości.
-- **Kto pisze do kogo.** Wiadomość trafia do anonimowej kolejki. Kolejka nie jest powiązana z żadnym kontem, a wysłanie nie ujawnia nadawcy. Jeden wyjątek: zaproszenie do kontaktów trafia na adres należący do konta, do którego jest skierowane. Serwer widzi też, gdy jedno konto wyszukuje nazwę innego (na przykład gdy kogoś dodajesz), a wszystkie kolejki jednego urządzenia mają wspólny token powiadomień tego urządzenia, więc serwer może poznać, że należą do jednego (nienazwanego) urządzenia i kiedy każda dostaje wiadomość.
+- **Kto pisze do kogo, w tym, co serwer przechowuje.** Wiadomość trafia do anonimowej kolejki. Kolejka nie jest powiązana z żadnym kontem, a wysłanie nie ujawnia nadawcy. Jeden wyjątek: zaproszenie do kontaktów trafia na adres należący do konta, do którego jest skierowane. Serwer widzi też, gdy jedno konto wyszukuje nazwę innego (na przykład gdy kogoś dodajesz), a wszystkie kolejki jednego urządzenia mają wspólny token powiadomień tego urządzenia, więc serwer może poznać, że należą do jednego (nienazwanego) urządzenia i kiedy każda dostaje wiadomość.
+- **Granica: bieżące połączenie.** To chroni Cię przed kimś, kto zdobędzie naszą bazę danych lub kopie zapasowe. Nie chroni w pełni przed operatorem działającego serwera: każde urządzenie używa jednego połączenia dla wszystkich swoich kolejek, także dla adresu zaproszeń, który wskazuje jego konto, oraz dla wszystkiego, co wysyła. Ktoś, kto zdecydowałby się zapisywać bieżące połączenia, mógłby więc powiązać kolejki urządzenia z jego kontem i zobaczyć, do których kolejek ono pisze. Nie zapisujemy tego, a planujemy zmianę sposobu łączenia, która zamknie tę lukę.
 - **Twoich kontaktów, czatów i blokad.** Są zapisane tylko na Twoich urządzeniach.
 - **Czy przeczytałeś wiadomość.** Potwierdzenia odczytu i doręczenia podróżują wewnątrz szyfrowania.
 - **Twojego zdjęcia profilowego.** Jest przesyłane zaszyfrowane, tak jak wiadomość.
@@ -43,9 +44,9 @@ Ta osoba jest administratorem danych osobowych opisanych poniżej w rozumieniu R
 | **Urządzenia i klucze publiczne:** jakie urządzenia ma Twoje konto (kiedy dodane lub usunięte), ich publiczne klucze szyfrujące i podpisana lista Twoich urządzeń | Żeby urządzenia Twoich kontaktów mogły szyfrować do Twoich | lit. b (umowa) | Do usunięcia konta |
 | **Sesje logowania:** jeden zapis na zalogowane urządzenie, zawierający tylko skróty (hashe) jego bieżącego tokenu logowania. Każde odświeżenie przesuwa datę wygaśnięcia, więc widać, kiedy urządzenie było ostatnio aktywne, z dokładnością do około doby | Żebyś pozostał zalogowany i żeby zakończyć sesję, gdy ktoś użyje starego tokenu | lit. b (umowa); lit. f (bezpieczeństwo) | Do wylogowania, usunięcia urządzenia lub 365 dni bez użycia; albo do usunięcia konta |
 | **Dane odzyskiwania:** jeśli ustawisz frazę odzyskiwania, zaszyfrowana tą frazą kopia klucza tożsamości konta i klucza podpisującego listę urządzeń oraz weryfikator wartości wyliczanej na Twoim urządzeniu z frazy (sama fraza nigdy nie opuszcza urządzenia). Wersja aplikacji do 0.2.89 wysyłała samą frazę na serwer przy każdym ustawieniu lub użyciu, a serwer przechowuje weryfikator tej frazy, dopóki nie ustawisz nowej. Od wersji 0.2.104 serwer odrzuca tę frazę i już jej nie sprawdza. Do tego zapisy resetów tożsamości | Żebyś mógł odzyskać konto | lit. b (umowa) | Do usunięcia konta |
-| **Kolejki doręczeń:** losowe identyfikatory i klucz, niepowiązane z żadnym kontem | Do doręczania wiadomości | lit. b (umowa) | Do usunięcia kolejki przez Twoje urządzenie albo po 90 dniach nieużywania |
-| **Niedoręczone wiadomości:** zaszyfrowane bloki 16 KiB | Żeby przechować wiadomość, aż odbierze ją urządzenie odbiorcy | lit. b (umowa) | Usuwane zaraz po odebraniu, najpóźniej po 30 dniach |
-| **Załączniki:** zaszyfrowane pliki dopełnione do standardowych rozmiarów, więc serwer widzi tylko przedział rozmiaru | Do doręczania zdjęć, notatek głosowych, filmów i plików | lit. b (umowa) | 14 dni |
+| **Kolejki doręczeń:** losowe identyfikatory i klucz, niepowiązane z żadnym kontem | Do doręczania wiadomości | lit. b (umowa) | Do usunięcia kolejki przez Twoje urządzenie albo po 90 dniach nieużywania (najpóźniej 96. dnia) |
+| **Niedoręczone wiadomości:** zaszyfrowane bloki 16 KiB | Żeby przechować wiadomość, aż odbierze ją urządzenie odbiorcy | lit. b (umowa) | Usuwane zaraz po odebraniu, najpóźniej po 30–31 dniach |
+| **Załączniki:** zaszyfrowane pliki dopełnione do standardowych rozmiarów, więc serwer widzi tylko przedział rozmiaru | Do doręczania zdjęć, notatek głosowych, filmów i plików | lit. b (umowa) | 14–15 dni |
 | **Tokeny powiadomień:** token Firebase Cloud Messaging Twojego telefonu albo subskrypcja Web Push przeglądarki | Żeby obudzić urządzenie, gdy przychodzi wiadomość | lit. b (umowa) | Usuwane razem z kolejką, do której należą |
 | **Zaszyfrowana kopia kontaktów:** jeden zaszyfrowany plik na konto | Żeby lista kontaktów przetrwała utratę urządzenia | lit. b (umowa) | Do usunięcia konta |
 | **Jednorazowe sekretne notatki:** zaszyfrowany tekst z terminem ważności, bez powiązania z twórcą | Do przekazania notatki | lit. b (umowa) | Usuwane po odczytaniu lub wygaśnięciu |
@@ -90,7 +91,7 @@ Jeśli stracisz wszystkie urządzenia i frazę odzyskiwania, nikt, także my, ni
 
 - **W aplikacji:** Ustawienia → Usuń konto. Twoje urządzenie najpierw powiadamia kontakty i usuwa swoje kolejki doręczeń, a potem serwer usuwa Twoje konto, urządzenia, klucze, sesje, dane odzyskiwania i kopię kontaktów.
 - **Bez aplikacji:** [WŁAŚCICIEL/DO ZROBIENIA przed Play: strona lub adres e-mail, pod którym można poprosić o usunięcie konta].
-- Zaszyfrowane pozostałości niepowiązane z żadnym kontem wygasają same: niedoręczone wiadomości po 30 dniach, załączniki po 14 dniach, nieużywane kolejki po 90 dniach. Kopie zapasowe są usuwane zgodnie z punktem 7.
+- Zaszyfrowane pozostałości niepowiązane z żadnym kontem wygasają same: niedoręczone wiadomości po 30–31 dniach, załączniki po 14–15 dniach, nieużywane kolejki po 90–96 dniach. Kopie zapasowe są usuwane zgodnie z punktem 7.
 
 ## 10. Twoje prawa
 
