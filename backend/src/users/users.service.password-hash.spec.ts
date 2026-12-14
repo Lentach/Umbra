@@ -81,7 +81,7 @@ describe('UsersService passwords (plan D4: bcrypt → Argon2id)', () => {
 
     const stored = (mockRepo.create.mock.calls[0][0] as { password: string })
       .password;
-    expect(stored).toMatch(/^\$argon2id\$v=19\$m=19456,p=1,t=2\$/);
+    expect(stored).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
     expect(await argon2.verify(stored, 'CorrectHorse1')).toBe(true);
   });
 

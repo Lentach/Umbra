@@ -84,12 +84,13 @@ import { BoxModule, BOX_ENTITIES } from './box/box.module';
     HealthModule,
     VersionModule,
     // Shares ChatGateway's engine.io server; both pass the same options
-    // (`common/socket-cors.ts`), so module order does not matter.
+    // (`common/socket-cors.ts`), so module order does not matter. Nest
+    // ≥ 11.2 logs a boot WARN that BoxGateway's `cors` is not applied: it is
+    // the same value, so the warning is benign.
     // Registered ONLY when BOX_ENABLED=true. Anyone can mint a queue, so the
     // box is safe to expose only with its global ceiling (decision 30) and
-    // per-socket rid cap (item 9) in place; prod still pins it off until the
-    // owner turns it on after G5 (G4 review, 2026-09-23). The dev compose,
-    // and so CI's e2e stacks, set it.
+    // per-socket rid cap (item 9) in place; prod pins it ON since step B
+    // (decision 75). The dev compose, and so CI's e2e stacks, set it.
     ConditionalModule.registerWhen(
       BoxModule,
       (env: NodeJS.ProcessEnv) => env.BOX_ENABLED === 'true',

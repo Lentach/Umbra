@@ -40,7 +40,9 @@ describe('password-hash', () => {
       parallelism: 1,
     });
     const hash = await hashPassword('CorrectHorse1');
-    expect(hash).toMatch(/^\$argon2id\$v=19\$m=19456,p=1,t=2\$/);
+    // argon2 >= 0.45.2 writes the PHC parameters in the standard m,t,p order;
+    // hashes stored as m,p,t by older releases still verify (no rehash).
+    expect(hash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
     // Salted: the same password never hashes the same twice.
     expect(await hashPassword('CorrectHorse1')).not.toBe(hash);
   });
@@ -52,6 +54,20 @@ describe('password-hash', () => {
       needsRehash: false,
     });
     await expect(verifyPassword('wrong', hash)).resolves.toEqual({
+      valid: false,
+      needsRehash: false,
+    });
+  });
+
+  it('verifies a hash stored with the m,p,t parameter order (argon2 <= 0.45.1, every row before 0.2.127) and needs no rehash', async () => {
+    const fresh = await hashPassword('CorrectHorse1');
+    const stored = fresh.replace('m=19456,t=2,p=1', 'm=19456,p=1,t=2');
+    expect(stored).not.toBe(fresh);
+    await expect(verifyPassword('CorrectHorse1', stored)).resolves.toEqual({
+      valid: true,
+      needsRehash: false,
+    });
+    await expect(verifyPassword('wrong', stored)).resolves.toEqual({
       valid: false,
       needsRehash: false,
     });
