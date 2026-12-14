@@ -12,6 +12,7 @@ import '../providers/encryption_provider.dart';
 import '../providers/messaging_provider.dart';
 import '../providers/passcode_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/local_data_eraser.dart';
 import '../services/push_service.dart';
 import '../config/app_version_info.dart';
 import '../models/user_model.dart';
@@ -21,6 +22,7 @@ import '../widgets/dialogs/reset_password_dialog.dart';
 import '../widgets/main_tab_screen_header.dart';
 import '../widgets/contact_backup_password_sheet.dart';
 import '../widgets/dialogs/delete_account_dialog.dart';
+import '../widgets/dialogs/logout_dialog.dart';
 import '../widgets/top_snackbar.dart';
 import '../widgets/web_push_request_feedback.dart';
 import '../l10n/app_localizations.dart';
@@ -36,7 +38,20 @@ import '../utils/instant_opaque_route.dart';
 import 'user_card_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({
+    super.key,
+    this.offerBrowserErase = kIsWeb,
+    LocalDataEraser? eraser,
+  }) : _eraser = eraser;
+
+  /// Web only: logout asks whether to also remove this browser's data (audit
+  /// 2026-12-14, g1). A native install is one app in its own sandbox: nobody
+  /// else's tab shares it, the keys sit in the Keystore, and uninstalling
+  /// removes them, so Android keeps the one-tap logout.
+  final bool offerBrowserErase;
+
+  /// Test seam; the real one wipes the device's stores.
+  final LocalDataEraser? _eraser;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -389,6 +404,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Logout. On web the person may also erase this browser's data; the
+  /// default keeps it (keys persist through logout by design).
+  ///
+  /// The erase runs BEFORE `auth.logout()`, the order of the forgotten-passcode
+  /// erase (`PasscodeGate._erase`): the passcode provider re-reads the emptied
+  /// store first, and a failing erase still ends in a logout. The session
+  /// (tokens in RAM) is what `logout()` still needs to unregister push and
+  /// revoke the refresh token.
+  Future<void> _logout() async {
+    final conn = context.read<ConnectionProvider>();
+    final auth = context.read<AuthProvider>();
+    final passcode = context.read<PasscodeProvider>();
+    final l10n = AppLocalizations.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    var erase = false;
+    if (widget.offerBrowserErase) {
+      final choice = await showLogoutDialog(context);
+      if (choice == null || !mounted) return;
+      erase = choice == LogoutChoice.eraseBrowserData;
+    }
+    conn.disconnect(isLogout: true);
+    if (erase) {
+      final report = await (widget._eraser ?? DeviceLocalDataEraser())
+          .eraseEverything();
+      await passcode.initialize();
+      if (!report.complete && mounted) {
+        showTopSnackBar(
+          context,
+          l10n.logoutErasePartial,
+          backgroundColor: errorColor,
+        );
+      }
+    }
+    final loggedOut = auth.logout();
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.pop(context);
+    }
+    await loggedOut;
+  }
+
   Widget _buildAboutFireplaceLink() {
     final colorScheme = Theme.of(context).colorScheme;
     final label = AppLocalizations.of(context).settingsAboutFireplace;
@@ -452,7 +507,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final conn = context.read<ConnectionProvider>();
     final settings = context.watch<SettingsProvider>();
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
@@ -673,13 +727,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     glyph: ConsoleGlyph.logout,
                     title: l10n.logout,
                     edge: ConsoleRowEdge.accent,
-                    onTap: () {
-                      conn.disconnect(isLogout: true);
-                      auth.logout();
-                      if (Navigator.of(context).canPop()) {
-                        Navigator.pop(context);
-                      }
-                    },
+                    onTap: _logout,
                   ),
 
                   const SizedBox(height: 28),

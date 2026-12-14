@@ -69,6 +69,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get logout => 'Logout';
 
   @override
+  String get logoutConfirmTitle => 'Log out?';
+
+  @override
+  String get logoutEraseBrowserData =>
+      'Also remove Umbra\'s data from this browser';
+
+  @override
+  String get logoutEraseBrowserDataDetail =>
+      'Removes chat history, keys and contacts of every account in this browser. Messages that are not on another device are gone for good.';
+
+  @override
+  String get logoutEraseAction => 'Erase data and log out';
+
+  @override
+  String get logoutErasePartial =>
+      'Not all data could be removed from this browser.';
+
+  @override
   String get uninstallWarning =>
       'Don\'t uninstall or clear data — history is lost.';
 
@@ -329,7 +347,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get webKeyStorageDescription =>
-      'In a browser only the passcode lock protects the keys.';
+      'In a browser only the passcode lock protects chat keys. It does not cover the sign-in session.';
 
   @override
   String get whatIsEncrypted => 'What is encrypted';
@@ -2103,7 +2121,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passcodeScopeNoteBrowser =>
-      'Encrypts this browser\'s keys. Never sent to the server.';
+      'Encrypts messages and chat keys in this browser. The sign-in session, contact backup key and contact IDs stay unencrypted. Never sent to the server.';
 
   @override
   String get passcodeTooWeakForKeys =>

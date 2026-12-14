@@ -212,6 +212,36 @@ abstract class AppLocalizations {
   /// **'Wyloguj'**
   String get logout;
 
+  /// No description provided for @logoutConfirmTitle.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wylogować się?'**
+  String get logoutConfirmTitle;
+
+  /// No description provided for @logoutEraseBrowserData.
+  ///
+  /// In pl, this message translates to:
+  /// **'Usuń też dane Umbry z tej przeglądarki'**
+  String get logoutEraseBrowserData;
+
+  /// No description provided for @logoutEraseBrowserDataDetail.
+  ///
+  /// In pl, this message translates to:
+  /// **'Usuwa historię czatów, klucze i kontakty wszystkich kont w tej przeglądarce. Wiadomości, których nie ma na innym urządzeniu, znikną na zawsze.'**
+  String get logoutEraseBrowserDataDetail;
+
+  /// No description provided for @logoutEraseAction.
+  ///
+  /// In pl, this message translates to:
+  /// **'Usuń dane i wyloguj'**
+  String get logoutEraseAction;
+
+  /// No description provided for @logoutErasePartial.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie wszystkie dane zostały usunięte z tej przeglądarki.'**
+  String get logoutErasePartial;
+
   /// No description provided for @uninstallWarning.
   ///
   /// In pl, this message translates to:
@@ -665,7 +695,7 @@ abstract class AppLocalizations {
   /// No description provided for @webKeyStorageDescription.
   ///
   /// In pl, this message translates to:
-  /// **'W przeglądarce klucze chroni tylko blokada kodem.'**
+  /// **'W przeglądarce klucze czatów chroni tylko blokada kodem. Sesja logowania nie jest nią objęta.'**
   String get webKeyStorageDescription;
 
   /// No description provided for @whatIsEncrypted.
@@ -2831,7 +2861,7 @@ abstract class AppLocalizations {
   /// No description provided for @themeOptionHoney.
   ///
   /// In pl, this message translates to:
-  /// **'Ciepła czerń z miodowozłotymi akcentami'**
+  /// **'Głęboka czerń z miodowozłotymi akcentami'**
   String get themeOptionHoney;
 
   /// No description provided for @appearanceChatBackground.
@@ -3695,7 +3725,7 @@ abstract class AppLocalizations {
   /// No description provided for @passcodeScopeNoteBrowser.
   ///
   /// In pl, this message translates to:
-  /// **'Szyfruje klucze w tej przeglądarce. Nie trafia na serwer.'**
+  /// **'Szyfruje wiadomości i klucze czatów w tej przeglądarce. Sesja logowania, klucz kopii kontaktów i identyfikatory kontaktów pozostają nieszyfrowane. Kod nie trafia na serwer.'**
   String get passcodeScopeNoteBrowser;
 
   /// No description provided for @passcodeTooWeakForKeys.
