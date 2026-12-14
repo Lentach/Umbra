@@ -2603,6 +2603,55 @@ describeWithDb('box over real sockets and Postgres', () => {
         await purge.purgeStaleBacklogs({ ...criteria, dryRun: false }),
       ).toEqual({ queues: 0, msgs: 0 });
     });
+
+    it('measures age on the whole send day: a backlog stamped at a day start is old only once that day has fully passed the cutoff, never earlier (migration 0034)', async () => {
+      const bob = await connect();
+      const alice = await connect();
+      const q = await createQueue(bob);
+      for (let i = 0; i < 4; i++) {
+        expect(
+          await call(alice, 'send', { v: 1, sid: q.sid, blob: blob() }),
+        ).toEqual({ ok: true });
+      }
+      // The day bucket the box stores (midnight UTC), on a day no other test
+      // writes, so only this queue can match either cutoff.
+      await db.query(
+        `UPDATE box_msgs SET "createdAt" = '2000-01-01T00:00:00Z'
+          WHERE rid = $1`,
+        [Buffer.from(q.rid, 'base64url')],
+      );
+      const purge = app.get(BoxService);
+      const at = (cutoff: string) => ({
+        minMsgs: 4,
+        olderThan: new Date(cutoff),
+        maxQueues: 10,
+      });
+
+      // The stamp is before the cutoff, but the send day is not over: a
+      // message sent late on 2000-01-01 is not yet as old as stated.
+      expect(
+        await purge.purgeStaleBacklogs({
+          ...at('2000-01-01T23:59:59.999Z'),
+          dryRun: true,
+        }),
+      ).toEqual({ queues: 0, msgs: 0 });
+      expect(
+        await purge.purgeStaleBacklogs({
+          ...at('2000-01-01T23:59:59.999Z'),
+          dryRun: false,
+        }),
+      ).toEqual({ queues: 0, msgs: 0 });
+      expect(await storedIds(q.rid)).toHaveLength(4);
+
+      // The whole day lies at or before the cutoff: now it is old.
+      expect(
+        await purge.purgeStaleBacklogs({
+          ...at('2000-01-02T00:00:00.000Z'),
+          dryRun: false,
+        }),
+      ).toEqual({ queues: 1, msgs: 4 });
+      expect(await storedIds(q.rid)).toEqual([]);
+    });
   });
 
   describe('ceiling early warning (#204)', () => {
