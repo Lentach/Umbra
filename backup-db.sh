@@ -3,8 +3,9 @@
 #
 # E2E SAFETY: message bodies are stored ENCRYPTED (Signal ciphertext); the private
 # keys that decrypt them live ONLY on devices, never in the DB. A dump therefore
-# CANNOT decrypt any message. It DOES contain metadata (usernames, contact graph,
-# timestamps), bcrypt password hashes and PUBLIC keys, so treat it as sensitive.
+# CANNOT decrypt any message. It DOES contain metadata (usernames, devices, box
+# queue rows and push registrations, the encrypted contact backups, timestamps),
+# password hashes and PUBLIC keys, so treat it as sensitive.
 #
 # Encryption (gpg AES256) takes its passphrase from either:
 #   - BACKUP_PASSPHRASE_FILE (default ~/.config/fireplace/backup.pass, chmod 600), or

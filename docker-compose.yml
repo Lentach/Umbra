@@ -35,9 +35,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-my-super-secret-jwt-key-change-in-production}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
       MEDIA_DIR: /app/media
-      # The box is OFF unless this is `true` (backend/src/app.module.ts). Dev and
-      # CI's e2e stacks (this file) run it on; prod pins it off until the owner
-      # turns it on after G5.
+      # The box is OFF unless this is `true` (backend/src/app.module.ts). Dev,
+      # CI's e2e stacks (this file) and prod all run it on; prod pins `'true'` in
+      # docker-compose.prod.yml and must never go back to false (traps.md).
       BOX_ENABLED: ${BOX_ENABLED:-true}
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT}
       WEB_PUSH_VAPID_PUBLIC_KEY: ${WEB_PUSH_VAPID_PUBLIC_KEY}
