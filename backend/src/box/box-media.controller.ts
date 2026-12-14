@@ -18,16 +18,15 @@ import {
 import { Throttle, ThrottlerException } from '@nestjs/throttler';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import type { Request, Response } from 'express';
-import { finished } from 'stream/promises';
 import {
   BOX_LIMITS,
   BOX_MEDIA_DELETE_SECRET_BYTES,
   BOX_MEDIA_ID_BYTES,
   BOX_MEDIA_LADDER,
-  BOX_MEDIA_TTL_MS,
   BOX_SID_BYTES,
   BOX_THROTTLE_TTL_MS,
 } from './box.constants';
+import { boxMediaExpiry } from './box-time';
 import { BoxMediaStore } from './box-media.store';
 import { boxTrackerFor, countRefusal } from './box-throttler.guard';
 import { decodeFixedB64 } from './box-wire';
@@ -67,15 +66,15 @@ class BoxMediaThrottleFilter implements ExceptionFilter {
  * is charged to that queue's daily byte budget and to the box's global media
  * ceiling (decision 30), and stored with NO link to the queue ("budget
  * without link"). Either quota refuses it `429 quota_exceeded` from the
- * headers. An unknown sid gets the same `201` with an id that is never
- * stored — or, at the ceiling, the same `429` — so the answer cannot test a
- * sid.
+ * headers. An unknown sid is charged (daily budget in memory, the open band
+ * of the global ceiling) and STORED like any other upload, so neither the
+ * answer nor a later `GET` can test a sid (`BoxService.chargeMedia`).
  *
  * NO body parser runs on this route. The body is an unauthenticated upload of
  * up to 32 MiB, so it is read only AFTER the global throttle guard, and only
  * when `Content-Length` already names a ladder rung — an off-rung size is
  * refused from the headers, before one body byte is read — and then STREAMED
- * to disk (or drained, for an unknown sid), never buffered in memory.
+ * to disk, never buffered in memory.
  *
  * `GET /box/media/:id` is a capability URL: `200` bytes with
  * `Cache-Control: no-store`, or `404`.
@@ -113,7 +112,7 @@ export class BoxMediaController {
       : undefined;
     if (!rung) throw new HttpException({ error: 'bad_size' }, 413);
     const id = randomBytes(BOX_MEDIA_ID_BYTES);
-    const expiresAt = new Date(Date.now() + BOX_MEDIA_TTL_MS);
+    const expiresAt = boxMediaExpiry(Date.now());
     const answer = {
       id: id.toString('base64url'),
       bucket: rung.bucket,
@@ -148,13 +147,6 @@ export class BoxMediaController {
         charge === 'over_budget' ? 'mediaUpload:budget' : 'mediaUpload:ceiling',
       );
       throw new HttpException({ error: 'quota_exceeded' }, 429);
-    }
-    if (charge === 'unknown_sid') {
-      // Read and drop it, as a stored upload is read: answering before the
-      // body arrived would tell the sender its sid is dead.
-      req.resume();
-      await finished(req);
-      return answer;
     }
     // False (aborted or short body) and a throw (disk full, unwritable
     // volume) are the same dead upload: the row, the total and the queue's

@@ -276,7 +276,7 @@ describeWithDb('box over real sockets and Postgres', () => {
 
   async function storedIds(rid: string): Promise<string[]> {
     const rows: { id: Buffer }[] = await db.query(
-      `SELECT id FROM box_msgs WHERE rid = $1 ORDER BY "createdAt", id`,
+      `SELECT id FROM box_msgs WHERE rid = $1 ORDER BY seq, id`,
       [Buffer.from(rid, 'base64url')],
     );
     return rows.map((r) => r.id.toString('base64url'));
@@ -602,7 +602,15 @@ describeWithDb('box over real sockets and Postgres', () => {
       for (const r of rows) (columns[r.table_name] ??= []).push(r.column_name);
       expect(columns).toEqual({
         box_media: ['id', 'path', 'sizeBucket', 'expiresAt', 'deleteHash'],
-        box_msgs: ['id', 'rid', 'blob', 'createdAt', 'expiresAt', 'quiet'],
+        box_msgs: [
+          'id',
+          'rid',
+          'blob',
+          'createdAt',
+          'expiresAt',
+          'quiet',
+          'seq',
+        ],
         box_notifiers: ['nid', 'token', 'platform', 'verifiedAt'],
         box_totals: ['id', 'msgCount', 'mediaBytes'],
         box_queues: [
@@ -2043,14 +2051,119 @@ describeWithDb('box over real sockets and Postgres', () => {
       expect((await totals()).mediaBytes).toBe(before - 4096);
     });
 
-    it('answers an unknown sid 201 with an id that is never stored', async () => {
-      const res = await upload(
-        randomBytes(32).toString('base64url'),
-        randomBytes(4096),
+    it('stores an unknown sid’s upload like a live one: it is fetchable, charged to the total, and gone with its expiry (no dead-sid oracle)', async () => {
+      const bob = await connect();
+      const live = await createQueue(bob);
+      const before = await totals();
+      const body = randomBytes(4096);
+      const results: { id: string; bytes: Buffer }[] = [];
+      for (const sid of [live.sid, randomBytes(32).toString('base64url')]) {
+        const res = await upload(sid, body);
+        expect(res.status).toBe(201);
+        const { id } = await readJson<{ id: string }>(res);
+        const fetched = await fetch(`${base}/box/media/${id}`);
+        expect(fetched.status).toBe(200);
+        results.push({ id, bytes: Buffer.from(await fetched.arrayBuffer()) });
+      }
+      expect(results[1].bytes).toEqual(body);
+      expect(results[1].bytes).toEqual(results[0].bytes);
+      expect(await totals()).toEqual({
+        ...before,
+        mediaBytes: before.mediaBytes + 2 * 4096,
+      });
+
+      await db.query(
+        `UPDATE box_media SET "expiresAt" = now() - interval '1 second'
+          WHERE id = ANY($1::bytea[])`,
+        [results.map((r) => Buffer.from(r.id, 'base64url'))],
       );
-      expect(res.status).toBe(201);
-      const { id } = await readJson<{ id: string }>(res);
-      expect((await fetch(`${base}/box/media/${id}`)).status).toBe(404);
+      await app.get(BoxReaper).sweep();
+      // The sweep also clears messages other tests left expired.
+      expect((await totals()).mediaBytes).toBe(before.mediaBytes);
+      for (const r of results) {
+        expect((await fetch(`${base}/box/media/${r.id}`)).status).toBe(404);
+      }
+    });
+
+    it('stores only day- and hour-coarse times: a message, a medium, a queue claim and a subscribe leave no finer instant', async () => {
+      const bob = await connect();
+      const alice = await connect();
+      const queue = await createQueue(bob);
+      const rid = Buffer.from(queue.rid, 'base64url');
+      const DAY = 24 * 60 * 60 * 1000;
+      const HOUR = 60 * 60 * 1000;
+      const started = Date.now();
+      const claim: { claimBy: Date }[] = await db.query(
+        `SELECT "claimBy" FROM box_queues WHERE rid = $1`,
+        [rid],
+      );
+      expect(claim[0].claimBy.getTime() % HOUR).toBe(0);
+      expect(claim[0].claimBy.getTime()).toBeGreaterThanOrEqual(
+        started - 5000 + DAY,
+      );
+      expect(claim[0].claimBy.getTime()).toBeLessThanOrEqual(
+        started + DAY + HOUR,
+      );
+
+      await call(alice, 'send', { v: 1, sid: queue.sid, blob: blob() });
+      const msg: { createdAt: Date; expiresAt: Date }[] = await db.query(
+        `SELECT "createdAt", "expiresAt" FROM box_msgs WHERE rid = $1`,
+        [rid],
+      );
+      expect(msg[0].createdAt.getTime() % DAY).toBe(0);
+      expect(msg[0].expiresAt.getTime() % DAY).toBe(0);
+      // Never shorter than the 30 days of decision 8, at most a day more.
+      expect(msg[0].expiresAt.getTime() - started).toBeGreaterThanOrEqual(
+        30 * DAY,
+      );
+      expect(msg[0].expiresAt.getTime() - started).toBeLessThanOrEqual(
+        31 * DAY + 5000,
+      );
+
+      const posted = await readJson<{ id: string; expiresAt: string }>(
+        await upload(queue.sid, randomBytes(4096)),
+      );
+      const media: { expiresAt: Date }[] = await db.query(
+        `SELECT "expiresAt" FROM box_media WHERE id = $1`,
+        [Buffer.from(posted.id, 'base64url')],
+      );
+      expect(media[0].expiresAt.getTime() % DAY).toBe(0);
+      expect(media[0].expiresAt.getTime() - started).toBeGreaterThanOrEqual(
+        14 * DAY,
+      );
+      expect(media[0].expiresAt.getTime() - started).toBeLessThanOrEqual(
+        15 * DAY + 5000,
+      );
+      expect(Date.parse(posted.expiresAt)).toBe(media[0].expiresAt.getTime());
+
+      await subscribe(bob, [queue]);
+      const touched: { touchedDay: string }[] = await db.query(
+        `SELECT "touchedDay"::text AS "touchedDay" FROM box_queues WHERE rid = $1`,
+        [rid],
+      );
+      const day = new Date(`${touched[0].touchedDay}T00:00:00Z`);
+      // The Monday of this week, not the day of the subscribe.
+      expect(day.getUTCDay()).toBe(1);
+      const age = started - day.getTime();
+      expect(age).toBeGreaterThanOrEqual(-5000);
+      expect(age).toBeLessThan(7 * DAY + 5000);
+    });
+
+    it('keeps a queue’s messages in send order although they all share one stored day', async () => {
+      const bob = await connect();
+      const alice = await connect();
+      const queue = await createQueue(bob);
+      const sent: string[] = [];
+      for (let i = 0; i < 8; i++) {
+        const payload = blob();
+        sent.push(payload);
+        await call(alice, 'send', { v: 1, sid: queue.sid, blob: payload });
+      }
+      const got = collect(bob);
+      await subscribe(bob, [queue]);
+      await until(() => got.length === 8);
+      expect(got.map((m) => m.blob)).toEqual(sent);
+      for (const m of got) await ackMessage(bob, queue, m.id);
     });
 
     it('refuses a request queue and an exhausted daily budget with 429 quota_exceeded', async () => {
@@ -2317,7 +2430,7 @@ describeWithDb('box over real sockets and Postgres', () => {
       expect(await send()).toEqual({ ok: true });
     });
 
-    it('keeps the media band above the open ceiling for established normal queues: a new one is refused there, an established one and a dead sid are not', async () => {
+    it('keeps the media band above the open ceiling for established normal queues: a new one and a dead sid are refused there, an established one is not', async () => {
       const bob = await connect();
       const alice = await connect();
       const fresh = await createQueue(bob);
@@ -2330,8 +2443,12 @@ describeWithDb('box over real sockets and Postgres', () => {
       const refused = await upload(fresh.sid, randomBytes(16 * 1024));
       expect(refused.status).toBe(429);
       expect(await refused.json()).toEqual({ error: 'quota_exceeded' });
+      // A dead sid is bounded like a new queue: bounded by the whole ceiling
+      // it would let random sids fill the band reserved for friendships.
       const dead = randomBytes(32).toString('base64url');
-      expect((await upload(dead, randomBytes(4096))).status).toBe(201);
+      const deadRefused = await upload(dead, randomBytes(4096));
+      expect(deadRefused.status).toBe(429);
+      expect(await deadRefused.json()).toEqual({ error: 'quota_exceeded' });
       expect((await upload(old.sid, randomBytes(16 * 1024))).status).toBe(201);
       expect(await totals()).toEqual({
         ...before,
@@ -2339,7 +2456,7 @@ describeWithDb('box over real sockets and Postgres', () => {
       });
       expect((await upload(old.sid, randomBytes(4096))).status).toBe(429);
       expect(takeRefusalCounts()).toEqual(
-        new Map([['mediaUpload:ceiling', 2]]),
+        new Map([['mediaUpload:ceiling', 3]]),
       );
     });
   });
@@ -2385,13 +2502,16 @@ describeWithDb('box over real sockets and Postgres', () => {
         `UPDATE box_queues SET "claimBy" = now() - interval '1 second' WHERE rid = $1`,
         [Buffer.from(unclaimed.rid, 'base64url')],
       );
+      // `touchedDay` is a week's Monday: the reaper waits for the week's
+      // last day, so only a stamp 97+ days back (last subscribe 91+ days ago)
+      // goes, and one 96 days back (it may have been 90 days ago) stays.
       await db.query(
-        `UPDATE box_queues SET "touchedDay" = (now() AT TIME ZONE 'utc')::date - 91
+        `UPDATE box_queues SET "touchedDay" = (now() AT TIME ZONE 'utc')::date - 97
           WHERE rid = $1`,
         [Buffer.from(idle.rid, 'base64url')],
       );
       await db.query(
-        `UPDATE box_queues SET "touchedDay" = (now() AT TIME ZONE 'utc')::date - 90
+        `UPDATE box_queues SET "touchedDay" = (now() AT TIME ZONE 'utc')::date - 96
           WHERE rid = $1`,
         [Buffer.from(boundary.rid, 'base64url')],
       );

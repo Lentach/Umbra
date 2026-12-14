@@ -4,9 +4,7 @@ import { DataSource } from 'typeorm';
 import {
   BOX_IDLE_REAP_DAYS,
   BOX_MEDIA_DAILY_BUDGET_BYTES,
-  BOX_MEDIA_TTL_MS,
   BOX_MEDIA_LADDER,
-  BOX_MSG_TTL_MS,
   BOX_NID_BYTES,
   BOX_NORMAL_QUEUE_CAP,
   BOX_PROBATION_DAYS,
@@ -14,8 +12,17 @@ import {
   BOX_RID_BYTES,
   BOX_SID_BYTES,
   BOX_MSG_ID_BYTES,
+  BOX_TOUCH_BUCKET_SLACK_DAYS,
   BOX_UNCLAIMED_TTL_MS,
 } from './box.constants';
+import {
+  boxClaimBy,
+  boxDayStart,
+  boxMediaChargeDay,
+  boxMsgExpiry,
+  boxWeekStart,
+} from './box-time';
+import { UnknownSidBudget } from './box-unknown-sid-budget';
 import type { NotifierPlatform, QueueKind } from './box-wire';
 
 export interface QueueAddress {
@@ -32,8 +39,7 @@ export type EnqueueResult =
   /** Unknown or deleted sid: the caller answers `ok` anyway (no block oracle). */
   | { result: 'dropped' };
 
-export type MediaCharge =
-  'charged' | 'over_budget' | 'over_ceiling' | 'unknown_sid';
+export type MediaCharge = 'charged' | 'over_budget' | 'over_ceiling';
 
 /**
  * Which queues an operator purge takes (plan D2 O2, decisions 145 and 148):
@@ -71,15 +77,15 @@ export interface NewMedia {
  * A queue's notifier, with `waiting`: its messages delivery would hand out
  * (not expired) that may wake a device (not `quiet`, decision 61) — the
  * count a Web Push wake-up carries (decision 77). Not `msgCount`, which
- * counts quiet rows too. `newest`: the arrival time of the newest of them
- * (seconds since the epoch, null when none waits), read in the same
- * statement as the count, so two reads compare without any clock of ours.
+ * counts quiet rows too. `ids`: those messages' ids (hex), read in the same
+ * statement as the count, so two reads compare which messages a wake-up
+ * already announced without any clock (the box stores only day-coarse times).
  */
 export interface NotifierTarget {
   platform: NotifierPlatform;
   token: string;
   waiting: number;
-  newest: number | null;
+  ids: string[];
 }
 
 const RUNG_BYTE_BY_BUCKET = new Map<string, number>(
@@ -151,6 +157,12 @@ function utcDay(at: Date): string {
  */
 @Injectable()
 export class BoxService {
+  /**
+   * The daily media budget of sids that name no queue, so a dead sid is
+   * charged like a live one (audit 2026-12-14 F2); in memory, see the class.
+   */
+  private readonly deadSidBudget = new UnknownSidBudget();
+
   constructor(
     private readonly db: DataSource,
     @Inject(BOX_CEILING) private readonly ceiling: BoxCeiling,
@@ -183,7 +195,7 @@ export class BoxService {
           randomBytes(BOX_NID_BYTES),
           authPub,
           kind,
-          new Date(Date.now() + BOX_UNCLAIMED_TTL_MS),
+          boxClaimBy(Date.now(), BOX_UNCLAIMED_TTL_MS),
           kind === 'normal' ? utcDay(probationUntil) : null,
         ],
       );
@@ -248,7 +260,7 @@ export class BoxService {
         [, evicted] = await tx.query(
           `DELETE FROM public.box_msgs WHERE id = (
              SELECT id FROM public.box_msgs WHERE rid = $1
-              ORDER BY "createdAt", id LIMIT 1)`,
+              ORDER BY seq, id LIMIT 1)`,
           [queue.rid],
         );
       }
@@ -269,17 +281,21 @@ export class BoxService {
           [queue.rid],
         );
       }
+      // Day-coarse times (`box-time.ts`); the order inside the queue is
+      // `seq`, taken under the queue lock held since the SELECT above.
       const now = Date.now();
       await tx.query(
         `INSERT INTO public.box_msgs
-           (id, rid, blob, "createdAt", "expiresAt", quiet)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
+           (id, rid, blob, "createdAt", "expiresAt", quiet, seq)
+         VALUES ($1, $2, $3, $4, $5, $6,
+           (SELECT COALESCE(MAX(seq), 0) + 1 FROM public.box_msgs
+             WHERE rid = $2))`,
         [
           randomBytes(BOX_MSG_ID_BYTES),
           queue.rid,
           blob,
-          new Date(now),
-          new Date(now + BOX_MSG_TTL_MS),
+          boxDayStart(now),
+          boxMsgExpiry(now),
           quiet,
         ],
       );
@@ -347,7 +363,9 @@ export class BoxService {
   }
 
   /**
-   * A subscribe claims the queue (clears `claimBy`) and stamps the UTC day.
+   * A subscribe claims the queue (clears `claimBy`) and stamps the Monday of
+   * its UTC week in `touchedDay`; the probation tests below still use the
+   * exact UTC day.
    * One on or after a normal queue's probation day also ESTABLISHES it
    * (clears `probationUntil`), like `ack`, but only while the queue holds
    * NOTHING (plan D2 O3, E145a). That empty case is E65c's: a queue on
@@ -359,19 +377,20 @@ export class BoxService {
    * loop must not rewrite every row of a device on every connect.
    */
   async markSubscribed(rids: Buffer[]): Promise<void> {
+    const now = Date.now();
     await this.db.query(
       `UPDATE public.box_queues
-          SET "touchedDay" = $2::date, "claimBy" = NULL,
+          SET "touchedDay" = $3::date, "claimBy" = NULL,
               "probationUntil" = CASE
                 WHEN "probationUntil" <= $2::date AND "msgCount" = 0
                 THEN NULL ELSE "probationUntil" END
         WHERE rid IN (
           SELECT rid FROM public.box_queues
            WHERE rid = ANY($1::bytea[])
-             AND ("touchedDay" IS DISTINCT FROM $2::date OR "claimBy" IS NOT NULL
+             AND ("touchedDay" IS DISTINCT FROM $3::date OR "claimBy" IS NOT NULL
                   OR ("probationUntil" <= $2::date AND "msgCount" = 0))
            ORDER BY rid FOR UPDATE)`,
-      [rids, utcDay(new Date())],
+      [rids, utcDay(new Date(now)), boxWeekStart(now)],
     );
   }
 
@@ -432,7 +451,7 @@ export class BoxService {
     return this.db.query(
       `SELECT rid, id FROM (
          SELECT m.rid, m.id, row_number() OVER (
-                  PARTITION BY m.rid ORDER BY m."createdAt", m.id) AS rn
+                  PARTITION BY m.rid ORDER BY m.seq, m.id) AS rn
            FROM public.box_msgs m
           WHERE m.rid = ANY($1::bytea[])
             AND NOT (m.id = ANY($2::bytea[]))
@@ -476,11 +495,11 @@ export class BoxService {
 
   async notifierFor(nid: Buffer): Promise<NotifierTarget | null> {
     const rows: NotifierTarget[] = await this.db.query(
-      `SELECT n.platform, n.token, w.waiting, w.newest
+      `SELECT n.platform, n.token, w.waiting, w.ids
          FROM public.box_notifiers n
          CROSS JOIN LATERAL (
            SELECT count(*)::int AS waiting,
-                  extract(epoch FROM max(m."createdAt"))::float8 AS newest
+                  COALESCE(array_agg(encode(m.id, 'hex')), '{}') AS ids
              FROM public.box_msgs m
              JOIN public.box_queues q ON q.rid = m.rid
             WHERE q.nid = n.nid AND m."expiresAt" > now() AND NOT m.quiet
@@ -507,62 +526,115 @@ export class BoxService {
    * without link"). The queue row is locked, so parallel uploads cannot
    * overdraw either budget. Past its share of the global ceiling — all of it
    * for an ESTABLISHED queue, the open band for a new one (G5) — an upload is
-   * refused; past the whole ceiling an unknown sid (or none) is refused like
-   * an established one: the answer must not test a sid.
+   * refused.
+   *
+   * An unknown or deleted sid (or none) is charged and STORED exactly like a
+   * live queue's upload, so upload-then-fetch cannot tell a dead queue from
+   * a live one (audit 2026-12-14 F2): it has the same daily budget
+   * (`UnknownSidBudget`, in memory) and the global total takes its bytes. It
+   * is bounded by the OPEN band, like a new queue: bounded by the whole
+   * ceiling it would let anyone fill the band reserved for established
+   * friendships with random sids, which is the DoS the band exists to stop.
+   * The price: while the open band is full a dead sid answers 429 and an
+   * established queue still 201, a test that costs filling the open band
+   * (the flood decision 65 already accepts).
    */
   async chargeMedia(sid: Buffer | null, media: NewMedia): Promise<MediaCharge> {
-    return this.db.transaction(async (tx) => {
-      const rows: {
-        kind: QueueKind;
-        mediaBytesToday: number;
-        established: boolean;
-      }[] = sid
-        ? await tx.query(
-            `SELECT kind, "mediaBytesToday", ${ESTABLISHED} AS established
+    const deadKey = sid?.toString('base64url') ?? null;
+    const dead = { charged: false };
+    const giveBack = (): void => {
+      if (dead.charged && deadKey) {
+        this.deadSidBudget.refund(deadKey, media.bytes);
+      }
+    };
+    let charge: MediaCharge;
+    try {
+      charge = await this.db.transaction(async (tx) => {
+        const rows: {
+          kind: QueueKind;
+          mediaBytesToday: number;
+          established: boolean;
+        }[] = sid
+          ? await tx.query(
+              `SELECT kind, "mediaBytesToday", ${ESTABLISHED} AS established
                FROM public.box_queues WHERE sid = $1 FOR UPDATE`,
-            [sid],
-          )
-        : [];
-      const queue = rows[0];
-      if (!queue) {
-        const room: { fits: boolean }[] = await tx.query(
-          `SELECT "mediaBytes" + $1 <= $2 AS fits
-             FROM public.box_totals WHERE id = 1`,
-          [media.bytes, this.ceiling.mediaBytes],
-        );
-        return room[0]?.fits === true ? 'unknown_sid' : 'over_ceiling';
-      }
-      if (
-        queue.kind !== 'normal' ||
-        queue.mediaBytesToday + media.bytes > BOX_MEDIA_DAILY_BUDGET_BYTES
-      ) {
-        return 'over_budget';
-      }
-      const [, grown]: [unknown, number] = await tx.query(
-        `UPDATE public.box_totals SET "mediaBytes" = "mediaBytes" + $1
+              [sid],
+            )
+          : [];
+        const queue = rows[0];
+        if (!queue) {
+          if (deadKey) {
+            if (!this.deadSidBudget.charge(deadKey, media.bytes)) {
+              return 'over_budget';
+            }
+            dead.charged = true;
+          }
+          const [, grown]: [unknown, number] = await tx.query(
+            `UPDATE public.box_totals SET "mediaBytes" = "mediaBytes" + $1
+            WHERE id = 1 AND "mediaBytes" + $1 <= $2`,
+            [
+              media.bytes,
+              Math.min(this.ceiling.openMediaBytes, this.ceiling.mediaBytes),
+            ],
+          );
+          if (grown === 0) return 'over_ceiling';
+          await tx.query(
+            `INSERT INTO public.box_media
+             (id, path, "sizeBucket", "expiresAt", "deleteHash")
+           VALUES ($1, $2, $3, $4, $5)`,
+            [
+              media.id,
+              media.path,
+              media.bucket,
+              media.expiresAt,
+              media.deleteHash,
+            ],
+          );
+          return 'charged';
+        }
+        if (
+          queue.kind !== 'normal' ||
+          queue.mediaBytesToday + media.bytes > BOX_MEDIA_DAILY_BUDGET_BYTES
+        ) {
+          return 'over_budget';
+        }
+        const [, grown]: [unknown, number] = await tx.query(
+          `UPDATE public.box_totals SET "mediaBytes" = "mediaBytes" + $1
           WHERE id = 1 AND "mediaBytes" + $1 <= $2`,
-        [
-          media.bytes,
-          queue.established
-            ? this.ceiling.mediaBytes
-            : Math.min(this.ceiling.openMediaBytes, this.ceiling.mediaBytes),
-        ],
-      );
-      if (grown === 0) return 'over_ceiling';
-      await tx.query(
-        `UPDATE public.box_queues
+          [
+            media.bytes,
+            queue.established
+              ? this.ceiling.mediaBytes
+              : Math.min(this.ceiling.openMediaBytes, this.ceiling.mediaBytes),
+          ],
+        );
+        if (grown === 0) return 'over_ceiling';
+        await tx.query(
+          `UPDATE public.box_queues
             SET "mediaBytesToday" = "mediaBytesToday" + $2
           WHERE sid = $1`,
-        [sid, media.bytes],
-      );
-      await tx.query(
-        `INSERT INTO public.box_media
+          [sid, media.bytes],
+        );
+        await tx.query(
+          `INSERT INTO public.box_media
            (id, path, "sizeBucket", "expiresAt", "deleteHash")
          VALUES ($1, $2, $3, $4, $5)`,
-        [media.id, media.path, media.bucket, media.expiresAt, media.deleteHash],
-      );
-      return 'charged';
-    });
+          [
+            media.id,
+            media.path,
+            media.bucket,
+            media.expiresAt,
+            media.deleteHash,
+          ],
+        );
+        return 'charged';
+      });
+    } catch (error) {
+      giveBack();
+      throw error;
+    }
+    if (charge !== 'charged') giveBack();
+    return charge;
   }
 
   /**
@@ -602,11 +674,9 @@ export class BoxService {
         const bytes = RUNG_BYTE_BY_BUCKET.get(row.sizeBucket) ?? 0;
         total += bytes;
         // The row names no queue and no creation time: its charge day is
-        // its expiry minus the media TTL. A charge from before the 00:00
-        // UTC reset is already gone from the budget.
-        const chargedOn = utcDay(
-          new Date(row.expiresAt.getTime() - BOX_MEDIA_TTL_MS),
-        );
+        // read back from its day-coarse expiry. A charge from before the
+        // 00:00 UTC reset is already gone from the budget.
+        const chargedOn = utcDay(boxMediaChargeDay(row.expiresAt));
         if (chargedOn === today) chargedToday += bytes;
       }
       await tx.query(
@@ -621,6 +691,8 @@ export class BoxService {
             WHERE sid = $1`,
           [refundTo, chargedToday],
         );
+        // A sid with no queue has its budget in memory (`chargeMedia`).
+        this.deadSidBudget.refund(refundTo.toString('base64url'), chargedToday);
       }
     });
   }
@@ -698,8 +770,12 @@ export class BoxService {
    * statement. Returns the rids so live delivery state can forget them.
    */
   async reapQueues(now: Date): Promise<Buffer[]> {
+    // `touchedDay` is the Monday of the last subscribe's week: wait for the
+    // week's last day too, so nothing subscribed within 90 days is reaped.
     const cutoff = new Date(now.getTime());
-    cutoff.setUTCDate(cutoff.getUTCDate() - BOX_IDLE_REAP_DAYS);
+    cutoff.setUTCDate(
+      cutoff.getUTCDate() - BOX_IDLE_REAP_DAYS - BOX_TOUCH_BUCKET_SLACK_DAYS,
+    );
     // A SELECT outside, so `query()` answers the rows alone.
     const rows: { rid: Buffer }[] = await this.db.query(
       `WITH gone AS (
@@ -734,7 +810,8 @@ export class BoxService {
   async purgeStaleBacklogs(criteria: PurgeCriteria): Promise<PurgeResult> {
     const stale = `q.kind = 'normal' AND q."msgCount" >= $1
             AND EXISTS (SELECT 1 FROM public.box_msgs m
-                         WHERE m.rid = q.rid AND m."createdAt" <= $2)`;
+                         WHERE m.rid = q.rid
+                           AND m."createdAt" + interval '1 day' <= $2)`;
     const args = [criteria.minMsgs, criteria.olderThan];
     if (criteria.dryRun) {
       const picked: { msgCount: number }[] = await this.db.query(
@@ -801,6 +878,7 @@ export class BoxService {
 
   /** The daily media budget restarts at 00:00 UTC. */
   async resetMediaBudgets(): Promise<void> {
+    this.deadSidBudget.reset();
     await this.db.query(
       `UPDATE public.box_queues SET "mediaBytesToday" = 0
         WHERE rid IN (
