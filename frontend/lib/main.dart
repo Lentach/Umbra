@@ -10,6 +10,7 @@ import 'fcm_background_stub.dart'
     if (dart.library.io) 'services/android_fcm_local_notifications.dart'
     as fcm_background;
 import 'utils/app_route_observer.dart';
+import 'utils/gone_account_teardown.dart';
 import 'utils/notify_conv_param_stub.dart'
     if (dart.library.html) 'utils/notify_conv_param_web.dart';
 import 'utils/link_fragment_stub.dart'
@@ -255,6 +256,12 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   bool _previousLoggedInState = false;
 
+  /// A deleted account's teardown is still running ([tearDownGoneAccount]):
+  /// the sign-in screen waits for it. A sign-in inside that window would be
+  /// broken by the wipe at its end, which resets the encryption layer's
+  /// in-memory state whoever is signed in by then.
+  bool _leavingGoneAccount = false;
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -285,12 +292,39 @@ class _AuthGateState extends State<AuthGate> {
         // encryption service, so the wipe has to be told whose keys to remove.
         final accountId = auth.currentUser?.id;
         if (!await auth.endSessionIfAccountGone()) return;
-        conn.disconnect(isLogout: true);
         // Read here, not in build: only an account that is gone needs it.
-        if (!mounted) return;
-        await this.context.read<EncryptionProvider>().clearEncryptionKeys(
-          userId: accountId,
-        );
+        if (!mounted) {
+          conn.disconnect(isLogout: true);
+          return;
+        }
+        final enc = this.context.read<EncryptionProvider>();
+        setState(() => _leavingGoneAccount = true);
+        // The wipe destroys the queue keys, so this device's queues (and the
+        // push registrations and waiting blobs the box ties to them) are
+        // deleted over the box FIRST — the box needs no account session —
+        // and the wipe waits for that, bounded. The deleting device did the
+        // same in the settings flow (`retireAccountQueues`).
+        try {
+          await tearDownGoneAccount(
+            retireQueues: () => accountId == null
+                ? Future.value()
+                : conn.retireRevokedInstall(
+                    accountId,
+                    baseUrl: AppConfig.baseUrl,
+                    store: () => ContactStore(
+                      open: () => enc.encryptionService.contentKv,
+                    ),
+                    box: (baseUrl) => BoxClient(baseUrl: baseUrl),
+                  ),
+            disconnect: () => conn.disconnect(isLogout: true),
+            abandonRetire: accountId == null
+                ? null
+                : () => conn.abandonRetire(accountId),
+            wipeKeys: () => enc.clearEncryptionKeys(userId: accountId),
+          );
+        } finally {
+          if (mounted) setState(() => _leavingGoneAccount = false);
+        }
       }
       // The mirror case (spec §6.2): a reset teardown re-homed this account
       // onto a NEWLY allocated device and handed back the session bound to it.
@@ -308,11 +342,14 @@ class _AuthGateState extends State<AuthGate> {
     if (revokedAccount != null) {
       final enc = context.read<EncryptionProvider>();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        conn.retireRevokedInstall(
-          revokedAccount,
-          baseUrl: AppConfig.baseUrl,
-          store: () => ContactStore(open: () => enc.encryptionService.contentKv),
-          box: (baseUrl) => BoxClient(baseUrl: baseUrl),
+        unawaited(
+          conn.retireRevokedInstall(
+            revokedAccount,
+            baseUrl: AppConfig.baseUrl,
+            store: () =>
+                ContactStore(open: () => enc.encryptionService.contentKv),
+            box: (baseUrl) => BoxClient(baseUrl: baseUrl),
+          ),
         );
       });
     }
@@ -402,6 +439,9 @@ class _AuthGateState extends State<AuthGate> {
             const Scaffold(body: Center(child: BootHoneycomb())),
         ],
       );
+    }
+    if (_leavingGoneAccount) {
+      return const Scaffold(body: Center(child: BootHoneycomb()));
     }
     return const AuthScreen();
   }

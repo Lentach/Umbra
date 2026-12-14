@@ -8,6 +8,7 @@ import '../services/account_enrolled_hint.dart';
 import '../services/audio_cache_store.dart';
 import '../services/auth_token_store.dart';
 import '../services/box/box_media_store.dart';
+import '../services/contacts/contact_backup_service.dart';
 import '../services/box/box_media_url.dart';
 import '../services/contacts/contact_store.dart' show kBoxRedeliveryWindow;
 import '../services/e2e_lock_revoker.dart';
@@ -4062,8 +4063,25 @@ class EncryptionProvider extends ChangeNotifier {
 
   /// Handler for `sessionRebuildNeeded` server event.
   /// Marks the session for rebuild on the next ensureSession call.
+  ///
+  /// A BOX-MADE friend's event is ignored ([isBoxOnlyPeer]). The event is a
+  /// bare server relay, so anyone who runs the server can forge it, and
+  /// honouring it costs this device one handle lookup
+  /// ([invalidateDeviceList]) that a non-friend never causes: one forged
+  /// event per candidate account would test it against the friend list
+  /// (audit 2026-12-14, AccountSide F1). A box-made friend never sends it:
+  /// every emit site (`_requestSessionRebuildForPeer`, the identity-reset
+  /// ask, the restore sweep `_requestSessionRebuilds`) skips a box-made peer,
+  /// which re-keys over the box instead. A friend from before the box still
+  /// sends it legitimately (the restore sweep and the Bad MAC ask are its
+  /// heal path), so its event is still honoured and the probe stays open for
+  /// it — a known gap (docs/METADATA.md).
   void onSessionRebuildNeeded(dynamic data) {
     final fromUserId = (data as Map<String, dynamic>)['fromUserId'] as int;
+    if (isBoxOnlyPeer?.call(fromUserId) ?? false) {
+      _e2eFlowLog('SESSION_REBUILD_IGNORED', {'fromUserId': fromUserId});
+      return;
+    }
     // Mark session for rebuild — actual delete happens atomically in ensureSession
     // before the next send, avoiding the race where a hot-path deleteSession
     // wipes a session that encrypt() is about to use.
@@ -4545,8 +4563,9 @@ class EncryptionProvider extends ChangeNotifier {
 
   /// What account deletion removes beyond the `e2e_<uid>_` namespace (audit
   /// 2026-12-14): [account]'s voice-note cache, its attachment copies with
-  /// their delete secrets, and the durable diagnostic log, which names
-  /// peers and messages. Best effort; never throws.
+  /// their delete secrets, its owed contact-backup upload time, and the
+  /// durable diagnostic log, which names peers and messages. Best effort;
+  /// never throws.
   Future<void> _forgetAccountFiles(int account) async {
     try {
       await AudioCacheStore.clearUser(account);
@@ -4559,6 +4578,13 @@ class EncryptionProvider extends ChangeNotifier {
       await BoxMediaStore.device().deleteAccount(account);
     } on Object catch (e) {
       _e2eFlowLog('ACCOUNT_MEDIA_CLEAR_FAILED', {
+        'error': e.runtimeType.toString(),
+      });
+    }
+    try {
+      await ContactBackupService.forgetAccount(account);
+    } on Object catch (e) {
+      _e2eFlowLog('ACCOUNT_BACKUP_DUE_CLEAR_FAILED', {
         'error': e.runtimeType.toString(),
       });
     }

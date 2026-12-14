@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fireplace/models/user_model.dart';
@@ -600,15 +601,17 @@ void main() {
       // The next launch: a provider nothing was wired into.
       final cold = ConnectionProvider(socketService: _AccountSocket());
       ContactStore? opened;
-      cold.retireRevokedInstall(
-        1,
-        baseUrl: 'http://api.test',
-        store: () => opened = ContactStore(
-          open: () async => kv,
-          lock: <T>(_, action) => action(),
-          accepts: (_) => true,
+      unawaited(
+        cold.retireRevokedInstall(
+          1,
+          baseUrl: 'http://api.test',
+          store: () => opened = ContactStore(
+            open: () async => kv,
+            lock: <T>(_, action) => action(),
+            accepts: (_) => true,
+          ),
+          box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
         ),
-        box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
       );
       await pumpEventQueue();
       final box = sockets.last..serverConnect('S2');
@@ -619,6 +622,84 @@ void main() {
       expect(framesOn(box, 'subscribe'), 0);
       expect(box.disposed, isTrue);
       expect(opened!.isOpen, isFalse, reason: 'closed once done');
+    });
+
+    // Review 2026-12-14: the gone-account teardown wipes the keys once its
+    // budget runs out; a retire still opening its store must not go on to
+    // delete or to write `boxgone_v1` (queue auth keys) after that wipe.
+    // Mutation: make `abandonRetire` a no-op.
+    test('an abandoned install retire whose store open was still running '
+        'deletes nothing and owes nothing', () async {
+      await connection.connect(1, 'token', 'http://api.test');
+      account.serve('socketReady', {'deviceId': 2});
+      encryption.onE2EReady!();
+      sockets.last.serverConnect('S1');
+      await pumpEventQueue();
+      expect(store.requestQueue, isNotNull);
+      connection.disconnect(isLogout: true);
+      await pumpEventQueue();
+      final socketsBefore = sockets.sockets.length;
+
+      final cold = ConnectionProvider(socketService: _AccountSocket());
+      final slowOpen = Completer<ContentKv>();
+      ContactStore? opened;
+      final retiring = cold.retireRevokedInstall(
+        1,
+        baseUrl: 'http://api.test',
+        store: () => opened = ContactStore(
+          open: () => slowOpen.future,
+          lock: <T>(_, action) => action(),
+          accepts: (_) => true,
+        ),
+        box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
+      );
+      await pumpEventQueue();
+
+      cold.abandonRetire(1);
+      slowOpen.complete(kv);
+      await pumpEventQueue();
+      for (final socket in sockets.sockets.skip(socketsBefore)) {
+        socket.serverConnect('S2');
+      }
+      await pumpEventQueue();
+
+      for (final socket in sockets.sockets.skip(socketsBefore)) {
+        expect(_deletedOn(socket), isEmpty);
+      }
+      await retiring;
+      expect(opened!.isOpen, isFalse);
+      expect(
+        kv.getString(ContactStore.owedQueueDeletesKey(1)),
+        isNull,
+        reason: 'no owed row may outlive the wipe that follows',
+      );
+    });
+
+    // An account deleted elsewhere wipes the keys right after this call. The
+    // delete signs with those keys, so the future must end WITH the delete:
+    // mutation: return `Future.value()` from the live-box branch.
+    test('retiring a live box can be awaited: the future ends only once the '
+        'queues are deleted', () async {
+      await connection.connect(1, 'token', 'http://api.test');
+      account.serve('socketReady', {'deviceId': 2});
+      encryption.onE2EReady!();
+      final box = sockets.last..serverConnect('S1');
+      await pumpEventQueue();
+      expect(store.requestQueue, isNotNull);
+
+      var ended = false;
+      final retiring = connection
+          .retireRevokedInstall(
+            1,
+            baseUrl: 'http://api.test',
+            store: () => throw StateError('a live box needs no store'),
+            box: (_) => throw StateError('a live box needs no new client'),
+          )
+          .then((_) => ended = true);
+      expect(ended, isFalse);
+
+      await retiring;
+      expect(_deletedOn(box), contains(address['rid']));
     });
 
     // Mutation: drop the `rehomed` condition in `_onOwnDeviceRevoked`.

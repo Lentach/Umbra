@@ -19,6 +19,7 @@ import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/auth_screen.dart';
 import 'package:fireplace/screens/main_shell.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/gone_account_teardown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,8 +123,19 @@ void main() {
     final (connection, encryption) = await pump(tester, _Auth(gone: true));
     expect(find.byType(MainShell), findsOneWidget);
 
-    await connection.onSessionRejected!();
+    // The wipe waits for this device's queue delete first, at most
+    // `kGoneAccountRetireBudget` (there is no box to answer here). Until it
+    // has run, no sign-in is offered: the wipe resets the encryption layer,
+    // and a session started inside the window would lose its state.
+    final rejected = connection.onSessionRejected!();
     await frames(tester);
+    expect(find.byType(AuthScreen), findsNothing);
+    expect(find.byType(MainShell), findsNothing);
+    expect(encryption.keyWipes, 0);
+
+    await tester.pump(kGoneAccountRetireBudget);
+    await frames(tester);
+    await rejected;
 
     expect(find.byType(AuthScreen), findsOneWidget);
     expect(find.byType(MainShell), findsNothing);
