@@ -107,4 +107,12 @@ class IoBoxMediaStore implements BoxMediaStore {
       return null;
     }
   }
+
+  @override
+  Future<void> deleteAccount(int userId) async {
+    final sep = Platform.pathSeparator;
+    final dir = await _root();
+    final account = Directory('${dir.path}${sep}box_media$sep$userId');
+    if (account.existsSync()) await account.delete(recursive: true);
+  }
 }

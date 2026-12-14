@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/l10n/app_localizations_en.dart';
 import 'package:fireplace/models/message_model.dart';
+import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/voice_audio_coordinator.dart';
 import 'package:fireplace/widgets/audio/playback_controller.dart';
 import 'package:fireplace/widgets/audio/voice_player.dart';
+import 'package:provider/provider.dart';
 
 /// In-memory [VoicePlayer] so the controller's play/pause/seek/speed wiring can
 /// be tested without just_audio or the Web Audio DOM. Reports a known duration
@@ -131,7 +133,15 @@ class _CachedNote implements File {
 int _count(FakeVoicePlayer fake, String call) =>
     fake.calls.where((c) => c == call).length;
 
+// The signed-in account the voice cache is filed under.
 Widget _host(FakeVoicePlayer fake, MessageModel msg) {
+  return ChangeNotifierProvider(
+    create: (_) => MessagingProvider()..setCurrentUserId(7),
+    child: _app(fake, msg),
+  );
+}
+
+Widget _app(FakeVoicePlayer fake, MessageModel msg) {
   return MaterialApp(
     locale: const Locale('en'),
     localizationsDelegates: AppLocalizations.localizationsDelegates,

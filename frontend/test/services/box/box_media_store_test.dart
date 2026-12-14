@@ -82,6 +82,22 @@ void main() {
         expect(await store.get(1, _id(1)), [1, 2]);
       });
 
+      test("deleteAccount drops one account's copies and secrets only",
+          () async {
+        final store = make();
+        for (final user in [1, 12]) {
+          await store.put(user, _id(1), Uint8List.fromList([user]));
+          await store.putDeleteSecret(user, _id(1), _id(7));
+        }
+
+        await store.deleteAccount(1);
+
+        expect(await store.get(1, _id(1)), isNull);
+        expect(await store.getDeleteSecret(1, _id(1)), isNull);
+        expect(await store.get(12, _id(1)), [12], reason: 'another account');
+        expect(await store.getDeleteSecret(12, _id(1)), _id(7));
+      });
+
       test('has answers whether a copy is kept, per account', () async {
         final store = make();
         expect(await store.has(1, _id(1)), isFalse);

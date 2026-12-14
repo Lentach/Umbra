@@ -101,6 +101,22 @@ void main() {
       expect(result['linkPreviewTitle'], 'Example');
     });
 
+    test('account deletion also drops the durable diagnostic log', () async {
+      // The log names peers and message ids, and outlived the account.
+      await E2ePersistentDiag.init();
+      E2ePersistentDiag.record('PEER_IDENTITY_CHANGED', {'peerId': 77});
+      expect(E2ePersistentDiag.entries, isNotEmpty);
+
+      await provider.clearEncryptionKeys();
+
+      expect(E2ePersistentDiag.entries, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getStringList(E2ePersistentDiag.storageKey) ?? const [],
+        isEmpty,
+      );
+    });
+
     test(
       'clearLocalDecryptedContentCache removes persisted plaintext cache only',
       () async {

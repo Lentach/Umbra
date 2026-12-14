@@ -7,6 +7,7 @@ import '../models/message_model.dart';
 import '../services/account_enrolled_hint.dart';
 import '../services/audio_cache_store.dart';
 import '../services/auth_token_store.dart';
+import '../services/box/box_media_store.dart';
 import '../services/box/box_media_url.dart';
 import '../services/contacts/contact_store.dart' show kBoxRedeliveryWindow;
 import '../services/e2e_lock_revoker.dart';
@@ -2240,19 +2241,17 @@ class EncryptionProvider extends ChangeNotifier {
       forUser: account,
     );
 
-    // Voice notes are cached on native (sealed; older builds' plain copies
-    // until the launch pass seals them), keyed by the same message id.
-    // Purging them here rather than at the call sites means no caller can
-    // destroy a message's text and leave its audio behind — and that
-    // directory is swept into iCloud / Android auto-backup.
-    // The audio cache is not keyed by account, so it must not run once the
-    // account has moved on; the ids stay owed and the next sign-in of the
-    // original account finishes them.
-    final moved = _accountMoved(account);
-    if (moved) {
-      _e2eFlowLog('PURGE_ACCOUNT_SWITCHED', {'owed': ids.length});
-    }
-    final failedAudio = moved ? ids : await AudioCacheStore.remove(ids);
+    // Voice notes are cached on native (sealed), in the account's own
+    // directory, keyed by the same message id. Purging them here rather than
+    // at the call sites means no caller can destroy a message's text and
+    // leave its audio behind — and that directory is swept into iCloud /
+    // Android auto-backup. The pass names its own account's directory, so a
+    // switch meanwhile cannot reach the new account's notes. With no account
+    // at all the ids stay owed: nothing says whose audio is on disk.
+    final owner = account ?? _encryptionService.activeUserId;
+    final failedAudio = owner == null
+        ? ids
+        : await AudioCacheStore.remove(owner, ids);
 
     // Ledger hygiene for DELIBERATE destruction: an id purged on purpose must
     // not read as unexpected loss when the server briefly serves the row
@@ -4532,6 +4531,7 @@ class EncryptionProvider extends ChangeNotifier {
   /// [isE2EReady] would work for an account nobody holds.
   Future<void> clearEncryptionKeys({int? userId}) async {
     _e2eFlowLog('CACHE_CLEAR', {'scope': 'allE2EKeys'});
+    final account = userId ?? _encryptionService.activeUserId;
     try {
       await _encryptionService.clearAllKeys(accountId: userId);
     } finally {
@@ -4539,7 +4539,30 @@ class EncryptionProvider extends ChangeNotifier {
       _pendingPreKeyFetches.clear();
       _sessionBuilds.clear();
       _pendingIdentityProbes.clear();
+      if (account != null) await _forgetAccountFiles(account);
     }
+  }
+
+  /// What account deletion removes beyond the `e2e_<uid>_` namespace (audit
+  /// 2026-12-14): [account]'s voice-note cache, its attachment copies with
+  /// their delete secrets, and the durable diagnostic log, which names
+  /// peers and messages. Best effort; never throws.
+  Future<void> _forgetAccountFiles(int account) async {
+    try {
+      await AudioCacheStore.clearUser(account);
+    } on Object catch (e) {
+      _e2eFlowLog('ACCOUNT_AUDIO_CLEAR_FAILED', {
+        'error': e.runtimeType.toString(),
+      });
+    }
+    try {
+      await BoxMediaStore.device().deleteAccount(account);
+    } on Object catch (e) {
+      _e2eFlowLog('ACCOUNT_MEDIA_CLEAR_FAILED', {
+        'error': e.runtimeType.toString(),
+      });
+    }
+    await E2ePersistentDiag.clear();
   }
 
   @override

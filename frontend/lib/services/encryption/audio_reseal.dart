@@ -34,7 +34,8 @@ Future<bool> resealAudioCacheFiles(
 
   var clean = true;
   try {
-    await for (final entry in dir.list()) {
+    // Recursive: every account's notes sit in its own directory.
+    await for (final entry in dir.list(recursive: true)) {
       if (entry is! File) continue;
       if (!AudioCacheStore.isNoteName(entry.uri.pathSegments.last)) continue;
       try {
@@ -79,6 +80,10 @@ enum _Sealing { skipped, sealed, refused }
 /// without the sealed header), using [seal] — the content store's
 /// `sealAudioBytes`, so the files land under the active key and rotation
 /// carries them from then on — and deletes temp files a killed write left.
+/// A note or temp file at the TOP level of the cache was written before the
+/// per-account layout and names no account (`AudioCacheStore.isOwnedPath`):
+/// it is deleted, never sealed, since any account's message could carry its
+/// id; the bubble downloads the note again from the device copy.
 /// Only files last modified before [before] (default: now) are touched:
 /// anything newer is a write that began after the pass. Stops at the first
 /// refused seal (no armed key: nothing else would seal either). Each file is
@@ -95,14 +100,19 @@ Future<int> sealPlainAudioCacheFiles(
   try {
     final cache = dir ?? await AudioCacheStore.directory();
     if (cache == null || !cache.existsSync()) return 0;
-    await for (final entry in cache.list()) {
+    await for (final entry in cache.list(recursive: true)) {
       if (entry is! File) continue;
       final name = entry.uri.pathSegments.last;
       final isTemp = AudioCacheStore.isTempName(name);
       if (!isTemp && !AudioCacheStore.isNoteName(name)) continue;
+      final unowned = !AudioCacheStore.isOwnedPath(cache, entry.path);
       try {
         final outcome = await AudioCacheStore.exclusive(() async {
           if (!entry.existsSync()) return _Sealing.skipped; // purged
+          if (unowned) {
+            await entry.delete();
+            return _Sealing.skipped;
+          }
           if (!entry.lastModifiedSync().isBefore(cutoff)) {
             return _Sealing.skipped;
           }

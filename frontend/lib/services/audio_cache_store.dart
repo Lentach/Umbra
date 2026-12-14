@@ -7,10 +7,15 @@ import 'package:path_provider/path_provider.dart';
 /// Owns the on-disk cache of voice notes.
 ///
 /// Native only. A played voice note is cached as
-/// `<app documents>/audio_cache/<messageId>.audio`, SEALED under the content
-/// store's active key ([writeSealed]; hardening A5). Older builds wrote it in
-/// the clear; those files are sealed in place once per launch
-/// (`sealPlainAudioCacheFiles`). A message purge that ignores this directory
+/// `<app documents>/audio_cache/<userId>/<messageId>.audio`, SEALED under the
+/// content store's active key ([writeSealed]; hardening A5). One directory
+/// per account: local message ids restart at `kFirstLocalMessageId` for every
+/// account and the content keys are shared by every account on the device,
+/// so a flat cache handed account B account A's note under the same id
+/// (audit 2026-12-14). Builds before that wrote `audio_cache/<messageId>.*`
+/// with no owner; the launch pass (`sealPlainAudioCacheFiles`) deletes those,
+/// and seals in place any plain note an older build left in an account's
+/// directory. A message purge that ignores this directory
 /// still leaves the note behind, and the documents directory is swept into
 /// iCloud / Android auto-backup. Web never writes here (audio stays in
 /// memory), so every entry point returns early under [kIsWeb].
@@ -70,16 +75,30 @@ class AudioCacheStore {
     await tmp.rename(target.path);
   }
 
-  /// The cache directory, or null on web.
+  /// The cache directory of every account, or null on web.
   static Future<Directory?> directory() async {
     if (kIsWeb) return null;
     final dir = await getApplicationDocumentsDirectory();
     return Directory('${dir.path}/$_dirName');
   }
 
-  /// The existing cached file for [messageId], or null.
-  static Future<File?> find(int messageId) async {
-    final dir = await directory();
+  /// [userId]'s cache directory, or null on web.
+  static Future<Directory?> userDirectory(int userId) async {
+    final root = await directory();
+    return root == null ? null : Directory('${root.path}/$userId');
+  }
+
+  /// Whether [path], listed under the cache directory [root], sits in an
+  /// account's directory rather than at the top level, where only builds
+  /// before the per-account layout wrote.
+  static bool isOwnedPath(Directory root, String path) {
+    final rest = path.substring(root.path.length + 1);
+    return rest.contains('/') || rest.contains(r'\');
+  }
+
+  /// [userId]'s existing cached file for [messageId], or null.
+  static Future<File?> find(int userId, int messageId) async {
+    final dir = await userDirectory(userId);
     if (dir == null) return null;
     for (final name in fileNamesFor(messageId)) {
       final file = File('${dir.path}/$name');
@@ -88,10 +107,10 @@ class AudioCacheStore {
     return null;
   }
 
-  /// Destination for a freshly downloaded voice note, creating the directory.
-  /// Null on web.
-  static Future<File?> createTarget(int messageId) async {
-    final dir = await directory();
+  /// Destination in [userId]'s directory for a freshly downloaded voice
+  /// note, creating the directory. Null on web.
+  static Future<File?> createTarget(int userId, int messageId) async {
+    final dir = await userDirectory(userId);
     if (dir == null) return null;
     await dir.create(recursive: true);
     return File('${dir.path}/$messageId.audio');
@@ -118,7 +137,7 @@ class AudioCacheStore {
     });
   }
 
-  /// Destroy the cached audio for [messageIds].
+  /// Destroy [userId]'s cached audio for [messageIds].
   ///
   /// Returns the ids whose file could not be removed and may still hold
   /// readable audio. Callers folding this into a purge result MUST treat a
@@ -130,13 +149,13 @@ class AudioCacheStore {
   /// failure to even resolve the directory returns EVERY id, because at that
   /// point we cannot say whether decrypted audio is still on disk and
   /// reporting success would be a guess.
-  static Future<Set<int>> remove(Iterable<int> messageIds) async {
+  static Future<Set<int>> remove(int userId, Iterable<int> messageIds) async {
     final ids = messageIds.toSet();
     if (kIsWeb || ids.isEmpty) return <int>{};
 
     final Directory dir;
     try {
-      final resolved = await directory();
+      final resolved = await userDirectory(userId);
       if (resolved == null) return <int>{};
       dir = resolved;
     } catch (_) {
@@ -170,9 +189,16 @@ class AudioCacheStore {
         return failed;
       });
 
-  /// Destroy every cached voice note. Returns how many files were removed.
-  static Future<int> clear() async {
-    final dir = await directory();
+  /// Destroy every account's cached voice notes. Returns how many files were
+  /// removed.
+  static Future<int> clear() async => _deleteTree(await directory());
+
+  /// Destroy [userId]'s cached voice notes (account deletion). Returns how
+  /// many files were removed.
+  static Future<int> clearUser(int userId) async =>
+      _deleteTree(await userDirectory(userId));
+
+  static Future<int> _deleteTree(Directory? dir) async {
     if (dir == null || !dir.existsSync()) return 0;
     return exclusive(() async {
       var deleted = 0;

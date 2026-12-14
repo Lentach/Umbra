@@ -78,6 +78,16 @@ class _IdbBoxMediaStore implements BoxMediaStore {
     if (result == null || !result.isA<JSUint8Array>()) return null;
     return (result as JSUint8Array).toDart;
   }
+
+  /// Every key of [userId] lies in [`<userId>:`, `<userId>;`): `;` is the
+  /// code unit after `:`, and a longer id (`12:`) sorts outside the range.
+  @override
+  Future<void> deleteAccount(int userId) => _run(
+    'readwrite',
+    (s) => s.delete(
+      web.IDBKeyRange.bound('$userId:'.toJS, '$userId;'.toJS, false, true),
+    ),
+  );
 }
 
 /// Runs [op] in one transaction and answers its request's result once the

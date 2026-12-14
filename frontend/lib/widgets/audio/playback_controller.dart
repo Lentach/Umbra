@@ -3,10 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/message_model.dart';
+import '../../providers/messaging_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/audio_cache_store.dart';
 import '../../services/media_crypto_service.dart';
@@ -165,6 +167,9 @@ class _PlaybackControllerState extends State<PlaybackController>
     // A box voice note (item 3 / media wiring) comes from this device's
     // copy or the box, never `/media`.
     final box = boxMediaSourceFor(context, mediaUrl);
+    // The voice cache is per account (`AudioCacheStore`); with no signed-in
+    // account the note plays from memory and nothing is cached.
+    final account = context.read<MessagingProvider>().currentUserId;
 
     final generation = ++_loadGeneration;
     setState(() {
@@ -204,7 +209,9 @@ class _PlaybackControllerState extends State<PlaybackController>
         }
         await _setAudioBytes(generation, plain);
       } else {
-        _cachedFilePath = await _getCachedFilePath();
+        _cachedFilePath = account == null
+            ? null
+            : (await AudioCacheStore.find(account, widget.message.id))?.path;
 
         if (_cachedFilePath != null && File(_cachedFilePath!).existsSync()) {
           final played = await _playCachedFile(_cachedFilePath!, generation);
@@ -223,6 +230,7 @@ class _PlaybackControllerState extends State<PlaybackController>
           mediaUrl,
           box,
           generation,
+          account,
         );
       }
 
@@ -242,11 +250,6 @@ class _PlaybackControllerState extends State<PlaybackController>
         });
       }
     }
-  }
-
-  Future<String?> _getCachedFilePath() async {
-    final file = await AudioCacheStore.find(widget.message.id);
-    return file?.path;
   }
 
   /// Plays a cached voice note, sealed or legacy-plain, always from memory:
@@ -274,21 +277,22 @@ class _PlaybackControllerState extends State<PlaybackController>
     await _player.setAudioBytes(bytes);
   }
 
-  /// Downloads, decrypts and starts playback from memory. The cache gets the
-  /// note only SEALED under the content store's key (hardening A5): with no
-  /// store to seal under nothing is written, and the next play downloads it
-  /// again. Returns the cache path, or null when nothing was cached.
+  /// Downloads, decrypts and starts playback from memory. The cache, in
+  /// [account]'s directory, gets the note only SEALED under the content
+  /// store's key (hardening A5): with no store to seal under, or no
+  /// [account], nothing is written and the next play downloads it again.
+  /// Returns the cache path, or null when nothing was cached.
   Future<String?> _downloadCacheAndPlay(
     String url,
     BoxCiphertextSource? box,
     int generation,
+    int? account,
   ) async {
     // Native-only: the web branch of _loadAndPlayAudio decrypts into memory
     // and never reaches here.
-    final file = await AudioCacheStore.createTarget(widget.message.id);
-    if (file == null) {
-      throw StateError('Voice-note caching is unavailable on this platform');
-    }
+    final file = account == null
+        ? null
+        : await AudioCacheStore.createTarget(account, widget.message.id);
 
     final mk = widget.message.mediaKey;
     final mi = widget.message.mediaIv;
@@ -314,13 +318,17 @@ class _PlaybackControllerState extends State<PlaybackController>
       }
     }
 
-    final cached = await AudioCacheStore.writeSealed(
-      file,
-      plain,
-      NativeContentStore.instance?.sealAudioBytes,
-    );
+    final cachedPath =
+        file != null &&
+            await AudioCacheStore.writeSealed(
+              file,
+              plain,
+              NativeContentStore.instance?.sealAudioBytes,
+            )
+        ? file.path
+        : null;
     await _setAudioBytes(generation, plain);
-    return cached ? file.path : null;
+    return cachedPath;
   }
 
   void _seekFromWaveformPosition(double localX, double width) {

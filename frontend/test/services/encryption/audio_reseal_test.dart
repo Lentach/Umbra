@@ -20,17 +20,23 @@ void main() {
   final epoch = DateTime.utc(2026, 11, 16, 12);
   final cutoff = epoch.add(const Duration(minutes: 1));
 
-  setUp(() => dir = Directory.systemTemp.createTempSync('audio_reseal_test'));
+  // Account 7's directory (`AudioCacheStore.userDirectory`).
+  late Directory account;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('audio_reseal_test');
+    account = Directory('${dir.path}/7')..createSync();
+  });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  File put(String name, List<int> bytes, {DateTime? modified}) {
-    return File('${dir.path}/$name')
+  File put(String name, List<int> bytes, {DateTime? modified, Directory? at}) {
+    return File('${(at ?? account).path}/$name')
       ..writeAsBytesSync(bytes)
       ..setLastModifiedSync(modified ?? epoch);
   }
 
   List<String> names() =>
-      dir.listSync().map((e) => e.uri.pathSegments.last).toList();
+      account.listSync().map((e) => e.uri.pathSegments.last).toList();
 
   Future<Uint8List?> seal(Uint8List p) async => _sealedFrom(p);
 
@@ -48,6 +54,24 @@ void main() {
       unorderedEquals(['5.audio', '6.m4a']),
       reason: 'no temp file is left behind',
     );
+  });
+
+  test('a note at the top level names no account and is deleted, not sealed',
+      () async {
+    // Builds before the per-account layout wrote `audio_cache/<id>.audio`;
+    // ids restart per account, so another account's bubble would play it.
+    final unowned = put('5.audio', _sealedFrom(plain), at: dir);
+    final unownedPlain = put('6.m4a', plain, at: dir);
+    final unownedTemp = put('9.audio.tmp', plain, at: dir);
+    final owned = put('5.audio', plain);
+
+    final sealed = await sealPlainAudioCacheFiles(seal, dir: dir, before: cutoff);
+
+    expect(sealed, 1, reason: 'only the account note is sealed');
+    expect(unowned.existsSync(), isFalse);
+    expect(unownedPlain.existsSync(), isFalse);
+    expect(unownedTemp.existsSync(), isFalse);
+    expect(owned.readAsBytesSync(), _sealedFrom(plain));
   });
 
   test('a note already sealed is not sealed again', () async {
@@ -132,7 +156,7 @@ void main() {
       before: cutoff,
     );
     await sealing.future;
-    final purge = AudioCacheStore.removeIn(dir, [5]);
+    final purge = AudioCacheStore.removeIn(account, [5]);
     released.complete();
     await pass;
     final failed = await purge;
@@ -147,7 +171,7 @@ void main() {
     put('5.m4a.reseal', _sealedFrom(plain));
     put('6.audio', _sealedFrom(plain));
 
-    final failed = await AudioCacheStore.removeIn(dir, [5]);
+    final failed = await AudioCacheStore.removeIn(account, [5]);
 
     expect(failed, isEmpty);
     expect(names(), ['6.audio']);

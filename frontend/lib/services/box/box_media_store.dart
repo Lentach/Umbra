@@ -37,6 +37,9 @@ abstract interface class BoxMediaStore {
   Future<void> putDeleteSecret(int userId, Uint8List id, Uint8List secret);
 
   Future<Uint8List?> getDeleteSecret(int userId, Uint8List id);
+
+  /// Drops every copy and delete secret of [userId] (account deletion).
+  Future<void> deleteAccount(int userId);
 }
 
 /// The one spelling of a media id in a store key or file name: the box's own
@@ -91,4 +94,11 @@ class MemoryBoxMediaStore implements BoxMediaStore {
   @override
   Future<Uint8List?> getDeleteSecret(int userId, Uint8List id) async =>
       _secrets[_key(userId, id)];
+
+  @override
+  Future<void> deleteAccount(int userId) async {
+    bool owned(String key) => key.startsWith('$userId:');
+    _copies.removeWhere((key, _) => owned(key));
+    _secrets.removeWhere((key, _) => owned(key));
+  }
 }
