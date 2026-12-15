@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): **step 2.0 is approved (tests and tooling only, no app code); release 1 is decided after its result.** No code has changed yet. Next PR: 2.0-1 (the metrics script, the field classification list, the CI direction check).
+**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): **step 2.0 is approved (tests and tooling only, no app code); release 1 is decided after its result.** No app code has changed yet. Step 2.0 is running: PR 2.0-1 (the metrics script, the field classification list, the CI direction check) is written; next is PR 2.0-2 (shell safety tests for resets and account switch).
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -148,6 +148,7 @@ Locked for features until the owner ends this program; bug and security fixes on
 - `frontend/lib/services/box/**`;
 - `backend/src/box/**` (a new server verb would be a wire change in the middle of the refactor);
 - `frontend/lib/providers/connection_provider.dart` and `frontend/lib/providers/connection/**` (owner, 2026-12-15: phase 3 restructures them).
+- `frontend/lib/services/messaging/**` from the day release 1 creates it: the directory the modules live in (the CI direction check of PR 2.0-1 names it).
 
 Files that join the program at plan approval (candidates: `connection_provider.dart`, `contact_store.dart`, `conversations_provider.dart`) are added here then. The short form of this rule is in root `CLAUDE.md` §1 and `AGENTS.md`.
 
@@ -157,6 +158,12 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
+| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,808 |
+| **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state or wiring | 74 | 74 |
+| **W** wiring fields on the class | same | 20 | 20 |
+| **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 125 |
+| Library variables that are not `const` (state outside the class) | same; held by `--check` so that S cannot fall by moving a field to top level | 1 (`_boxReadEpochKey`) | 1 |
+| Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 63 |
 | `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,808 |
 | Part files of `messaging_provider.dart` | `rg -c "^part '" lib/providers/messaging_provider.dart` | 26 | 26 |
 | Non-test files outside the library that name `MessagingProvider` | `rg -l "\bMessagingProvider\b" lib \| rg -v "lib/providers/messaging(_provider\.dart\|/)" \| wc -l` | 42 | 42 |

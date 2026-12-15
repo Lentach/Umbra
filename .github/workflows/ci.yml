@@ -181,6 +181,20 @@ jobs:
         working-directory: .
         run: node scripts/dart-lint-ratchet.mjs
 
+      # Messaging refactor program (docs/plans/2026-12-15-messaging-refactor-program.md).
+      # Direction: no module under lib/services/messaging/ reaches MessagingProvider, and
+      # lib/services/box imports nothing from lib/providers beyond the exceptions the script lists.
+      - name: Messaging direction rules
+        working-directory: .
+        run: node scripts/verify-messaging-direction.mjs --self-test && node scripts/verify-messaging-direction.mjs
+
+      # Metrics: every field of MessagingProvider is classified in scripts/messaging-fields.json,
+      # and S, W, P EQUAL scripts/messaging-metrics-baseline.json. A PR that changes one runs
+      # `--update`, so the baseline diff is the PR's metric change, verified here.
+      - name: Messaging metrics (field list + baseline)
+        working-directory: .
+        run: node scripts/messaging-metrics.mjs --self-test && node scripts/messaging-metrics.mjs --check
+
   # WHY split: on 2026-11-16 the single `flutter test` step took 7m14s on a 4-core
   # runner — the critical path of every run (backend finished in 2.5 min). ~60% of
   # that is per-FILE compile/load (median file 2.5s regardless of its test count).
