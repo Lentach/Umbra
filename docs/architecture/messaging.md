@@ -125,6 +125,7 @@ Renaming any of these strands data on devices or makes old clients drop messages
 - 94 test files name the class; all doubles are subclasses of the real class; no interface, no mock [map, unchecked].
 - Line coverage (whole suite): provider library 90.3%, `S/` 96.7%, `ConnectionProvider` 88.6% [lead].
 - Mutant sample: 18 hand-made mutants, 10 killed, 8 survived; 6 of 7 mutants on reset and stale-session state survived; 7 kills hang on one test each [lead]. The table is in the research doc §4.
+- Shell safety tests (refactor step 2.0): `frontend/test/providers/messaging_shell_*_test.dart`. They build the provider ONLY through `frontend/test/support/messaging_shell.dart` and call only the entry points the plan fixes (§2 rule 7), so they stay byte-identical while the class is split; when wiring changes, the helper changes. Their faults are in `scripts/messaging-mutants.mjs` (one command re-runs them).
 
 ## 10. Device regression script (v0)
 
