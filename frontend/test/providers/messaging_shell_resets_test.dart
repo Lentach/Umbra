@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fireplace/models/message_model.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/messaging_shell.dart';
@@ -23,7 +22,7 @@ void main() {
   const chat = 10;
 
   late MessagingShell shell;
-  late MessagingProvider messaging;
+  late MessagingEntryPoints messaging;
 
   setUp(() async {
     shell = await MessagingShell.start();

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_friend_gate.dart';
@@ -12,7 +13,9 @@ import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
+import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'box_send_harness.dart';
@@ -24,16 +27,202 @@ import 'chat_seed.dart';
 ///
 /// Those tests must stay byte-identical while the class is taken apart
 /// (phases 2 and 3), so they may touch the provider only through the entry
-/// points the plan fixes (§2 rule 7): `sendMessage` and the media sends,
-/// `retryFailedMessage`, `deleteMessage`, `editMessage`, `getMessages`,
-/// `messages`, `cachedMessagesFor`, `messageById`, `consumeBoxEntry`,
-/// `kickSendPumps`, `kickSendPump`, `onConnect`, `clearAll`, `onDisconnect`,
-/// `setCurrentUserId`, `clearMessages`, `onLocalHistoryWiped` and the
-/// listener methods. Everything else a test needs — how the provider is
-/// built, what is handed to it, the session calls `ConnectionProvider`
-/// makes, the fakes behind it — is HERE, and changes here when the wiring
-/// changes. A test that reaches past this file for a `setXxx`, a box field
-/// or a `…ForTest` hook has left the fixed set.
+/// points the plan fixes (§2 rule 7). The compiler holds them to it: a test
+/// gets [MessagingShell.messaging], typed [MessagingEntryPoints], and never
+/// names `MessagingProvider`. Everything else a test needs — how the
+/// provider is built, what is handed to it, the session calls
+/// `ConnectionProvider` makes, the fakes behind it — is HERE, and changes
+/// here when the wiring changes.
+
+/// The entry points the plan fixes on the shell (§2 rule 7), and nothing
+/// else. A member is added here only when the plan's list grows.
+abstract interface class MessagingEntryPoints {
+  // Sending.
+  void sendMessage(String text, {int? expiresIn, int? replyToMessageId});
+  void sendPing(int recipientId);
+  Future<bool> sendImageMessage(XFile imageFile, int recipientId);
+  Future<void> sendVoiceMessage({
+    required int recipientId,
+    required int duration,
+    int? conversationId,
+    String? localAudioPath,
+    List<int>? localAudioBytes,
+  });
+  Future<bool> sendVideoMessage(
+    List<int> videoBytes,
+    int recipientId, {
+    int? duration,
+    int? width,
+    int? height,
+    String? thumbHash,
+  });
+  Future<void> sendGif(String gifUrl, int recipientId);
+  Future<bool> sendFileMessage(
+    List<int> fileBytes,
+    String fileName,
+    String fileMimeType,
+    int recipientId,
+  );
+  Future<void> retryFailedMessage(String tempId);
+  void deleteMessage(int messageId, {required bool forEveryone});
+  void editMessage(int messageId, String newContent);
+
+  // The open chat.
+  void getMessages(int conversationId);
+
+  /// The LIVE list, as the UI reads it.
+  List<MessageModel> get messages;
+  List<MessageModel> cachedMessagesFor(int conversationId);
+  MessageModel? messageById(int messageId);
+  void clearMessages();
+  void onLocalHistoryWiped();
+
+  // The box.
+  Future<bool> consumeBoxEntry(BoxInboxEntry entry, ContactRecord? peer);
+  void kickSendPumps();
+  void kickSendPump(int friend, {int? addressChangedDevice});
+
+  // The session.
+  // The provider's own signature.
+  // ignore: avoid_positional_boolean_parameters
+  void onConnect(bool isReconnect);
+  void onDisconnect();
+  void clearAll();
+  void setCurrentUserId(int userId);
+
+  // Listening.
+  void addListener(VoidCallback listener);
+  void removeListener(VoidCallback listener);
+}
+
+/// [MessagingEntryPoints] over the real provider. Every member hands back
+/// what the provider's own member returns — the same `Future`, the same
+/// list — with no `async` of its own: one more hop would be a different
+/// order of events than the app has.
+class _ProviderEntryPoints implements MessagingEntryPoints {
+  _ProviderEntryPoints(this._p);
+
+  final MessagingProvider _p;
+
+  @override
+  void sendMessage(String text, {int? expiresIn, int? replyToMessageId}) =>
+      _p.sendMessage(
+        text,
+        expiresIn: expiresIn,
+        replyToMessageId: replyToMessageId,
+      );
+
+  @override
+  void sendPing(int recipientId) => _p.sendPing(recipientId);
+
+  @override
+  Future<bool> sendImageMessage(XFile imageFile, int recipientId) =>
+      _p.sendImageMessage(imageFile, recipientId);
+
+  @override
+  Future<void> sendVoiceMessage({
+    required int recipientId,
+    required int duration,
+    int? conversationId,
+    String? localAudioPath,
+    List<int>? localAudioBytes,
+  }) => _p.sendVoiceMessage(
+    recipientId: recipientId,
+    duration: duration,
+    conversationId: conversationId,
+    localAudioPath: localAudioPath,
+    localAudioBytes: localAudioBytes,
+  );
+
+  @override
+  Future<bool> sendVideoMessage(
+    List<int> videoBytes,
+    int recipientId, {
+    int? duration,
+    int? width,
+    int? height,
+    String? thumbHash,
+  }) => _p.sendVideoMessage(
+    videoBytes,
+    recipientId,
+    duration: duration,
+    width: width,
+    height: height,
+    thumbHash: thumbHash,
+  );
+
+  @override
+  Future<void> sendGif(String gifUrl, int recipientId) =>
+      _p.sendGif(gifUrl, recipientId);
+
+  @override
+  Future<bool> sendFileMessage(
+    List<int> fileBytes,
+    String fileName,
+    String fileMimeType,
+    int recipientId,
+  ) => _p.sendFileMessage(fileBytes, fileName, fileMimeType, recipientId);
+
+  @override
+  Future<void> retryFailedMessage(String tempId) =>
+      _p.retryFailedMessage(tempId);
+
+  @override
+  void deleteMessage(int messageId, {required bool forEveryone}) =>
+      _p.deleteMessage(messageId, forEveryone: forEveryone);
+
+  @override
+  void editMessage(int messageId, String newContent) =>
+      _p.editMessage(messageId, newContent);
+
+  @override
+  void getMessages(int conversationId) => _p.getMessages(conversationId);
+
+  @override
+  List<MessageModel> get messages => _p.messages;
+
+  @override
+  List<MessageModel> cachedMessagesFor(int conversationId) =>
+      _p.cachedMessagesFor(conversationId);
+
+  @override
+  MessageModel? messageById(int messageId) => _p.messageById(messageId);
+
+  @override
+  void clearMessages() => _p.clearMessages();
+
+  @override
+  void onLocalHistoryWiped() => _p.onLocalHistoryWiped();
+
+  @override
+  Future<bool> consumeBoxEntry(BoxInboxEntry entry, ContactRecord? peer) =>
+      _p.consumeBoxEntry(entry, peer);
+
+  @override
+  void kickSendPumps() => _p.kickSendPumps();
+
+  @override
+  void kickSendPump(int friend, {int? addressChangedDevice}) =>
+      _p.kickSendPump(friend, addressChangedDevice: addressChangedDevice);
+
+  @override
+  void onConnect(bool isReconnect) => _p.onConnect(isReconnect);
+
+  @override
+  void onDisconnect() => _p.onDisconnect();
+
+  @override
+  void clearAll() => _p.clearAll();
+
+  @override
+  void setCurrentUserId(int userId) => _p.setCurrentUserId(userId);
+
+  @override
+  void addListener(VoidCallback listener) => _p.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _p.removeListener(listener);
+}
 
 /// The send side of [ScriptedSendEncryption] plus what a READ needs: the
 /// plaintext each frame decrypts to, a read held in flight, and a log of
@@ -139,7 +328,7 @@ class ShellBox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
 /// scripted box ([ShellBox]).
 class MessagingShell {
   MessagingShell._(this.conversations, this.encryption, this.box) {
-    messaging = MessagingProvider()
+    _provider = MessagingProvider()
       ..setConversationsProvider(conversations)
       ..setEncryptionProvider(encryption)
       ..setIncomingMessageSoundEnabledForTest(false)
@@ -160,8 +349,11 @@ class MessagingShell {
     return shell;
   }
 
-  /// The provider under test. Tests call only the fixed entry points on it.
-  late final MessagingProvider messaging;
+  /// The provider under test, for this file alone.
+  late final MessagingProvider _provider;
+
+  /// The provider under test as a test sees it: its fixed entry points.
+  late final MessagingEntryPoints messaging = _ProviderEntryPoints(_provider);
   final ConversationsProvider conversations;
   final ShellEncryption encryption;
   final ShellBox box;
@@ -189,13 +381,13 @@ class MessagingShell {
   /// that account (its records are its own). The chat list starts empty.
   Future<void> signIn(int user) async {
     conversations.clearAll();
-    messaging.clearAll();
+    _provider.clearAll();
     _chats.clear();
     _contacts.clear();
     conversations
       ..onConnect(false)
       ..setCurrentUserId(user);
-    messaging
+    _provider
       ..onConnect(false)
       ..setCurrentUserId(user)
       ..setToken('tok')
@@ -218,7 +410,7 @@ class MessagingShell {
     conversations
       ..onConnect(true)
       ..setCurrentUserId(user);
-    messaging
+    _provider
       ..onConnect(true)
       ..setCurrentUserId(user)
       ..setToken('tok');
@@ -227,7 +419,7 @@ class MessagingShell {
   /// Logout: the sub-providers are cleared and the box is taken away.
   void signOut() {
     conversations.clearAll();
-    messaging
+    _provider
       ..clearAll()
       ..setActiveConversationIdForTest(null)
       ..boxOutbox = null;
@@ -269,14 +461,14 @@ class MessagingShell {
           idk: null,
         ),
     };
-    messaging.refreshBoxDeviceLists();
+    _provider.refreshBoxDeviceLists();
   }
 
   /// The person opens [chat]: it is the chat on screen and its stored rows
   /// are read.
   Future<void> openChat(int chat) async {
     conversations.openConversation(chat);
-    messaging
+    _provider
       ..setActiveConversationIdForTest(chat)
       ..getMessages(chat);
     await settle(80);
@@ -285,7 +477,7 @@ class MessagingShell {
   /// The person leaves the chat on screen.
   void leaveChat() {
     conversations.closeConversation();
-    messaging
+    _provider
       ..setActiveConversationIdForTest(null)
       ..clearMessages();
   }
@@ -327,7 +519,7 @@ class MessagingShell {
   /// record of its sender as the account signed in holds it (none for a
   /// stranger). The answer is the inbox's "finished with it".
   Future<bool> offer(BoxInboxEntry entry) =>
-      messaging.consumeBoxEntry(entry, _contacts[entry.peerUserId]);
+      _provider.consumeBoxEntry(entry, _contacts[entry.peerUserId]);
 
   // ---------- The box, outbound ----------
 
@@ -350,5 +542,5 @@ class MessagingShell {
     }
   }
 
-  void dispose() => messaging.dispose();
+  void dispose() => _provider.dispose();
 }
