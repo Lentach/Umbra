@@ -201,7 +201,9 @@ Still to fill: members that only forward (33 per the surface map, unchecked); li
 
 One row per existing test or fake that a structural PR edits beyond imports (§2).
 
-NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every hand-made fault is one exact text replacement with the test files that must go red under it, and one command applies it, runs those files and restores the code. A PR that adds tests or moves code runs it and pastes the table; a fault whose text no longer matches fails the run, so it is re-pointed in the PR that moved the code. State after PR 2.0-2 (`node scripts/messaging-mutants.mjs --pr 2.0-2`): 21 faults on resets and the stale-session guard, 20 killed by `frontend/test/providers/messaging_shell_resets_test.dart`, among them five of the eight survivors of the Phase 0 sample (M04, M05, M11, M15, M17); 1 recorded as not observable (R03: sign-out clearing the in-flight set). Still owed: M13 and M14 (PR 2.0-3), M09 (PR 2.0-5).
+NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every hand-made fault is one exact text replacement with the test files that must go red under it, and one command applies it, runs those files and restores the code. A PR that adds tests or moves code runs it and pastes the table; a fault whose text no longer matches fails the run, so it is re-pointed in the PR that moved the code. State per PR (`node scripts/messaging-mutants.mjs --pr <id>`):
+- PR 2.0-2: 21 faults on resets and the stale-session guard, 20 killed by `frontend/test/providers/messaging_shell_resets_test.dart`, among them five of the eight survivors of the Phase 0 sample (M04, M05, M11, M15, M17); 1 recorded as not observable (R03: sign-out clearing the in-flight set).
+- Still owed: M13 and M14 (PR 2.0-3), M09 (PR 2.0-5).
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
 |---|---|---|---|---|---|
