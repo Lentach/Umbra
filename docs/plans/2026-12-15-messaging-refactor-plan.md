@@ -1,6 +1,6 @@
 # Messaging refactor: the plan (Phase 1)
 
-**Date:** 2026-12-15 · **Status:** PROPOSED (version 3, after two rounds of two reviewers' stress test; §7 lists what they changed). Waits for the owner's approval. No code has changed. · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
+**Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. No code has changed. · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
 
 The plan is exact for step 2.0 and release 1, by module for releases 2 and 3, and by area after that. Every later step has a DESIGN GATE: its interfaces are designed twice by independent agents, stress-tested, and shown to the owner together with the release that precedes it. Nothing below licenses a behaviour change; each one is its own PR with its own owner decision.
 
@@ -203,7 +203,9 @@ A step that spends its budget without reaching its target stops, and the lead re
 | 14 | Helper agents finish on a weaker model, or a usage limit freezes the work mid-PR | model set right after spawn; no PR left half-merged; work saved as it goes | `traps.md`, Agent tooling group |
 | 15 | A phone on the published APK 0.2.120 meets a web build many steps ahead | no wire or stored-format change in phases 2 and 3; the upgrade drive per release | device script step 18 |
 
-## 6. Questions for the owner (one form)
+## 6. Questions for the owner (one form): ANSWERED 2026-12-15, every proposal accepted except two
+
+Question 1: step 2.0 only. Question 9: the defect candidate is left for the reliability phase. Program doc §2.1 is the record.
 
 1. **Approve this plan?** All of it; or step 2.0 only (tests and tooling, no app code) and decide the rest after seeing it; or changes first.
 2. **What must fall in every PR.** The rule as written says "the forward count". Proposed instead: every PR lowers at least one of L, S, W and raises none of S, W, P; every release meets its targets (§4). Plainly: no number catches a bag of fields; the per-PR dependency list and a reviewer do.

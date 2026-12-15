@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phase 0 (knowledge, read-only) is DONE and Phase 1 (the plan) is WRITTEN: `2026-12-15-messaging-refactor-plan.md`, version 2 after two reviewers' stress test. STOPPED: waiting for the owner's answers to the plan's nine questions (plan §6). No code has changed. Current PR: #348, docs only.
+**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): **step 2.0 is approved (tests and tooling only, no app code); release 1 is decided after its result.** No code has changed yet. Next PR: 2.0-1 (the metrics script, the field classification list, the CI direction check).
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -54,6 +54,22 @@ Each row was checked by the lead with a command or a read of the code; the full 
 - **Box connection (privacy decision D2).** The app keeps ONE `/box` socket per device unless the owner lifts the hold on `2026-12-14-box-connection-split.md` in writing. Any socket change amends `metadata-privacy-decisions.md` and the privacy-policy wording in the same PR.
 - **Account untangling.** Design it fully, then the owner decides, then build it as the LAST phase, or not at all.
 
+### 2.1 Owner decisions on the plan (2026-12-15, plan-approval form), binding
+
+1. **Scope of the approval.** Step 2.0 only (tests and tooling, no app code). The owner decides about release 1 after he sees the result of step 2.0.
+2. **What must fall.** Replaces "the forward count" in §3.4: four measured numbers (lines of the library L, state fields S, wiring fields W, public members P). Every phase-2 structural PR lowers at least one of L, S, W and raises none of S, W, P; every release meets its targets (plan §4). Every PR also carries the written list of what its module still depends on in the old class, checked by a reviewer agent.
+3. **The old class may LISTEN to a module.** A module that knows nothing of `MessagingProvider` may raise a signal the old class subscribes to. A module asking the old class to do work for it stays forbidden (§3.1).
+4. **Three-commit rule, state-only modules.** Where no old function exists to pass through to (the message list), commit 1 adds the interface over the OLD fields and switches the callers; commit 2 tests it; commit 3 moves the fields.
+5. **Test-only PRs are not a release** and do not count toward the cap of 5 merged PRs per release.
+6. **Encryption layer.** "Never edit" stays as written. The owner decides again before the reliability phase (phase 4), with evidence.
+7. **Lock.** It also covers `backend/src/box/**`, `frontend/lib/providers/connection_provider.dart` and `frontend/lib/providers/connection/**` (§5).
+8. **Composer test.** Release 1 may change the one line in `frontend/test/widgets/input/chat_input_bar_attachment_test.dart` that hands the fake box to the provider. No composer code changes.
+9. **APK.** One APK is published after release 2; the smoke test on the owner's phone is the gate.
+10. **Defect candidate 1** (Android catch-up after a cold start, §10) is left for the reliability phase. It is not reproduced or fixed before release 1.
+11. **PR #348** (these docs) is merged to master.
+
+Engineering note (lead, same day): the owner asked whether `github.com/shadcn/improve` helps. Its audit step repeats Phase 0 with less proof (no mutants, no device). Its PLAN TEMPLATE is adopted for the brief every helper agent gets per PR: the commit the brief was written against and a drift check, current code excerpts, exact commands with expected results, in-scope and out-of-scope files, STOP conditions, machine-checkable done criteria. Its "cheaper model executes" step is NOT adopted: helpers on this program run on the lead's model class, and "tests pass" is never the done criterion here (device drive, mutants, the dependency list).
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
@@ -85,7 +101,7 @@ Every module that holds state is reset by `clearAll`, with one test per module.
 
 ### 3.4 Stop rule
 
-If a phase spends its PR budget and its target metric has not moved, stop and report to the owner. The forward count (§6) must fall in every phase-2 PR. A PR that moves lines without lowering coupling is rejected.
+If a phase spends its PR budget and its target metric has not moved, stop and report to the owner. Every phase-2 structural PR lowers at least one of the four numbers L, S, W and raises none of S, W, P (owner decision §2.1 item 2, replacing "the forward count must fall"; numbers and targets in the plan §4). A PR that moves lines without lowering coupling is rejected.
 
 ### 3.5 Compatibility
 
@@ -130,7 +146,8 @@ APK publishing stays parked unless the owner says otherwise. If an APK ships, th
 Locked for features until the owner ends this program; bug and security fixes only, each as a behavioural PR:
 - `frontend/lib/providers/messaging_provider.dart` and `frontend/lib/providers/messaging/**`;
 - `frontend/lib/services/box/**`;
-- `backend/src/box/**` (the lead's reading of "box code": a new server verb would be a wire change in the middle of the refactor).
+- `backend/src/box/**` (a new server verb would be a wire change in the middle of the refactor);
+- `frontend/lib/providers/connection_provider.dart` and `frontend/lib/providers/connection/**` (owner, 2026-12-15: phase 3 restructures them).
 
 Files that join the program at plan approval (candidates: `connection_provider.dart`, `contact_store.dart`, `conversations_provider.dart`) are added here then. The short form of this rule is in root `CLAUDE.md` §1 and `AGENTS.md`.
 
@@ -192,7 +209,7 @@ One row per existing test or fake that a structural PR edits beyond imports (§2
 | Version | Date | Sub-phase | PRs | Driven on | Rollback |
 |---|---|---|---|---|---|
 
-## 9. Open questions for the owner (asked on the plan-approval form, with the Phase 0 evidence)
+## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
 - **Scope of "the encryption layer is untouched".** `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
   - Measured in session 1 (map, not re-opened by the lead): 39.8% of `EncryptionService` is message storage (2,765 lines, 140 members). No storage member names a type of the vendored Signal library. Signal keys and message rows already use different stores. 15 couplings join the two halves; one sits inside the per-session lock (`decrypt` reads and writes the replay row around the ratchet step, `encryption_service.dart:3535-3562`).

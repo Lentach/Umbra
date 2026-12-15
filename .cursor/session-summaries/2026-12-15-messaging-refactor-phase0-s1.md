@@ -1,4 +1,4 @@
-# Messaging refactor program: Phase 0 (knowledge) and Phase 1 (plan) written; stopped for the owner's approval; no code changed
+# Messaging refactor program: research and plan written; owner approved step 2.0 (tests and tooling); no code changed
 
 **Date:** 2026-12-15 · **Version:** unchanged (0.2.128) · **Tiers deployed:** none
 
@@ -36,9 +36,10 @@
 - NOT verified: nothing was driven on a device; the seven defect candidates; every [INFERENCE] in the flow maps; 4 maps without a verification pass (`wiring`, `notify`, `surface`, most of `external-research`).
 
 ## Notes for next session
-- Next action: wait for the owner's answers to the nine questions (plan §6). On approval start step 2.0 with PR 2.0-1 (`scripts/messaging-metrics.mjs`, the field classification list, the CI direction check). No app code before the approval.
-- Blocker: PR #348 waits for the owner's merge OK; until then every file above exists only on branch `docs/messaging-refactor-program`.
-- Owner-owed: plan §6 questions 1 to 9; the go / no-go for the outbox PR (at its gate); phase 5 and the per-account runtime (at the phase 3 gate).
+- Next action: step 2.0, PR 2.0-1: `scripts/messaging-metrics.mjs` (prints L, S, W, P), the committed field classification list, the CI direction check with the one listed exception. Tests and tooling only; no app code in step 2.0.
+- Owner's answers (2026-12-15) are in the program doc §2.1: step 2.0 approved, release 1 decided after its result; four-number rule; the old class may listen to a module; one APK after release 2; defect candidate 1 left for the reliability phase; PR #348 merged.
+- Owner-owed: the decision on release 1 (after step 2.0); the go / no-go for the outbox PR (at its gate); phase 5 and the per-account runtime (at the phase 3 gate).
+- Per-PR briefs for helpers use the plan template adopted from `shadcn/improve` (program doc §2.1 note): drift check, code excerpts, commands with expected results, scope lists, STOP conditions, done criteria.
 - Recipes:
   - mutants: `python .planning/messaging-refactor/tools/mutants.py <worktree> <out.json> M01 …` (about 2 min per mutant);
   - import graph: `node .planning/messaging-refactor/tools/import_graph.js .`;
