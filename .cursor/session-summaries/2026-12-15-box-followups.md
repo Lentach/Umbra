@@ -47,7 +47,7 @@
   - backup `20261215T015011Z`, offsite verified 3/3;
   - `deploy-backend.sh`: 0036 applied 01:54:36Z; 182 rows kept; columns `nid, token, platform`;
   - `deploy-web.ps1`: SMOKE PASSED (bundle `39e4116c`);
-  - backend log: 0 errors in the first minutes.
+  - backend log 01:54–02:04Z: no errors (one boot-time `SocketServerProvider` WARN about gateways sharing the port, no app code touched it). There was no user traffic in that window (03:00 local), so no new `box_notifiers` row was written (182 rows, 57 tokens): on prod the new INSERT is not exercised yet, only on staging.
 - Not verified: an FCM (Android app) notifier on prod or staging (staging has no Firebase credentials), iPhone.
 
 ## Notes for next session
