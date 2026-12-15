@@ -15,6 +15,8 @@ import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -285,6 +287,22 @@ class ShellEncryption extends ScriptedSendEncryption {
       disappearAfterSeconds: disappearAfterSeconds,
       wire: wire,
     );
+  }
+
+  // PR 2.0-5
+  /// While set, a kept unsent copy is written and then its send waits for
+  /// it: a send in flight between its keep and the box.
+  Completer<void>? afterKeepHold;
+
+  // PR 2.0-5
+  @override
+  Future<void> saveBoxUnsent(
+    int userId,
+    String tempId,
+    Map<String, Object?> entry,
+  ) async {
+    await super.saveBoxUnsent(userId, tempId, entry);
+    await afterKeepHold?.future;
   }
 
   @override
@@ -604,6 +622,56 @@ class MessagingShell {
             when fields.type == E2eEnvelope.typeMessage)
           fields.msgId,
   ];
+
+  // PR 2.0-5
+  /// Friend [id]'s verified device list is no longer held: the next inbound
+  /// read from it must look it up. Lets the refresh [friend] started finish
+  /// first, so it cannot put the list back.
+  Future<void> forgetList(int id) async {
+    await settle();
+    encryption
+      ..lists.remove(id)
+      ..fetches.clear()
+      ..forcedFetches.clear();
+  }
+
+  // PR 2.0-5
+  /// [entry] as the box delivered it at [at] (an entry's delivery time is
+  /// fixed when it is made; the read of a withheld frame depends on its age).
+  BoxInboxEntry deliveredAt(BoxInboxEntry entry, DateTime at) => BoxInboxEntry(
+    rid: entry.rid,
+    id: entry.id,
+    localId: entry.localId,
+    peerUserId: entry.peerUserId,
+    senderDeviceId: entry.senderDeviceId,
+    signal: entry.signal,
+    receivedAt: at,
+    acked: entry.acked,
+  );
+
+  // PR 2.0-5
+  /// While set, the page a link preview fetches is not answered yet.
+  Completer<void>? previewHold;
+
+  // PR 2.0-5
+  /// The pages the link-preview fetch asked for, in order.
+  final List<Uri> previewRequests = [];
+
+  // PR 2.0-5
+  /// `sendMessage` of [text] with the device's network answering link-preview
+  /// fetches from a fake web page (after [previewHold], when set).
+  void sendTextWithPreview(String text) => http.runWithClient(
+    () => messaging.sendMessage(text),
+    () => MockClient((request) async {
+      previewRequests.add(request.url);
+      await previewHold?.future;
+      return http.Response(
+        '<html><head><title>A page</title></head></html>',
+        200,
+        headers: {'content-type': 'text/html'},
+      );
+    }),
+  );
 
   // ---------- Time ----------
 
