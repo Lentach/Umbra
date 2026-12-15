@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phase 0 (knowledge, read-only) in progress. Session 1 of 3 is done: the required reading, 11 read-only maps of the code, and the lead's verdicts on the five claims (§1.1). Open: session 2 (test reality, the architecture doc, the research doc) and session 3 (the Phase 1 plan). No code has changed. Current PR: #348, docs only (this file, the lock rule, the O-21 reversal note).
+**Status:** Phase 0 (knowledge, read-only) is DONE: the required reading, 11 read-only maps of the code, the lead's verdicts on the five claims (§1.1), line coverage and a mutant sample (§6), `docs/architecture/messaging.md` and the research doc. Open: Phase 1 (the plan), then STOP for the owner's approval. No code has changed. Current PR: #348, docs only.
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -168,7 +168,16 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `EncryptionService` (6,955 lines, 367 members) by concern | cryptography 50.0%, message storage 39.8% (2,765 lines, 140 members), lifecycle 10.2% | map |
 | `EncryptionProvider` (4,592 lines, 322 members) by concern | cryptography 72.6%, message storage 10.7%, lifecycle 16.6% | map |
 
-Still to fill at the end of Phase 0: members that only forward; lines per module (once modules exist); coverage per file and the mutation sample (session 2).
+**Test reality (lead, 2026-12-15; tables in the research doc §4).**
+
+| Measure | Value |
+|---|---|
+| Line coverage, whole suite: provider library / `services/box` / `ConnectionProvider` library | 90.3% / 96.7% / 88.6% |
+| Hand-made mutants in the code the refactor moves | 18: 10 killed, 8 survived |
+| Mutants on reset and stale-session state (`clearAll`, `onConnect`, the epoch guard) | 7: 6 survived |
+| Kills that hang on a single test | 7 of 10 |
+
+Still to fill: members that only forward (33 per the surface map, unchecked); lines per module (once modules exist).
 
 ## 7. Mutant ledger for edited existing tests and fakes
 
