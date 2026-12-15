@@ -515,6 +515,37 @@ class MessagingShell {
     );
   }
 
+  // PR 2.0-4
+  /// The account's "read receipts and typing" switch, as `ConnectionProvider`
+  /// wires it from the settings (off until a test turns it on).
+  void receiptsAndTyping({required bool on}) =>
+      messaging.receiptsAndTyping = () => on;
+
+  // PR 2.0-4
+  /// A journaled delivery from friend [from]'s [device] that decrypts to a
+  /// `rcpt` of [kind] naming [wires] (the wire ids of messages we sent).
+  BoxInboxEntry inboundReceipt(
+    E2eReceiptKind kind,
+    List<String> wires, {
+    required int from,
+    int device = 1,
+  }) {
+    final id = _nextLocal++;
+    encryption.plaintexts[id] = jsonEncode(
+      E2eEnvelope.buildReceipt(kind, wires),
+    );
+    return BoxInboxEntry(
+      rid: 'rid-$from',
+      id: 'm$id',
+      localId: id,
+      peerUserId: from,
+      senderDeviceId: device,
+      signal: '2:AQID',
+      receivedAt: receivedAt,
+      acked: true,
+    );
+  }
+
   /// Offers [entry] to the provider as the box inbox does, with the contact
   /// record of its sender as the account signed in holds it (none for a
   /// stranger). The answer is the inbox's "finished with it".
