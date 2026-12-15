@@ -611,7 +611,7 @@ describeWithDb('box over real sockets and Postgres', () => {
           'quiet',
           'seq',
         ],
-        box_notifiers: ['nid', 'token', 'platform', 'verifiedAt'],
+        box_notifiers: ['nid', 'token', 'platform'],
         box_totals: ['id', 'msgCount', 'mediaBytes'],
         box_queues: [
           'rid',

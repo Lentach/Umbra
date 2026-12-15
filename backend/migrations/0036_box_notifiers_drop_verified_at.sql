@@ -1,0 +1,14 @@
+-- Box follow-up 2026-12-15 (decision 166): `box_notifiers."verifiedAt"` was
+-- the exact instant each queue's push notifier was activated. A notifier is
+-- activated once per queue and token (E9, decision 34), so for a new friend
+-- queue it is the moment the friendship was made on that device, and the
+-- rows group by device token (E9). Two devices whose single-queue
+-- activations land seconds apart are, at rest, a likely friend pair: on prod
+-- (2026-12-15) 10 of 98 single-queue activations had another device's within
+-- 60 s. Nothing in the backend reads the column. Dropped, not rounded: even a
+-- day leaves 78 of those 98 with a same-day partner on a box this small.
+--
+-- One-way: the instants are gone. A backend <= 0.2.127 INSERTs the column,
+-- so roll back only after the hand-run
+-- `migrations/down/0036_box_notifiers_drop_verified_at.down.sql`.
+ALTER TABLE public.box_notifiers DROP COLUMN IF EXISTS "verifiedAt";

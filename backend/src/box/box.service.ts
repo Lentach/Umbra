@@ -483,12 +483,11 @@ export class BoxService {
     token: string,
   ): Promise<void> {
     await this.db.query(
-      `INSERT INTO public.box_notifiers (nid, token, platform, "verifiedAt")
-       SELECT q.nid, $2, $3, now() FROM public.box_queues q
+      `INSERT INTO public.box_notifiers (nid, token, platform)
+       SELECT q.nid, $2, $3 FROM public.box_queues q
         WHERE q.nid = ANY($1::bytea[])
        ON CONFLICT (nid) DO UPDATE
-         SET token = EXCLUDED.token, platform = EXCLUDED.platform,
-             "verifiedAt" = EXCLUDED."verifiedAt"`,
+         SET token = EXCLUDED.token, platform = EXCLUDED.platform`,
       [nids, token, platform],
     );
   }
