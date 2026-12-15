@@ -1,45 +1,49 @@
-# Messaging refactor program opened: program doc, feature lock, Phase 0 session 1 (reading, 11 code maps, five-claim verdicts); no code changed
+# Messaging refactor program: Phase 0 (knowledge) and Phase 1 (plan) written; stopped for the owner's approval; no code changed
 
 **Date:** 2026-12-15 · **Version:** unchanged (0.2.128) · **Tiers deployed:** none
 
 ## What was done
-- `docs/plans/2026-12-15-messaging-refactor-program.md` (new): the owner's brief as binding rules; §1.1 the lead's verdicts on the five claims; §6 baseline metrics plus the measures from the maps; §9 owner questions for the plan-approval form; §10 six defect candidates (none fixed, none driven).
-- Root `CLAUDE.md` §1 and `AGENTS.md`: feature lock until the owner ends the program (bug and security fixes only) on `frontend/lib/providers/messaging_provider.dart`, `providers/messaging/**`, `frontend/lib/services/box/**`, `backend/src/box/**`.
-- `docs/plans/2026-11-23-cleanup-audit.md`: O-21 marked reversed by the owner (2026-12-15). `docs/plans/2026-11-23-cleanup-program.md`: status CLOSED.
-- Phase 0 session 1, read-only. Required reading done in full. 11 helper maps written to `.planning/messaging-refactor/` (gitignored, main checkout only): `fields.md`, `locks.md`, `surface.md`, `flows-outbound.md`, `flows-inbound.md`, `flows-topology.md`, `notify.md`, `wiring.md`, `keys-wire.md`, `encryption-map.md`, `external-research.md`.
-- Same folder, written by the lead: `claims.md` (verdicts with `file:line`), `reading-notes.md` (what each required doc binds), `lead-notes.md` (state, measurements, which model wrote which map).
-- Baton check of prod (read-only ssh, about 04:00Z): backend `0.2.128 / 39e4116c` healthy since 01:54:33Z; `box_notifiers` 182 rows, 57 tokens, unchanged; 0 errors in 94 log lines since boot. The new notifier INSERT has still not run on prod.
-- Out-of-repo: worktree `../fireplace-msg-refactor-docs` (branch `docs/messaging-refactor-program`) left in place for PR #348. No global config changed, no service left running.
+- `docs/plans/2026-12-15-messaging-refactor-program.md` (new): the owner's brief as binding rules; §1.1 verdicts on the five claims; §6 baseline and measures; §9 owner questions; §10 seven defect candidates (none fixed, none driven).
+- `docs/architecture/messaging.md` (new): how messaging and box are built today, with `file:line`, and the device regression script v0 (20 steps; the oracle is the previous release).
+- `docs/plans/2026-12-15-messaging-refactor-research.md` (new): claims, constraints, line coverage, an 18-mutant sample, program membership, external patterns checked at pinned commits.
+- `docs/plans/2026-12-15-messaging-refactor-plan.md` (new, version 3): target shape, step 2.0 and release 1 by PR, later steps behind design gates, numbers and stop rule, risk register, nine owner questions.
+- Root `CLAUDE.md` §1 and `AGENTS.md`: feature lock on messaging and box code until the owner ends the program. Cleanup audit: O-21 marked reversed; cleanup program status CLOSED.
+- Working files in gitignored `.planning/messaging-refactor/` (main checkout only): 11 code maps, `claims.md`, `coverage.md`, `mutants.md`, `tools/mutants.py`, `designs/` (9 designs, 2 reviews), `reading-notes.md`, `lead-notes.md`.
+- Baton check of prod (read-only, about 04:00Z): backend `0.2.128 / 39e4116c` healthy; `box_notifiers` 182 rows unchanged; 0 errors since boot; the new notifier INSERT has still not run on prod.
+- Out-of-repo: worktree `../fireplace-msg-refactor-docs` (branch `docs/messaging-refactor-program`) left for PR #348; throwaway worktree `../fireplace-msg-cov` removed. No global config changed, no service left running.
 
 ## Key files
 - Edited: `CLAUDE.md`, `AGENTS.md`, `docs/plans/2026-11-23-cleanup-audit.md`, `docs/plans/2026-11-23-cleanup-program.md`, `docs/agents/traps.md`, `.cursor/session-summaries/LATEST.md`
-- New: `docs/plans/2026-12-15-messaging-refactor-program.md`, this summary
+- New: the four docs above, this summary
 - Read only (load-bearing):
-  - `frontend/lib/providers/messaging_provider.dart:1040-1182` (three hand-written reset lists; `clearAll` also deletes the kept unsent copies, `:1161-1164`)
-  - `frontend/lib/providers/connection_provider.dart:340-382` (connect order) and `:519-616` (17 closures into `BoxSession`, 7 fields set on the provider)
-  - `frontend/lib/services/box/box_inbox.dart:262-294` (journal, then ack, then read)
-  - `backend/src/box/box.gateway.ts`, `backend/src/box/box.service.ts` (what is signed; the silent drop)
+  - `frontend/lib/providers/messaging_provider.dart:1040-1182` (three hand-written reset lists)
+  - `frontend/lib/providers/connection_provider.dart:340-382`, `:519-616` (connect order; 17 callbacks into `BoxSession`)
+  - `frontend/lib/services/box/box_inbox.dart:262-294` (journal, ack, read)
+  - `backend/src/box/box.gateway.ts`, `box.service.ts` (what is signed; the silent drop)
 
 ## Verification
-- CI: 14 rows `success` on `fce1202e` (PR #348 before this handoff commit); master code green on `39e4116c`. This session changed no code.
-- No test was run, no mutant made, nothing driven on a device: the session was read-only.
-- Commands: `wc -l` (library 11,808 lines; `services/box` 9,389; `traps.md` 728); `rg -c "^part '"` = 26; `gh api repos/Lentach/Umbra/commits/fce1202e/check-runs`.
-- Claims: 1 and 2 true (2: five verbs signed over the socket id, not three); 3 and 4 partly; 5 half provable ("30 violations" is in no tracked file). Proof lines in the program doc §1.1.
-- Maps with their own verification pass (7): `fields`, `keys-wire`, `flows-outbound`, `flows-inbound`, `flows-topology`, `locks`, `encryption-map`.
-- Maps WITHOUT one (4): `wiring.md`, `notify.md`, `external-research.md` were finished by a low-tier model; `surface.md` has no pass. The lead re-opened 16 claims in the code; the rest are unverified.
-- NOT verified: every interleaving marked [INFERENCE] in the flow maps; the sources of the external research; test strength (coverage and mutants not started); the six defect candidates on any device.
+- CI: 14 rows `success` on `aaa64aef` (PR #348, docs only); master code green on `39e4116c`. No code changed in this session.
+- `flutter test --coverage` in a throwaway worktree at `20abf630`: `+4645 ~14: All tests passed!` (14 skipped locally: crypto tests that need the native library).
+  - Line coverage: provider library 90.3%, `services/box` 96.7%, `ConnectionProvider` library 88.6%.
+- Mutants (hand-made, whole suite each): 18 made, 10 killed, 8 SURVIVED, none fixed (read-only phase; killing them is plan step 2.0):
+  - M04, M05: the two stale-session exits of `_storeBoxMessage`;
+  - M09: a reconnect keeps the duplicate-send latch; M11: `clearAll` does not move the session epoch;
+  - M13: the read queued before the ack; M14: a refused self-queue ignored;
+  - M15: `clearAll` keeps the decrypt chains; M17: `clearAll` keeps the pump state.
+  - 7 of the 10 kills hang on one test each. Table: research doc §4.
+- External research: 9 cited source lines re-fetched at the pinned commits, 9 hold.
+- Plan: 9 designs by independent agents (3 per seam); 2 reviewer agents, two rounds. Round 1: 7 blockers, all fixed. Round 2: no blocker, 6 major points, all applied. Version 3 was not re-read by a reviewer.
+- NOT verified: nothing was driven on a device; the seven defect candidates; every [INFERENCE] in the flow maps; 4 maps without a verification pass (`wiring`, `notify`, `surface`, most of `external-research`).
 
 ## Notes for next session
-- Next action: Phase 0 session 2, test reality first. In a throwaway worktree measure per-file coverage of `lib/providers/messaging_provider.dart`, `lib/providers/messaging/**`, `lib/services/box/**` (skill `dart-test-coverage`); then hand-made mutants on the riskiest flows (send pump, receive order, `clearAll` during a read). After that write `docs/architecture/messaging.md` (map and device regression script) and `docs/plans/2026-12-15-messaging-refactor-research.md` from the VERIFIED part of the maps only.
-- Blocker in front: PR #348 waits for the owner's merge OK. Until then this summary, the program doc and the lock rule exist only on branch `docs/messaging-refactor-program`.
-- Owner-owed, asked on the plan-approval form with evidence, not before:
-  - encryption rule: keep as written, or narrow to the cryptography (39.8% of `EncryptionService` is message storage);
-  - does the lock cover `backend/src/box/**`;
-  - APK cadence;
-  - every phase-4 reliability change (decision 104 rejected automatic resend).
-- Session 3 is the Phase 1 plan, then STOP for approval. No code before that.
-- Recipes: import graph `node .planning/messaging-refactor/tools/import_graph.js . > .planning/messaging-refactor/tools/import_graph.out.txt`; references `lsp references --file <f> --line N --symbol X --timeout 120` (cold start about 95 s).
-- Helper agents: right after spawn write `task:high` to `agent://<Name>/model`; tell each to save verified parts as it goes and to write its file once. A usage limit froze lead and helpers twice (85 min, then about 8 h).
+- Next action: wait for the owner's answers to the nine questions (plan §6). On approval start step 2.0 with PR 2.0-1 (`scripts/messaging-metrics.mjs`, the field classification list, the CI direction check). No app code before the approval.
+- Blocker: PR #348 waits for the owner's merge OK; until then every file above exists only on branch `docs/messaging-refactor-program`.
+- Owner-owed: plan §6 questions 1 to 9; the go / no-go for the outbox PR (at its gate); phase 5 and the per-account runtime (at the phase 3 gate).
+- Recipes:
+  - mutants: `python .planning/messaging-refactor/tools/mutants.py <worktree> <out.json> M01 …` (about 2 min per mutant);
+  - import graph: `node .planning/messaging-refactor/tools/import_graph.js .`;
+  - references: `lsp references --file <f> --line N --symbol X --timeout 120`.
+- Helper agents: write `task:high` to `agent://<Name>/model` right after spawn; a usage limit froze lead and helpers twice (85 min, then about 8 h).
 - Traps (also in `docs/agents/traps.md`):
   - an OMP `task` agent drops to a low-tier model at its first file write;
   - a usage limit freezes lead and helpers, and a helper's findings live only in its context;

@@ -30,7 +30,7 @@ flowchart TD
   CP -- "builds once E2E is ready (CP:527)" --> BS["BoxSession"]
   BS --> BC["BoxClient: one /box socket"]
   BC --> BOX["backend box gateway"]
-  CP -- "17 closures of MessagingProvider methods (CP:560-600)" --> BS
+  CP -- "17 callbacks into public fields, 15 of them MessagingProvider methods (CP:560-600)" --> BS
   CP -- "7 nullable fields, 4 are the same BoxSession (CP:601-614)" --> MP
   BS -- "setRequestQueue, getOwnRequestQueues via the account socket" --> ACC
   MP -- "262 calls [map]" --> ENC["EncryptionProvider -> EncryptionService"]

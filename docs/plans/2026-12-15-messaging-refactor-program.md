@@ -1,9 +1,10 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phase 0 (knowledge, read-only) is DONE: the required reading, 11 read-only maps of the code, the lead's verdicts on the five claims (§1.1), line coverage and a mutant sample (§6), `docs/architecture/messaging.md` and the research doc. Open: Phase 1 (the plan), then STOP for the owner's approval. No code has changed. Current PR: #348, docs only.
+**Status:** Phase 0 (knowledge, read-only) is DONE and Phase 1 (the plan) is WRITTEN: `2026-12-15-messaging-refactor-plan.md`, version 2 after two reviewers' stress test. STOPPED: waiting for the owner's answers to the plan's nine questions (plan §6). No code has changed. Current PR: #348, docs only.
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
+- `2026-12-15-messaging-refactor-plan.md`: the target shape, the steps and PRs, targets and budgets, the risk register, the questions for the owner;
 - `docs/architecture/messaging.md` (written at the end of Phase 0): the map of the code and the device regression script;
 - `docs/plans/2026-12-15-messaging-refactor-research.md` (end of Phase 0): the five claims proved or disproved, external patterns with sources, baseline.
 
@@ -159,7 +160,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | Fields `clearAll` does not reset | 41 | map |
 | Hand-written reset lists | 3 (`onConnect` fresh, `onConnect` reconnect, `clearAll`), `messaging_provider.dart:1044-1113,1128-1180` | lead |
 | Public symbols of the library / members callable from outside | 179 / 125 (56 UI only, 42 `ConnectionProvider` only, 15 tests only) | map |
-| Closures and tear-offs that wire box, messaging and encryption together | 100; 17 go from `MessagingProvider` into `BoxSession` (`connection_provider.dart:560-600`) | map; the 17: lead |
+| Closures and tear-offs that wire box, messaging and encryption together | 100; 17 are assigned into `BoxSession`'s public fields, 15 of them `MessagingProvider` methods (`connection_provider.dart:560-600`) | map; the 17: lead |
 | Nullable box fields set on `MessagingProvider` from outside | 7 (`messaging_provider.dart:497-551`) | lead |
 | Import cycles between libraries in `frontend/lib` | 9 (7 are stub/web/io conditional-import groups; none contains `MessagingProvider`) | map (script, not yet tracked) |
 | Guards (locks, latches, epochs, serial chains) | 83: 38 messaging, 30 `services/box`, 3 `ContactStore`, 12 `ConnectionProvider` | map; lead re-opened 4 |
@@ -212,3 +213,4 @@ The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed; each
 | 4 | A friend's inbound queue that the box refuses on resubscribe is not replaced: the lost-queue listener handles the request queue and the self-queue only | `frontend/lib/services/box/box_session_queues.dart:85-89` | lead (the listener); "no other path replaces it": map |
 | 5 | "Delete for everyone" acked by the box, app killed before the local tombstone: the friend deleted it, this device keeps it | outbound flow map | map |
 | 6 | A frame whose record is already stored is finished at once, skipping the delivered receipt and the unread count | `frontend/lib/providers/messaging/messaging_provider.box.dart:140` | lead (the early return); the consequence: inference |
+| 7 | A same-user reconnect clears the duplicate-send latch while a send may still be running; a retry in that window could seal the message a second time (the receiver drops the repeat, but each seal moves the ratchet). No test notices if the line is removed (mutant M09) | `frontend/lib/providers/messaging_provider.dart:1103` | lead (the line and the surviving mutant); the double seal: inference |
