@@ -519,7 +519,7 @@ class MessagingShell {
   /// The account's "read receipts and typing" switch, as `ConnectionProvider`
   /// wires it from the settings (off until a test turns it on).
   void receiptsAndTyping({required bool on}) =>
-      messaging.receiptsAndTyping = () => on;
+      _provider.receiptsAndTyping = () => on;
 
   // PR 2.0-4
   /// A journaled delivery from friend [from]'s [device] that decrypts to a

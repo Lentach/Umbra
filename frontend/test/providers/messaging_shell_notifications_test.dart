@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:fireplace/models/message_model.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,7 +27,7 @@ void main() {
   const otherChat = 11;
 
   late MessagingShell shell;
-  late MessagingProvider messaging;
+  late MessagingEntryPoints messaging;
 
   setUp(() async {
     shell = await MessagingShell.start();
