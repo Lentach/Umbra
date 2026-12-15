@@ -166,7 +166,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,460 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,674 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,690 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -203,6 +203,7 @@ One row per existing test or fake that a structural PR edits beyond imports (§2
 
 NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every hand-made fault is one exact text replacement with the test files that must go red under it, and one command applies it, runs those files and restores the code. A PR that adds tests or moves code runs it and pastes the table; a fault whose text no longer matches fails the run, so it is re-pointed in the PR that moved the code. State per PR (`node scripts/messaging-mutants.mjs --pr <id>`):
 - PR 2.0-2: 21 faults on resets and the stale-session guard, 20 killed by `frontend/test/providers/messaging_shell_resets_test.dart`, among them five of the eight survivors of the Phase 0 sample (M04, M05, M11, M15, M17); 1 recorded as not observable (R03: sign-out clearing the in-flight set).
+- PR 2.0-4: 19 faults on notifications (a `notifyListeners()` call removed on a flow's path, or a notification moved across the cache write next to it), all killed by `frontend/test/providers/messaging_shell_notifications_test.dart`.
 - Still owed: M13 and M14 (PR 2.0-3), M09 (PR 2.0-5).
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
