@@ -1,0 +1,295 @@
+#!/usr/bin/env node
+/**
+ * The mutant ledger of the messaging refactor program
+ * (docs/plans/2026-12-15-messaging-refactor-program.md §7): hand-made faults,
+ * each ONE exact text replacement in app code, and the test files that must
+ * go red under it. "Green" proves little on its own; this is how a test is
+ * shown to notice the fault it exists for.
+ *
+ *   node scripts/messaging-mutants.mjs                 every mutant that names tests
+ *   node scripts/messaging-mutants.mjs M11 R04         these ones
+ *   node scripts/messaging-mutants.mjs --pr 2.0-2      the ones a PR added or took over
+ *   node scripts/messaging-mutants.mjs --list          the table, nothing run
+ *
+ * Per mutant: the replacement is applied (it must match exactly once), the
+ * named test files are run with `flutter test`, the file is restored. KILLED
+ * = a test failed. A compile error is NOT a kill. Exit 1 when a mutant
+ * survives, does not apply any more or does not compile.
+ *
+ * A mutant with no `tests` is OWED: no test notices it yet, and `owed` names
+ * the PR that must. A mutant with `survives` is one a run showed no test can
+ * see, with the reason written down; it is run and must still survive (a
+ * kill means the note is stale).
+ *
+ * Not a CI step (minutes of Flutter time per run): a PR that adds tests or
+ * moves code runs it and pastes the table. When code moves, `find` no longer
+ * matches and the run fails "NOT APPLIED": re-point the mutant at the new
+ * place in the same PR, so the fault stays covered across the move.
+ * Never run it with uncommitted work in a file a mutant edits: it refuses.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const frontend = path.join(root, 'frontend');
+
+const MP = 'frontend/lib/providers/messaging_provider.dart';
+const PART = 'frontend/lib/providers/messaging/messaging_provider.';
+const BOX = 'frontend/lib/services/box/';
+const T = 'test/providers/';
+const RESETS = [`${T}messaging_shell_resets_test.dart`];
+
+// Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
+const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _messages = [];\n';
+const RECONNECT_END = '      _boxLists.reset();\n      _cancelDelayedRetryIfAny();\n    }\n\n    notifyListeners();\n';
+const CLEAR_ALL = '  void clearAll() {\n    _messages = [];\n';
+const inReconnect = (line) => RECONNECT_END.replace('      _cancelDelayedRetryIfAny();', `      ${line}\n      _cancelDelayedRetryIfAny();`);
+
+/** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
+const MUTANTS = [
+  {
+    id: 'M01', pr: 'phase 0', file: `${PART}send.dart`,
+    what: 'the duplicate-send latch never blocks',
+    find: "    if (!_emittedSendTempIds.add(tempId)) {\n      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    replace: "    if (!_emittedSendTempIds.add(tempId) && false) {\n      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    tests: [`${T}messaging_provider_no_route_test.dart`],
+  },
+  {
+    id: 'M02', pr: 'phase 0', file: `${PART}send.dart`,
+    what: 'a failed send no longer releases the send latch',
+    find: '    // Failed = eligible for retry; release the exactly-once send latch.\n    _emittedSendTempIds.remove(tempId);\n',
+    replace: '    // Failed = eligible for retry; release the exactly-once send latch.\n',
+    tests: [`${T}messaging_provider_box_calm_send_test.dart`],
+  },
+  {
+    id: 'M03', pr: 'phase 0', file: `${PART}box_send.dart`,
+    what: 'a box send does not enter the in-flight set',
+    find: '    _boxInFlight.add(tempId);\n    try {\n      if (_peersAllPaused(route, recipientId, tempId)) return false;',
+    replace: '    try {\n      if (_peersAllPaused(route, recipientId, tempId)) return false;',
+    tests: [`${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'M04', pr: '2.0-2', file: `${PART}box_store.dart`,
+    what: 'storing a read: the first stale-session exit is gone',
+    find: '    if (_boxReadStale) return false;\n    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
+    replace: '    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
+    tests: RESETS,
+  },
+  {
+    id: 'M05', pr: '2.0-2', file: `${PART}box_store.dart`,
+    what: 'storing a read: the second stale-session exit is gone',
+    find: "    // nowhere, and not finished, so the old account's next offer re-reads it.\n    if (_boxReadStale) return false;\n",
+    replace: "    // nowhere, and not finished, so the old account's next offer re-reads it.\n",
+    tests: RESETS,
+  },
+  {
+    id: 'M06', pr: 'phase 0', file: `${PART}box_pump.dart`,
+    what: 'a running pump no longer makes a new send join the line',
+    find: '    if (_pumping.contains((own, friend))) return true;\n',
+    replace: '    return false;\n',
+    tests: [`${T}messaging_provider_box_pump_test.dart`],
+  },
+  {
+    id: 'M07', pr: 'phase 0', file: `${PART}box.dart`,
+    what: 'a frame already stored is read again',
+    find: '    if (await enc.recordExists(msg.id) == true) return true;\n',
+    replace: '',
+    tests: [`${T}messaging_provider_box_test.dart`],
+  },
+  {
+    id: 'M08', pr: '2.0-2', file: MP,
+    what: 'sign-out no longer destroys the kept unsent copies (decision 104)',
+    find: '      _encryptionProvider?.clearBoxUnsent(signedOut).ignore();\n',
+    replace: '',
+    tests: [...RESETS, `${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'M09', pr: 'phase 0', file: MP,
+    what: 'a same-account reconnect keeps the duplicate-send latch',
+    find: '      _pendingEdits.clear();\n      _emittedSendTempIds.clear();\n      _identityRefusedSendTempIds.clear();\n      // A box send\'s retry must reuse its wire id',
+    replace: '      _pendingEdits.clear();\n      _identityRefusedSendTempIds.clear();\n      // A box send\'s retry must reuse its wire id',
+    tests: [], owed: '2.0-5',
+  },
+  {
+    id: 'M10', pr: 'phase 0', file: MP,
+    what: 'a same-account reconnect drops every send token (a retry gets a new wire id)',
+    find: '      _sendTokenByTempId.removeWhere(\n        (tempId, _) => !_boxTempIds.contains(tempId),\n      );',
+    replace: '      _sendTokenByTempId.clear();',
+    tests: [`${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'M11', pr: '2.0-2', file: MP,
+    what: 'sign-out does not start a new read epoch',
+    find: '\n    _boxUnsaved.clear();\n    _boxSessionEpoch++;\n',
+    replace: '\n    _boxUnsaved.clear();\n',
+    tests: RESETS,
+  },
+  {
+    id: 'M12', pr: '2.0-2', file: MP,
+    what: 'a fresh connect does not start a new read epoch',
+    find: '\n      _boxUnsaved.clear();\n      _boxSessionEpoch++;\n',
+    replace: '\n      _boxUnsaved.clear();\n',
+    tests: [...RESETS, `${T}messaging_provider_box_test.dart`],
+  },
+  {
+    id: 'M13', pr: 'phase 0', file: `${BOX}box_inbox.dart`,
+    what: 'a delivery is queued for reading BEFORE it is acked',
+    find: '    await _ack(entry, auth, delivery.id);\n    // A read row (a redelivery) is skipped by `_read`, which reads only what\n    // the journal still lists as pending.\n    _queueRead(entry);',
+    replace: '    _queueRead(entry);\n    await _ack(entry, auth, delivery.id);',
+    tests: [], owed: '2.0-3',
+  },
+  {
+    id: 'M14', pr: 'phase 0', file: `${BOX}box_session_queues.dart`,
+    what: 'a refused self-queue is not forgotten',
+    find: '    if (rid == _self?.rid) _self = null;\n',
+    replace: '',
+    tests: [], owed: '2.0-3',
+  },
+  {
+    id: 'M15', pr: '2.0-2', file: MP,
+    what: 'sign-out keeps the per-sender read chains',
+    find: '    _decryptChainBySender.clear();\n',
+    replace: '',
+    tests: RESETS,
+  },
+  {
+    id: 'M16', pr: 'phase 0', file: `${PART}box_send.dart`,
+    what: 'a sent message: the proof read is skipped (the kept copy goes unproven)',
+    find: '      if (await enc.recordExists(localId) == true) {\n        // A peer device took it and our copy is stored',
+    replace: '      if (true || await enc.recordExists(localId) == true) {\n        // A peer device took it and our copy is stored',
+    tests: [`${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'M17', pr: '2.0-2', file: MP,
+    what: 'sign-out does not clear the pump state',
+    find: '\n    _clearPumpState();\n    _sendTokenByTempId.clear();',
+    replace: '\n    _sendTokenByTempId.clear();',
+    tests: RESETS,
+  },
+  {
+    id: 'M18', pr: 'phase 0', file: `${BOX}box_inbox.dart`,
+    what: 'a delivery is never acked',
+    find: '    await _ack(entry, auth, delivery.id);\n    // A read row (a redelivery) is skipped by `_read`, which reads only what',
+    replace: '    // A read row (a redelivery) is skipped by `_read`, which reads only what',
+    tests: ['test/services/box/box_inbox_test.dart'],
+  },
+
+  // ---- PR 2.0-2: what each reset leaves behind ----
+  { id: 'R01', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the in-flight set', find: RECONNECT_END, replace: inReconnect('_boxInFlight.clear();'), tests: RESETS },
+  { id: 'R02', pr: '2.0-2', file: MP, what: 'a fresh connect clears the in-flight set', find: FRESH, replace: `${FRESH}      _boxInFlight.clear();\n`, tests: RESETS },
+  {
+    id: 'R03', pr: '2.0-2', file: MP, what: 'sign-out clears the in-flight set', find: CLEAR_ALL, replace: `${CLEAR_ALL}    _boxInFlight.clear();\n`, tests: RESETS,
+    survives:
+      'nothing left reads the set for a signed-out session: its readers go by tempId through the rows and the kept ' +
+      'copies, which sign-out destroys, and a tempId is never minted twice in one process. Today no reset clears it; ' +
+      'on a reconnect (R01) and a fresh connect (R02) that is load-bearing, at sign-out it is not observable.',
+  },
+  { id: 'R04', pr: '2.0-2', file: MP, what: 'a same-account reconnect starts a new read epoch', find: RECONNECT_END, replace: inReconnect('_boxSessionEpoch++;'), tests: RESETS },
+  { id: 'R05', pr: '2.0-2', file: MP, what: 'sign-out keeps the chat cache', find: `${CLEAR_ALL}    _conversationCache.clear();\n`, replace: CLEAR_ALL, tests: RESETS },
+  {
+    id: 'R06', pr: '2.0-2', file: MP, what: 'wiping the local history keeps the chat cache',
+    find: '  void onLocalHistoryWiped() {\n    _messages = [];\n    _conversationCache.clear();\n',
+    replace: '  void onLocalHistoryWiped() {\n    _messages = [];\n',
+    tests: RESETS,
+  },
+  { id: 'R07', pr: '2.0-2', file: MP, what: 'a fresh connect clears the chat cache', find: FRESH, replace: `${FRESH}      _conversationCache.clear();\n`, tests: RESETS },
+  { id: 'R08', pr: '2.0-2', file: MP, what: 'a same-account reconnect empties the open chat', find: RECONNECT_END, replace: inReconnect('_messages = [];'), tests: RESETS },
+  {
+    id: 'R09', pr: '2.0-2', file: MP, what: 'leaving the chat clears the chat cache',
+    find: '  void clearMessages() {\n    _messages = [];\n',
+    replace: '  void clearMessages() {\n    _messages = [];\n    _conversationCache.clear();\n',
+    tests: RESETS,
+  },
+  {
+    id: 'R10', pr: '2.0-2', file: MP, what: 'a fresh connect destroys the kept unsent copies',
+    find: FRESH,
+    replace: `${FRESH}      if (_currentUserId case final own?) {\n        _encryptionProvider?.clearBoxUnsent(own).ignore();\n      }\n`,
+    tests: RESETS,
+  },
+  {
+    id: 'R11', pr: '2.0-2', file: MP, what: 'sign-out forgets the account BEFORE it destroys the kept unsent copies',
+    find: '    final signedOut = _currentUserId;\n    if (signedOut != null) {\n',
+    replace: '    _currentUserId = null;\n    final signedOut = _currentUserId;\n    if (signedOut != null) {\n',
+    tests: RESETS,
+  },
+  { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
+  { id: 'R13', pr: '2.0-2', file: MP, what: 'a fresh connect keeps the rows of the open chat', find: FRESH, replace: FRESH.replace('      _messages = [];\n', ''), tests: RESETS },
+  { id: 'R14', pr: '2.0-2', file: MP, what: 'sign-out keeps the rows of the open chat', find: CLEAR_ALL, replace: '  void clearAll() {\n', tests: RESETS },
+];
+
+function git(...args) {
+  return spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+}
+
+/** Runs one mutant; `{ status, detail }`. */
+function run(mutant) {
+  const file = path.join(root, mutant.file);
+  if (git('status', '--porcelain', '--', mutant.file).stdout.trim() !== '') {
+    return { status: 'REFUSED', detail: `${mutant.file} has uncommitted changes` };
+  }
+  const original = readFileSync(file, 'utf8');
+  const newline = original.includes('\r\n') ? '\r\n' : '\n';
+  const find = mutant.find.replaceAll('\n', newline);
+  const matches = original.split(find).length - 1;
+  if (matches !== 1) return { status: 'NOT APPLIED', detail: `${matches} matches of the text to replace` };
+  const line = original.slice(0, original.indexOf(find)).split('\n').length;
+  const started = Date.now();
+  let result;
+  try {
+    writeFileSync(file, original.replace(find, () => mutant.replace.replaceAll('\n', newline)));
+    result = spawnSync('flutter', ['test', '--reporter', 'expanded', ...mutant.tests], {
+      cwd: frontend,
+      encoding: 'utf8',
+      // Windows: `flutter` is a .bat, which Node >= 20 refuses to spawn without a shell.
+      shell: process.platform === 'win32',
+      maxBuffer: 256 * 1024 * 1024,
+    });
+  } finally {
+    writeFileSync(file, original);
+  }
+  if (result.error) return { status: 'TOOL ERROR', detail: result.error.message };
+  const text = `${result.stdout}\n${result.stderr}`;
+  const seconds = Math.round((Date.now() - started) / 1000);
+  const where = `${mutant.file.replace('frontend/lib/', '')}:${line}, ${seconds}s`;
+  if (/Compilation failed|Failed to load "/.test(text)) return { status: 'COMPILE ERROR', detail: where };
+  const failed = [...new Set([...text.matchAll(/^\d+:\d+ \+\d+(?: ~\d+)? -\d+: (.+?) \[E\]\s*$/gm)].map((m) => m[1]))];
+  if (result.status === 0) return { status: 'SURVIVED', detail: where };
+  if (failed.length === 0) return { status: 'TOOL ERROR', detail: `exit ${result.status}, no failed test parsed (${where})` };
+  return { status: 'KILLED', detail: `${failed.length} test(s) red (${where}); first: ${failed[0].slice(0, 110)}` };
+}
+
+const args = process.argv.slice(2);
+const pr = args.includes('--pr') ? args[args.indexOf('--pr') + 1] : null;
+const ids = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pr');
+const unknown = ids.filter((id) => !MUTANTS.some((m) => m.id === id));
+if (unknown.length > 0) {
+  console.error(`unknown mutant id: ${unknown.join(', ')}`);
+  process.exit(2);
+}
+const chosen = MUTANTS.filter((m) => (ids.length === 0 || ids.includes(m.id)) && (pr === null || m.pr === pr));
+
+if (args.includes('--list')) {
+  for (const m of chosen) {
+    const note = m.tests.length === 0 ? `OWED by PR ${m.owed}` : m.survives ? `survives: ${m.survives}` : m.tests.join(', ');
+    console.log(`${m.id}  [${m.pr}]  ${m.what}\n      ${m.file}\n      ${note}`);
+  }
+  process.exit(0);
+}
+
+let bad = 0;
+for (const m of chosen) {
+  if (m.tests.length === 0) {
+    console.log(`${m.id}  OWED (PR ${m.owed})  ${m.what}`);
+    continue;
+  }
+  const { status, detail } = run(m);
+  const expected = m.survives ? 'SURVIVED' : 'KILLED';
+  if (status !== expected) bad++;
+  const mark = status === expected ? '' : `   <-- expected ${expected}`;
+  console.log(`${m.id}  ${status}  ${m.what}\n      ${detail}${mark}`);
+  if (m.survives && status === 'SURVIVED') console.log(`      known: ${m.survives}`);
+}
+console.log(bad === 0 ? '\nOK: every mutant run ended as recorded' : `\n${bad} mutant(s) did not end as recorded`);
+process.exit(bad === 0 ? 0 : 1);
