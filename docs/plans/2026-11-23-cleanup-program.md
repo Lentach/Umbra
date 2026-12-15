@@ -1,6 +1,6 @@
 # Cleanup program: audit, then make Umbra clean before "Signal grade" (agent brief, 2026-11-23)
 
-Status: NOT STARTED. Owner decisions taken 2026-11-23 are in §2; anything not listed there is OWNER-class and gets asked.
+Status: CLOSED. The owner signed the audit off on 2026-12-02 (`2026-11-23-cleanup-audit.md` §9) and ended the feature freeze on 2026-11-25 (O-17). This file stays as the record of the program's rules: §3 binds the messaging refactor program (`2026-12-15-messaging-refactor-program.md`) except where that file overrides it. Owner decisions taken 2026-11-23 are in §2; anything not listed there is OWNER-class and gets asked.
 
 This file is the PROMPT for the lead agent that runs the program. Read it whole, then follow it.
 
