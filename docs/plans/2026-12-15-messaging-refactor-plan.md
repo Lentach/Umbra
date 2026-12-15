@@ -1,6 +1,6 @@
 # Messaging refactor: the plan (Phase 1)
 
-**Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. No code has changed. · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
+**Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. No app code has changed. Step 2.0: PR 2.0-1 written (the numbers of §4 are now measured, not estimated). · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
 
 The plan is exact for step 2.0 and release 1, by module for releases 2 and 3, and by area after that. Every later step has a DESIGN GATE: its interfaces are designed twice by independent agents, stress-tested, and shown to the owner together with the release that precedes it. Nothing below licenses a behaviour change; each one is its own PR with its own owner decision.
 
@@ -45,7 +45,7 @@ flowchart TD
 ```
 
 Rules of the shape:
-1. **Direction.** A module never imports `messaging_provider.dart`. The shell imports modules. `services/box` never imports `providers/`. A CI check enforces both from step 2.0, with one listed exception until step 3.2 (`box_client.dart:13`).
+1. **Direction.** A module never imports `messaging_provider.dart`. The shell imports modules. `services/box` never imports `providers/`. A CI check enforces both from step 2.0, with one listed exception until step 3.2 (`box_client.dart:13`). Decided in PR 2.0-1: modules live in `frontend/lib/services/messaging/`; `scripts/verify-messaging-direction.mjs` fails when a file there is a `part of` anything or reaches the provider or one of its parts even through other imports, and prints the chain.
 2. **State.** A field lives in exactly one module. The four per-message send guards stay in one object: the claim step reads three of them and writes two in one synchronous step (`messaging_provider.box_pump.dart:351-365`), and the other readers must see the same sets.
 3. **Reset.** Every stateful module has `reset(kind)`: one exhaustive switch that reproduces today's lines, with the kinds `freshConnect`, `reconnect`, `signOut`, `disconnect`, `dispose` plus any kind only that module has (the timeline: `chatClosed`, `historyWiped`). `_boxInFlight` is reset by nothing, as today. For each module one SHELL test proves that `clearAll` leaves it exactly as its reset table says (for example: the timeline keeps the open chat id; the box slot is not touched by `clearAll` at all).
 4. **Notifications do not move in phases 2 and 3.** All 63 `notifyListeners()` calls keep their place relative to the state writes around them. Where a call sits in code that leaves the shell (profile sync, the outbox, the reader), the module raises a signal and the shell's listener calls `notifyListeners()` at once, in the same stack. The signal is hand-written and has no `try`: `ChangeNotifier` swallows a listener's exception, and one composer test relies on that exception reaching the send path. This needs the owner's reading of his rule (question 3).
@@ -158,18 +158,20 @@ If the proof for 2.3-1 is not strong enough at its gate, phase 2 stops after rel
 
 ## 4. Numbers, targets and the stop rule
 
-Measured by the script of PR 2.0-1 on every PR. Baseline values marked [map] come from the helper maps and are restated from the script's first run before step 2.1 starts.
+Measured by `node scripts/messaging-metrics.mjs` (PR 2.0-1) on every PR; CI runs it with `--check`. The first run on `33176da0` gave exactly the numbers the helper maps had estimated, so no target below changed. The Dart parser (`package:analyzer`, run once by hand) returned the same 94 fields, the same 125 names and the same library variable as the script.
 
-| Number | What it is | Today |
+| Number | What it is | Measured on `33176da0` |
 |---|---|---|
 | L | lines of the library (`messaging_provider.dart` + its part files) | 11,808 |
-| S | STATE fields on the class (not references to modules, ports or other providers) | 74 [map] |
-| W | wiring fields other objects set from outside | 20 [map] |
-| P | members of the class and its extensions that code outside the library can call | 125 [map]; the script re-baselines with its own exact definition |
+| S | STATE fields on the class (not references to modules, ports or other providers) | 74 |
+| W | wiring fields: a dependency the class is handed or builds once | 20 |
+| P | names the class and its public extensions declare that code outside the library can call (`@override` members and constructors not counted) | 125 |
+
+The script also holds one number the plan did not have: the library's top-level variables that are not `const` (1 today). Without it S could fall by moving a field out of the class and changing nothing. `--check` wants S, W, P and that number EQUAL to `scripts/messaging-metrics-baseline.json`, so every PR that changes one commits the new baseline and its diff shows the change.
 
 Proposed rule (question 2): **every phase-2 structural PR lowers at least one of L, S, W and raises none of S, W, P; every release meets its L and S targets.** (L alone may rise inside one PR: PR 2.1-1 replaces short inline writes with longer calls.) What no number can see is a bag of fields with the functions left behind; that is caught by the "still reaching the shell" list and by a reviewer agent on every PR, not by the script.
 
-The targets below assume this classification, which PR 2.0-1 commits as a list and which is the authority from then on: the user id and `receiptsAndTyping` are wiring; `boxOwedRandom` and `profilePhotoScaler` are state. Expected change per PR of release 1: 2.1-0: S −1, W −1. 2.1-1: S −5. 2.1-2: W −7. 2.1-3: S −1. If the committed list differs, the targets are restated from it before step 2.1 starts, in a docs PR the owner sees.
+The targets below assume this classification, committed by PR 2.0-1 as `scripts/messaging-fields.json` and the authority from then on: the user id and `receiptsAndTyping` are wiring; `boxOwedRandom` and `profilePhotoScaler` are state. Expected change per PR of release 1: 2.1-0: S −1, W −1. 2.1-1: S −5. 2.1-2: W −7. 2.1-3: S −1. If the committed list differs, the targets are restated from it before step 2.1 starts, in a docs PR the owner sees.
 
 | Step | PR budget | Target when it ends |
 |---|---|---|
