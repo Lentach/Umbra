@@ -40,6 +40,7 @@ const PART = 'frontend/lib/providers/messaging/messaging_provider.';
 const BOX = 'frontend/lib/services/box/';
 const T = 'test/providers/';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
+const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _messages = [];\n';
@@ -217,6 +218,121 @@ const MUTANTS = [
   { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
   { id: 'R13', pr: '2.0-2', file: MP, what: 'a fresh connect keeps the rows of the open chat', find: FRESH, replace: FRESH.replace('      _messages = [];\n', ''), tests: RESETS },
   { id: 'R14', pr: '2.0-2', file: MP, what: 'sign-out keeps the rows of the open chat', find: CLEAR_ALL, replace: '  void clearAll() {\n', tests: RESETS },
+  // PR 2.0-4: notifications — a call removed on a flow's path, or a notification moved across the cache write next to it.
+  {
+    id: 'N01', pr: '2.0-4', file: `${PART}send.dart`, what: 'a text send does not notify for its optimistic row',
+    find: '    _messages.add(tempMessage);\n    if (_replyingToMessage != null) {\n      _replyingToMessage = null;\n    }\n    notifyListeners();\n',
+    replace: '    _messages.add(tempMessage);\n    if (_replyingToMessage != null) {\n      _replyingToMessage = null;\n    }\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N02', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message shown (own send settled, inbound, other chat) does not notify',
+    find: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    notifyListeners();\n',
+    replace: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N03', pr: '2.0-4', file: `${PART}history.dart`, what: 'a shown message: the cache is written BEFORE the notification instead of after',
+    find: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    notifyListeners();\n',
+    replace: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    if (_conversationCache.containsKey(msg.conversationId)) {\n      _updateCache(msg.conversationId);\n    }\n    notifyListeners();\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N04', pr: '2.0-4', file: `${PART}box_send.dart`, what: 'a send settled: the warm cache is written before the sent row is shown and notified',
+    find: '      _addMessageToState(sent);\n',
+    replace: '      if (_conversationCache.containsKey(sent.conversationId)) {\n        _updateCache(sent.conversationId);\n      }\n      _addMessageToState(sent);\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N05', pr: '2.0-4', file: `${PART}send.dart`, what: 'a failed send does not notify',
+    find: '        deliveryStatus: MessageDeliveryStatus.failed,\n      );\n    }\n    notifyListeners();\n  }\n\n  bool _isTimeoutError',
+    replace: '        deliveryStatus: MessageDeliveryStatus.failed,\n      );\n    }\n  }\n\n  bool _isTimeoutError',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N06', pr: '2.0-4', file: `${PART}send.dart`, what: 'a video send does not notify for its optimistic row',
+    find: '    _clearReplyingToAfterSendStart();\n    notifyListeners();\n\n    try {\n      if (videoBytes.length',
+    replace: '    _clearReplyingToAfterSendStart();\n\n    try {\n      if (videoBytes.length',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N07', pr: '2.0-4', file: `${PART}box_media_send.dart`, what: 'a media upload done (row gets its box url) does not notify',
+    find: '      notifyListeners();\n',
+    replace: '',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N08', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message of a chat that is not open is added to the open chat rows',
+    find: '    if (msg.conversationId == viewingConversationId) {\n      final existingById',
+    replace: '    if (true) {\n      final existingById',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N09', pr: '2.0-4', file: `${PART}actions.dart`, what: 'an edit does not notify for its optimistic row',
+    find: '    cancelEditMessage();\n    notifyListeners();\n\n    _editOverBox(',
+    replace: '    cancelEditMessage();\n\n    _editOverBox(',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N10', pr: '2.0-4', file: `${PART}actions.dart`, what: 'an edit notifies BEFORE the cache takes the edited row',
+    find: '    if (_conversationCache.containsKey(activeConversationId)) {\n      _updateCache(activeConversationId);\n    }\n    cancelEditMessage();\n    notifyListeners();\n',
+    replace: '    cancelEditMessage();\n    notifyListeners();\n    if (_conversationCache.containsKey(activeConversationId)) {\n      _updateCache(activeConversationId);\n    }\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N11', pr: '2.0-4', file: `${PART}box_actions.dart`, what: 'a held box row changed (receipt, read mark, edit settle) does not notify',
+    find: '    _reEnrichAllReplyQuotes();\n    notifyListeners();\n  }\n\n  /// [_showBoxRow], then its record',
+    replace: '    _reEnrichAllReplyQuotes();\n  }\n\n  /// [_showBoxRow], then its record',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N12', pr: '2.0-4', file: `${PART}box_actions.dart`, what: 'a held box row changed is not patched into the chat cache',
+    find: '    _patchMessageInCache(updated.conversationId, updated.id, (_) => updated);\n    if (_boxUnsaved',
+    replace: '    if (_boxUnsaved',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N13', pr: '2.0-4', file: `${PART}box_receipts.dart`, what: 'a receipt received moves no row',
+    find: '      await _replaceBoxRow(target.copyWith(deliveryStatus: to));\n',
+    replace: '',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N14', pr: '2.0-4', file: `${PART}events.dart`, what: 'a message deleted locally does not notify',
+    find: '    notifyListeners();\n    // Reflect deletion in cache; remove entry entirely',
+    replace: '    // Reflect deletion in cache; remove entry entirely',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N15', pr: '2.0-4', file: `${PART}events.dart`, what: 'a message deleted locally: the cache is updated BEFORE the notification',
+    find: '    notifyListeners();\n    // Reflect deletion in cache; remove entry entirely if the conversation is now empty.\n    if (_conversationCache.containsKey(conversationId)) {\n      final remaining = _messages\n          .where((m) => m.conversationId == conversationId)\n          .toList();\n      if (remaining.isEmpty) {\n        _conversationCache.remove(conversationId);\n      } else {\n        _updateCache(conversationId);\n      }\n    }\n',
+    replace: '    // Reflect deletion in cache; remove entry entirely if the conversation is now empty.\n    if (_conversationCache.containsKey(conversationId)) {\n      final remaining = _messages\n          .where((m) => m.conversationId == conversationId)\n          .toList();\n      if (remaining.isEmpty) {\n        _conversationCache.remove(conversationId);\n      } else {\n        _updateCache(conversationId);\n      }\n    }\n    notifyListeners();\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N16', pr: '2.0-4', file: `${PART}actions.dart`, what: 'deleting a failed unsent row does not notify',
+    find: '        _updateCache(unsent.conversationId);\n      }\n      notifyListeners();\n      return;',
+    replace: '        _updateCache(unsent.conversationId);\n      }\n      return;',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N17', pr: '2.0-4', file: `${PART}history.dart`, what: 'opening a chat does not notify for its installed rows',
+    find: '    _reEnrichAllReplyQuotes();\n    notifyListeners();\n    _updateCache(conversationId);\n  }\n',
+    replace: '    _reEnrichAllReplyQuotes();\n    _updateCache(conversationId);\n  }\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N18', pr: '2.0-4', file: `${PART}history.dart`, what: 'opening a chat: the cache is written BEFORE the notification instead of after',
+    find: '    _reEnrichAllReplyQuotes();\n    notifyListeners();\n    _updateCache(conversationId);\n  }\n',
+    replace: '    _reEnrichAllReplyQuotes();\n    _updateCache(conversationId);\n    notifyListeners();\n  }\n',
+    tests: NOTIFY,
+  },
+  {
+    id: 'N19', pr: '2.0-4', file: `${PART}box_local_rows.dart`, what: 'rows stored on disk merged into the opened chat do not notify',
+    find: '      _reEnrichAllReplyQuotes();\n      notifyListeners();\n    }\n    if (rows.isEmpty) return;',
+    replace: '      _reEnrichAllReplyQuotes();\n    }\n    if (rows.isEmpty) return;',
+    tests: NOTIFY,
+  },
 ];
 
 function git(...args) {
