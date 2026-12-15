@@ -42,6 +42,8 @@ const T = 'test/providers/';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
 const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
 const ORDER = [`${T}messaging_shell_order_test.dart`];
+const UNRUN = [`${T}messaging_shell_unrun_test.dart`];
+const DEFECTS = [`${T}messaging_shell_suspected_defects_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _messages = [];\n';
@@ -108,11 +110,11 @@ const MUTANTS = [
     tests: [...RESETS, `${T}messaging_provider_box_send_test.dart`],
   },
   {
-    id: 'M09', pr: 'phase 0', file: MP,
+    id: 'M09', pr: '2.0-5', file: MP,
     what: 'a same-account reconnect keeps the duplicate-send latch',
     find: '      _pendingEdits.clear();\n      _emittedSendTempIds.clear();\n      _identityRefusedSendTempIds.clear();\n      // A box send\'s retry must reuse its wire id',
     replace: '      _pendingEdits.clear();\n      _identityRefusedSendTempIds.clear();\n      // A box send\'s retry must reuse its wire id',
-    tests: [], owed: '2.0-5',
+    tests: DEFECTS,
   },
   {
     id: 'M10', pr: 'phase 0', file: MP,
@@ -380,6 +382,60 @@ const MUTANTS = [
     find: '    final previous = _decryptChainBySender[senderId] ?? Future<void>.value();\n',
     replace: '    final previous = _decryptChainBySender.values.lastOrNull ?? Future<void>.value();\n',
     tests: ORDER,
+  },
+
+  // ---- PR 2.0-5: code no test ran, and two suspected defects pinned ----
+  {
+    id: 'U01', pr: '2.0-5', file: `${PART}send.dart`, what: 'a send that timed out is never retried by itself',
+    find: '      if (_isTimeoutError(e)) _scheduleDelayedRetry(tempId);\n', replace: '', tests: UNRUN,
+  },
+  {
+    id: 'U02', pr: '2.0-5', file: `${PART}send.dart`, what: 'a second timeout does not replace the first in the retry slot',
+    find: '  void _scheduleDelayedRetry(String tempId) {\n    _delayedRetryTimer?.cancel();\n',
+    replace: '  void _scheduleDelayedRetry(String tempId) {\n', tests: UNRUN,
+  },
+  {
+    id: 'U03', pr: '2.0-5', file: MP, what: 'sign-out does not cancel the 4 s retry',
+    find: '    _cancelDelayedRetryIfAny();\n    _dropBoxActionRetries();\n', replace: '    _dropBoxActionRetries();\n', tests: UNRUN,
+  },
+  {
+    id: 'U04', pr: '2.0-5', file: MP, what: 'a fresh connect does not cancel the 4 s retry',
+    find: '      _profileFilesChecked = false;\n      _cancelDelayedRetryIfAny();\n    } else {',
+    replace: '      _profileFilesChecked = false;\n    } else {', tests: UNRUN,
+  },
+  { id: 'U05', pr: '2.0-5', file: MP, what: 'a same-account reconnect does not cancel the 4 s retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _cancelDelayedRetryIfAny();\n', ''), tests: UNRUN },
+  {
+    id: 'U06', pr: '2.0-5', file: MP, what: 'a disconnect does not cancel the 4 s retry',
+    find: '  void onDisconnect() {\n    _cancelDelayedRetryIfAny();\n', replace: '  void onDisconnect() {\n', tests: UNRUN,
+  },
+  {
+    id: 'U07', pr: '2.0-5', file: `${PART}send.dart`, what: 'a Retry tap leaves the 4 s retry armed',
+    find: '  Future<void> retryFailedMessage(String tempId) async {\n    _cancelDelayedRetry(tempId);\n',
+    replace: '  Future<void> retryFailedMessage(String tempId) async {\n', tests: UNRUN,
+  },
+  {
+    id: 'U08', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'the device-list lookup of a read is ignored (every device live)',
+    find: '      if (fetched.isLiveDevice(originDeviceId)) return true;\n', replace: '      return true;\n', tests: UNRUN,
+  },
+  {
+    id: 'U09', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup reads every device, not device 1 only',
+    find: "      if (originDeviceId == 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
+    replace: "      if (originDeviceId >= 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+  },
+  {
+    id: 'U10', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup refuses device 1 too',
+    find: "      if (originDeviceId == 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
+    replace: "      if (originDeviceId == 0) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+  },
+  {
+    id: 'U11', pr: '2.0-5', file: `${PART}send.dart`, what: 'a text is kept as an unsent copy BEFORE its link-preview fetch',
+    find: '      Map<String, String?>? linkPreview;\n',
+    replace:
+      '      if (row != null && waitingRecord == null) {\n' +
+      '        await _keepBoxUnsent(tempId, owner: sendOwner, conversationId: row.conversationId, createdAt: row.createdAt,\n' +
+      '            content: content, messageType: messageType, ttl: null, replyToId: effectiveReplyToId, replyTo: replyTo);\n' +
+      '      }\n      Map<String, String?>? linkPreview;\n',
+    tests: DEFECTS,
   },
 ];
 
