@@ -84,7 +84,12 @@ extension ConnectionBox on ConnectionProvider {
   /// it holds their keys, and the box needs no account. A store that cannot
   /// open (a locked web vault) deletes nothing; a delete the box does not
   /// confirm stays owed in `boxgone_v1`, as #205's.
-  void retireRevokedInstall(
+  ///
+  /// The returned future completes when the delete has ended (bounded by
+  /// [BoxSession.kRetireWait]); a caller that is about to wipe the store's
+  /// keys awaits it, or the wipe pulls the queue keys out from under it. A
+  /// delete already running is the one awaited.
+  Future<void> retireRevokedInstall(
     int userId, {
     required String baseUrl,
     required ContactStore Function() store,
@@ -92,9 +97,11 @@ extension ConnectionBox on ConnectionProvider {
   }) {
     if (_box != null && _boxUserId == userId) {
       _retireOwnQueues(Future.value(true));
-      return;
+      return _boxRetiring ?? Future.value();
     }
-    if (_box != null || _installRetiring != null) return;
+    if (_box != null || _installRetiring != null) {
+      return _installRetiring ?? _boxRetiring ?? Future.value();
+    }
     final contacts = store();
     final session = BoxSession(
       box: box(baseUrl),
@@ -114,11 +121,32 @@ extension ConnectionBox on ConnectionProvider {
 
     final retiring = retire().whenComplete(contacts.close);
     _installRetiring = retiring;
+    _installRetireStore = (store: contacts, userId: userId);
     unawaited(
       retiring.whenComplete(() {
-        if (identical(_installRetiring, retiring)) _installRetiring = null;
+        if (identical(_installRetiring, retiring)) {
+          _installRetiring = null;
+          _installRetireStore = null;
+        }
       }),
     );
+    return retiring;
+  }
+
+  /// The gone-account teardown ran out of time (`tearDownGoneAccount`) and
+  /// is about to wipe [userId]'s keys: a queue delete still running for that
+  /// account must write nothing more. Closing the store it reads stops it —
+  /// no further delete (`keepGoing`), no owed list (`boxgone_v1` holds queue
+  /// auth keys and would outlive the account), and an open still in flight
+  /// finishes closed (`ContactStore.open`). A store another account opened
+  /// meanwhile is left alone.
+  void abandonRetire(int userId) {
+    final install = _installRetireStore;
+    if (install != null && install.userId == userId) install.store.close();
+    final store = _contactStore;
+    if (_boxRetiring != null && store != null && store.userId == userId) {
+      store.close();
+    }
   }
 
   /// Takes the box, its media and the chat lists out of the app and closes

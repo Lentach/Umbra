@@ -185,6 +185,30 @@ describe('ContactBackupService', () => {
       );
     });
 
+    it('stamps a changed write with its UTC day only, never the time', async () => {
+      // Audit 2026-12-14, F2: a stamp to the millisecond tells a database
+      // reader the hour this account changed its contact graph.
+      jest.useFakeTimers({
+        now: new Date('2026-12-14T17:42:05.123Z'),
+        doNotFake: ['nextTick', 'queueMicrotask'],
+      });
+      try {
+        repo.findOne.mockResolvedValue(storedRow());
+        const changed = await service.put(42, putDto({ blob: 'sealed2' }));
+        repo.findOne.mockResolvedValue(null);
+        const created = await service.put(42, putDto({ baseRev: 0 }));
+
+        const day = new Date('2026-12-14T00:00:00.000Z');
+        expect(changed.updatedAt).toEqual(day);
+        expect(created.updatedAt).toEqual(day);
+        expect(repo.builder.set).toHaveBeenCalledWith(
+          expect.objectContaining({ updatedAt: day }),
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('guards the write on the rev it read, in the statement itself', async () => {
       repo.findOne.mockResolvedValue(storedRow());
 

@@ -86,7 +86,10 @@ export class ContactBackup {
   @Column('text')
   blob: string;
 
-  /** Moves only when the triple actually changes — never a presence clock. */
+  /**
+   * Moves only when the triple actually changes — never a presence clock —
+   * and holds only the UTC day of that change (`stampDay`).
+   */
   @Column({ type: 'timestamp' })
   updatedAt: Date;
 }

@@ -7,7 +7,7 @@ Every factual claim below is traced to code or a tracked doc; keep this table in
 |---|---|
 | Stored tables, purposes, retention | docs/METADATA.md "What the server stores" |
 | Sessions: hashes only, 365-day sliding expiry, rotation | backend/src/refresh-tokens/refresh-tokens.service.ts (REFRESH_TOKEN_TTL_DAYS) |
-| Blobs 30 d, queues 90 idle days, media 14 d | docs/METADATA.md "Retention and logging" |
+| Blobs 30-31 d, queues 90 idle days (reaped by day 96), media 14-15 d (day-rounded, migration 0034) | docs/METADATA.md "Retention and logging" |
 | Contact backup: padded, 4 KiB buckets, password-derived wrap (plan B3 residual) | docs/METADATA.md "Contact backup" |
 | nginx access log off, error log at crit | /etc/nginx/sites-enabled/fireplace (infra/nginx/fireplace.conf) |
 | App logs carry no account ids/usernames; 10 MB x 3 rotation | scripts/verify-no-user-logs.mjs; docker-compose.prod.yml logging |
@@ -19,6 +19,7 @@ Every factual claim below is traced to code or a tracked doc; keep this table in
 | Web only: Roboto from Google's font server | docs/METADATA.md (C3 note) |
 | No analytics/crash/ads SDKs | frontend/pubspec.yaml (firebase_core + firebase_messaging only) |
 | Account deletion: device tells friends + retires its queues, server deletes the account rows (FK cascade) | frontend/lib/providers/auth_provider.dart deleteAccount; backend/src/users |
+| Who-sends-to-whom: hidden in stored data, not from a live operator (one box connection per device, decision D2; split planned) | docs/METADATA.md "One box connection per device"; docs/plans/2026-12-14-box-connection-split.md |
 | Contact form keeps the message + optional reply address | ~/fireplace-inbox/src/db.ts (VM) |
 | Android 7+ (minSdk 24) | frontend/android/app/build.gradle.kts |
 -->
@@ -42,7 +43,7 @@ That person is the data controller under the EU General Data Protection Regulati
 
 - Your messages, photos, voice notes, files, reactions and read receipts are **end-to-end encrypted** (Signal Protocol). Only the devices of the people in the conversation can read them. We cannot.
 - We do **not** ask for your phone number, email address or real name. An account is a username and a password.
-- The server does not see who sends messages to whom. Messages pass through anonymous delivery queues that name no account and no sender.
+- What the server stores does not show who sends messages to whom: messages pass through anonymous delivery queues that name no account and no sender. While your device is connected, the server could still link them if its operator chose to watch live traffic (section 3).
 - Your contact list, chats and blocks live **on your devices**, not on our server.
 - There are **no ads, no analytics, no tracking and no crash-reporting services**, and we sell nothing.
 - Some things are unavoidable: the server sees your IP address while you are connected, and Google wakes your phone when a message arrives. Both are explained below.
@@ -50,7 +51,8 @@ That person is the data controller under the EU General Data Protection Regulati
 ## 3. What the server cannot see
 
 - **Message content.** Everything you send is encrypted on your device before it leaves, inside fixed-size 16 KiB blocks, so the server cannot even see how long a message is.
-- **Who sends to whom.** A message is dropped into an anonymous queue. The queue is not linked to any account, and sending does not identify the sender. One exception: a contact request goes to an address that belongs to the account it is for. The server also sees when one account looks up another's username (for example when you add someone), and all the queues of one device share that device's push token, so the server can tell they belong to one unnamed device and when each receives a message.
+- **Who sends to whom, in what it stores.** A message is dropped into an anonymous queue. The queue is not linked to any account, and sending does not identify the sender. One exception: a contact request goes to an address that belongs to the account it is for. The server also sees when one account looks up another's username (for example when you add someone), and all the queues of one device share that device's push token, so the server can tell they belong to one unnamed device and when each receives a message.
+- **The limit: a live connection.** This protects you against someone who gets hold of our database or backups. It does not fully protect you against the operator of the running server: each device uses one connection for all its queues, including its contact-request address, which names its account, and for everything it sends. Someone who chose to record live connections could therefore link a device's queues to its account and see which queues it writes to. We do not record this, and a change to the connection model that closes this gap is planned.
 - **Your contacts, chats and blocks.** These are stored only on your devices.
 - **Whether you read a message.** Read and delivery receipts travel inside the encryption.
 - **Your profile photo.** It travels encrypted, like a message.
@@ -63,9 +65,9 @@ That person is the data controller under the EU General Data Protection Regulati
 | **Devices and public keys:** which devices your account has (when each was added or removed), their public encryption keys and the signed list of your devices | So your contacts' devices can encrypt to yours | (b) contract | Until you delete the account |
 | **Login sessions:** one record per signed-in device, holding only fingerprints (hashes) of its current login token. Each refresh moves the record's expiry date, so it shows when the device was last active, to about a day | To keep you signed in, and to end the session if an old token is reused | (b) contract; (f) security | Until you sign out, remove the device, or 365 days without use; or until you delete the account |
 | **Recovery data:** if you set a recovery phrase, an encrypted copy of your account's identity key and device-signing key, locked by the phrase, and a verifier of a value your device derives from the phrase (the phrase itself never leaves your device). An app version up to 0.2.89 sent the phrase itself to the server each time it was set or used, and the server keeps a verifier of that phrase until you set a new one. Since version 0.2.104 the server refuses that phrase and no longer checks it. Also: records of identity resets | So you can recover your account | (b) contract | Until you delete the account |
-| **Delivery queues:** random identifiers and a key, linked to no account | To deliver messages | (b) contract | Until your device deletes the queue, or after 90 days without use |
-| **Undelivered messages:** encrypted 16 KiB blocks | To hold a message until the recipient's device collects it | (b) contract | Deleted as soon as it is collected, otherwise after 30 days |
-| **Attachments:** encrypted files, padded to standard sizes so the server sees only a size band | To deliver photos, voice notes, videos and files | (b) contract | 14 days |
+| **Delivery queues:** random identifiers and a key, linked to no account | To deliver messages | (b) contract | Until your device deletes the queue, or after 90 days without use (deleted by day 96 at the latest) |
+| **Undelivered messages:** encrypted 16 KiB blocks | To hold a message until the recipient's device collects it | (b) contract | Deleted as soon as it is collected, otherwise after 30 to 31 days |
+| **Attachments:** encrypted files, padded to standard sizes so the server sees only a size band | To deliver photos, voice notes, videos and files | (b) contract | 14 to 15 days |
 | **Push tokens:** your phone's Firebase Cloud Messaging token, or your browser's Web Push subscription | To wake your device when a message arrives | (b) contract | Deleted with the queue it belongs to |
 | **Encrypted contact backup:** one encrypted file per account | So your contact list survives losing a device | (b) contract | Until you delete the account |
 | **One-time secret notes:** encrypted text with an expiry, without any link to who created it | To deliver the note | (b) contract | Deleted when read or when it expires |
@@ -110,7 +112,7 @@ If you lose all your devices and your recovery phrase, nobody, including us, can
 
 - **In the app:** Settings → Delete account. Your device first tells your contacts and removes its delivery queues, then the server deletes your account, devices, keys, sessions, recovery data and contact backup.
 - **Without the app:** [OWNER/TODO before Play: a web page or email address where a user can ask for deletion].
-- Encrypted leftovers that are linked to no account expire on their own: undelivered messages after 30 days, attachments after 14 days, unused queues after 90 days. Backups are deleted as described in section 7.
+- Encrypted leftovers that are linked to no account expire on their own: undelivered messages after 30 to 31 days, attachments after 14 to 15 days, unused queues after 90 to 96 days. Backups are deleted as described in section 7.
 
 ## 10. Your rights
 

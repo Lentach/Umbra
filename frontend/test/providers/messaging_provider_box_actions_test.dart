@@ -1522,6 +1522,38 @@ void main() {
     );
 
     test(
+      "delete-for-me of a quoted message takes its words out of every reply's "
+      'quote, in RAM and in the record, also after a restart (F10)',
+      () async {
+        final original = await fromBob('secret words', wire: 'wire-bob-0060');
+        final reply = await fromBob(
+          'replying',
+          wire: 'wire-bob-0061',
+          ago: const Duration(minutes: 5),
+          quote: (
+            wireId: 'wire-bob-0060',
+            senderId: 2,
+            type: 'TEXT',
+            snippet: 'secret words',
+          ),
+        );
+        expect(reply.replyTo?.content, 'secret words');
+
+        provider.deleteMessage(original.id, forEveryone: false);
+        await pump();
+
+        expect(row(original.id), isNull);
+        expect(row(reply.id)!.replyTo?.content, isEmpty);
+        final replyRecord = await recordOf(reply.id);
+        expect(replyRecord?['content'], 'replying');
+        expect(jsonEncode(replyRecord), isNot(contains('secret words')));
+
+        await restart();
+        expect(row(reply.id)!.replyTo?.content ?? '', isEmpty);
+      },
+    );
+
+    test(
       'a reply deleted while delete-for-everyone of its quoted message is '
       'clearing quotes does not get its record back; a reply that stays '
       'still loses the quote words',

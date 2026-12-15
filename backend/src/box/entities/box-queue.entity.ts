@@ -10,11 +10,13 @@ import type { QueueKind } from '../box-wire';
  *   by `recipientAuthPub`); `sid` is the sender's bearer capability, handed
  *   out only inside E2E; `nid` names its push notifier. Three values, so that
  *   holding one never yields another.
- * - `touchedDay` is the UTC DAY of the last subscribe — day granularity on
- *   purpose, it only feeds the 90-day reaper (I3).
- * - `claimBy` is set at creation and cleared by the first subscribe: a queue
- *   still carrying it past its instant was never claimed and is deleted (I3,
- *   24 h). A creation-time trace, gone once claimed.
+ * - `touchedDay` is the MONDAY of the UTC week of the last subscribe — a
+ *   week on purpose (on a request queue it would be a device's last-active
+ *   day): it only feeds the 90-day reaper (I3), which waits 6 more days.
+ * - `claimBy` is set at creation, rounded up to a full UTC hour, and cleared
+ *   by the first subscribe: a queue still carrying it past its instant was
+ *   never claimed and is deleted (I3, 24-25 h). A creation-time trace, gone
+ *   once claimed.
  * - `probationUntil` (migration 0026, G5): a NORMAL queue's creation UTC day
  *   plus 7; its owner's first ack or subscribe on or after that day clears it, and a
  *   normal queue without it is ESTABLISHED — the only kind of queue whose

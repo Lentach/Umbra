@@ -62,13 +62,13 @@ export class BoxNotifierService implements OnModuleDestroy {
     { timer: NodeJS.Timeout; firstAt: number; nid: Buffer; toSocket: boolean }
   >();
   /**
-   * Per nid, the newest waiting message (`NotifierTarget.newest`) the last
-   * Web Push wake-up announced, and when it went out. In memory only: a
-   * restart costs at most one repeated wake-up.
+   * Per nid, the waiting messages (`NotifierTarget.ids`) the last Web Push
+   * wake-up announced, and when it went out. In memory only: a restart costs
+   * at most one repeated wake-up.
    */
   private readonly announced = new Map<
     string,
-    { newest: number | null; at: number }
+    { ids: Set<string>; at: number }
   >();
 
   constructor(
@@ -174,15 +174,8 @@ export class BoxNotifierService implements OnModuleDestroy {
         // frozen page is woken 2.5 s after the send, and its socket's ping
         // timeout would wake it AGAIN ~40 s later for the same message (two
         // alerts for one message, found driving an Android emulator).
-        const prior = this.announced.get(key)?.newest;
-        if (
-          prior !== undefined &&
-          prior !== null &&
-          notifier.newest !== null &&
-          notifier.newest <= prior
-        ) {
-          return;
-        }
+        const prior = this.announced.get(key)?.ids;
+        if (prior && notifier.ids.every((id) => prior.has(id))) return;
       } else if (toSocket) {
         return;
       }
@@ -194,7 +187,7 @@ export class BoxNotifierService implements OnModuleDestroy {
           : { type: 'new_message' },
       );
       if (outcome === 'sent' && notifier.platform === 'webpush') {
-        this.announce(key, notifier.newest);
+        this.announce(key, notifier.ids);
       }
       if (outcome === 'gone') await this.box.dropNotifier(nid, notifier.token);
     } catch (error) {
@@ -205,7 +198,7 @@ export class BoxNotifierService implements OnModuleDestroy {
   }
 
   /** Remembers what a wake-up announced; drops entries older than its TTL. */
-  private announce(key: string, newest: number | null): void {
+  private announce(key: string, ids: string[]): void {
     const now = Date.now();
     if (this.announced.size >= MAX_ANNOUNCED) {
       for (const [other, { at }] of this.announced) {
@@ -213,6 +206,6 @@ export class BoxNotifierService implements OnModuleDestroy {
       }
       if (this.announced.size >= MAX_ANNOUNCED) this.announced.clear();
     }
-    this.announced.set(key, { newest, at: now });
+    this.announced.set(key, { ids: new Set(ids), at: now });
   }
 }

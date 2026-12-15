@@ -257,11 +257,13 @@ void main() {
         'new token', () async {
       final boxes = FakeBoxSockets()..respond = (_, _) => {'ok': true};
       wire();
-      connection.retireRevokedInstall(
-        2,
-        baseUrl: _url,
-        store: () => storeOpening(Future.value()),
-        box: (url) => BoxClient(baseUrl: url, socketFactory: boxes.call),
+      unawaited(
+        connection.retireRevokedInstall(
+          2,
+          baseUrl: _url,
+          store: () => storeOpening(Future.value()),
+          box: (url) => BoxClient(baseUrl: url, socketFactory: boxes.call),
+        ),
       );
       await pumpEventQueue();
 

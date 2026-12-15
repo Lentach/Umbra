@@ -850,6 +850,10 @@ class ConnectionProvider extends ChangeNotifier {
   /// it before opening the store it reads.
   Future<void>? _installRetiring;
 
+  /// The store [_installRetiring] reads, and whose account it is: what
+  /// [ConnectionBox.abandonRetire] closes.
+  ({ContactStore store, int userId})? _installRetireStore;
+
   /// Issue #208: the link adopt, a stale restore or a reset's disposal is
   /// about to wipe the account's storage on this install, which becomes a
   /// NEW device. The old life's queues are deleted first (unless the gate

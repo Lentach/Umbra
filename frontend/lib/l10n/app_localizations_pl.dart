@@ -69,6 +69,23 @@ class AppLocalizationsPl extends AppLocalizations {
   String get logout => 'Wyloguj';
 
   @override
+  String get logoutConfirmTitle => 'Wylogować się?';
+
+  @override
+  String get logoutEraseBrowserData => 'Usuń też dane Umbry z tej przeglądarki';
+
+  @override
+  String get logoutEraseBrowserDataDetail =>
+      'Usuwa historię czatów, klucze i kontakty wszystkich kont w tej przeglądarce. Wiadomości, których nie ma na innym urządzeniu, znikną na zawsze.';
+
+  @override
+  String get logoutEraseAction => 'Usuń dane i wyloguj';
+
+  @override
+  String get logoutErasePartial =>
+      'Nie wszystkie dane zostały usunięte z tej przeglądarki.';
+
+  @override
   String get uninstallWarning =>
       'Nie odinstalowuj i nie czyść danych — historia zniknie.';
 
@@ -332,7 +349,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get webKeyStorageDescription =>
-      'W przeglądarce klucze chroni tylko blokada kodem.';
+      'W przeglądarce klucze czatów chroni tylko blokada kodem. Sesja logowania nie jest nią objęta.';
 
   @override
   String get whatIsEncrypted => 'Co jest szyfrowane';
@@ -1650,7 +1667,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get themeOptionCosmic => 'Ciemny kosmos z lodowoniebieskim światłem';
 
   @override
-  String get themeOptionHoney => 'Ciepła czerń z miodowozłotymi akcentami';
+  String get themeOptionHoney => 'Głęboka czerń z miodowozłotymi akcentami';
 
   @override
   String get appearanceChatBackground => 'TŁO CZATU';
@@ -2141,7 +2158,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get passcodeScopeNoteBrowser =>
-      'Szyfruje klucze w tej przeglądarce. Nie trafia na serwer.';
+      'Szyfruje wiadomości i klucze czatów w tej przeglądarce. Sesja logowania, klucz kopii kontaktów i identyfikatory kontaktów pozostają nieszyfrowane. Kod nie trafia na serwer.';
 
   @override
   String get passcodeTooWeakForKeys =>

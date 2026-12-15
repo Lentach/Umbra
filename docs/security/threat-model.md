@@ -58,6 +58,10 @@ These are decisions, not oversights. The table in §4 refers to them as
    load, so an operator can serve modified code to one user. Web keys are
    sealed, but without the app passcode the key that unseals them is in the
    same browser storage: anything that can read that storage reads the keys.
+   The passcode wraps only the content and Signal keys; the session tokens,
+   the contact-backup key and the peer ids in storage key names stay
+   readable. On a shared browser, logout offers to erase this browser's
+   Umbra data (every account that used it); the default keeps it.
    The content security policy for the app is report-only. The web app is to
    be retired; until then, treat it as weaker than the Android app.
 4. **Traffic analysis and what the server can work out.** The server sees an

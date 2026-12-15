@@ -54,6 +54,12 @@ export const BOX_MEDIA_TTL_MS = 14 * DAY_MS;
 export const BOX_UNCLAIMED_TTL_MS = DAY_MS;
 /** I3: a queue not subscribed for this many whole days is reaped with its messages. */
 export const BOX_IDLE_REAP_DAYS = 90;
+/**
+ * `touchedDay` is the Monday of the last subscribe's UTC week, so the idle
+ * reaper waits this many more days (a week bucket's last day) and never
+ * reaps a queue subscribed within `BOX_IDLE_REAP_DAYS`.
+ */
+export const BOX_TOUCH_BUCKET_SLACK_DAYS = 6;
 /** A push-challenge code is accepted for this long after it was sent. */
 export const BOX_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 
@@ -90,6 +96,11 @@ export const BOX_MEDIA_LADDER: ReadonlyArray<{
  * request sid is served to anyone who can search.
  */
 export const BOX_MEDIA_DAILY_BUDGET_BYTES = 1024 * 1024 * 1024;
+/**
+ * Sids with no queue whose daily media budget the box tracks in memory
+ * (`UnknownSidBudget`); a dead sid is charged and refused like a live queue.
+ */
+export const BOX_UNKNOWN_SID_BUDGET_ENTRIES = 100_000;
 
 /**
  * The GLOBAL ceiling (owner decisions 30 and 145, E12): everything the box

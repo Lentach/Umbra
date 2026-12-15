@@ -41,7 +41,11 @@ class AuthProvider extends ChangeNotifier {
        _rotateRefreshTokens = rotateRefreshTokens ?? !kIsWeb {
     _contactBackup =
         contactBackup ??
-        ContactBackupService(api: _api, tokens: _tokens);
+        ContactBackupService(
+          api: _api,
+          tokens: _tokens,
+          uploadJitter: kContactBackupUploadJitter,
+        );
     _loadSavedToken();
   }
 

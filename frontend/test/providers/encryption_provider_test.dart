@@ -641,5 +641,49 @@ void main() {
         );
       },
     );
+
+    test(
+      'a sessionRebuildNeeded naming a box-made friend is ignored: no list '
+      'drop, no lookup, no rebuild mark',
+      () async {
+        // Audit 2026-12-14, AccountSide F1: a box-made friend never sends the
+        // event (every emit site skips it), so it can only be forged, and
+        // honouring it made this device look the friend's handle up, which a
+        // non-friend never triggers: one injection per candidate account
+        // revealed the box friend list.
+        FlutterSecureStorage.setMockInitialValues({});
+        SharedPreferences.setMockInitialValues({});
+
+        var now = DateTime.utc(2026, 12, 14);
+        var lookups = 0;
+        final invalidated = <int>[];
+        final provider = EncryptionProvider(clock: () => now);
+        provider
+          ..setEmitCallback((event, data) {
+            if (event == 'checkOwnKeyBundle') {
+              provider.onOwnKeyBundleStatus({'exists': false});
+            }
+          })
+          ..listsByHandle = ((peer) => peer == 114)
+          ..isBoxOnlyPeer = ((peer) => peer == 114)
+          ..onDeviceListInvalidated = invalidated.add
+          ..lookupBoxPeerList = ((peer) async {
+            lookups++;
+            return null;
+          });
+        await provider.initializeE2E(7);
+        await provider.getVerifiedDeviceList(114);
+        expect(lookups, 1);
+        now = now.add(kBoxRelookupFloor * 2);
+
+        provider.onSessionRebuildNeeded({'fromUserId': 114});
+        await provider.getVerifiedDeviceList(114);
+
+        expect(invalidated, isEmpty, reason: 'no box refresh may start');
+        expect(provider.cachedDeviceList(114), isNotNull);
+        expect(lookups, 1, reason: 'a lookup would answer the probe');
+        expect(provider.needsSessionRebuild(114), isFalse);
+      },
+    );
   });
 }

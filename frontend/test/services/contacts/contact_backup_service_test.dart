@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
@@ -1244,4 +1245,118 @@ void main() {
       reason: 'a store opened by the retry must not freeze the backup',
     );
   });
+
+  group('jittered upload (F2)', () {
+    const jitter = Duration(milliseconds: 300);
+
+    Future<ContactBackupService> jittered() async => ContactBackupService(
+      api: ApiService(baseUrl: 'http://t', httpClient: backend.client()),
+      tokens: tokens,
+      codec: ContactBackupCodec(kdf: kdf, sealer: FakeContentSealer()),
+      uploadJitter: jitter,
+      random: _MaxRandom(),
+    );
+
+    Future<ContactBackupService> readyService() async {
+      final svc = await jittered();
+      svc.attach(store);
+      await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+      await svc.applyRestore();
+      await pumpEventQueue();
+      return svc;
+    }
+
+    test('two changes land in ONE upload, and not before the delay', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      await store.update(42, (_) => _friend(42));
+      await store.update(43, (_) => _friend(43));
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before), reason: 'held back, not 5 s');
+
+      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before + 1));
+    });
+
+    test('a failed jittered upload does not swallow the next change', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      backend.nextPutStatus = 500;
+      await store.update(42, (_) => _friend(42));
+      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before + 1), reason: 'tried, got a 500');
+      final revAfterFailure = backend.row!['rev'];
+
+      await store.update(43, (_) => _friend(43));
+      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      expect(
+        backend.puts,
+        hasLength(before + 2),
+        reason: 'a fired timer must not keep absorbing changes',
+      );
+      expect(backend.row!['rev'], isNot(revAfterFailure));
+    });
+
+    test('a change that lands during the jittered PUT is not lost', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      final release = backend.holdNextPut = Completer<void>();
+      await store.update(42, (_) => _friend(42));
+      await backend.putHeld.future; // the due fired; its PUT is in flight
+      await store.update(43, (_) => _friend(43));
+      await pumpEventQueue();
+      release.complete();
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before + 1));
+
+      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      expect(
+        backend.puts,
+        hasLength(before + 2),
+        reason: 'the PUT that snapshotted before 43 must not settle its due',
+      );
+    });
+
+    test('an owed upload survives a restart and is not sent at once', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final first = await readyService();
+      final before = backend.puts.length;
+      await store.update(42, (_) => _friend(42));
+      await pumpEventQueue();
+      await first.clear(); // the process dies; only the stored due time lives
+
+      final second = await readyService();
+      addTearDown(second.clear);
+      await store.update(42, (_) => _friend(42));
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before), reason: 'no upload on start');
+
+      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before + 1));
+    });
+  });
+}
+
+/// Always the top of the range, so the delay is the full jitter.
+class _MaxRandom implements Random {
+  @override
+  bool nextBool() => true;
+  @override
+  double nextDouble() => 0.999;
+  @override
+  int nextInt(int max) => max - 1;
 }

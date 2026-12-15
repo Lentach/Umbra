@@ -20,6 +20,7 @@ export class BoxMedia {
   @Column({ type: 'varchar', length: 8 })
   sizeBucket: string;
 
+  /** Midnight UTC, 15 days after the upload day (`box-time.ts`). */
   @Column({ type: 'timestamptz' })
   expiresAt: Date;
 

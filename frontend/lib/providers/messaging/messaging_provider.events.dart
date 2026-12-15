@@ -96,6 +96,14 @@ extension MessagingEvents on MessagingProvider {
   void _deleteMessageLocally(int messageId, int conversationId) {
     _deletedMessageIds.add(messageId);
 
+    // Replies quoting this message must not keep its words (F10): the same
+    // local effect as delete-for-everyone, on this device only.
+    final held = messageById(messageId);
+    final wire = held == null ? null : _wireKey(held.senderId, held.wireId);
+    if (wire != null) {
+      _firePurge(_clearBoxQuotes(conversationId, wire));
+    }
+
     // Fire-and-forget is safe only because purgeLocalPlaintext writes a
     // durable backlog entry first; an interrupted purge is retried on the next
     // launch instead of leaving plaintext nothing will ever look at again.
