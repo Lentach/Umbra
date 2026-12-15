@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phase 0 (knowledge, read-only) in progress. No code has changed. Current PR: docs only (this file, the lock rule, the O-21 reversal note).
+**Status:** Phase 0 (knowledge, read-only) in progress. Session 1 of 3 is done: the required reading, 11 read-only maps of the code, and the lead's verdicts on the five claims (§1.1). Open: session 2 (test reality, the architecture doc, the research doc) and session 3 (the Phase 1 plan). No code has changed. Current PR: #348, docs only (this file, the lock rule, the O-21 reversal note).
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -20,6 +20,18 @@ The brief names five problems. Each is a CLAIM until Phase 0 proves or disproves
 5. Knowledge sprawl: `docs/agents/traps.md` is 728 lines; the 2026-12-14 connection-split plan was wrong in five places because it was written from memory.
 
 Web-only code in messaging and box is small (3 `*_web.dart` files, 378 lines of 21,197). The PWA cannot be retired: real users are on it and iOS is on hold. So every PR that touches shared paths is driven on the web too.
+
+### 1.1 Verdicts (lead, 2026-12-15, master `20abf630`)
+
+Each row was checked by the lead with a command or a read of the code; the full table with every `file:line` goes into the research doc.
+
+| Claim | Verdict | Main proof |
+|---|---|---|
+| 1 | TRUE, and larger than stated: 11,808 lines, 26 part files, one class with no constructor | `wc -l`; `frontend/lib/providers/messaging_provider.dart:152`; cleanup audit rows at lines 76 and 81 (2,890 → 431 lines + six part files in 0.2.102) |
+| 2 | TRUE, and FIVE verbs are signed over the socket id, not three (`createQueue`, `subscribe`, `ack`, `deleteQueue`, `registerNotifier`); `send` is unsigned | `frontend/lib/services/box/box_client.dart:222,224,237,543`; `backend/src/box/box.gateway.ts:101,175,209,236,280` |
+| 3 | PARTLY. True in the app: the request-queue publish and the sibling-queue lookup go over the account socket, and `ConnectionProvider` builds and wires the box. False on the server: `backend/src/box` imports nothing from the account code | `frontend/lib/services/box/box_session_queues.dart:98`, `box_sibling_swap.dart:131`; `backend/src/chat/chat.gateway.ts:545,561`; `connection_provider.dart:527-614` |
+| 4 | First half TRUE and BY DESIGN (decisions 167, 168: the box gives no oracle). Second half true for one flow of three: the sibling swap is re-asked on every connect; a friend handoff that answered ok waits 24 h; a first-contact request is sent once and never again | `backend/src/box/box.service.ts` (no queue row → dropped), `box.gateway.ts` (`{ok:true}`); the three-flow split is from the topology map, not re-opened by the lead |
+| 5 | First half TRUE (728 lines). "Two agents hit 30 violations" is not recorded in any tracked file, so it can be neither proved nor disproved here | `wc -l docs/agents/traps.md`; `docs/plans/2026-12-14-box-connection-split.md:5,27` |
 
 ## 2. Owner decisions (2026-12-15), binding
 
@@ -139,7 +151,24 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,658 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
-Filled in at the end of Phase 0, from the verified map: field count; public member count; members that only forward; callbacks injected into modules; dependency cycles (measured with a script recorded here; the target is 0); lines per module (once modules exist).
+**Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
+
+| Measure | Value | Checked by |
+|---|---|---|
+| Fields of `MessagingProvider` | 94 (33 are locks, latches, in-flight sets or timers; 20 are injected dependencies) | map; lead read the three reset lists only |
+| Fields `clearAll` does not reset | 41 | map |
+| Hand-written reset lists | 3 (`onConnect` fresh, `onConnect` reconnect, `clearAll`), `messaging_provider.dart:1044-1113,1128-1180` | lead |
+| Public symbols of the library / members callable from outside | 179 / 125 (56 UI only, 42 `ConnectionProvider` only, 15 tests only) | map |
+| Closures and tear-offs that wire box, messaging and encryption together | 100; 17 go from `MessagingProvider` into `BoxSession` (`connection_provider.dart:560-600`) | map; the 17: lead |
+| Nullable box fields set on `MessagingProvider` from outside | 7 (`messaging_provider.dart:497-551`) | lead |
+| Import cycles between libraries in `frontend/lib` | 9 (7 are stub/web/io conditional-import groups; none contains `MessagingProvider`) | map (script, not yet tracked) |
+| Guards (locks, latches, epochs, serial chains) | 83: 38 messaging, 30 `services/box`, 3 `ContactStore`, 12 `ConnectionProvider` | map; lead re-opened 4 |
+| Real `notifyListeners()` calls (the 80 above includes 17 comment mentions) | 63, of which 5 are dispose-guarded | map |
+| How the 94 test files use the class | 73 build the real class, 10 take it from `BoxSendHarness`, 4 subclass it, 6 mention it in comments; no mock exists | map |
+| `EncryptionService` (6,955 lines, 367 members) by concern | cryptography 50.0%, message storage 39.8% (2,765 lines, 140 members), lifecycle 10.2% | map |
+| `EncryptionProvider` (4,592 lines, 322 members) by concern | cryptography 72.6%, message storage 10.7%, lifecycle 16.6% | map |
+
+Still to fill at the end of Phase 0: members that only forward; lines per module (once modules exist); coverage per file and the mutation sample (session 2).
 
 ## 7. Mutant ledger for edited existing tests and fakes
 
@@ -155,6 +184,22 @@ One row per existing test or fake that a structural PR edits beyond imports (§2
 
 ## 9. Open questions for the owner (asked on the plan-approval form, with the Phase 0 evidence)
 
-- **Scope of "the encryption layer is untouched".** `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule. Phase 0 measures the split and the coupling first.
+- **Scope of "the encryption layer is untouched".** `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
+  - Measured in session 1 (map, not re-opened by the lead): 39.8% of `EncryptionService` is message storage (2,765 lines, 140 members). No storage member names a type of the vendored Signal library. Signal keys and message rows already use different stores. 15 couplings join the two halves; one sits inside the per-session lock (`decrypt` reads and writes the replay row around the ratchet step, `encryption_service.dart:3535-3562`).
+  - The messaging library makes 262 calls into `EncryptionProvider`; 60 of its members are called by the messaging library only.
+- **Phase 4 against earlier decisions.** Decision 104 (2026-10-17) rejected a persisted outbox with automatic resend; decisions 19, 25, 58 say no automatic resend; decision 156 allows one narrow automatic re-send; decisions 167, 168 keep the silent drop at the box. Every reliability change of phase 4 is therefore an owner question, asked with evidence.
 - **The lock list** (§5): does it cover `backend/src/box/**`?
 - **APK cadence.** Phones stay on the published APK while publishing is parked, so they would get all phases in one jump.
+
+## 10. Defect candidates found by the reading (not fixed, none driven on a device)
+
+The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed; each needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only.
+
+| # | Candidate | Where | Checked by |
+|---|---|---|---|
+| 1 | Android: the catch-up stamp `e2e_<uid>_boxsync_v1` is written to SharedPreferences, and the content store moves every `e2e_` key out of SharedPreferences at open. After a cold start the app may never ask a sibling for what it missed | `frontend/lib/services/box/box_catch_up.dart:354-385`; `frontend/lib/services/encryption/native_content_store.dart` (seed and drain) | lead and a map, independently; timing not traced |
+| 2 | `ConversationsScreen` removes a listener it never adds, so the "sibling silent" line cannot update while the screen is open | `frontend/lib/screens/conversations_screen.dart:224,362` | lead (the missing `addListener`); the visible effect: map |
+| 3 | A text WITH A LINK is kept on disk only after the link-preview network calls; killed in that window, the text is lost | `frontend/lib/providers/messaging/messaging_provider.send.dart:827-838` then `:879` | lead (the order); the loss: inference |
+| 4 | A friend's inbound queue that the box refuses on resubscribe is not replaced: the lost-queue listener handles the request queue and the self-queue only | `frontend/lib/services/box/box_session_queues.dart:85-89` | lead (the listener); "no other path replaces it": map |
+| 5 | "Delete for everyone" acked by the box, app killed before the local tombstone: the friend deleted it, this device keeps it | outbound flow map | map |
+| 6 | A frame whose record is already stored is finished at once, skipping the delivered receipt and the unread count | `frontend/lib/providers/messaging/messaging_provider.box.dart:140` | lead (the early return); the consequence: inference |
