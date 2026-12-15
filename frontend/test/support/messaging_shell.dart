@@ -591,7 +591,7 @@ class MessagingShell {
   // PR 2.0-3
   /// The device-list refresh the session runs after an account socket
   /// reconnect ([reconnect] forgets the lists looked up this connect).
-  void refreshDeviceLists() => messaging.refreshBoxDeviceLists();
+  void refreshDeviceLists() => _provider.refreshBoxDeviceLists();
 
   // PR 2.0-3
   /// The wire id (`msgId`) of every message frame written to friend [id]'s

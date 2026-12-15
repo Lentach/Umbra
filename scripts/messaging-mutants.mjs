@@ -40,9 +40,7 @@ const PART = 'frontend/lib/providers/messaging/messaging_provider.';
 const BOX = 'frontend/lib/services/box/';
 const T = 'test/providers/';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
-<<<<<<< HEAD
 const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
-=======
 const ORDER = [`${T}messaging_shell_order_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
@@ -221,7 +219,6 @@ const MUTANTS = [
   { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
   { id: 'R13', pr: '2.0-2', file: MP, what: 'a fresh connect keeps the rows of the open chat', find: FRESH, replace: FRESH.replace('      _messages = [];\n', ''), tests: RESETS },
   { id: 'R14', pr: '2.0-2', file: MP, what: 'sign-out keeps the rows of the open chat', find: CLEAR_ALL, replace: '  void clearAll() {\n', tests: RESETS },
-<<<<<<< HEAD
   // PR 2.0-4: notifications — a call removed on a flow's path, or a notification moved across the cache write next to it.
   {
     id: 'N01', pr: '2.0-4', file: `${PART}send.dart`, what: 'a text send does not notify for its optimistic row',
@@ -336,7 +333,7 @@ const MUTANTS = [
     find: '      _reEnrichAllReplyQuotes();\n      notifyListeners();\n    }\n    if (rows.isEmpty) return;',
     replace: '      _reEnrichAllReplyQuotes();\n    }\n    if (rows.isEmpty) return;',
     tests: NOTIFY,
-=======
+  },
 
   // ---- PR 2.0-3: order and concurrency ----
   {
