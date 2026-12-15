@@ -173,7 +173,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,460 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,699 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,717 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -201,6 +201,8 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | Hand-made mutants in the code the refactor moves | 18: 10 killed, 8 survived |
 | Mutants on reset and stale-session state (`clearAll`, `onConnect`, the epoch guard) | 7: 6 survived |
 | Kills that hang on a single test | 7 of 10 |
+| The same 18 mutants after step 2.0 (PRs 2.0-2 to 2.0-5; `node scripts/messaging-mutants.mjs`) | 18 killed, 0 survive |
+| All hand-made faults in the ledger after step 2.0 | 69: 67 killed, 2 recorded as not observable (R03, O05) |
 
 Still to fill: members that only forward (33 per the surface map, unchecked); lines per module (once modules exist).
 
@@ -212,7 +214,8 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 - PR 2.0-2: 21 faults on resets and the stale-session guard, 20 killed by `frontend/test/providers/messaging_shell_resets_test.dart`, among them five of the eight survivors of the Phase 0 sample (M04, M05, M11, M15, M17); 1 recorded as not observable (R03: sign-out clearing the in-flight set).
 - PR 2.0-4: 19 faults on notifications (a `notifyListeners()` call removed on a flow's path, or a notification moved across the cache write next to it), all killed by `frontend/test/providers/messaging_shell_notifications_test.dart`.
 - PR 2.0-3: 9 faults on order and concurrency (the send pump, a send across a reconnect, the per-sender read chain, journal → ack → read in the box inbox, a refused self-queue). 8 killed by `frontend/test/providers/messaging_shell_order_test.dart` and two new files in `frontend/test/services/box/`, among them the Phase 0 survivors M13 and M14; 1 recorded as not observable (O05: a second pump stands aside for the message the first one holds).
-- Still owed: M09 (PR 2.0-5).
+- PR 2.0-5: 12 faults on code no test ran before (the 4-second automatic retry, the device-list lookup of a read) and on the two suspected defects below (§10 rows 3 and 7), all killed by `frontend/test/providers/messaging_shell_unrun_test.dart` and `messaging_shell_suspected_defects_test.dart`, among them the last Phase 0 survivor, M09.
+- Whole ledger on the tip of step 2.0: 69 faults, 67 killed, 2 recorded as not observable (R03, O05), 0 owed. All 18 of the Phase 0 sample are killed.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
 |---|---|---|---|---|---|
@@ -239,8 +242,8 @@ The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed; each
 |---|---|---|---|
 | 1 | Android: the catch-up stamp `e2e_<uid>_boxsync_v1` is written to SharedPreferences, and the content store moves every `e2e_` key out of SharedPreferences at open. After a cold start the app may never ask a sibling for what it missed | `frontend/lib/services/box/box_catch_up.dart:354-385`; `frontend/lib/services/encryption/native_content_store.dart` (seed and drain) | lead and a map, independently; timing not traced |
 | 2 | `ConversationsScreen` removes a listener it never adds, so the "sibling silent" line cannot update while the screen is open | `frontend/lib/screens/conversations_screen.dart:224,362` | lead (the missing `addListener`); the visible effect: map |
-| 3 | A text WITH A LINK is kept on disk only after the link-preview network calls; killed in that window, the text is lost | `frontend/lib/providers/messaging/messaging_provider.send.dart:827-838` then `:879` | lead (the order); the loss: inference |
+| 3 | A text WITH A LINK is kept on disk only after the link-preview network calls; killed in that window, the text is lost | `frontend/lib/providers/messaging/messaging_provider.send.dart:827-838` then `:879` | lead (the order); pinned as it is today by a unit test (PR 2.0-5: no kept copy exists while the preview call is in flight); the loss on a device: inference |
 | 4 | A friend's inbound queue that the box refuses on resubscribe is not replaced: the lost-queue listener handles the request queue and the self-queue only | `frontend/lib/services/box/box_session_queues.dart:85-89` | lead (the listener); "no other path replaces it": map |
 | 5 | "Delete for everyone" acked by the box, app killed before the local tombstone: the friend deleted it, this device keeps it | outbound flow map | map |
 | 6 | A frame whose record is already stored is finished at once, skipping the delivered receipt and the unread count | `frontend/lib/providers/messaging/messaging_provider.box.dart:140` | lead (the early return); the consequence: inference |
-| 7 | A same-user reconnect clears the duplicate-send latch while a send may still be running; a retry in that window could seal the message a second time (the receiver drops the repeat, but each seal moves the ratchet). No test notices if the line is removed (mutant M09) | `frontend/lib/providers/messaging_provider.dart:1103` | lead (the line and the surviving mutant); the double seal: inference |
+| 7 | A same-user reconnect clears the duplicate-send latch while a send may still be running; a retry in that window could seal the message a second time (the receiver drops the repeat, but each seal moves the ratchet). No test notices if the line is removed (mutant M09) | `frontend/lib/providers/messaging_provider.dart:1103` | lead (the line). PR 2.0-5 pins it in a unit test: a send still before its box write, the chat left and opened again (the row comes back red), a reconnect, a Retry tap: TWO seals and two frames under one wire id; with the latch kept (M09) the Retry is refused. Not driven on a device |
