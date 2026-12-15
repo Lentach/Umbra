@@ -1,6 +1,6 @@
 # Messaging refactor: the plan (Phase 1)
 
-**Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. No app code has changed. Step 2.0: PR 2.0-1 written (the numbers of §4 are now measured, not estimated). · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
+**Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. No app code has changed. **Step 2.0: its five PRs are MERGED (2026-12-16; #349, #350, #354, #352, #353);** the numbers of §4 are measured, not estimated. Owed: the device baseline (fresh session). Release 1 has no go yet. · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
 
 The plan is exact for step 2.0 and release 1, by module for releases 2 and 3, and by area after that. Every later step has a DESIGN GATE: its interfaces are designed twice by independent agents, stress-tested, and shown to the owner together with the release that precedes it. Nothing below licenses a behaviour change; each one is its own PR with its own owner decision.
 
