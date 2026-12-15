@@ -1,0 +1,289 @@
+# Messaging refactor: the plan (Phase 1)
+
+**Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. No code has changed. · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
+
+The plan is exact for step 2.0 and release 1, by module for releases 2 and 3, and by area after that. Every later step has a DESIGN GATE: its interfaces are designed twice by independent agents, stress-tested, and shown to the owner together with the release that precedes it. Nothing below licenses a behaviour change; each one is its own PR with its own owner decision.
+
+## 1. What the program will and will not deliver
+
+Will:
+- `MessagingProvider` stops being one 11,808-line class. Its state moves into modules that are built and tested without it. What remains is a shell: lifecycle, the entry points the UI calls, one notifier, UI state.
+- State resets stop being three hand-written lists. Each module has one reset table and one test per cell. Today 6 of 7 sampled faults in that state go unnoticed by 4,645 tests.
+- The box stops being wired by 17 callbacks assigned into public fields (15 of them `MessagingProvider` methods) and 7 nullable fields set from outside.
+- A device regression script, run on three surfaces before every release.
+
+Will not:
+- No new feature, no changed wire name, no changed stored name, no changed notification, in phases 2 and 3.
+- No automatic resend (decision 104 stands). Phase 4 brings each reliability change to the owner as a question.
+- No edit to the encryption layer. Message rows stay stored there, reached through one interface.
+- No second box socket.
+
+The honest limit, found by the reviewers: the class is one knot. The first modules out have few dependencies; the middle of the knot (sending a message: attempt, hold, pump, retry, media, sharing four guards) cannot be cut small and moves as ONE large PR. If its proof is not strong enough when its turn comes, the program stops before it, and that is a valid end.
+
+## 2. Target shape
+
+```mermaid
+flowchart TD
+  UI["screens, widgets"] --> F["MessagingProvider: shell (lifecycle, entry points, the one notifier, UI state)"]
+  F --> TL["OpenChatTimeline: rows of the open chat, cache, deleted ids"]
+  F --> OUT["MessageOutbox: guards, pump, retries, kept copy"]
+  F --> INB["InboundReader: dispatch, decrypt chains, stale-session guard, holds"]
+  OUT --> TL
+  INB --> TL
+  OUT --> FS["FrameSender: route, seal, deliver, device pause"]
+  SIG["SignalSender: receipts, typing"] --> FS
+  ACT["ActionSender: edit, delete, react, pin"] --> FS
+  PRO["ProfileSync"] --> FS
+  OUT --> ACT
+  OUT --> SIG
+  INB --> SIG
+  FS --> P1["SignalPort, MessageRows, ChatDirectory: adapters over EncryptionProvider and the chat list"]
+  FS --> LEAF["leaf holders: AccountScope, CalmHolds, BoxLinkSlot"]
+  BOXS["BoxSession (services/box)"] -- "constructor ports" --> INB
+  BOXS --> AD["AccountDirectory"]
+  CP["ConnectionProvider: account socket"] --> BOXS
+```
+
+Rules of the shape:
+1. **Direction.** A module never imports `messaging_provider.dart`. The shell imports modules. `services/box` never imports `providers/`. A CI check enforces both from step 2.0, with one listed exception until step 3.2 (`box_client.dart:13`).
+2. **State.** A field lives in exactly one module. The four per-message send guards stay in one object: the claim step reads three of them and writes two in one synchronous step (`messaging_provider.box_pump.dart:351-365`), and the other readers must see the same sets.
+3. **Reset.** Every stateful module has `reset(kind)`: one exhaustive switch that reproduces today's lines, with the kinds `freshConnect`, `reconnect`, `signOut`, `disconnect`, `dispose` plus any kind only that module has (the timeline: `chatClosed`, `historyWiped`). `_boxInFlight` is reset by nothing, as today. For each module one SHELL test proves that `clearAll` leaves it exactly as its reset table says (for example: the timeline keeps the open chat id; the box slot is not touched by `clearAll` at all).
+4. **Notifications do not move in phases 2 and 3.** All 63 `notifyListeners()` calls keep their place relative to the state writes around them. Where a call sits in code that leaves the shell (profile sync, the outbox, the reader), the module raises a signal and the shell's listener calls `notifyListeners()` at once, in the same stack. The signal is hand-written and has no `try`: `ChangeNotifier` swallows a listener's exception, and one composer test relies on that exception reaching the send path. This needs the owner's reading of his rule (question 3).
+5. **No new hop.** Every adapter is a plain method that returns the old function's `Future`; never `async` around it.
+6. **Ports over the encryption layer.** `SignalPort` (encrypt, decrypt, session and device-list queries) and `MessageRows` (records, unsent copies, tombstones, seen marks, owed receipts). One adapter wraps `EncryptionProvider`. In step 3 of a move the tests build that REAL adapter over the same fakes they use today, so test bodies do not change; in-memory fakes of the ports are used only in additional tests.
+7. **The shell's fixed entry points.** The members the UI and the shell safety tests call stay on the shell through phase 3, by name: `sendMessage` and the media send methods, `retryFailedMessage`, `deleteMessage`, `editMessage`, `getMessages`, `messages`, `cachedMessagesFor`, `messageById`, `consumeBoxEntry`, `kickSendPumps`, `kickSendPump`, `onConnect`, `clearAll`, `onDisconnect`, `setCurrentUserId`, `clearMessages`, `onLocalHistoryWiped`, and the listener methods. Every other public member is deleted as its callers move. Composer-facing members (`sendTypingIndicator`, `sendRecordingVoiceIndicator`, `loadedMessagesForTest`) are not touched without the owner's OK.
+
+### 2.1 The three hardest seams, each designed three times
+
+Nine independent designs were written against the code, three per seam, each under a different constraint (kept in the lead's working folder `designs/`; the chosen interfaces are in the appendix).
+
+**A. The open-chat message list** (5 fields; about 60 write statements and 56 reads in 17 files).
+- Chosen: the "minimal" design as written. A RAM store with two mutation calls (`apply(change)` with 13 change types, `reset(scope)`) and one read surface. It has no dependencies and never notifies, so it passes the module rule on the day it merges. The shell keeps every notification where it is; cache writes stay separate changes, so the four places that notify BEFORE the cache is updated keep that order.
+- Rejected: one named operation per use case with the module deciding notifications (30 operations; freezes today's accidents as interface). Rejected: events and a reducer (26 event types, 15 diff types and an interpreter to reproduce about 53 statements).
+- Not unanimous: each designer would, without his constraint, prefer a store with named operations; two of them want the store to notify by itself. That is a possible later behaviour-neutral step, not part of release 1.
+
+**B. Sending** (route → seal → deliver; four guards; three retry mechanisms).
+- Chosen: layers. `FrameSender` below (devices and frames, no knowledge of messages). On it `SignalSender`, `ActionSender`, `ProfileSync`. On top one deep `MessageOutbox` that owns all four guards, the pump, the retries and the kept copy.
+- Rejected: one module for everything (four rowless protocols become flags on one call; 13 constructor ports). Rejected: a pure state machine plus a shell (about 30 input types that transcribe today's interleaving; the shell stays as large as today's code).
+- Open for the step 2.2 design gate: where the retry ladder for frames a device did not take lives (inside `ActionSender`, or as its own small module, which its designer prefers).
+- All three designers say the message part cannot be cut small: about 2,400 to 2,900 moved lines in one PR (step 2.3). An earlier draft of this plan moved its 18 guard fields ahead into a "ledger"; the reviewers showed that is a bag of fields with the functions left behind, so it was removed.
+
+**C. Box, messaging and account wiring** (phases 3 and 5 together).
+- Chosen: constructor ports. `BoxSession` receives small interfaces (`BoxReader`, `BoxPeerCrypto`, `BoxPeerLists`, `BoxWriteHolds`, `BoxSessionListener`) and `AccountDirectory`; no public callback field remains.
+- Rejected: event streams (12 of the 17 callbacks are questions with an answer, which a stream cannot carry; a `Stream` adds a microtask at five named sites).
+- An alternative the owner decides at the phase 3 gate: a per-account "runtime" object that owns every messaging module, so that logging out throws the whole object away. Two of three designers prefer it. It CHANGES behaviour in two edge cases (the old account's box dies earlier on an account switch; 29 test files rely on a fresh connect that keeps some state), so it cannot be a structural PR.
+
+**Phase 5 finding.** Making the box independent of the account system is NOT "swap one adapter":
+- `AccountDirectory` covers the calls the box and messaging code make themselves: 4 from the box (publish the request queue, ask for the own request queues, look up a friend's addresses, confirm the session) and 2 from messaging (look up a handle, ask for a session rebuild);
+- three more calls (`fetchPreKeyBundle`, the device list, one rebuild request) are sent from inside `EncryptionProvider` (`encryption_provider.dart:733,1741,3215,4520`) and stay there;
+- the server files a request queue under the login token's device: a wire and backend change that no client interface hides;
+- something other than the account socket would have to confirm that a device is not revoked before it subscribes (issue #206).
+The owner decides on phase 5 BEFORE phase 3 is built (program doc §4): the phase 5 design and that decision are part of the phase 3 design gate.
+
+## 3. Steps, PRs and releases
+
+Every structural PR is the three commits of the program doc §2 and is driven on a device before merge. Every PR description carries four lists: the members it deletes and creates; the existing test files it edits beyond imports (each with its mutant-ledger row); the mutants its new tests are red under; and **the dependencies of its module that still reach the shell at merge, with the PR that removes each**. A module is called done only when that last list is empty.
+
+### Step 2.0: safety net. Tests and tooling only; no app code; nothing changes for users.
+
+| PR | Content | Proof |
+|---|---|---|
+| 2.0-1 | `scripts/messaging-metrics.mjs` prints the numbers of §4 (with a committed list of which fields are wiring and which are state); CI check for the two direction rules | script output committed as the baseline |
+| 2.0-2 | Shell safety tests, resets and account switch: `clearAll`, `onConnect` fresh and reconnect, a read that finishes after an account switch | red under M04, M05, M11, M15, M17 and "a reset clears `_boxInFlight`" |
+| 2.0-3 | Shell safety tests, concurrency and order: two kicks of one pump; a send during a reconnect; decrypt order per sender. Two BOX tests (in `test/services/box`, not shell tests): journal → ack → read, and a refused self-queue on reconnect | red under M13, M14 and three new mutants |
+| 2.0-4 | Shell safety tests, notifications: count and order per flow (text, media, inbound to an open and a closed chat, edit, delete, receipt, chat open), including what `cachedMessagesFor` answers inside each notification | one mutant per flow (a notification removed; one moved across a cache write) |
+| 2.0-5 | Tests for code no test runs today: the 4-second retry; the device-list lookup branch. And two tests marked "pins a suspected defect": a reconnect clearing the duplicate-send latch under a running send (M09), and the link-preview calls before the kept copy | red under one mutant each |
+
+- All 2.0 tests build the provider through ONE helper in `test/support/`, and use only the fixed entry points of rule 7. When wiring changes in a later step, the helper changes; the test files stay byte-identical through phases 2 and 3 (program doc §3.3). The two "suspected defect" tests are outside that set: the behavioural PR that fixes the defect changes them.
+- The device regression script is run once on 0.2.128 on the web, the Samsung and the emulator, and what each step shows is committed as the baseline.
+- Exit: the 8 surviving mutants of the sample are killed, or one is shown to be equivalent, in writing.
+
+### Step 2.1: Release 1 (4 PRs)
+
+| PR | Content | Leaves the class | Still reaching the shell at merge |
+|---|---|---|---|
+| 2.1-0 | Prerequisites, NOT a module move: types that modules must name move to their own files (`BoxActionFailure`, `CalmHold`, `CalmHoldState`, `SendWaitReason`, the flow log); `AccountScope` (user id, "still live") and `CalmHolds` become small objects the shell holds and later modules receive | `_currentUserId`, `_calmHolds` | nothing (two holders the shell writes) |
+| 2.1-1 | `OpenChatTimeline` (appendix A) | `_messages`, `_openConversationId`, `_conversationCache`, `_deletedMessageIds`, `_boxUnsaved`; the row lines of 4 reset places become one table | nothing |
+| 2.1-2 | `BoxLinkSlot` (appendix B) | the 7 box fields set from outside (`messaging_provider.dart:497-551`) | nothing |
+| 2.1-3 | `FrameSender` with `SignalPort` and `ChatDirectory` (appendix C) | `_boxPaused`; `_boxRoute`, `_sealBoxFrames`, `_deliverBoxFrames`, the friend permit, the pause notes (about 400 lines) | ONE: the device-list object `_boxLists` is passed in but is still built by the shell with callbacks into it. FrameSender itself only waits on a future it stores. Removed in 2.4, or already here if its design step moves the three small list functions with it (that needs question 3) |
+
+What each PR costs in existing tests and UI, stated now so nothing is a surprise:
+- 2.1-0: imports only (UI and tests that name the moved types). A rename at 106 read sites of the user id. Not risk-free: `clearAll` must still delete the kept unsent copies BEFORE it forgets the user id (`messaging_provider.dart:1161` before `:1176`), and send code re-checks "still the same account" after awaits.
+- 2.1-1: deletes `hasCachedMessages` (2 test files), `seedCacheForTest` (5 test files and `tool/preview/glass_preview.dart`), `cacheMessageForTest` (1 test file); each edited test gets a ledger row. Keeps `messages`, `cachedMessagesFor`, `messageById` (rule 7) and `loadedMessagesForTest` (the composer fake reads it). Commit 1 is larger than a pass-through: see question 4.
+- 2.1-2: 20 test files assign the 7 fields on 51 lines (lead's count; a reviewer counted 24 with other patterns). Most are in `setUp`; the reviewer found 5 inside test bodies (ledger rows); 1 is in the composer TEST `chat_input_bar_attachment_test.dart:310` (question 7); 1 screen line reads a field (`privacy_safety_screen.dart:245`). The slot changes only through `attach` and `reset`; a test pins that `reset` keeps `alive`, as `ConnectionProvider._unwireBox` does today (`connection/connection_provider.box.dart:210-215`); that method is replaced by `slot.reset()`, so this PR also edits `ConnectionProvider`.
+- 2.1-3: deletes `friendPermitForTest` (the shared send harness uses it: the harness changes, the tests do not).
+
+Mutants the step-2 tests of release 1 must be red under:
+- prerequisites (2.1-0): the user id is forgotten before the kept copies are deleted; the calm holds survive a fresh connect or `clearAll`; `setCurrentUserId` does not reach the holder;
+- timeline: a reset scope keeps `unsaved`, keeps deleted ids, clears the cache on a fresh connect, resets the open chat on sign-out; a cache snapshot aliases the live list; a replace reuses the list where today it makes a new one; an edit marked "first match" changes two rows;
+- slot: `clearAll` nulls the route; `reset` drops `alive`;
+- FrameSender: a paused device is admitted; the session pre-check is dropped; the permit is skipped; answers are not noted; the pause book survives sign-out.
+
+**Rollback of release 1 (and of every structural release):** web only, no backend deploy, no migration, no stored-format or wire change, so the previous web build can be redeployed at any time and a device that already loaded the new build keeps working with either. Android: nothing is published unless the owner says so (question 8); a published APK only moves forward.
+
+### Step 2.2: Release 2 (3 PRs). DESIGN GATE.
+
+| PR | Module | Leaves the class | Still reaching the shell at merge |
+|---|---|---|---|
+| 2.2-1 | `SignalSender` with `MessageRows` | 8 receipt and typing fields, `receiptsAndTyping` | the reader calls it (shell → module: allowed) |
+| 2.2-2 | `ActionSender` (and the retry ladder, placement per the gate) | 4 fields; `boxActionFailures` moves, 1 screen line | optimistic row edits stay in the shell until 2.4 |
+| 2.2-3 | `ProfileSync` with a `PeopleSink` port (over the friends and chat-list providers) | 7 fields | needs the signal of rule 4 (question 3) |
+
+### Step 2.3: Release 3 (2 PRs). DESIGN GATE and the owner's go / no-go.
+
+| PR | Module | Note |
+|---|---|---|
+| 2.3-1 | `MessageOutbox` | The one large PR: about 2,400 to 2,900 lines; 18 guard and queue fields; 4 part files deleted, `send.dart` cut to its entry points. Tests named by the designers that must exist first: the 4-second slot (a second timeout cancels the first), the duplicate-send block, the `_boxInFlight` window during a pump write. Still reaching the shell at merge: the chat-timer debt (until 2.5) and the signal of rule 4. Its own release, with steps 8 to 10 of the device script run three times each. |
+| 2.3-2 | Withdraw and restore (deleting an unsent row; ending a friend's waiting rows; opening a chat with unsent rows) | about 300 lines; closes the outbox |
+
+If the proof for 2.3-1 is not strong enough at its gate, phase 2 stops after release 2 with every earlier module still valid.
+
+### Steps 2.4 and 2.5: Releases 4 and 5. DESIGN GATE each.
+
+- 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
+- 2.5 sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows.
+
+### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 and on the per-account runtime BEFORE release 6.
+
+- 3.1 `AccountDirectory`; `BoxReader` and `BoxSessionListener` as constructor ports. The test that pins wiring by a regex over source text is replaced by a behaviour test, under the mutant ledger.
+- 3.2 `BoxPeerCrypto`, `BoxPeerLists`, `BoxWriteHolds`; a per-account scope object that owns the session, the media fetcher and the three ways a session ends; the upward import removed.
+
+### Phases 4, 5, 6
+
+- **4 Reliability.** A design doc first, with evidence per item, then one owner question per behaviour change. Candidates: program doc §10. The two that can lose contact silently: the first-contact request that is never re-sent, and a friend's queue that is never replaced.
+- **5 Account untangling.** Designed and decided at the phase 3 gate; built last or never.
+- **6 Knowledge.** The architecture doc is kept true by every PR; `traps.md` is pruned at the end with evidence per deleted line; final metrics.
+
+**Releases:** 5 for phase 2, 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 8 to 12. Step 2.0 is not a release (question 5).
+
+## 4. Numbers, targets and the stop rule
+
+Measured by the script of PR 2.0-1 on every PR. Baseline values marked [map] come from the helper maps and are restated from the script's first run before step 2.1 starts.
+
+| Number | What it is | Today |
+|---|---|---|
+| L | lines of the library (`messaging_provider.dart` + its part files) | 11,808 |
+| S | STATE fields on the class (not references to modules, ports or other providers) | 74 [map] |
+| W | wiring fields other objects set from outside | 20 [map] |
+| P | members of the class and its extensions that code outside the library can call | 125 [map]; the script re-baselines with its own exact definition |
+
+Proposed rule (question 2): **every phase-2 structural PR lowers at least one of L, S, W and raises none of S, W, P; every release meets its L and S targets.** (L alone may rise inside one PR: PR 2.1-1 replaces short inline writes with longer calls.) What no number can see is a bag of fields with the functions left behind; that is caught by the "still reaching the shell" list and by a reviewer agent on every PR, not by the script.
+
+The targets below assume this classification, which PR 2.0-1 commits as a list and which is the authority from then on: the user id and `receiptsAndTyping` are wiring; `boxOwedRandom` and `profilePhotoScaler` are state. Expected change per PR of release 1: 2.1-0: S −1, W −1. 2.1-1: S −5. 2.1-2: W −7. 2.1-3: S −1. If the committed list differs, the targets are restated from it before step 2.1 starts, in a docs PR the owner sees.
+
+| Step | PR budget | Target when it ends |
+|---|---|---|
+| 2.0 | 5 | 0 surviving mutants of the 18-sample (or 1 proven equivalent); baseline drive recorded |
+| 2.1 | 4 | S ≤ 67, W ≤ 12, L ≤ 11,300; two modules with nothing reaching the shell (timeline, slot) and FrameSender with one listed dependency; each with a `clearAll` test |
+| 2.2 | 3 | S ≤ 48, L ≤ 10,500 |
+| 2.3 | 2 | S ≤ 30, L ≤ 8,200; the four send guards in one module |
+| 2.4 | 5 | L ≤ 5,000; the stale-session guard owned by one module |
+| 2.5 | 5 | L ≤ 2,000; S = UI and composer state only, listed by name (about 15 fields) |
+| 3.1 + 3.2 | 5 | 0 public callback fields on `BoxSession` (17 today); 0 imports from `services/box` into `providers/` |
+
+A step that spends its budget without reaching its target stops, and the lead reports to the owner.
+
+## 5. Risk register
+
+| # | Risk | How it is prevented | How it would be seen |
+|---|---|---|---|
+| 1 | One extra `await` reorders a send (image before caption; two quick sends) | adapters return the old `Future`, never `async` | the existing image-before-caption test; a new call-order test with two interleaved sends |
+| 2 | A notification is lost, added or moved | rule 4; cache writes stay separate operations | the per-flow count and order tests of 2.0-4 |
+| 3 | A reset clears too little or too much after a move | one reset table per module, copied line by line | one test per table cell, each red under its mutant; one shell test per module through `clearAll` |
+| 4 | A read that finishes after an account switch writes into the new account | the guard is pinned BEFORE anything on the receive side moves | the 2.0-2 test, red under M04 and M05 |
+| 5 | The send guards get split and a message is sealed twice | they move together, once, in 2.3-1; the claim step moves unchanged | the pump tests; "two concurrent kicks" |
+| 6 | A test is weakened while it is being edited for a move | the mutant ledger: a named mutant red before and after, per edited test file | program doc §7 |
+| 7 | The large outbox PR hides a regression | everything it depends on lands first; its own release; its own go / no-go; the option to stop before it | device script steps 8 to 10; the 2.0 tests |
+| 8 | The order of stored writes changes (kept copy, record, proof, drop) | the real port adapter calls the same functions in the same order | a write-log test; mutant M16 |
+| 9 | A module is extracted but still depends on the shell (the fake refactor) | the "still reaching the shell" list in every PR; a module is done only when it is empty | reviewer agent per PR; §4 numbers |
+| 10 | Box setters that also start work lose that side effect when they become constructor arguments (phase 3) | the constructor ends with the same calls | a test that counts inbox drains from build to first ready |
+| 11 | Web and Android differ | every PR driven on both | the device script |
+| 12 | A bug-fix release lands on master in the middle of a step | master is releasable after every merge; structural PRs rebase onto it | CI |
+| 13 | The mutant sample is small (18) | every structural PR adds mutants for each guard, reset cell and notification it moves | the PR's step-2 commit |
+| 14 | Helper agents finish on a weaker model, or a usage limit freezes the work mid-PR | model set right after spawn; no PR left half-merged; work saved as it goes | `traps.md`, Agent tooling group |
+| 15 | A phone on the published APK 0.2.120 meets a web build many steps ahead | no wire or stored-format change in phases 2 and 3; the upgrade drive per release | device script step 18 |
+
+## 6. Questions for the owner (one form): ANSWERED 2026-12-15, every proposal accepted except two
+
+Question 1: step 2.0 only. Question 9: the defect candidate is left for the reliability phase. Program doc §2.1 is the record.
+
+1. **Approve this plan?** All of it; or step 2.0 only (tests and tooling, no app code) and decide the rest after seeing it; or changes first.
+2. **What must fall in every PR.** The rule as written says "the forward count". Proposed instead: every PR lowers at least one of L, S, W and raises none of S, W, P; every release meets its targets (§4). Plainly: no number catches a bag of fields; the per-PR dependency list and a reviewer do.
+3. **May the shell listen to a module?** A module that knows nothing of `MessagingProvider` raises a signal; the shell's listener runs the UI notifications in the same stack, and an exception in a UI listener travels back into the module, as it does today. If the answer is no, every module that contains a notification (profile sync, the outbox, the reader) can never count under the rule, and phase 2 ends after `SignalSender` and `ActionSender`.
+4. **A departure from the three-commit rule for state-only modules.** For the timeline there is no old function to call through to: the fields are written by inline statements in 17 files. Proposed: commit 1 adds the interface and an adapter over the old fields AND switches the call sites to it; commit 2 tests it; commit 3 moves the fields and deletes the adapter. The safety net for commit 1 is the existing suite plus the 2.0 tests.
+5. **Step 2.0 is not a release.** It merges 5 PRs of tests and tooling and changes nothing for users. The rule says at most 5 merged PRs per release. Proposed: test-only PRs do not count toward that cap.
+6. **Encryption rule and lock list.** Proposed: keep the encryption rule as written through phases 2 and 3 and decide at the phase 4 gate whether the storage half (39.8% of `EncryptionService`) may be extracted. The lock covers `backend/src/box/**`; `connection_provider.dart` and `providers/connection/**` join it now; `contact_store` and `conversations_provider.dart` are locked but not restructured.
+7. **One line in a composer test.** PR 2.1-2 must change how `chat_input_bar_attachment_test.dart:310` hands the fake box to the provider. No composer code changes. OK, or keep the 7 fields until phase 3.
+8. **APK.** Phones stay on 0.2.120 while publishing is parked, so they would get every step in one jump. Proposed: publish one APK after release 2, with the smoke test on the owner's phone as the gate. Or keep it parked.
+9. **Defect candidate 1 (Android catch-up after a cold start).** Proposed: reproduce it on the emulator now; if real, fix it in its own release before step 2.1. The expected fix is in `box_catch_up.dart`: read and write the stamp through the content store. The stored name stays; WHERE it is stored on Android changes. After a rollback the old build would not find the stamp, which is exactly what happens today, so the release can be rolled back. If the fix turns out to need an edit under `services/encryption/`, the work stops and comes back to the owner.
+
+Not asked now: the go / no-go for the outbox PR (asked at its gate with the evidence of releases 1 and 2); phase 5 and the per-account runtime (asked at the phase 3 gate).
+
+## 7. What the stress test changed
+
+Two reviewer agents (one on the owner's rules, one on the code) found 7 blockers in version 1. Changed because of them:
+- the "ledger" PR was removed (a bag of fields);
+- a prerequisite PR (2.1-0) was added, and every PR now lists what still reaches the shell;
+- the count was replaced by four measured numbers, after the reviewers showed the first definition rewarded moving fields alone and ignored what each move adds;
+- the phase 5 decision moved to before phase 3, as the program doc requires;
+- the timeline design is now one that was actually written (version 1 described a shape nobody had designed, and claimed an agreement between designers that did not exist);
+- question 3 now says what a "no" costs; questions 4, 5 and 7 are new;
+- M14 has a PR; the shell tests have a rule that keeps them byte-identical; composer-facing members are named and left alone;
+- rollback and mutants are written for release 1.
+Second round (both reviewers re-read version 2; no blocker left, 6 major points, all applied in version 3): the per-PR rule no longer demands that lines fall in the PR that introduces the timeline calls; the targets name the field classification they assume; the `clearAll` test wording no longer contradicts the reset tables; the prerequisite PR has its own mutants; the appendix interfaces list the members that code staying in the shell needs; release 1 is described as two finished modules plus one with a listed dependency.
+Not done: a full design for releases 2 and later (their gates); a third reviewer pass on version 3.
+
+## Appendix: the chosen interfaces of release 1 (design input; confirmed in commit 1 of each PR)
+
+**A. `OpenChatTimeline`** (no dependencies, no Flutter import, never notifies)
+```dart
+final class OpenChatTimeline implements TimelineRead {
+  int apply(TimelineChange change);   // returns rows touched; synchronous
+  void reset(TimelineReset scope);    // freshConnect | signOut | chatClosed | historyWiped
+}
+abstract interface class TimelineRead {
+  List<MessageModel> get rows;            // the LIVE list, as today
+  int get openConversationId;
+  MessageModel? rowById(int id);
+  bool hasCache(int conversationId);
+  List<MessageModel> cached(int conversationId);          // unmodifiable copy (UI)
+  Iterable<MessageModel> cachedRows(int conversationId);  // no copy, for the action code
+  bool isDeleted(int id);
+  MessageModel? unsaved(int id);
+  Iterable<MessageModel> get unsavedRows;
+}
+// TimelineChange: OpenChat, ShowRows, AddRow, PutRow, Edit, DropRows, CacheChat, DropCache,
+// ExpireCaches, MarkDeleted, HoldUnsaved, ReleaseUnsaved, SeedCache (tests).
+```
+Reset table (what each scope clears): `freshConnect`: rows, deleted ids, unsaved. `signOut`: rows, cache, deleted ids, unsaved. `chatClosed`: rows, open chat id. `historyWiped`: rows, cache. A same-user reconnect touches none of the five.
+
+**B. `BoxLinkSlot`** (the current account's box, read by modules; written by one owner)
+```dart
+abstract interface class BoxLinkSource {
+  BoxOutbox? get outbox;  BoxSiblingLink? get siblings;  BoxFriendLink? get friends;
+  BoxFirstContactLink? get firstContact;  BoxMediaFetcher? get media;
+  ProfilePhotos? get profilePhotos;  BoxSiblingAlive? get alive;
+}
+final class BoxLinkSlot implements BoxLinkSource {
+  void attach(BoxLinks links, {required BoxSiblingAlive alive});
+  void reset();   // nulls the six links, KEEPS alive
+}
+```
+
+**C. `FrameSender`** (no message ids, no rows, no notifier)
+```dart
+final class FrameSender {
+  FrameSender({required AccountScope account, required SignalPort signal, required ChatDirectory chats,
+      required CalmHolds holds, required BoxLinkSource box, required BoxDeviceListRefresh lists});
+  Future<BoxRoute?> route(int peer, Map<int, ContactOutbound> addresses, {bool peerOnly = false});
+  FriendPermit? permitFor(int friend, {Iterable<ContactOutbound> to, bool goodbye});
+  Future<Sealed> seal(BoxRoute r, {required int peer, required String json, required String copyJson});
+  Future<List<BoxSendOutcome>> deliver(BoxRoute r, int peer, List<(ContactOutbound, Uint8List)> frames,
+      {required int peerFrames, required bool message, FriendPermit? permit});
+  bool isPaused(int user, int device);  bool admit(int user, int device);  bool resume(int user, int device);
+  void noteAnswer(int user, int device, BoxSendOutcome answer);   // and noteAnswers for a batch
+  Future<bool> sessionUsable(int user, int device);   // today `_hasUsableBoxSession`
+  void reset(SendReset kind);   // sign-out clears the pause book, as today
+}
+// The last five are called by code that stays in the shell until 2.4/2.5 (relay, alive, sync, profile, receipts).
+```

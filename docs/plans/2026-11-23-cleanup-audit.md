@@ -134,7 +134,7 @@ Release B (drop of old tables/files) shipped as 0.2.119 on 2026-12-02 (owner's c
 | O-18 | (11-25, recorded 12-01.) A3-SVC-C-1: messages older than 30 days vanish from a chat and a history file does not bring them back | Intended: that is the 30-day retention. Closed as accepted. |
 | O-19 | (12-01.) BOX-02: a delivery on a queue no contact record holds is acked and dropped; parked by EC-12 without a fix or a test | Parking accepted, on condition that tests prove EC-12. Done: every subscribe site was read (the store write is awaited first in each) and four tests pin the order, each red when the subscribe is moved before the write. |
 | O-20 | (12-01.) Old `http` media fallbacks (UI-17, follows O-13) | Keep the code and close the row as accepted. The measurement O-13 asked for cannot be made: messages live only on the devices. |
-| O-21 | (12-01.) Files over 1 000 lines: split `messaging_provider.dart` (1 238) or record reasons | No split (the owner first chose the split, then asked for the plan and the pros and cons, and chose this). Reasons recorded in §9. New messaging code goes into the part files, not the class file. |
+| O-21 | (12-01.) Files over 1 000 lines: split `messaging_provider.dart` (1 238) or record reasons | No split (the owner first chose the split, then asked for the plan and the pros and cons, and chose this). Reasons recorded in §9. New messaging code goes into the part files, not the class file. **REVERSED by the owner on 2026-12-15** (`2026-12-15-messaging-refactor-program.md` §2): `MessagingProvider` is to be broken into real modules, each owning its state, with no `part of`. The reasons in §9 stay as the record of why a file split alone was refused. |
 
 Effect on the batches: 1a loses F-001 and gains F-002 (small fix) and F-003; 1b gains UI-05/06/07; 1c gains WEB-05, BE-05, BE-20, BE-29; batch 2 gains the `getMessages` shim.
 
@@ -175,7 +175,7 @@ BOX-02 got four tests (O-19); the 0.2.116 review's flag gap got one.
 | File | Lines | Reason it stays |
 |---|---|---|
 | `widgets/hieroglyph_glyphs.dart` | 1521 | hand-maintained paint data, one reason to change |
-| `providers/messaging_provider.dart` | 1238 | O-21. The class core of sending and receiving, already in 26 part files. Fields, message state, `onConnect`/`clearAll` and the typing getters cannot move (test fakes override them; an extension would silently bypass the fakes). What can move is about 280 lines of unrelated helpers, which would leave it near 955: a split would serve the number only, at a release's cost and risk in the most sensitive file. Unchanged since 0.2.113 |
+| `providers/messaging_provider.dart` | 1238 | O-21 (reversed on 2026-12-15, see §8). The class core of sending and receiving, already in 26 part files. Fields, message state, `onConnect`/`clearAll` and the typing getters cannot move (test fakes override them; an extension would silently bypass the fakes). What can move is about 280 lines of unrelated helpers, which would leave it near 955: a split would serve the number only, at a release's cost and risk in the most sensitive file. Unchanged since 0.2.113 |
 | `providers/messaging/messaging_provider.send.dart` | 1088 | within 10 % of the line; no audit row names a seam |
 | `providers/conversations_provider.dart` | 1088 | same |
 | `screens/conversations_screen.dart` | 1057 | same |
