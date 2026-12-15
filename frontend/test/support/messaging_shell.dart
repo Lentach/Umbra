@@ -292,6 +292,30 @@ class ShellEncryption extends ScriptedSendEncryption {
     unsentCleared.add(userId);
     return super.clearBoxUnsent(userId);
   }
+
+  // PR 2.0-3
+  /// While set, every read of the waiting list (the kept copies waiting to
+  /// be sent) takes what the store holds at that moment and answers it only
+  /// once this completes: a read that answers late, with what it saw.
+  Completer<void>? waitingReadHold;
+
+  // PR 2.0-3
+  /// How many reads of the waiting list [waitingReadHold] held so far.
+  int waitingReadsHeld = 0;
+
+  // PR 2.0-3
+  @override
+  Future<Map<String, Map<String, dynamic>>> boxUnsentWaiting(
+    int userId,
+  ) async {
+    final hold = waitingReadHold;
+    final records = await super.boxUnsentWaiting(userId);
+    if (hold != null) {
+      waitingReadsHeld++;
+      await hold.future;
+    }
+    return records;
+  }
 }
 
 /// The box as the provider sees it, with the friend write gate as a switch
@@ -562,6 +586,23 @@ class MessagingShell {
         if (E2eEnvelope.parse(utf8.decode(frame.signal)) case final fields
             when fields.type == E2eEnvelope.typeMessage)
           fields.content,
+  ];
+
+  // PR 2.0-3
+  /// The device-list refresh the session runs after an account socket
+  /// reconnect ([reconnect] forgets the lists looked up this connect).
+  void refreshDeviceLists() => _provider.refreshBoxDeviceLists();
+
+  // PR 2.0-3
+  /// The wire id (`msgId`) of every message frame written to friend [id]'s
+  /// queues so far, in order: one entry per frame, so a message written
+  /// twice shows twice.
+  List<String?> wireIdsTo(int id) => [
+    for (final (to, frame) in box.delivered)
+      if (to.sid.startsWith('sid-$id-'))
+        if (E2eEnvelope.parse(utf8.decode(frame.signal)) case final fields
+            when fields.type == E2eEnvelope.typeMessage)
+          fields.msgId,
   ];
 
   // ---------- Time ----------
