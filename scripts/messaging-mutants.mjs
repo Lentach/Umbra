@@ -40,7 +40,10 @@ const PART = 'frontend/lib/providers/messaging/messaging_provider.';
 const BOX = 'frontend/lib/services/box/';
 const T = 'test/providers/';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
+<<<<<<< HEAD
 const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
+=======
+const ORDER = [`${T}messaging_shell_order_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _messages = [];\n';
@@ -135,18 +138,18 @@ const MUTANTS = [
     tests: [...RESETS, `${T}messaging_provider_box_test.dart`],
   },
   {
-    id: 'M13', pr: 'phase 0', file: `${BOX}box_inbox.dart`,
+    id: 'M13', pr: '2.0-3', file: `${BOX}box_inbox.dart`,
     what: 'a delivery is queued for reading BEFORE it is acked',
     find: '    await _ack(entry, auth, delivery.id);\n    // A read row (a redelivery) is skipped by `_read`, which reads only what\n    // the journal still lists as pending.\n    _queueRead(entry);',
     replace: '    _queueRead(entry);\n    await _ack(entry, auth, delivery.id);',
-    tests: [], owed: '2.0-3',
+    tests: ['test/services/box/box_inbox_ack_order_test.dart'],
   },
   {
-    id: 'M14', pr: 'phase 0', file: `${BOX}box_session_queues.dart`,
+    id: 'M14', pr: '2.0-3', file: `${BOX}box_session_queues.dart`,
     what: 'a refused self-queue is not forgotten',
     find: '    if (rid == _self?.rid) _self = null;\n',
     replace: '',
-    tests: [], owed: '2.0-3',
+    tests: ['test/services/box/box_session_refused_self_queue_test.dart'],
   },
   {
     id: 'M15', pr: '2.0-2', file: MP,
@@ -218,6 +221,7 @@ const MUTANTS = [
   { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
   { id: 'R13', pr: '2.0-2', file: MP, what: 'a fresh connect keeps the rows of the open chat', find: FRESH, replace: FRESH.replace('      _messages = [];\n', ''), tests: RESETS },
   { id: 'R14', pr: '2.0-2', file: MP, what: 'sign-out keeps the rows of the open chat', find: CLEAR_ALL, replace: '  void clearAll() {\n', tests: RESETS },
+<<<<<<< HEAD
   // PR 2.0-4: notifications — a call removed on a flow's path, or a notification moved across the cache write next to it.
   {
     id: 'N01', pr: '2.0-4', file: `${PART}send.dart`, what: 'a text send does not notify for its optimistic row',
@@ -332,6 +336,53 @@ const MUTANTS = [
     find: '      _reEnrichAllReplyQuotes();\n      notifyListeners();\n    }\n    if (rows.isEmpty) return;',
     replace: '      _reEnrichAllReplyQuotes();\n    }\n    if (rows.isEmpty) return;',
     tests: NOTIFY,
+=======
+
+  // ---- PR 2.0-3: order and concurrency ----
+  {
+    id: 'O01', pr: '2.0-3', file: `${PART}box_pump.dart`, what: 'a kick while the pump runs is dropped (the pump does not look once more)',
+    find: '      _pumpAgain.add(key);\n      return;\n',
+    replace: '      return;\n',
+    tests: ORDER,
+  },
+  {
+    id: 'O02', pr: '2.0-3', file: MP, what: 'a same-account reconnect keeps the send tokens of the wrong sends (drops the box ones a retry needs)',
+    find: '        (tempId, _) => !_boxTempIds.contains(tempId),\n',
+    replace: '        (tempId, _) => _boxTempIds.contains(tempId),\n',
+    tests: ORDER,
+  },
+  {
+    id: 'O03', pr: '2.0-3', file: MP, what: 'a read does not wait for the earlier reads of its sender',
+    find: '    final previous = _decryptChainBySender[senderId] ?? Future<void>.value();\n',
+    replace: '    final previous = Future<void>.value();\n',
+    tests: ORDER,
+  },
+  {
+    id: 'O04', pr: '2.0-3', file: `${PART}box_pump.dart`, what: 'a finished pump stays registered (no later kick starts a new one)',
+    find: '      _pumping.remove(key);\n      _pumpAgain.remove(key);\n    }\n  }',
+    replace: '      _pumpAgain.remove(key);\n    }\n  }',
+    tests: ORDER,
+  },
+  {
+    id: 'O05', pr: '2.0-3', file: `${PART}box_pump.dart`, what: 'a kick while the pump runs starts a second pump',
+    find: '    if (!_pumping.add(key)) {\n      _pumpAgain.add(key);',
+    replace: '    if (!_pumping.add(key) && false) {\n      _pumpAgain.add(key);',
+    tests: ORDER,
+    survives:
+      'a second pump is not observable through the fixed entry points: every send it could take is claimed in one ' +
+      'synchronous step (_claimWaiter: _boxInFlight / _pumpOwned), and it picks the same oldest waiter as the running ' +
+      'pump, which is in flight, so it stands aside and ends. The guard against a double write is the claim, not the latch.',
+  },
+  {
+    id: 'O06', pr: '2.0-3', file: MP, what: 'a same-account reconnect forgets which box sends are in flight',
+    find: RECONNECT_END, replace: inReconnect('_boxInFlight.clear();'),
+    tests: ORDER,
+  },
+  {
+    id: 'O07', pr: '2.0-3', file: MP, what: 'one read chain for every sender (a stuck sender holds all the others)',
+    find: '    final previous = _decryptChainBySender[senderId] ?? Future<void>.value();\n',
+    replace: '    final previous = _decryptChainBySender.values.lastOrNull ?? Future<void>.value();\n',
+    tests: ORDER,
   },
 ];
 
