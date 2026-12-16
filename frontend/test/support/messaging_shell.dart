@@ -11,6 +11,7 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
@@ -434,7 +435,7 @@ class MessagingShell {
       ..onConnect(false)
       ..setCurrentUserId(user)
       ..setToken('tok')
-      ..boxOutbox = box;
+      ..boxLinks.attach(BoxLinks(outbox: box));
     _user = user;
     await encryption.store.initialize(
       user,
@@ -465,7 +466,7 @@ class MessagingShell {
     _provider
       ..clearAll()
       ..setActiveConversationIdForTest(null)
-      ..boxOutbox = null;
+      ..boxLinks.reset();
     _chats.clear();
     _contacts.clear();
     _user = null;

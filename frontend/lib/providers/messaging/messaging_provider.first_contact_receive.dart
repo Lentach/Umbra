@@ -15,7 +15,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
     String signal,
     ContactRecord? peer,
   ) async {
-    final link = boxFirstContact;
+    final link = _boxLinks.firstContact;
     final enc = _encryptionProvider;
     if (link == null || enc == null || !enc.isE2EReady) return false;
     final user = entry.peerUserId;
@@ -143,7 +143,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
     )) {
       return false;
     }
-    if (theirs != null) profilePhotos?.fetch(theirs);
+    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);
     await link.acceptFirstContact(
       user,
       device,
@@ -164,7 +164,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
   /// `friend_request_sent` (we asked), `friend_accepted` (we accepted),
   /// `friend_declined` (we declined).
   Future<bool> _takeFirstContactCopy(String type, String plaintext) async {
-    final link = boxFirstContact;
+    final link = _boxLinks.firstContact;
     final enc = _encryptionProvider;
     final own = _account.userId;
     if (link == null || enc == null || own == null) return false;

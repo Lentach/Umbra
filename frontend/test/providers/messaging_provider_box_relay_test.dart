@@ -25,6 +25,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 
 /// Decision 101 A: a friend's box message needs an address for one live
@@ -320,10 +321,12 @@ void main() {
       ..onConnect(false)
       ..setActiveConversationIdForTest(10)
       ..setEmitCallback((event, _) => emitted.add(event))
-      ..boxOutbox = outbox
-      ..boxSiblings = siblings
-      ..boxFriends = friends
-      ..boxAlive = alive;
+      ..boxLinks.wire(
+        outbox: outbox,
+        siblings: siblings,
+        friends: friends,
+        alive: alive,
+      );
   });
 
   tearDown(() => provider.dispose());

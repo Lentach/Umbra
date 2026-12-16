@@ -171,7 +171,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// 52): the server does not know the pair, so no request naming it
   /// (`requestSessionRebuild`) is ever made for it.
   bool _boxOnlyPeer(int peerUserId) =>
-      boxFriends?.contactOf(peerUserId)?.boxOrigin != null ||
+      _boxLinks.friends?.contactOf(peerUserId)?.boxOrigin != null ||
       _conversationsProvider?.getConversationById(
             localConversationIdFor(peerUserId),
           ) !=
@@ -188,7 +188,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// the first failure is rethrown so the refresh retries on its backoff.
   Future<void> _prebuildBoxSessions(int user) async {
     final enc = _encryptionProvider;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final own = _account.userId;
     if (enc == null || outbox == null || own == null) return;
     final list = enc.cachedDeviceList(user);

@@ -864,7 +864,7 @@ extension MessagingSend on MessagingProvider {
       // both sides has a box address, as does an attachment already uploaded
       // to the box (`box:<id>`, item 3 / media wiring).
       final onBox = isBoxMediaUrl(mediaUrl);
-      final outbox = boxOutbox;
+      final outbox = _boxLinks.outbox;
       // Numbered BEFORE the addresses are read: a handoff stored later than
       // this number may not have reached this send's route, so the re-send
       // keeps it (`_boxResendDue`); a number taken after the read could

@@ -246,7 +246,7 @@ extension MessagingBox on MessagingProvider {
     _boxHeld.remove(msg.id);
     _rebuildRequestedPeers.remove(msg.senderId);
     // A friend device that writes to us may have lost our handoff (item 5).
-    boxFriends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);
+    _boxLinks.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);
 
     final E2eEnvelopeFields parsed;
     try {
@@ -261,7 +261,7 @@ extension MessagingBox on MessagingProvider {
     if (origin != null) {
       _noteFriendRelays(msg.senderId, origin, relays: parsed.relays);
     }
-    final link = boxFriends;
+    final link = _boxLinks.friends;
     switch (parsed.type) {
       // The friend's device handed us its queue — a hand-back over our own
       // queue for it (item 5, E20d) — or acknowledged ours. A hand-back rides

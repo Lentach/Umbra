@@ -18,6 +18,7 @@ import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption_service.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -255,8 +256,7 @@ void main() {
     ..setActiveConversationIdForTest(10)
     ..setEmitCallback((_, _) {})
     ..setMediaCryptoForTest(_MediaCrypto())
-    ..boxOutbox = outbox
-    ..boxMedia = fetcher;
+    ..boxLinks.wire(outbox: outbox, media: fetcher);
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});

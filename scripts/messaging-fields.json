@@ -6,6 +6,7 @@
   "fields": {
     "modules": [
       "_account",
+      "_boxLinks",
       "_calmHolds",
       "_timeline"
     ],

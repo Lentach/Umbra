@@ -14,6 +14,7 @@ import 'package:fireplace/services/box/box_media_frame.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
 import '../support/chat_seed.dart';
 import 'package:fireplace/utils/message_ids.dart';
@@ -35,9 +36,11 @@ void main() {
   /// The app started again on the same device: a new provider over the
   /// same fakes and the same media store.
   MessagingProvider newProvider() => h.provider = h.newProvider()
-    ..boxMedia = BoxMediaFetcher(
-      store: mediaStore,
-      download: (id) async => const BoxRefused(BoxCode.notFound),
+    ..boxLinks.wire(
+      media: BoxMediaFetcher(
+        store: mediaStore,
+        download: (id) async => const BoxRefused(BoxCode.notFound),
+      ),
     );
 
   Future<void> setUpWith({int? timer}) async {
@@ -52,9 +55,11 @@ void main() {
     emitted = h.emitted;
     mediaStore = MemoryBoxMediaStore();
     provider = h.provider
-      ..boxMedia = BoxMediaFetcher(
-        store: mediaStore,
-        download: (id) async => const BoxRefused(BoxCode.notFound),
+      ..boxLinks.wire(
+        media: BoxMediaFetcher(
+          store: mediaStore,
+          download: (id) async => const BoxRefused(BoxCode.notFound),
+        ),
       );
   }
 

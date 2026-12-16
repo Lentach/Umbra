@@ -63,7 +63,7 @@ extension ConnectionBox on ConnectionProvider {
     if (box == null) return;
     _box = null;
     _boxUserId = null;
-    _unwireBox();
+    _messagingProvider?.boxLinks.reset();
     final retiring = box.retireRevokedDevice(
       proceed: stillThisDevice,
       wait: wait,
@@ -165,7 +165,7 @@ extension ConnectionBox on ConnectionProvider {
     _boxMedia?.dispose();
     _boxMedia = null;
     ProfilePhotoCache.shared.unbind();
-    _unwireBox();
+    _messagingProvider?.boxLinks.reset();
     final store = _contactStore;
     final retiring = _boxRetiring;
     if (retiring == null) {
@@ -201,17 +201,5 @@ extension ConnectionBox on ConnectionProvider {
     if (!identical(_box, box) || _currentUserId != userId) return;
     E2eDiagLog.add('BOX_PREVIOUS_LIFE_RETIRE', const {});
     _retireOwnQueues(encryption.stillPreviousDeviceLife(userId));
-  }
-
-  /// Takes the box out of the messaging provider: nothing sends, fetches or
-  /// subscribes through it any more.
-  void _unwireBox() {
-    _messagingProvider
-      ?..boxOutbox = null
-      ..boxSiblings = null
-      ..boxFriends = null
-      ..boxFirstContact = null
-      ..boxMedia = null
-      ..profilePhotos = null;
   }
 }

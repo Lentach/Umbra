@@ -17,6 +17,7 @@ import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'box_links.dart';
 import 'chat_seed.dart';
 
 /// `encryptForFriend` as a friend sealer calls it: under a permit taken
@@ -515,7 +516,7 @@ class BoxSendHarness {
     ..onConnect(false)
     ..setActiveConversationIdForTest(10)
     ..setEmitCallback((event, data) => emitted.add(event))
-    ..boxOutbox = outbox
+    ..boxLinks.wire(outbox: outbox)
     ..setMediaCryptoForTest(crypto);
 
   /// Bob (2) on devices [live]; every one of [addressed] (default: all of

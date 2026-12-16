@@ -15,6 +15,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
+
 /// Decision 37 on REAL Signal (libsignal, no crypto faked). This device S is
 /// account 1's device 2: the shipped reader (`consumeBoxEntry`) and encrypt
 /// path (`encryptForOwnDevice`) over a real [EncryptionProvider]. Its sibling
@@ -145,7 +147,7 @@ void main() {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxSiblings = link;
+      ..boxLinks.wire(siblings: link);
   });
 
   /// D → S, as D's box would deliver it into S's self-queue.

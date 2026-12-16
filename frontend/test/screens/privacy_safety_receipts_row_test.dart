@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/l10n.dart';
 
 /// Only [onBox] is read by the screen; anything else is a test bug.
@@ -34,7 +35,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     link = _Link();
-    messaging = MessagingProvider()..boxFriends = link;
+    messaging = MessagingProvider()..boxLinks.wire(friends: link);
     settings = SettingsProvider(initialThemePreference: 'dark');
   });
 
@@ -64,7 +65,7 @@ void main() {
   });
 
   testWidgets('no row without a box session at all', (tester) async {
-    messaging.boxFriends = null;
+    messaging.boxLinks.reset();
     await pumpScreen(tester);
 
     expect(row, findsNothing);

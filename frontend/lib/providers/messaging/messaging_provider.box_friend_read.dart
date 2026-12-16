@@ -33,7 +33,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
       return _readFirstContact(entry, signal, peer);
     }
     final enc = _encryptionProvider;
-    final link = boxFriends;
+    final link = _boxLinks.friends;
     if (enc == null || link == null || !enc.isE2EReady) return false;
     final user = entry.peerUserId;
     final device = entry.senderDeviceId;
@@ -233,7 +233,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   Future<void> _announceOwnListIfRevoked() async {
     final enc = _encryptionProvider;
     final own = _account.userId;
-    final link = boxFriends;
+    final link = _boxLinks.friends;
     if (enc == null || own == null || link == null || _announcingOwnList) {
       return;
     }
@@ -271,7 +271,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   void _answerStaleView(int peer, int device, int? claimedVersion) {
     final enc = _encryptionProvider;
     final own = _account.userId;
-    final link = boxFriends;
+    final link = _boxLinks.friends;
     if (enc == null || own == null || link == null || claimedVersion == null) {
       return;
     }
@@ -434,7 +434,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
         senderDeviceId: enc.ownDeviceId,
       );
       if (started && frame != null) {
-        boxFriends?.friendSessionStarted(userId, deviceId);
+        _boxLinks.friends?.friendSessionStarted(userId, deviceId);
       }
       return frame;
     } on Object catch (e) {
@@ -461,7 +461,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
       e2eFlowLog('BOX_FRIEND_CALM_HELD', {'peer': userId});
       return null;
     }
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (outbox case final BoxFriendGateOutbox gate) {
       return gate.permitFor(userId, to: to, goodbye: goodbye);
     }
@@ -550,8 +550,8 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// friend has handed us no queue — the peer half of [MessagingBoxSend._boxRoute]'s rule,
   /// read from the same record and list. Never blocks a send.
   bool boxFriendPending(int peerUserId) {
-    final link = boxFriends;
-    if (link == null || boxOutbox == null || !link.onBox) return false;
+    final link = _boxLinks.friends;
+    if (link == null || _boxLinks.outbox == null || !link.onBox) return false;
     if (link.contactOf(peerUserId)?.state != ContactState.friend) return false;
     return !_boxCoversPeer(peerUserId);
   }
@@ -561,7 +561,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// no list held, any address counts — covered as far as we know, as
   /// [MessagingBoxSend._boxRoute] fails closed on a list it cannot verify.
   bool _boxCoversPeer(int peerUserId) {
-    final addresses = boxOutbox?.addressesFor(peerUserId) ?? const {};
+    final addresses = _boxLinks.outbox?.addressesFor(peerUserId) ?? const {};
     if (addresses.isEmpty) return false;
     final list = _encryptionProvider?.cachedDeviceList(peerUserId);
     return list == null || _boxCoversLive(list.liveDeviceIds, addresses);

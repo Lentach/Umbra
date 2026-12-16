@@ -182,7 +182,7 @@ extension MessagingBoxActions on MessagingProvider {
         });
     final send = ++_boxActionSendSeq;
     final own = _account.userId;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final conversation = _conversationsProvider?.getConversationById(
       conversationId,
     );
@@ -328,7 +328,7 @@ extension MessagingBoxActions on MessagingProvider {
   /// still owed and still live (a device gone from the list is owed nothing
   /// more), sealed afresh from the SAME envelopes.
   Future<void> _resendBoxAction(_BoxActionRetry retry) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (outbox == null) return;
     final route = await _boxRoute(
       retry.peer,
@@ -916,11 +916,11 @@ extension MessagingBoxActions on MessagingProvider {
     final url = target.mediaUrl;
     final id = url == null ? null : boxMediaIdOf(url);
     final user = _account.userId;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (id == null || user == null || outbox == null) return null;
     final Uint8List? secret;
     try {
-      secret = await boxMedia?.deleteSecretFor(user, id);
+      secret = await _boxLinks.media?.deleteSecretFor(user, id);
     } on Object catch (e) {
       e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
         'error': e.runtimeType.toString(),

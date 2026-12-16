@@ -38,6 +38,7 @@ import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/box_action_failure.dart';
+import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -69,6 +70,7 @@ import 'encryption_provider.dart';
 
 part 'messaging/messaging_provider.box.dart';
 part 'messaging/messaging_provider.box_alive.dart';
+part 'messaging/messaging_provider.box_link_adapter.dart';
 part 'messaging/messaging_provider.box_actions.dart';
 part 'messaging/messaging_provider.box_friend_read.dart';
 part 'messaging/messaging_provider.box_local_rows.dart';
@@ -339,7 +341,7 @@ class MessagingProvider extends ChangeNotifier {
   /// a revoke announcement is decided on (E50d).
   late final BoxDeviceListRefresh _boxLists = BoxDeviceListRefresh(
     users: () {
-      final covered = boxOutbox?.coveredPeers().toList() ?? const <int>[];
+      final covered = _boxLinks.outbox?.coveredPeers().toList() ?? const <int>[];
       final own = _account.userId;
       return [if (covered.isNotEmpty && own != null) own, ...covered];
     },
@@ -385,8 +387,8 @@ class MessagingProvider extends ChangeNotifier {
   /// reconnecting while the box stays unreachable must not keep the stamp
   /// fresh.
   void _markBoxListsReady(EncryptionProvider enc) {
-    if (boxFriends?.onBox ?? false) {
-      enc.markBoxListsReady(boxOutbox?.coveredPeers() ?? const <int>[]);
+    if (_boxLinks.friends?.onBox ?? false) {
+      enc.markBoxListsReady(_boxLinks.outbox?.coveredPeers() ?? const <int>[]);
     }
   }
 
@@ -476,6 +478,13 @@ class MessagingProvider extends ChangeNotifier {
   /// Friends whose new-key PreKey frame waits CALMLY for a tap (decision 152,
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
   final CalmHolds _calmHolds = CalmHolds();
+
+  /// The account's box as every reader here sees it; `ConnectionProvider`
+  /// attaches the session's links and resets them ([BoxLinkSlot]).
+  late final BoxLinkSlot _boxLinks = _BoxLinkAdapter(this);
+
+  /// The slot `ConnectionProvider` wires the account's box into.
+  BoxLinkSlot get boxLinks => _boxLinks;
 
   /// Where a message goes: the box, the only path. `ConnectionProvider`
   /// wires the account session's one. Null = no route: every send fails.
@@ -887,7 +896,7 @@ class MessagingProvider extends ChangeNotifier {
   }
 
   void _forgetBoxMedia(List<String> urls) {
-    final media = boxMedia;
+    final media = _boxLinks.media;
     final user = _account.userId;
     if (media == null || user == null) return;
     for (final url in urls) {
@@ -900,7 +909,7 @@ class MessagingProvider extends ChangeNotifier {
   /// show it (`loadDecryptedMediaBytes`' `BoxCiphertextSource`): this
   /// device's copy, else a download. Null when there is none.
   Future<Uint8List?> boxMediaCiphertext(String url) async {
-    final media = boxMedia;
+    final media = _boxLinks.media;
     final user = _account.userId;
     final id = boxMediaIdOf(url);
     if (media == null || user == null || id == null) return null;

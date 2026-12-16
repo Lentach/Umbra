@@ -146,7 +146,7 @@ extension MessagingBoxResend on MessagingProvider {
     required Map<int, int> since,
   }) async {
     final enc = _encryptionProvider;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (enc == null || outbox == null) return;
     final conversationId = _conversationsProvider?.conversations
         .where((c) => conv_helpers.getOtherUserId(c, own) == friend)

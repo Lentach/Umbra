@@ -27,6 +27,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 
 /// Decision 102 catch-up sync between own devices 1 (this one) and 3. The
@@ -307,9 +308,7 @@ void main() {
       ..onConnect(false)
       ..setActiveConversationIdForTest(10)
       ..setEmitCallback((_, _) {})
-      ..boxOutbox = outbox
-      ..boxSiblings = _Link()
-      ..boxFriends = _Friends()
+      ..boxLinks.wire(outbox: outbox, siblings: _Link(), friends: _Friends())
       ..boxCatchUp = BoxCatchUp(crypto: _XorCrypto())
       ..boxHiddenNotifier = BoxHiddenNotifier(
         isHidden: () => true,

@@ -61,7 +61,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
         replyTo: row?.replyTo,
         ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
       );
-      final outbox = boxOutbox;
+      final outbox = _boxLinks.outbox;
       final addresses = outbox?.addressesFor(recipientId) ?? const {};
       // A send to a friend that has a line of waiting messages, or a pump
       // running, joins the END of it (no overtaking); the held bytes wait in
@@ -229,11 +229,11 @@ extension MessagingBoxMediaSend on MessagingProvider {
     final url = boxMediaUrl(boxB64(id));
     final user = _account.userId;
     // A copy that fails to write is downloaded like anyone's at a restore.
-    if (user != null) boxMedia?.keep(user, id, body.ciphertext).ignore();
+    if (user != null) _boxLinks.media?.keep(user, id, body.ciphertext).ignore();
     // Plan D3: the secret stays on this device, beside the copy; it is not
     // in the record and never in an envelope.
     if (user != null && secret != null) {
-      boxMedia?.keepDeleteSecret(user, id, secret).ignore();
+      _boxLinks.media?.keepDeleteSecret(user, id, secret).ignore();
     }
     if (_timeline.replaceFirst(
       (m) => m.tempId == tempId,

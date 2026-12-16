@@ -14,6 +14,7 @@ import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
 
 /// Honest ticks, C3 (0.2.113): when the friend's address changes under his
@@ -154,7 +155,7 @@ void main() {
       encryption: (store) => encryption = _Enc(store),
       outbox: outbox,
     );
-    provider = h.provider..boxSiblings = _Link();
+    provider = h.provider..boxLinks.wire(siblings: _Link());
     h.bob([1]);
     await h.pump();
   });
@@ -377,7 +378,8 @@ void main() {
       encryption.anchor = 'idk-new';
       await typed('after');
       provider.dispose();
-      provider = h.provider = h.newProvider()..boxSiblings = _Link();
+      provider = h.provider = h.newProvider()
+        ..boxLinks.wire(siblings: _Link());
       h.bob([1]);
       await h.pump();
       outbox.delivered.clear();

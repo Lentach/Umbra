@@ -15,6 +15,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
 
 /// Metadata-privacy item 5 (decision 47, E20c) on REAL Signal: this device S
@@ -219,7 +220,7 @@ void main() {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxFriends = link;
+      ..boxLinks.wire(friends: link);
   });
 
   /// A frame naming friend 5's [device], as S's box journals it: from S's

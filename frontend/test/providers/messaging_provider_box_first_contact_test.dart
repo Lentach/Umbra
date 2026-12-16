@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_fakes.dart';
+import '../support/box_links.dart';
 
 /// Metadata-privacy slice (f), first contact, on REAL Signal and the real
 /// client chain: two strangers' `BoxSession`s over one routing box, each
@@ -331,10 +332,12 @@ class _Side {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) => emitted.add((event, data)))
-      ..boxOutbox = session
-      ..boxSiblings = session
-      ..boxFriends = session
-      ..boxFirstContact = session
+      ..boxLinks.wire(
+        outbox: session,
+        siblings: session,
+        friends: session,
+        firstContact: session,
+      )
       ..lookupHandle = (handle) async {
         lookups.add(handle);
         return answer?.call(handle);
@@ -1006,7 +1009,7 @@ void main() {
       final toBob = bob.searchEntry;
       final toAlice = alice.searchEntry;
       final link = _ParkedRequest(alice.session);
-      alice.reader.boxFirstContact = link;
+      alice.reader.boxLinks.wire(firstContact: link);
 
       final asking = alice.reader.sendBoxFriendRequest(toBob);
       await link.parked.future;
@@ -1047,7 +1050,7 @@ void main() {
       final toBob = bob.searchEntry;
       final toAlice = alice.searchEntry;
       final link = _ParkedRequest(alice.session);
-      alice.reader.boxFirstContact = link;
+      alice.reader.boxLinks.wire(firstContact: link);
 
       final asking = alice.reader.sendBoxFriendRequest(toBob);
       await link.parked.future;
@@ -1586,7 +1589,7 @@ void main() {
       'queue now: deleted on the box, the record gone', () async {
     final rid = await aliceHoldsALapsedAsk();
     final link = _RetireSpy(alice.session);
-    alice.reader.boxFirstContact = link;
+    alice.reader.boxLinks.wire(firstContact: link);
 
     await alice.reader.declineBoxFriendRequest(5);
     await settle();
@@ -1603,7 +1606,7 @@ void main() {
     expect(bob.recordOf(1)?.state, ContactState.pendingIn);
     expect(bob.recordOf(1)?.queues, isEmpty);
     final link = _RetireSpy(bob.session);
-    bob.reader.boxFirstContact = link;
+    bob.reader.boxLinks.wire(firstContact: link);
 
     await bob.reader.declineBoxFriendRequest(1);
     await settle();

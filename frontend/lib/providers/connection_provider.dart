@@ -22,6 +22,7 @@ import '../services/device_link/dak_store.dart';
 import '../services/device_link/link_ceremony_controller.dart'
     show ProvisioningEventSink, linkPlatformLabel;
 import '../services/device_list/device_authority_engine.dart';
+import '../services/messaging/box_link_slot.dart';
 import '../services/profile/profile_photo_cache.dart';
 import '../services/profile/profile_photos.dart';
 import '../services/server_clock.dart';
@@ -598,20 +599,23 @@ class ConnectionProvider extends ChangeNotifier {
               _friendsProvider?.onContactsChanged();
               _conversationsProvider?.refreshChats();
             };
-          messaging
-            ..boxOutbox = _box
-            ..boxSiblings = _box
-            ..boxFriends = _box
-            ..boxFirstContact = _box
-            ..boxMedia = _boxMedia
-            // Decision 138: the own photo and the friends'.
-            ..profilePhotos = ProfilePhotos(
-              store: contacts,
-              outbox: session,
-              media: _boxMedia!,
-            )
+          messaging.boxLinks.attach(
+            BoxLinks(
+              outbox: _box,
+              siblings: _box,
+              friends: _box,
+              firstContact: _box,
+              media: _boxMedia,
+              // Decision 138: the own photo and the friends'.
+              profilePhotos: ProfilePhotos(
+                store: contacts,
+                outbox: session,
+                media: _boxMedia!,
+              ),
+            ),
             // Decisions 101 B / 103: siblings heard, `alive`, "Keep".
-            ..boxAlive = BoxSiblingAlive(store: contacts);
+            alive: BoxSiblingAlive(store: contacts),
+          );
           _encryptionProvider?.lookupBoxPeerList = messaging.lookupBoxPeerList;
         }
         if (_encryptionProvider?.isE2EReady == true) {
