@@ -30,7 +30,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
       // leaves it unsent and OWED: the pump sends the current timer once
       // when the gate opens.
       if (sealed.permit == null) {
-        final own = _currentUserId;
+        final own = _account.userId;
         if (own != null) _timerOwed.add((own, peerUserId));
       }
       if (sealed.frame == null ||

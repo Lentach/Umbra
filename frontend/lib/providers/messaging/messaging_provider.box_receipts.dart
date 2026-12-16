@@ -109,7 +109,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   void _owedBoxDelivered(MessageModel msg) {
     final wire = msg.wireId;
     final peer = msg.senderId;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (wire == null || own == null || peer == own) return;
     _boxOwedDue.putIfAbsent(_boxWireKey(peer, wire), () => null);
     unawaited(_encryptionProvider?.oweBoxDelivered(own, peer, wire));
@@ -130,7 +130,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     int? onlyPeer,
     bool includeWaiting = false,
   }) async {
-    final own = _currentUserId;
+    final own = _account.userId;
     final enc = _encryptionProvider;
     if (own == null || enc == null || _isDisposed) return;
     if (includeWaiting && onlyPeer != null) {
@@ -139,7 +139,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     }
     final owed = await enc.boxOwedDelivered(own);
     for (final MapEntry(key: peer, value: wires) in owed.entries) {
-      if (_currentUserId != own || _isDisposed) return;
+      if (_account.userId != own || _isDisposed) return;
       if (onlyPeer != null && peer != onlyPeer) continue;
       if (!_boxOwedFlushing.add(peer)) {
         _boxOwedRerun.add(peer);
@@ -166,12 +166,12 @@ extension MessagingBoxReceipts on MessagingProvider {
             E2eEnvelope.buildReceipt(E2eReceiptKind.delivered, chunk),
             BoxSendMode.quiet,
           );
-          if (_currentUserId != own || _isDisposed) return;
+          if (_account.userId != own || _isDisposed) return;
           if (taken) await enc.dropBoxOwedDelivered(own, peer, chunk);
         }
       } finally {
         _boxOwedFlushing.remove(peer);
-        if (_boxOwedRerun.remove(peer) && _currentUserId == own && !_isDisposed) {
+        if (_boxOwedRerun.remove(peer) && _account.userId == own && !_isDisposed) {
           unawaited(_flushOwedBoxDelivered(onlyPeer: peer));
         }
       }
@@ -197,7 +197,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// reported (owner, Signal's rule), so turning it on later names none of
   /// them.
   void _sendBoxReadReceipt(int conversationId) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null) return;
     final on = receiptsAndTyping();
     if (_conversationsProvider?.isClientVisible == false) return;
@@ -260,7 +260,7 @@ extension MessagingBoxReceipts on MessagingProvider {
         continue;
       }
       // Read says it arrived: the confirmation owed for them is moot.
-      final own = _currentUserId;
+      final own = _account.userId;
       if (own != null) {
         await _encryptionProvider?.dropBoxOwedDelivered(own, peer, chunk);
       }
@@ -451,7 +451,7 @@ extension MessagingBoxReceipts on MessagingProvider {
       return true;
     }
     final receipt = E2eEnvelope.parseReceipt(plaintext);
-    final own = _currentUserId;
+    final own = _account.userId;
     if (receipt == null || own == null) {
       dropped('unreadable');
       return true;

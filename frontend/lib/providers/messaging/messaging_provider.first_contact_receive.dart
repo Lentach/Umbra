@@ -166,7 +166,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
   Future<bool> _takeFirstContactCopy(String type, String plaintext) async {
     final link = boxFirstContact;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (link == null || enc == null || own == null) return false;
     if (type == E2eEnvelope.typeFriendDeclined) {
       final to = E2eEnvelope.parse(plaintext).sentTo;

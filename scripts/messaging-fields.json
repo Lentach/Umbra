@@ -4,14 +4,16 @@
   "state": "Everything else: message rows and caches, send and receive bookkeeping, latches, epochs, timers, UI flags, and the seams only tests replace (_mediaCrypto, boxOwedRandom, profilePhotoScaler, boxHiddenNotifier, boxCatchUp). Moving one out lowers S.",
   "modules": "A final reference to a holder or module the program moved state or wiring into: a class declared under frontend/lib/services/messaging/ (the script checks both). Counted as M, in neither S nor W: the field that moved into it leaves S or W.",
   "fields": {
-    "modules": [],
+    "modules": [
+      "_account",
+      "_calmHolds"
+    ],
     "wiring": [
       "_api",
       "_emit",
       "_encryptionProvider",
       "_conversationsProvider",
       "_tokenForReconnect",
-      "_currentUserId",
       "boxOutbox",
       "boxSiblings",
       "boxAlive",
@@ -68,7 +70,6 @@
       "_boxUnsaved",
       "_boxSessionEpoch",
       "_boxHeld",
-      "_calmHolds",
       "_crossingsInFlight",
       "profilePhotoScaler",
       "_announcingProfile",

@@ -210,13 +210,13 @@ const MUTANTS = [
   {
     id: 'R10', pr: '2.0-2', file: MP, what: 'a fresh connect destroys the kept unsent copies',
     find: FRESH,
-    replace: `${FRESH}      if (_currentUserId case final own?) {\n        _encryptionProvider?.clearBoxUnsent(own).ignore();\n      }\n`,
+    replace: `${FRESH}      if (_account.userId case final own?) {\n        _encryptionProvider?.clearBoxUnsent(own).ignore();\n      }\n`,
     tests: RESETS,
   },
   {
     id: 'R11', pr: '2.0-2', file: MP, what: 'sign-out forgets the account BEFORE it destroys the kept unsent copies',
-    find: '    final signedOut = _currentUserId;\n    if (signedOut != null) {\n',
-    replace: '    _currentUserId = null;\n    final signedOut = _currentUserId;\n    if (signedOut != null) {\n',
+    find: '    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
+    replace: '    _account.userId = null;\n    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
     tests: RESETS,
   },
   { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
@@ -451,8 +451,8 @@ const MUTANTS = [
   },
   {
     id: 'F103', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a promoted send keeps its kept copy (red again after a restart)',
-    find: '      await enc.dropBoxUnsent(own, tempId);\n      if (own != _currentUserId) return;\n',
-    replace: '      if (own != _currentUserId) return;\n', tests: RECEIPTS,
+    find: '      await enc.dropBoxUnsent(own, tempId);\n      if (own != _account.userId) return;\n',
+    replace: '      if (own != _account.userId) return;\n', tests: RECEIPTS,
   },
   {
     id: 'F104', pr: 'F1', file: `${PART}box_local_rows.dart`, what: "the chat's warm cache keeps the red row of a promoted send",
@@ -475,16 +475,16 @@ const MUTANTS = [
   { id: 'P03', pr: '2.1-0', file: MP, what: 'a same-account reconnect clears the calm holds', find: RECONNECT_END, replace: inReconnect('_calmHolds.clear();'), tests: RESETS },
   {
     id: 'P04', pr: '2.1-0', file: MP, what: 'signing in does not reach the account the shell reads',
-    find: '  void setCurrentUserId(int userId) {\n    _currentUserId = userId;\n', replace: '  void setCurrentUserId(int userId) {\n', tests: RESETS,
+    find: '  void setCurrentUserId(int userId) {\n    _account.userId = userId;\n', replace: '  void setCurrentUserId(int userId) {\n', tests: RESETS,
   },
   {
     id: 'P05', pr: '2.1-0', file: `${PART}box_send.dart`, what: 'a send stored after another account signed in still shows its row',
-    find: '      if (_currentUserId != ownUserId) return true;\n      _addMessageToState(sent);\n',
+    find: '      if (_account.userId != ownUserId) return true;\n      _addMessageToState(sent);\n',
     replace: '      _addMessageToState(sent);\n', tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
     id: 'P06', pr: '2.1-0', file: `${PART}box_pump.dart`, what: 'a pump goes on after its account signed out',
-    find: '  bool _pumpLive(int own) => !_isDisposed && _currentUserId == own;\n',
+    find: '  bool _pumpLive(int own) => !_isDisposed && _account.userId == own;\n',
     replace: '  bool _pumpLive(int own) => !_isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`],
   },
   {

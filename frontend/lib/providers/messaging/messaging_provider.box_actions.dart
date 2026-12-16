@@ -181,7 +181,7 @@ extension MessagingBoxActions on MessagingProvider {
           if (error != null) 'error': error.runtimeType.toString(),
         });
     final send = ++_boxActionSendSeq;
-    final own = _currentUserId;
+    final own = _account.userId;
     final outbox = boxOutbox;
     final conversation = _conversationsProvider?.getConversationById(
       conversationId,
@@ -300,7 +300,7 @@ extension MessagingBoxActions on MessagingProvider {
     if (retry == null || retry.running) return;
     retry.timer?.cancel();
     retry.timer = null;
-    if (retry.owner != _currentUserId ||
+    if (retry.owner != _account.userId ||
         clock.now().difference(retry.since) >= _boxActionRetryLife) {
       e2eFlowLog('BOX_ACTION_RETRY_EXPIRED', {'seq': retry.seq});
       _dropBoxActionRetry(key);
@@ -394,7 +394,7 @@ extension MessagingBoxActions on MessagingProvider {
     required Set<int> peerDevices,
     required Set<int> siblings,
   }) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null) return;
     final retry =
         _BoxActionRetry(
@@ -642,7 +642,7 @@ extension MessagingBoxActions on MessagingProvider {
     if (enc == null) return;
     bool names(MessageModel m) =>
         m.senderId == wire.senderId && m.wireId == wire.wireId;
-    if ((wire.senderId != peer && wire.senderId != _currentUserId) ||
+    if ((wire.senderId != peer && wire.senderId != _account.userId) ||
         _messages.any(names) ||
         (_conversationCache[conversationId]?.any(names) ?? false) ||
         await enc.wireHolder(wire) != null ||
@@ -811,7 +811,7 @@ extension MessagingBoxActions on MessagingProvider {
     String emoji, {
     required bool on,
   }) async {
-    final own = _currentUserId;
+    final own = _account.userId;
     final target = messageById(messageId);
     final wire = target == null
         ? null
@@ -907,7 +907,7 @@ extension MessagingBoxActions on MessagingProvider {
     final wire = target == null
         ? null
         : _wireKey(target.senderId, target.wireId);
-    if (target == null || wire == null || target.senderId != _currentUserId) {
+    if (target == null || wire == null || target.senderId != _account.userId) {
       _boxActionFailed(BoxActionFailure.delete);
       return;
     }
@@ -937,7 +937,7 @@ extension MessagingBoxActions on MessagingProvider {
   Future<Future<void> Function()?> _boxMediaRemoval(MessageModel target) async {
     final url = target.mediaUrl;
     final id = url == null ? null : boxMediaIdOf(url);
-    final user = _currentUserId;
+    final user = _account.userId;
     final outbox = boxOutbox;
     if (id == null || user == null || outbox == null) return null;
     final Uint8List? secret;

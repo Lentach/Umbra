@@ -131,7 +131,7 @@ extension MessagingHistory on MessagingProvider {
     // Our own message shown by its send: it replaces the optimistic row of
     // that tempId. A `tempId` exists only on the device that minted it, so a
     // sibling's sent copy never matches one.
-    if (msg.senderId == _currentUserId && msg.tempId != null) {
+    if (msg.senderId == _account.userId && msg.tempId != null) {
       _messages.removeWhere((m) => m.tempId == msg.tempId);
     }
 
@@ -149,7 +149,7 @@ extension MessagingHistory on MessagingProvider {
     }
 
     _conversationsProvider?.updateLastMessage(msg.conversationId, msg);
-    if (msg.senderId != _currentUserId) {
+    if (msg.senderId != _account.userId) {
       if (msg.conversationId != activeConversationId) {
         _conversationsProvider?.incrementUnreadCount(
           msg.conversationId,

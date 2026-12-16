@@ -161,7 +161,7 @@ extension MessagingProfile on MessagingProvider {
   Future<bool> _fanOutProfile(String json, int rev) async {
     final outbox = boxOutbox;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (outbox == null || enc == null || own == null || !enc.isE2EReady) {
       return false;
     }

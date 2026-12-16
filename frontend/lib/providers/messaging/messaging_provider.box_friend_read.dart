@@ -211,7 +211,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// not verifiable now. The own list names only the caller.
   Future<Map<String, dynamic>?> ownDeviceList() async {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (enc == null || own == null || !enc.isE2EReady) return null;
     try {
       final list =
@@ -232,7 +232,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// the baseline.
   Future<void> _announceOwnListIfRevoked() async {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     final link = boxFriends;
     if (enc == null || own == null || link == null || _announcingOwnList) {
       return;
@@ -270,7 +270,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// without asking the server.
   void _answerStaleView(int peer, int device, int? claimedVersion) {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     final link = boxFriends;
     if (enc == null || own == null || link == null || claimedVersion == null) {
       return;

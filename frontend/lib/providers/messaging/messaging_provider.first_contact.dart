@@ -58,7 +58,7 @@ extension MessagingFirstContact on MessagingProvider {
     final link = boxFirstContact;
     final friends = boxFriends;
     final outbox = boxOutbox;
-    final own = _currentUserId;
+    final own = _account.userId;
     final peer = FirstContactPeer.fromSearchEntry(entry);
     if (enc == null ||
         link == null ||

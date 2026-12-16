@@ -385,7 +385,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     bool fresh = false,
   }) async {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (enc == null || own == null || !enc.isE2EReady) return null;
     try {
       final verified =
@@ -417,7 +417,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
   /// a send.
   Future<({int self, Set<int> live})?> ownLiveDevices() async {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (enc == null ||
         own == null ||
         !enc.isE2EReady ||

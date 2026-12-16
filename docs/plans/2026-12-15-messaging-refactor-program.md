@@ -172,13 +172,14 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
-| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,808 |
-| **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state or wiring | 74 | 74 |
-| **W** wiring fields on the class | same | 20 | 20 |
+| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,917 (11,955 after F1/F2; 2.1-0 −38) |
+| **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 73 (2.1-0: `_calmHolds` into `CalmHolds`) |
+| **W** wiring fields on the class | same | 20 | 19 (2.1-0: `_currentUserId` into `AccountScope`) |
+| **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 2 (`_account`, `_calmHolds`) |
 | **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 125 |
 | Library variables that are not `const` (state outside the class) | same; held by `--check` so that S cannot fall by moving a field to top level | 1 (`_boxReadEpochKey`) | 1 |
-| Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 63 |
-| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,808 |
+| Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 64 (F1: +1) |
+| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,917 (1,227 + 10,690) |
 | Part files of `messaging_provider.dart` | `rg -c "^part '" lib/providers/messaging_provider.dart` | 26 | 26 |
 | Non-test files outside the library that name `MessagingProvider` | `rg -l "\bMessagingProvider\b" lib \| rg -v "lib/providers/messaging(_provider\.dart\|/)" \| wc -l` | 42 | 42 |
 | Test files that name it | `rg -l MessagingProvider test \| wc -l` | 94 | 94 |
@@ -187,7 +188,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,460 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,728 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,733 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -231,6 +232,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 - PR 2.0-5: 12 faults on code no test ran before (the 4-second automatic retry, the device-list lookup of a read) and on the two suspected defects below (§10 rows 3 and 7), all killed by `frontend/test/providers/messaging_shell_unrun_test.dart` and `messaging_shell_suspected_defects_test.dart`, among them the last Phase 0 survivor, M09.
 - Whole ledger on the tip of step 2.0: 69 faults, 67 killed, 2 recorded as not observable (R03, O05), 0 owed. All 18 of the Phase 0 sample are killed.
 - F1 bug fix (baseline finding, 2026-12-16): 5 faults on the promotion of a kept send by a peer's receipt (F101-F105: no promotion, waiting send promoted, kept copy left, warm cache left red, running Retry promoted), killed by `frontend/test/providers/messaging_provider_box_receipts_test.dart`.
+- PR 2.1-0 (release 1, prerequisites): 7 faults on the user id and the calm holds that moved into `AccountScope` and `CalmHolds` (P01-P07: a fresh connect keeps the holds, `clearAll` keeps them, a reconnect clears them, sign-in does not reach the account, two "still the same account?" re-checks dropped, a hold no longer closes the gate), all killed by `messaging_shell_resets_test.dart` (new groups "a calm hold", "an account switch") and the existing box send and pump tests. P02 is seen through a new device life: `ConnectionProvider._startFreshDeviceLife` runs `clearAll` and keeps its user id, so the same account then only reconnects. R10, R11, F103 and P04-P06 were re-pointed at `_account.userId` in the same PR.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
 |---|---|---|---|---|---|

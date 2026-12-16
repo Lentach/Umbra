@@ -76,7 +76,7 @@ extension MessagingBoxSend on MessagingProvider {
     bool peerOnly = false,
   }) async {
     final enc = _encryptionProvider;
-    final ownUserId = _currentUserId;
+    final ownUserId = _account.userId;
     if (enc == null || ownUserId == null) return null;
     void declined(String why) => e2eFlowLog('BOX_ROUTE_OLD_PATH', {
       'peer': recipientId,
@@ -189,7 +189,7 @@ extension MessagingBoxSend on MessagingProvider {
   Future<void> _prebuildBoxSessions(int user) async {
     final enc = _encryptionProvider;
     final outbox = boxOutbox;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (enc == null || outbox == null || own == null) return;
     final list = enc.cachedDeviceList(user);
     // Dropped since the lookup: the invalidation started the next pass.
@@ -330,7 +330,7 @@ extension MessagingBoxSend on MessagingProvider {
         mediaHeight: mediaHeight,
         mediaThumbHash: mediaThumbHash,
       );
-      final ownUserId = _currentUserId!;
+      final ownUserId = _account.userId!;
       final sealed = await _sealBoxFrames(
         route,
         recipientId: recipientId,
@@ -403,7 +403,7 @@ extension MessagingBoxSend on MessagingProvider {
       // Signed out, or switched to another account, while the frames were in
       // flight: local ids restart at the same base per account, so nothing of
       // this send may land in the next session's rows, cache or retries.
-      if (_currentUserId != ownUserId) return true;
+      if (_account.userId != ownUserId) return true;
       _boxSentSeq[sendToken] = seq;
       // The confirmations owed to this friend ride in the same moment
       // (honest ticks): one burst from this device to him, not two.
@@ -479,7 +479,7 @@ extension MessagingBoxSend on MessagingProvider {
         E2ePersistentDiag.record('BOX_SENT_STORE_UNPROVEN', {'msgId': localId});
       }
       // Another account signed in while the record was being stored.
-      if (_currentUserId != ownUserId) return true;
+      if (_account.userId != ownUserId) return true;
       _addMessageToState(sent);
       // As a received message does ([_showBoxMessage]): a warm cache of the
       // chat on screen takes the sent row, or a resume (`loadCachedMessages`)
@@ -519,7 +519,7 @@ extension MessagingBoxSend on MessagingProvider {
     required String copyJson,
   }) async {
     final enc = _encryptionProvider!;
-    final ownUserId = _currentUserId!;
+    final ownUserId = _account.userId!;
     final frames = <(ContactOutbound, Uint8List)>[];
     // The gate (taken BEFORE anything is sealed): a calm hold, a journal not
     // judged yet, or an address that is not current for the friend's pinned
@@ -633,7 +633,7 @@ extension MessagingBoxSend on MessagingProvider {
     List<BoxSendOutcome> answers, {
     required int peerFrames,
   }) {
-    final own = _currentUserId;
+    final own = _account.userId;
     for (var i = 0; i < answers.length; i++) {
       final user = i < peerFrames ? peer : own;
       if (user == null) continue;

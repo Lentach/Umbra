@@ -16,7 +16,7 @@ extension MessagingBoxSync on MessagingProvider {
   /// refresh and by the heartbeat; never more than one at a time, and at
   /// most one request per absence.
   Future<void> catchUpTick() async {
-    final user = _currentUserId;
+    final user = _account.userId;
     if (user == null || _isDisposed || !(boxFriends?.onBox ?? false)) return;
     final catchUp = boxCatchUp;
     if (!catchUp.claimTick()) return;
@@ -29,11 +29,11 @@ extension MessagingBoxSync on MessagingProvider {
         (final held?, final fresh?) => fresh.isBefore(held) ? fresh : held,
         (final held, final fresh) => held ?? fresh,
       };
-      if (user != _currentUserId) return;
+      if (user != _account.userId) return;
       await catchUp.save(user, (at: now, owed: owed));
       if (owed == null) return;
       if (await _askSiblingToCatchUp(user, catchUpFloor(owed, now)) &&
-          user == _currentUserId) {
+          user == _account.userId) {
         await catchUp.save(user, (at: now, owed: null));
       }
     } on Object catch (e) {
@@ -176,7 +176,7 @@ extension MessagingBoxSync on MessagingProvider {
   Future<void> _answerCatchUp(int device, DateTime since) async {
     final outbox = boxOutbox;
     final enc = _encryptionProvider;
-    final user = _currentUserId;
+    final user = _account.userId;
     final to = outbox?.siblingAddresses()[device];
     if (outbox == null || enc == null || user == null || to == null) {
       e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});
@@ -200,7 +200,7 @@ extension MessagingBoxSync on MessagingProvider {
         tombstoned: await enc.boxTombstoneSnapshot(),
         usable: (id, record) => _catchUpRow(id, record, now) != null,
       );
-      if (records.isEmpty || user != _currentUserId) {
+      if (records.isEmpty || user != _account.userId) {
         e2eFlowLog('BOX_SYNC_NOTHING', {'device': device});
         return;
       }
@@ -275,7 +275,7 @@ extension MessagingBoxSync on MessagingProvider {
       return true;
     }
     final outbox = boxOutbox;
-    final user = _currentUserId;
+    final user = _account.userId;
     if (outbox == null || user == null) return false;
     if (boxCatchUp.imported(response.media)) {
       e2eFlowLog('BOX_SYNC_REPEATED', {'device': device});
@@ -358,7 +358,7 @@ extension MessagingBoxSync on MessagingProvider {
     }
     if (fresh.isEmpty) return 0;
     final first = await convs.contactStore?.allocateLocalIds(fresh.length);
-    if (first == null || user != _currentUserId) {
+    if (first == null || user != _account.userId) {
       e2eFlowLog('BOX_SYNC_NO_IDS', {'count': fresh.length});
       return null;
     }

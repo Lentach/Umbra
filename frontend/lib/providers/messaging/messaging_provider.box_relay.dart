@@ -72,7 +72,7 @@ extension MessagingBoxRelay on MessagingProvider {
   ) {
     final addressed = parsed.addressed;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     final outbox = boxOutbox;
     if (addressed == null || enc == null || own == null || outbox == null) {
       return;

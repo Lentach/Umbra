@@ -38,7 +38,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// Why [row] waits now (read live: the calm line may be tapped meanwhile).
   /// The red key-change bar is never a reason: it holds nothing.
   SendWaitReason sendWaitReason(MessageModel row) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null) return SendWaitReason.other;
     final friend = _friendOfConversation(row.conversationId, own);
     return friend != null && hasCalmHold(friend)
@@ -62,7 +62,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// (a handoff stored): the pump then also re-sends to that device what it
   /// never confirmed, once ([_resendUnconfirmed]); no other kick does.
   void kickSendPump(int friend, {int? addressChangedDevice}) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null || _isDisposed) return;
     if (addressChangedDevice != null) {
       _markBoxResend(friend, {addressChangedDevice: _boxSendSeq});
@@ -83,7 +83,7 @@ extension MessagingBoxPump on MessagingProvider {
   void kickSendPumps() => unawaited(_kickAllPumps());
 
   Future<void> _kickAllPumps() async {
-    final own = _currentUserId;
+    final own = _account.userId;
     final enc = _encryptionProvider;
     if (own == null || enc == null || _isDisposed) return;
     final waiting = await enc.boxUnsentWaiting(own);
@@ -101,7 +101,7 @@ extension MessagingBoxPump on MessagingProvider {
     }.forEach(kickSendPump);
   }
 
-  bool _pumpLive(int own) => !_isDisposed && _currentUserId == own;
+  bool _pumpLive(int own) => !_isDisposed && _account.userId == own;
 
   Future<void> _runPump(int own, int friend) async {
     final key = (own, friend);
@@ -398,7 +398,7 @@ extension MessagingBoxPump on MessagingProvider {
     String tempId, {
     bool toEnd = false,
   }) async {
-    final own = _currentUserId;
+    final own = _account.userId;
     e2eFlowLog('BOX_SEND_WAITS', {'tempId': tempId, 'peer': friend});
     _markMessageFailed(tempId, 'Could not send. Try again.');
     _setRowWaiting(tempId, waiting: true);
@@ -428,7 +428,7 @@ extension MessagingBoxPump on MessagingProvider {
       }
     }
     // The pump's own refusal does not kick itself: that would spin.
-    if (_currentUserId == own && !_pumpOwned.contains(tempId)) {
+    if (_account.userId == own && !_pumpOwned.contains(tempId)) {
       kickSendPump(friend);
     }
   }
@@ -439,7 +439,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// or a line exists (a pump running, a waiting row of the chat on screen).
   /// Null when the retry is an ordinary one; else the work taken over.
   Future<void>? _retryJoinsLine(MessageModel row, int friend) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null) return null;
     if (row.waitingToSend) {
       kickSendPump(friend);
@@ -502,7 +502,7 @@ extension MessagingBoxPump on MessagingProvider {
     int friend,
     Iterable<int> conversationIds,
   ) async {
-    final own = _currentUserId;
+    final own = _account.userId;
     final enc = _encryptionProvider;
     if (own == null) return;
     _boxResendDue.remove(friend);
@@ -537,7 +537,7 @@ extension MessagingBoxPump on MessagingProvider {
       stored.add(key);
       await enc.setBoxUnsentWaiting(own, key, waiting: false);
     }
-    if (_currentUserId == own) {
+    if (_account.userId == own) {
       for (final t in stored) {
         _setRowWaiting(t, waiting: false);
       }

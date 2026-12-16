@@ -24,7 +24,7 @@ extension MessagingSend on MessagingProvider {
     // the fake "unreadable" row on this device (A3-UTL-03).
     final content = neutralizeSentinelText(text);
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return;
+    if (activeConversationId == null || _account.userId == null) return;
 
     final conversations = _conversationsProvider!.conversations;
     // firstOrNull, NOT firstWhere: a stale active id (e.g. a notification for
@@ -34,7 +34,7 @@ extension MessagingSend on MessagingProvider {
         .where((c) => c.id == activeConversationId)
         .firstOrNull;
     if (conv == null) return;
-    final recipientId = conv_helpers.getOtherUserId(conv, _currentUserId);
+    final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
 
     // Use conversation disappearing timer if expiresIn not provided
     final effectiveExpiresIn =
@@ -50,7 +50,7 @@ extension MessagingSend on MessagingProvider {
     final tempMessage = MessageModel(
       id: -(++MessagingProvider._tempIdSeq), // Monotonic temporary negative ID
       content: content,
-      senderId: _currentUserId!,
+      senderId: _account.userId!,
       senderUsername: '', // Will be replaced when server confirms
       conversationId: activeConversationId,
       createdAt: DateTime.now(),
@@ -80,7 +80,7 @@ extension MessagingSend on MessagingProvider {
 
   void sendPing(int recipientId) {
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return;
+    if (activeConversationId == null || _account.userId == null) return;
 
     final effectiveExpiresIn =
         _conversationsProvider!.conversationDisappearingTimer;
@@ -89,7 +89,7 @@ extension MessagingSend on MessagingProvider {
     final tempMessage = MessageModel(
       id: -(++MessagingProvider._tempIdSeq),
       content: '',
-      senderId: _currentUserId!,
+      senderId: _account.userId!,
       senderUsername: '',
       conversationId: activeConversationId,
       createdAt: DateTime.now(),
@@ -120,7 +120,7 @@ extension MessagingSend on MessagingProvider {
   /// internally.
   Future<bool> sendImageMessage(XFile imageFile, int recipientId) async {
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return false;
+    if (activeConversationId == null || _account.userId == null) return false;
 
     final effectiveExpiresIn =
         _conversationsProvider!.conversationDisappearingTimer;
@@ -197,7 +197,7 @@ extension MessagingSend on MessagingProvider {
     if (localAudioPath == null && localAudioBytes == null) {
       throw Exception('Either localAudioPath or localAudioBytes required');
     }
-    if (_currentUserId == null) {
+    if (_account.userId == null) {
       throw StateError('Cannot send voice message: not authenticated');
     }
 
@@ -288,7 +288,7 @@ extension MessagingSend on MessagingProvider {
     String? thumbHash,
   }) async {
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return false;
+    if (activeConversationId == null || _account.userId == null) return false;
 
     final effectiveExpiresIn =
         _conversationsProvider!.conversationDisappearingTimer;
@@ -358,7 +358,7 @@ extension MessagingSend on MessagingProvider {
   /// ([_sendMediaOverBox]).
   Future<void> sendGif(String gifUrl, int recipientId) async {
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return;
+    if (activeConversationId == null || _account.userId == null) return;
 
     final effectiveExpiresIn =
         _conversationsProvider!.conversationDisappearingTimer;
@@ -427,7 +427,7 @@ extension MessagingSend on MessagingProvider {
     int recipientId,
   ) async {
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return false;
+    if (activeConversationId == null || _account.userId == null) return false;
 
     final effectiveExpiresIn =
         _conversationsProvider!.conversationDisappearingTimer;
@@ -545,13 +545,13 @@ extension MessagingSend on MessagingProvider {
   /// Emit typing for the active conversation.
   void emitTyping() {
     final activeConversationId = _conversationsProvider?.activeConversationId;
-    if (activeConversationId == null || _currentUserId == null) return;
+    if (activeConversationId == null || _account.userId == null) return;
     final conversations = _conversationsProvider!.conversations;
     final conv = conversations
         .where((c) => c.id == activeConversationId)
         .firstOrNull;
     if (conv == null) return;
-    final recipientId = conv_helpers.getOtherUserId(conv, _currentUserId);
+    final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
     sendTypingIndicator(recipientId, activeConversationId);
   }
 
@@ -567,7 +567,7 @@ extension MessagingSend on MessagingProvider {
         .where((c) => c.id == message.conversationId)
         .firstOrNull;
     if (conv == null) return;
-    final friend = conv_helpers.getOtherUserId(conv, _currentUserId);
+    final friend = conv_helpers.getOtherUserId(conv, _account.userId);
     final joined = _retryJoinsLine(message, friend);
     if (joined != null) {
       await joined;
@@ -590,7 +590,7 @@ extension MessagingSend on MessagingProvider {
         .where((c) => c.id == message.conversationId)
         .firstOrNull;
     if (conv == null) return false;
-    final recipientId = conv_helpers.getOtherUserId(conv, _currentUserId);
+    final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
 
     // A box attachment whose upload never succeeded (item 3 / media wiring,
     // E17b): the SAME held ciphertext, key and IV go up again, under the
@@ -762,7 +762,7 @@ extension MessagingSend on MessagingProvider {
     // The account this send belongs to, read before the first await: a
     // sign-out or account switch while it runs must not see its kept copy
     // (decision 104) written into the next session.
-    final sendOwner = _currentUserId;
+    final sendOwner = _account.userId;
     final e2eReady = _encryptionProvider?.isE2EReady ?? false;
     e2eFlowLog('SEND_START', {
       'recipientId': recipientId,
@@ -870,7 +870,7 @@ extension MessagingSend on MessagingProvider {
           _conversationsProvider?.conversations
               .where(
                 (c) =>
-                    conv_helpers.getOtherUserId(c, _currentUserId) ==
+                    conv_helpers.getOtherUserId(c, _account.userId) ==
                     recipientId,
               )
               .firstOrNull
@@ -1069,7 +1069,7 @@ extension MessagingSend on MessagingProvider {
         .toList();
     if (convList.isEmpty) return;
     final conv = convList.first;
-    final recipientId = conv_helpers.getOtherUserId(conv, _currentUserId);
+    final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
     int? effectiveExpiresIn;
     if (message.disappearAfterSeconds != null) {
       effectiveExpiresIn = message.disappearAfterSeconds;

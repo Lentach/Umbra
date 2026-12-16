@@ -31,7 +31,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     if (viewing != conversationId) return;
     final held = {for (final m in _messages) m.id};
     final heldTempIds = {for (final m in _messages) ?m.tempId};
-    final user = _currentUserId;
+    final user = _account.userId;
     // The app died between storing a sent record and dropping its kept copy
     // (decision 104): the stored message wins, and the copy goes, or a retry
     // would store it twice here.
@@ -142,7 +142,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   }) async {
     // A send that outlived its sign-out writes nothing: its words must not
     // come back after the sweep, nor land in the next account's session.
-    if (owner == null || owner != _currentUserId) return;
+    if (owner == null || owner != _account.userId) return;
     _boxUnsentTempIds.add(tempId);
     final quote = replyTo == null
         ? null
@@ -183,10 +183,10 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// so a retry re-seals under it and never takes the old path: a device
   /// may already hold it, and only the box reader drops a repeated wire id.
   Future<List<MessageModel>> _unsentBoxRows(int conversationId) async {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null) return const [];
     final entries = await _encryptionProvider?.boxUnsent(own, conversationId);
-    if (entries == null || entries.isEmpty || own != _currentUserId) {
+    if (entries == null || entries.isEmpty || own != _account.userId) {
       return const [];
     }
     return [
@@ -303,7 +303,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   }) async {
     final enc = _encryptionProvider;
     final outbox = boxOutbox;
-    if (enc == null || outbox == null || own != _currentUserId) return;
+    if (enc == null || outbox == null || own != _account.userId) return;
     final match = kept.entries.where((k) => k.value['w'] == wireId).firstOrNull;
     if (match == null) return;
     final tempId = match.key;
@@ -323,7 +323,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     try {
       final localId = await outbox.nextLocalId();
       if (localId == null ||
-          own != _currentUserId ||
+          own != _account.userId ||
           _userDeletedTempIds.contains(tempId)) {
         return;
       }
@@ -340,12 +340,12 @@ extension MessagingBoxLocalRows on MessagingProvider {
       enc.cacheDecryption(localId, sent);
       await _persistDecryptedContent(sent, writtenHere: true);
       // Not proven stored: the kept copy stays, and so does the red row.
-      if (await enc.recordExists(localId) != true || own != _currentUserId) {
+      if (await enc.recordExists(localId) != true || own != _account.userId) {
         return;
       }
       _boxUnsentTempIds.remove(tempId);
       await enc.dropBoxUnsent(own, tempId);
-      if (own != _currentUserId) return;
+      if (own != _account.userId) return;
       promoted = true;
       _sendTokenByTempId[tempId] = wireId;
       _boxTempIds.add(tempId);
@@ -356,7 +356,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       _showPromoted(tempId, sent);
     } finally {
       // Back to the red row it was, and the latch is released for a Retry.
-      if (!promoted && own == _currentUserId) {
+      if (!promoted && own == _account.userId) {
         _markMessageFailed(tempId, 'Could not send. Try again.');
       }
     }
@@ -417,7 +417,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
         // is as far on as a peer's receipt moved it (slice (g), E61f); the
         // peer's is `read` once this device's read receipt was taken (E61d).
         deliveryStatus: switch ((
-          senderId == _currentUserId,
+          senderId == _account.userId,
           record[_boxTickKey],
         )) {
           (true, 'delivered') => MessageDeliveryStatus.delivered,
@@ -457,7 +457,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// read is an unseal.
   Future<void> applyStoredBoxLastMessages() async {
     final enc = _encryptionProvider;
-    final user = _currentUserId;
+    final user = _account.userId;
     final convs = _conversationsProvider;
     if (enc == null || user == null || convs == null) return;
     if (!convs.claimStoredBoxPass()) return;
@@ -469,7 +469,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     final tombstoned = await enc.boxTombstoneSnapshot();
     if (_isDisposed ||
         convs != _conversationsProvider ||
-        user != _currentUserId) {
+        user != _account.userId) {
       return;
     }
     final now = DateTime.now();
@@ -512,7 +512,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// (decision 73, E73a). Never `tick: read`: that is receipt state, set
   /// only once a peer took our `rcpt r` (E61d). Written when it moves on.
   void _markBoxChatSeen(int conversationId) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null || _conversationsProvider?.isClientVisible == false) {
       return;
     }

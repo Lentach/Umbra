@@ -140,7 +140,7 @@ extension MessagingDecrypt on MessagingProvider {
     required int boxDevice,
   }) {
     final enc = _encryptionProvider;
-    final me = _currentUserId;
+    final me = _account.userId;
     if (enc == null || me == null || senderId == me) return;
     final claim = SenderListInfo.fromJson(rawClaim);
     if (claim == null) return;
@@ -289,7 +289,7 @@ extension MessagingDecrypt on MessagingProvider {
       // How far a peer's receipt moved OUR box message, and whether this
       // device reported a PEER's box message read (slice (g), E61d/E61f).
       if (decrypted.deliveryStatus == MessageDeliveryStatus.read ||
-          (decrypted.senderId == _currentUserId &&
+          (decrypted.senderId == _account.userId &&
               decrypted.deliveryStatus == MessageDeliveryStatus.delivered))
         _boxTickKey: decrypted.deliveryStatus.name,
       if (decrypted.editedAt != null)

@@ -22,7 +22,7 @@ extension MessagingBoxAlive on MessagingProvider {
   SiblingToUnlink? get siblingToUnlink {
     final alive = boxAlive;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (alive == null || enc == null || own == null) return null;
     if (!enc.isE2EReady || !enc.ownDeviceIdConfirmed) return null;
     final list = enc.cachedDeviceList(own);
@@ -75,7 +75,7 @@ extension MessagingBoxAlive on MessagingProvider {
   bool get _vouchesRelay {
     final alive = boxAlive;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (alive == null || enc == null || own == null) return false;
     if (!enc.ownDeviceIdConfirmed) return false;
     final list = enc.cachedDeviceList(own);
@@ -95,7 +95,7 @@ extension MessagingBoxAlive on MessagingProvider {
   Future<void> _siblingAlivePass() async {
     final alive = boxAlive;
     final outbox = boxOutbox;
-    final own = _currentUserId;
+    final own = _account.userId;
     final enc = _encryptionProvider;
     if (alive == null || outbox == null || own == null || enc == null) return;
     if (!alive.beginPass()) return;

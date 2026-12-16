@@ -24,7 +24,7 @@ extension MessagingBox on MessagingProvider {
     // a queue whose sid that device was handed: our sibling's on a
     // self-queue, a friend's on its contact queue. Anyone may write to the
     // public request queue and claim any account and device there.
-    final own = _currentUserId;
+    final own = _account.userId;
     final fromItsQueue = entry.peerUserId == own
         ? entry.viaSelfQueue
         : !entry.viaRequestQueue;
@@ -570,7 +570,7 @@ extension MessagingBox on MessagingProvider {
     final chat = msg.conversationId;
     if (chat != 0) convs?.noteHeldArrival(chat, receivedAt);
     final store = convs?.contactStore;
-    if (store == null || msg.senderId == _currentUserId) return;
+    if (store == null || msg.senderId == _account.userId) return;
     if (!await store.claimHeldAnnouncement(msg.id)) return;
     final muted = convs?.isChatMuted(chat) ?? false;
     if (!muted) boxHiddenNotifier.notifyIfHidden().ignore();

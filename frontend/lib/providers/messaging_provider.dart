@@ -36,6 +36,7 @@ import '../services/contacts/contact_store.dart';
 import '../services/device_list/device_list_cache.dart';
 import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
+import '../services/messaging/account_scope.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
@@ -168,7 +169,8 @@ class MessagingProvider extends ChangeNotifier {
   /// Auth token for REST calls (media upload, link preview).
   String? _tokenForReconnect;
 
-  int? _currentUserId;
+  /// The signed-in account: set by [setCurrentUserId], nulled by [clearAll].
+  final AccountScope _account = AccountScope();
 
   /// Active conversation ID — uses test override if set, otherwise reads from ConversationsProvider.
   int? get _effectiveActiveConversationId =>
@@ -336,7 +338,7 @@ class MessagingProvider extends ChangeNotifier {
   late final BoxDeviceListRefresh _boxLists = BoxDeviceListRefresh(
     users: () {
       final covered = boxOutbox?.coveredPeers().toList() ?? const <int>[];
-      final own = _currentUserId;
+      final own = _account.userId;
       return [if (covered.isNotEmpty && own != null) own, ...covered];
     },
     // The OWN list is asked by id (it names only the caller). A covered
@@ -345,7 +347,7 @@ class MessagingProvider extends ChangeNotifier {
     fetch: (user) async {
       final enc = _encryptionProvider;
       if (enc == null) throw StateError('no encryption provider');
-      if (user == _currentUserId) {
+      if (user == _account.userId) {
         await enc.getVerifiedDeviceList(user, forceRefresh: true);
         _markBoxListsReady(enc);
         unawaited(_announceOwnListIfRevoked());
@@ -409,7 +411,7 @@ class MessagingProvider extends ChangeNotifier {
   void onDeviceListInvalidated(int userId) {
     _boxLists.invalidate(userId);
     // The own list moved (a link, a revoke): the unlink line is re-judged.
-    if (userId == _currentUserId) unawaited(_siblingAlivePass());
+    if (userId == _account.userId) unawaited(_siblingAlivePass());
   }
 
   /// Serializes box reads per sender so Signal ratchet order is preserved.
@@ -428,7 +430,7 @@ class MessagingProvider extends ChangeNotifier {
   /// and the wire id takes it as a prefix (`_sendTokenFor`, ≤ 64 chars).
   String _newTempId() =>
       'temp_${clock.now().millisecondsSinceEpoch}_${++_tempIdMint}_'
-      '$_currentUserId';
+      '${_account.userId}';
 
   // ---------- Message State ----------
 
@@ -488,7 +490,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Friends whose new-key PreKey frame waits CALMLY for a tap (decision 152,
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
-  final Map<int, CalmHold> _calmHolds = {};
+  final CalmHolds _calmHolds = CalmHolds();
 
   /// Where a message goes: the box, the only path. `ConnectionProvider`
   /// wires the account session's one. Null = no route: every send fails.
@@ -692,7 +694,7 @@ class MessagingProvider extends ChangeNotifier {
   MessageModel? get replyingToMessage => _replyingToMessage;
   MessageModel? get editingMessage => _editingMessage;
   bool get showPingEffect => _showPingEffect;
-  int? get currentUserId => _currentUserId;
+  int? get currentUserId => _account.userId;
 
   /// Test-only: seed the cache directly without going through [getMessages].
   @visibleForTesting
@@ -823,7 +825,7 @@ class MessagingProvider extends ChangeNotifier {
     return MessageModel(
       id: -(++MessagingProvider._tempIdSeq),
       content: content,
-      senderId: _currentUserId!,
+      senderId: _account.userId!,
       senderUsername: '',
       conversationId: conversationId,
       createdAt: DateTime.now(),
@@ -914,7 +916,7 @@ class MessagingProvider extends ChangeNotifier {
 
   void _forgetBoxMedia(List<String> urls) {
     final media = boxMedia;
-    final user = _currentUserId;
+    final user = _account.userId;
     if (media == null || user == null) return;
     for (final url in urls) {
       final id = boxMediaIdOf(url);
@@ -927,7 +929,7 @@ class MessagingProvider extends ChangeNotifier {
   /// device's copy, else a download. Null when there is none.
   Future<Uint8List?> boxMediaCiphertext(String url) async {
     final media = boxMedia;
-    final user = _currentUserId;
+    final user = _account.userId;
     final id = boxMediaIdOf(url);
     if (media == null || user == null || id == null) return null;
     return media.ciphertextFor(user, id);
@@ -949,7 +951,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Set the current user ID and auth token. Called on connect.
   void setCurrentUserId(int userId) {
-    _currentUserId = userId;
+    _account.userId = userId;
   }
 
   /// Set auth token for REST calls (media upload, link preview proxy).
@@ -1156,7 +1158,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxUnsentTempIds.clear();
     // A message nobody sent must not wait on this device for the next
     // sign-in (decision 104).
-    final signedOut = _currentUserId;
+    final signedOut = _account.userId;
     if (signedOut != null) {
       _encryptionProvider?.clearBoxUnsent(signedOut).ignore();
     }
@@ -1171,7 +1173,7 @@ class MessagingProvider extends ChangeNotifier {
     _dropBoxActionRetries();
     _boxPaused.clear();
     boxCatchUp.reset();
-    _currentUserId = null;
+    _account.userId = null;
     _tokenForReconnect = null;
     notifyListeners();
   }

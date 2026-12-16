@@ -66,7 +66,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
       // A send to a friend that has a line of waiting messages, or a pump
       // running, joins the END of it (no overtaking); the held bytes wait in
       // this process.
-      final owner = _currentUserId;
+      final owner = _account.userId;
       final conversationId =
           row?.conversationId ??
           _conversationsProvider?.conversations
@@ -227,7 +227,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
     }
     _boxMediaBodies.remove(tempId);
     final url = boxMediaUrl(boxB64(id));
-    final user = _currentUserId;
+    final user = _account.userId;
     // A copy that fails to write is downloaded like anyone's at a restore.
     if (user != null) boxMedia?.keep(user, id, body.ciphertext).ignore();
     // Plan D3: the secret stays on this device, beside the copy; it is not
