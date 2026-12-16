@@ -466,7 +466,10 @@ extension MessagingBoxReceipts on MessagingProvider {
 
   /// Moves each of OUR box messages [receipt] names in [conversationId]
   /// forward only — sent, delivered, read — kept in its record so a restart
-  /// keeps it (E61f). A message not held here is dropped, never parked.
+  /// keeps it (E61f). One held only as a kept send that did not go out
+  /// (decision 104) went out after all: it is promoted
+  /// ([_promoteConfirmedUnsent]). Anything else not held here is dropped,
+  /// never parked.
   Future<void> _takeBoxReceipt(
     int conversationId,
     int own,
@@ -476,14 +479,27 @@ extension MessagingBoxReceipts on MessagingProvider {
       E2eReceiptKind.delivered => MessageDeliveryStatus.delivered,
       E2eReceiptKind.read => MessageDeliveryStatus.read,
     };
+    Map<String, Map<String, dynamic>>? kept;
     for (final wireId in receipt.wireIds) {
       final target = await _heldBoxTarget((
         senderId: own,
         wireId: wireId,
       ), conversationId);
-      if (target == null ||
-          _deliveryStatusRank(target.deliveryStatus) >=
-              _deliveryStatusRank(to)) {
+      if (target == null) {
+        kept ??=
+            await _encryptionProvider?.boxUnsent(own, conversationId) ??
+            const {};
+        await _promoteConfirmedUnsent(
+          conversationId,
+          own,
+          wireId,
+          to,
+          kept: kept,
+        );
+        continue;
+      }
+      if (_deliveryStatusRank(target.deliveryStatus) >=
+          _deliveryStatusRank(to)) {
         continue;
       }
       await _replaceBoxRow(target.copyWith(deliveryStatus: to));

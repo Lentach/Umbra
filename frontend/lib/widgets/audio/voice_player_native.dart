@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:just_audio/just_audio.dart';
 
+import '../../utils/fragmented_mp4_duration.dart';
 import 'voice_player.dart';
 
 /// Native [VoicePlayer]: a thin 1:1 wrapper around just_audio's [AudioPlayer].
@@ -48,7 +49,11 @@ class NativeVoicePlayer implements VoicePlayer {
       // as plaintext, so the file path is not an option for them. just_audio
       // serves a StreamAudioSource through its local proxy — range handling
       // in [_BytesAudioSource] must stay correct or seek silently breaks.
-      _player.setAudioSource(_BytesAudioSource(bytes));
+      // A note recorded in a browser (or by an older web build) may claim
+      // only its first fragment's length, which ExoPlayer would trust.
+      _player.setAudioSource(
+        _BytesAudioSource(withFragmentedMp4Duration(bytes)),
+      );
 
   @override
   Future<void> play() => _player.play();

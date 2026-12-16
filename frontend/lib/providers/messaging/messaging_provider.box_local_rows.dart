@@ -202,31 +202,65 @@ extension MessagingBoxLocalRows on MessagingProvider {
     Map<String, dynamic> e,
   ) {
     if (e case {
-      'at': final int at,
+      'at': int(),
       'w': final String wire,
+      'content': String(),
+      'type': final String type,
+    }) {
+      if (_parseMessageTypeString(type) == null) return null;
+      _sendTokenByTempId[tempId] = wire;
+      _boxTempIds.add(tempId);
+      _boxUnsentTempIds.add(tempId);
+      return _keptSendModel(
+        own,
+        conversationId,
+        tempId,
+        e,
+        id: -++MessagingProvider._tempIdSeq,
+        status: _boxInFlight.contains(tempId)
+            ? MessageDeliveryStatus.sending
+            : MessageDeliveryStatus.failed,
+        waiting:
+            EncryptionService.boxUnsentWaits(e) &&
+            !_boxInFlight.contains(tempId),
+      );
+    }
+    return null;
+  }
+
+  /// The row a kept send [e] (decision 104) stands for, under [id] and at
+  /// [status]; [wireId] only once it is known to have gone out. Null when
+  /// [e] is not a readable kept send.
+  MessageModel? _keptSendModel(
+    int own,
+    int conversationId,
+    String tempId,
+    Map<String, dynamic> e, {
+    required int id,
+    required MessageDeliveryStatus status,
+    bool waiting = false,
+    String? wireId,
+  }) {
+    if (e case {
+      'at': final int at,
       'content': final String content,
       'type': final String type,
     }) {
       final messageType = _parseMessageTypeString(type);
       if (messageType == null) return null;
-      _sendTokenByTempId[tempId] = wire;
-      _boxTempIds.add(tempId);
-      _boxUnsentTempIds.add(tempId);
       final createdAt = DateTime.fromMillisecondsSinceEpoch(at);
       final ttl = e['ttl'] is int ? e['ttl'] as int : null;
       final reply = e['reply'];
       return MessageModel(
-        id: -++MessagingProvider._tempIdSeq,
+        id: id,
         content: content,
         senderId: own,
         senderUsername: '',
         conversationId: conversationId,
         createdAt: createdAt,
-        deliveryStatus: _boxInFlight.contains(tempId)
-            ? MessageDeliveryStatus.sending
-            : MessageDeliveryStatus.failed,
-        waitingToSend:
-            EncryptionService.boxUnsentWaits(e) && !_boxInFlight.contains(tempId),
+        deliveryStatus: status,
+        waitingToSend: waiting,
+        wireId: wireId,
         messageType: messageType,
         disappearAfterSeconds: ttl,
         expiresAt: ttl == null ? null : createdAt.add(Duration(seconds: ttl)),
@@ -245,6 +279,103 @@ extension MessagingBoxLocalRows on MessagingProvider {
       );
     }
     return null;
+  }
+
+  /// A peer device confirmed [wireId] ([status]: its arrival or read
+  /// receipt) while this device holds it only as a send kept as not gone
+  /// out (decision 104). Its box answer was lost, yet the frame reached him:
+  /// a transport the network dropped flushes what it held once the network
+  /// is back, after the send had already timed out (F1 of the 0.2.128
+  /// baseline). The peer holds it, so it went out: it becomes our sent
+  /// record at [status], the kept copy goes, and its red row is replaced.
+  /// Nothing is sent again. Never a send that is running (the first
+  /// attempt, a Retry, the pump: its own answer decides), one waiting in
+  /// line (it never went out) or one the user deleted. No
+  /// [PlaintextRecordCodec.sealedForKey] is written: the identity it was
+  /// sealed for is not known here, so it is never re-sent automatically.
+  /// [kept] is [conversationId]'s kept sends, read once per receipt.
+  Future<void> _promoteConfirmedUnsent(
+    int conversationId,
+    int own,
+    String wireId,
+    MessageDeliveryStatus status, {
+    required Map<String, Map<String, dynamic>> kept,
+  }) async {
+    final enc = _encryptionProvider;
+    final outbox = boxOutbox;
+    if (enc == null || outbox == null || own != _currentUserId) return;
+    final match = kept.entries.where((k) => k.value['w'] == wireId).firstOrNull;
+    if (match == null) return;
+    final tempId = match.key;
+    // ONE synchronous step from the check to the claim, as the pump's
+    // [_claimWaiter]: while this runs the send latch is held and the row is
+    // `sending`, so a Retry (it needs a failed row) and the pump stand aside.
+    if (_userDeletedTempIds.contains(tempId) ||
+        _boxInFlight.contains(tempId) ||
+        _emittedSendTempIds.contains(tempId) ||
+        _pumpOwned.contains(tempId) ||
+        EncryptionService.boxUnsentWaits(match.value)) {
+      return;
+    }
+    _emittedSendTempIds.add(tempId);
+    _setRow(tempId, status: MessageDeliveryStatus.sending, waiting: false);
+    var promoted = false;
+    try {
+      final localId = await outbox.nextLocalId();
+      if (localId == null ||
+          own != _currentUserId ||
+          _userDeletedTempIds.contains(tempId)) {
+        return;
+      }
+      final sent = _keptSendModel(
+        own,
+        conversationId,
+        tempId,
+        match.value,
+        id: localId,
+        status: status,
+        wireId: wireId,
+      );
+      if (sent == null) return;
+      enc.cacheDecryption(localId, sent);
+      await _persistDecryptedContent(sent, writtenHere: true);
+      // Not proven stored: the kept copy stays, and so does the red row.
+      if (await enc.recordExists(localId) != true || own != _currentUserId) {
+        return;
+      }
+      _boxUnsentTempIds.remove(tempId);
+      await enc.dropBoxUnsent(own, tempId);
+      if (own != _currentUserId) return;
+      promoted = true;
+      _sendTokenByTempId[tempId] = wireId;
+      _boxTempIds.add(tempId);
+      _e2eFlowLog('BOX_UNSENT_CONFIRMED', {
+        'tempId': tempId,
+        'to': status.name,
+      });
+      _showPromoted(tempId, sent);
+    } finally {
+      // Back to the red row it was, and the latch is released for a Retry.
+      if (!promoted && own == _currentUserId) {
+        _markMessageFailed(tempId, 'Could not send. Try again.');
+      }
+    }
+  }
+
+  /// [sent] takes the red row of [tempId]'s place: where it stands in the
+  /// open chat (its time is the same) and in the chat's warm cache, which a
+  /// resume (`loadCachedMessages`) would otherwise bring back red beside the
+  /// stored record.
+  void _showPromoted(String tempId, MessageModel sent) {
+    final shown = _messages.indexWhere((m) => m.tempId == tempId);
+    if (shown != -1) _messages[shown] = sent;
+    final cached = _conversationCache[sent.conversationId];
+    if (cached != null) {
+      final at = cached.indexWhere((m) => m.tempId == tempId);
+      if (at != -1) cached[at] = sent;
+    }
+    _conversationsProvider?.updateLastMessage(sent.conversationId, sent);
+    notifyListeners();
   }
 
   MessageModel? _boxRowFrom(

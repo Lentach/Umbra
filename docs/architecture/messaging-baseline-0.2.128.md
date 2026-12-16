@@ -168,16 +168,20 @@ The web export redactor rewrites small numbers as peer labels (`accepted: peer#D
 
 Not applicable to the baseline: nothing was deployed.
 
-## Findings (pre-existing on 0.2.128, not fixed)
+## Findings (pre-existing on 0.2.128; F1 and F2 fixed after the run)
 
-**F1. A web text that turned red "Ponów" can still be delivered.** Reproduced twice. A text typed while offline for about 25 s turns red. When the network returns it IS delivered: "s15 unsent" at 04:22, and "probe x1" at 04:32, on B within 4 s of going online. A2 got its own copy with ✓. The web sender kept showing red. Details:
+**F1. A web text that turned red "Ponów" can still be delivered.** FIXED after this run (owner: "fix them first", program doc §2.1 item 16): a peer's receipt now turns such a row into a sent one; see the end of this section. Reproduced twice. A text typed while offline for about 25 s turns red. When the network returns it IS delivered: "s15 unsent" at 04:22, and "probe x1" at 04:32, on B within 4 s of going online. A2 got its own copy with ✓. The web sender kept showing red. Details:
 - After a logout and login the sender's copy is gone (decision 104); B and A2 keep it.
 - "Ponów" on "probe x1" re-sent the message (web `BOX_SEND` 04:33:48). Both receivers dropped it as a duplicate (`BOX_DUPLICATE` 04:33:47 on B and A2), so nobody saw it twice. The sender row became "04:33 ✓" and stayed single ✓.
 - This is the shape defect candidate 7 (program doc §10) describes: two seals and two frames under one wire id, with the receiver dropping the repeat. Here it came from a box send that was reported failed, not from a reconnect.
 - Step 8 (offline about 14 to 20 s) did not leak; the leak needs a longer offline window.
 - Web diag: `SEND_START` 04:32:52, `BOX_SEND` 04:33:07 (15 s later), and no account-socket disconnect in that window. [INFERENCE] The box send gives up at 15 s while its frame is still queued on the box socket, and the frame goes out on reconnect. Not traced in code.
 
-**F2. A voice note recorded on web does not play on Android.** On B and A2 it shows 0:00/0:00 and no progress. Voice notes recorded on Android play on web and Android.
+**F2. A voice note recorded on web does not play on Android.** On B and A2 it shows 0:00/0:00 and no progress. Voice notes recorded on Android play on web and Android. Corrected after the run: the sound DOES play (logcat: 7.3 s of audio written); the length and the position are what break. FIXED after this run, see below.
+
+**The fixes (2026-12-16, after the run; the next release's script compares against them, not against F1/F2 above):**
+- F1: Chrome DevTools proved the mechanism: the old box websocket closed only when the network came back, so the browser had held the frame and flushed it. Whether a send whose answer never came went out cannot be known on the sender, only confirmed by the receiver. A peer's `rcpt` naming the wire id of a kept red send now makes it the sent record at that tick (`_promoteConfirmedUnsent`; wire.md decision-104 bullet). Driven: staging backend frozen with `docker pause` during a web send → red "Ponów" at 15 s → unpaused → B got it → the web row turned "✓✓" (read) within 10 s, one row after a reload. A truly undelivered red row ("f1probe") stayed red. Re-driven after the code review (warm-cache replace, atomic guard against a running Retry, no promotion of a deleted row): "f1 rev" red at 15 s → B got it → "✓✓" in place; leaving and reopening the chat, then a full reload, each showed one row.
+- F2: Chrome's MediaRecorder writes a fragmented MP4 whose header claims only the first 0.2 s fragment, and ExoPlayer trusts it. `utils/fragmented_mp4_duration.dart` writes the real length in place: at the web send, and before Android playback for older notes. Driven: a new web note on the OLD APK counted 0:01 → 0:03/0:05; an old web note on the NEW APK counted 0:00 → 0:07/0:07; Android-recorded notes and web playback unchanged. Re-driven after the review (bounds checks, no loop over a file-named sample count, 32-bit halves): the old note again counted 0:00 → 0:07/0:07 on B.
 
 **Side observations:**
 - Offline sends never go out by themselves on web: every red row needs a "Ponów" tap (steps 8, 9).

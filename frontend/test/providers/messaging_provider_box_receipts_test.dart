@@ -1331,6 +1331,140 @@ void main() {
         }
       },
     );
+
+    test(
+      'an arrival receipt for a send that failed here shows it went out: '
+      'one row, delivered, no kept copy, and so after a restart (F1)',
+      () async {
+        // The box answered nothing in time, yet the frame reached Bob.
+        outbox.refuseAll = true;
+        provider.sendMessage('late ack');
+        await pump();
+        expect(
+          provider.messages.last,
+          isA<MessageModel>()
+              .having((m) => m.content, 'content', 'late ack')
+              .having(
+                (m) => m.deliveryStatus,
+                'deliveryStatus',
+                MessageDeliveryStatus.failed,
+              ),
+        );
+        final kept = await encryption.store.boxUnsent(1, 10);
+        final wire = kept.values.single['w'] as String;
+        outbox
+          ..refuseAll = false
+          ..delivered.clear();
+
+        await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+
+        Matcher deliveredOnce() => equals([
+          isA<MessageModel>()
+              .having((m) => m.wireId, 'wireId', wire)
+              .having(
+                (m) => m.deliveryStatus,
+                'deliveryStatus',
+                MessageDeliveryStatus.delivered,
+              )
+              .having((m) => isLocalMessageId(m.id), 'stored', isTrue),
+        ]);
+        List<MessageModel> rows() => [
+          for (final m in provider.messages)
+            if (m.content == 'late ack') m,
+        ];
+        expect(rows(), deliveredOnce());
+        expect(await encryption.store.boxUnsent(1, 10), isEmpty);
+        expect(outbox.delivered, isEmpty, reason: 'nothing sent again');
+
+        await restart();
+        expect(rows(), deliveredOnce());
+      },
+    );
+
+    test('a warm cache of the chat takes the promoted row too: a resume '
+        'shows it once, not red beside the stored record', () async {
+      outbox.refuseAll = true;
+      provider.sendMessage('late ack');
+      await pump();
+      // What a chat on screen leaves in its cache (`_installChat`).
+      provider.seedCacheForTest(10, provider.messages);
+      final kept = await encryption.store.boxUnsent(1, 10);
+      final wire = kept.values.single['w'] as String;
+      outbox.refuseAll = false;
+
+      await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+      // A resume: the cache first, then the records.
+      provider
+        ..loadCachedMessages(10)
+        ..getMessages(10);
+      await pump(120);
+
+      expect(
+        [
+          for (final m in provider.messages)
+            if (m.content == 'late ack') m.deliveryStatus,
+        ],
+        [MessageDeliveryStatus.delivered],
+      );
+    });
+
+    test('a receipt while a Retry of that send is on its way changes '
+        'nothing: the Retry decides, and the message is stored once', () async {
+      outbox.refuseAll = true;
+      provider.sendMessage('late ack');
+      await pump();
+      final tempId = provider.messages.last.tempId!;
+      final kept = await encryption.store.boxUnsent(1, 10);
+      final wire = kept.values.single['w'] as String;
+      final box = Completer<void>();
+      outbox
+        ..refuseAll = false
+        ..hold = box;
+
+      unawaited(provider.retryFailedMessage(tempId));
+      await pump();
+      await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+      box.complete();
+      outbox.hold = null;
+      await pump();
+
+      await restart();
+      expect(
+        [
+          for (final m in provider.messages)
+            if (m.content == 'late ack') m.wireId,
+        ],
+        [wire],
+      );
+    });
+
+    test(
+      'a receipt never touches a send that is waiting in line: it has not '
+      'gone out',
+      () async {
+        outbox.refuseAll = true;
+        provider.sendMessage('queued');
+        await pump();
+        final kept = await encryption.store.boxUnsent(1, 10);
+        final tempId = kept.keys.single;
+        final wire = kept.values.single['w'] as String;
+        await encryption.store.setBoxUnsentWaiting(1, tempId, waiting: true);
+
+        await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+
+        expect(await encryption.store.boxUnsent(1, 10), hasLength(1));
+        expect(
+          provider.messages.where((m) => m.content == 'queued'),
+          everyElement(
+            isA<MessageModel>().having(
+              (m) => isLocalMessageId(m.id),
+              'stored',
+              isFalse,
+            ),
+          ),
+        );
+      },
+    );
   });
 
   group('typ received (E61e)', () {

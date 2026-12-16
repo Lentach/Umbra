@@ -16,6 +16,7 @@ import '../../providers/messaging_provider.dart';
 import '../../services/voice_audio_coordinator.dart';
 import '../../theme/rpg_theme.dart';
 import '../../utils/e2e_diag_log.dart';
+import '../../utils/fragmented_mp4_duration.dart';
 import '../../utils/page_load_nonce.dart';
 import '../../utils/mic_permission_state_stub.dart'
     if (dart.library.html) '../../utils/mic_permission_state_web.dart'
@@ -642,7 +643,9 @@ class RecordingControllerState extends State<RecordingController>
             await onVoiceSent(
               duration: durationSeconds,
               conversationId: conversationId,
-              audioBytes: response.bodyBytes,
+              // A browser's MP4 recording claims only its first fragment's
+              // length; Android's player reads that and shows 0:00/0:00.
+              audioBytes: withFragmentedMp4Duration(response.bodyBytes),
             );
           } else {
             _showNotSentSnackBar(l10n.snackbarFailedToReadRecording);
