@@ -47,6 +47,7 @@ const UNRUN = [`${T}messaging_shell_unrun_test.dart`];
 const DEFECTS = [`${T}messaging_shell_suspected_defects_test.dart`];
 const RECEIPTS = [`${T}messaging_provider_box_receipts_test.dart`];
 const TIMELINE_TESTS = ['test/services/messaging/timeline_test.dart'];
+const SHELL_TIMELINE = [`${T}messaging_shell_timeline_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -227,8 +228,8 @@ const MUTANTS = [
     tests: RESETS,
   },
   {
-    id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache (and, since PR 2.1-1 reaches the cache only through a reset, the open rows)',
-    find: RECONNECT_END, replace: inReconnect('_timeline.reset(TimelineReset.historyWiped);'), tests: RESETS,
+    id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache',
+    find: RECONNECT_END, replace: inReconnect('_timeline.dropCache(_timeline.openConversationId);'), tests: RESETS,
   },
   {
     id: 'R13', pr: '2.0-2', file: TIMELINE, what: 'a fresh connect keeps the rows of the open chat',
@@ -265,8 +266,8 @@ const MUTANTS = [
   },
   {
     id: 'N05', pr: '2.0-4', file: `${PART}send.dart`, what: 'a failed send does not notify',
-    find: '          deliveryStatus: MessageDeliveryStatus.failed,\n        ),\n      );\n    }\n    notifyListeners();\n  }\n\n  bool _isTimeoutError',
-    replace: '          deliveryStatus: MessageDeliveryStatus.failed,\n        ),\n      );\n    }\n  }\n\n  bool _isTimeoutError',
+    find: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    notifyListeners();\n  }\n\n  bool _isTimeoutError',
+    replace: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n  }\n\n  bool _isTimeoutError',
     tests: NOTIFY,
   },
   {
@@ -307,7 +308,7 @@ const MUTANTS = [
   },
   {
     id: 'N12', pr: '2.0-4', file: TIMELINE, what: 'a held box row changed is not patched into the chat cache',
-    find: '    patchCached(updated.conversationId, updated.id, (_) => updated);\n',
+    find: '    _patchCached(updated.conversationId, updated.id, (_) => updated);\n',
     replace: '',
     tests: [...NOTIFY, ...TIMELINE_TESTS],
   },
@@ -582,6 +583,15 @@ const MUTANTS = [
     id: 'T16', pr: '2.1-1', file: TIMELINE, what: 'a held row is looked for in the warm cache before the unsaved rows',
     find: '    for (final rows in [_rows, _unsaved.values, ?_cache[conversationId]]) {\n',
     replace: '    for (final rows in [_rows, ?_cache[conversationId], _unsaved.values]) {\n', tests: TIMELINE_TESTS,
+  },
+  // Plan §2 rule 3: the shell's resets leave the timeline as its table says (a scope swapped at a call site).
+  {
+    id: 'T17', pr: '2.1-1', file: MP, what: 'sign-out also forgets the chat last opened (clearAll resets as leaving the chat too)',
+    find: CLEAR_ALL, replace: `${CLEAR_ALL}    _timeline.reset(TimelineReset.chatClosed);\n`, tests: SHELL_TIMELINE,
+  },
+  {
+    id: 'T18', pr: '2.1-1', file: MP, what: 'a fresh connect resets the timeline as leaving the chat',
+    find: FRESH, replace: FRESH.replace('freshConnect', 'chatClosed'), tests: SHELL_TIMELINE,
   },
 ];
 

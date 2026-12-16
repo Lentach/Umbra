@@ -172,14 +172,14 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
-| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,917 (11,955 after F1/F2; 2.1-0 −38) |
-| **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 73 (2.1-0: `_calmHolds` into `CalmHolds`) |
+| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,791 (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126) |
+| **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 68 (2.1-0: `_calmHolds` into `CalmHolds`; 2.1-1: the five timeline fields into `OpenChatTimeline`) |
 | **W** wiring fields on the class | same | 20 | 19 (2.1-0: `_currentUserId` into `AccountScope`) |
-| **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 2 (`_account`, `_calmHolds`) |
+| **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 3 (`_account`, `_calmHolds`, `_timeline`) |
 | **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 125 |
 | Library variables that are not `const` (state outside the class) | same; held by `--check` so that S cannot fall by moving a field to top level | 1 (`_boxReadEpochKey`) | 1 |
 | Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 64 (F1: +1) |
-| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,917 (1,227 + 10,690) |
+| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,799 (1,193 + 10,606) |
 | Part files of `messaging_provider.dart` | `rg -c "^part '" lib/providers/messaging_provider.dart` | 26 | 26 |
 | Non-test files outside the library that name `MessagingProvider` | `rg -l "\bMessagingProvider\b" lib \| rg -v "lib/providers/messaging(_provider\.dart\|/)" \| wc -l` | 42 | 42 |
 | Test files that name it | `rg -l MessagingProvider test \| wc -l` | 94 | 94 |
@@ -187,8 +187,8 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `notifyListeners()` sites in the library | `rg -o "notifyListeners\(\)" lib/providers/messaging_provider.dart lib/providers/messaging/ \| wc -l` | 80 | 80 |
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
-| Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,460 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #356 (`9356efad`); PR 2.1-1 adds 14 | 4,658 (1 skipped) | 4,747 |
+| Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,459 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #356 (`9356efad`); PR 2.1-1 adds 16 | 4,658 (1 skipped) | 4,749 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -233,7 +233,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 - Whole ledger on the tip of step 2.0: 69 faults, 67 killed, 2 recorded as not observable (R03, O05), 0 owed. All 18 of the Phase 0 sample are killed.
 - F1 bug fix (baseline finding, 2026-12-16): 5 faults on the promotion of a kept send by a peer's receipt (F101-F105: no promotion, waiting send promoted, kept copy left, warm cache left red, running Retry promoted), killed by `frontend/test/providers/messaging_provider_box_receipts_test.dart`.
 - PR 2.1-0 (release 1, prerequisites): 7 faults on the user id and the calm holds that moved into `AccountScope` and `CalmHolds` (P01-P07: a fresh connect keeps the holds, `clearAll` keeps them, a reconnect clears them, sign-in does not reach the account, two "still the same account?" re-checks dropped, a hold no longer closes the gate), all killed by the new `messaging_shell_holders_test.dart` (groups "a calm hold", "an account switch"; a new file, so the 2.0 shell test files stay byte-identical) and the existing box send and pump tests. P02 is seen through a new device life: `ConnectionProvider._startFreshDeviceLife` runs `clearAll` and keeps its user id, so the same account then only reconnects. R10, R11, F103 and P04-P06 were re-pointed at `_account.userId` in the same PR.
-- PR 2.1-1 (release 1, `OpenChatTimeline`): 16 faults on the timeline's rules (T01-T16: a reset scope keeps unsaved rows or deleted ids, sign-out resets the open chat, leaving a chat keeps it open, a merge reuses the list, a cache aliases the live rows, a first-match write changes two rows, the own send keeps its optimistic row, an opened chat shows a deleted row, expiry keeps an emptied cache, promotion and patches skip a copy, the held-row search order), all killed by `frontend/test/services/messaging/timeline_test.dart` on the commit-2 tree (old fields behind the adapter) and on the head. 20 earlier faults whose text moved were re-pointed at the module or the new call sites (M11, M12, R02-R14, N01-N16, F104); R12 now also empties the open rows, because the cache is reached only through a reset.
+- PR 2.1-1 (release 1, `OpenChatTimeline`): 16 faults on the timeline's rules (T01-T18: a reset scope keeps unsaved rows or deleted ids, a reset call site swapped to the wrong scope (T17, T18, killed by the new shell test `messaging_shell_timeline_test.dart`, plan §2 rule 3), sign-out resets the open chat, leaving a chat keeps it open, a merge reuses the list, a cache aliases the live rows, a first-match write changes two rows, the own send keeps its optimistic row, an opened chat shows a deleted row, expiry keeps an emptied cache, promotion and patches skip a copy, the held-row search order), all killed by `frontend/test/services/messaging/timeline_test.dart` on the commit-2 tree (old fields behind the adapter) and on the head. 20 earlier faults whose text moved were re-pointed at the module or the new call sites (M11, M12, R02-R14, N01-N16, F104); R12 drops the open chat's cache through `dropCache`.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
 |---|---|---|---|---|---|

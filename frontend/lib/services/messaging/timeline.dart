@@ -136,20 +136,9 @@ abstract interface class Timeline implements TimelineRead {
   /// The warm cache of [conversationId] goes.
   void dropCache(int conversationId);
 
-  /// The first row of [messageId] in the warm cache of [conversationId]
-  /// becomes `patch(row)`.
-  void patchCached(
-    int conversationId,
-    int messageId,
-    MessageModel Function(MessageModel) patch,
-  );
-
   /// What expired at [now] leaves the warm caches (an emptied cache goes) and
   /// the open rows. False, and nothing changes, when nothing had expired.
   bool expire(DateTime now);
-
-  /// Test-only: the warm cache of [conversationId] is a copy of [rows].
-  void seedCache(int conversationId, List<MessageModel> rows);
 
   /// [id] was deleted here: a later read of its record must not show it.
   void markDeleted(int id);

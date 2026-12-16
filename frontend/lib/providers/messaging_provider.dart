@@ -438,7 +438,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The rows of the open chat, the warm caches, the ids deleted here and the
   /// unsaved rows, each written by one rule ([Timeline]).
-  final Timeline _timeline = OpenChatTimeline();
+  final OpenChatTimeline _timeline = OpenChatTimeline();
 
   /// Message being replied to (set when user taps Reply in bubble bottom sheet).
   MessageModel? _replyingToMessage;

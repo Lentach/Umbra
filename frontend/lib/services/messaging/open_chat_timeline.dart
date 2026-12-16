@@ -160,7 +160,7 @@ final class OpenChatTimeline implements Timeline {
   void replaceEverywhere(MessageModel updated) {
     final i = _rows.indexWhere((m) => m.id == updated.id);
     if (i != -1) _rows[i] = updated;
-    patchCached(updated.conversationId, updated.id, (_) => updated);
+    _patchCached(updated.conversationId, updated.id, (_) => updated);
     if (_unsaved.containsKey(updated.id)) {
       _unsaved[updated.id] = updated;
     }
@@ -227,8 +227,7 @@ final class OpenChatTimeline implements Timeline {
   @override
   void dropCache(int conversationId) => _cache.remove(conversationId);
 
-  @override
-  void patchCached(
+  void _patchCached(
     int conversationId,
     int messageId,
     MessageModel Function(MessageModel) patch,
@@ -257,7 +256,8 @@ final class OpenChatTimeline implements Timeline {
     return true;
   }
 
-  @override
+  /// Test-only (`MessagingProvider.seedCacheForTest`): the warm cache of
+  /// [conversationId] is a copy of [rows].
   void seedCache(int conversationId, List<MessageModel> rows) {
     _cache[conversationId] = List.from(rows);
   }

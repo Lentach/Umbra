@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// The timeline's rules (PR 2.1-1 of the messaging refactor): what each reset
 /// forgets, which writes hand out a NEW list, and that a cache is a copy.
 /// Each test is red under a recorded mutant (`scripts/messaging-mutants.mjs`,
-/// ids T01-T14 and the reset faults R05-R14).
+/// ids T01-T16 and the reset faults R05, R06, R07, R09, R13, R14).
 void main() {
   const chat = 10;
   const other = 11;

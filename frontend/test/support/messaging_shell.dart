@@ -517,6 +517,13 @@ class MessagingShell {
     await settle(80);
   }
 
+  /// The conversation list names no active chat (it may lag the chat just
+  /// opened), while the provider's rows stay as they are.
+  void noActiveChat() {
+    conversations.closeConversation();
+    _provider.setActiveConversationIdForTest(null);
+  }
+
   /// The person leaves the chat on screen.
   void leaveChat() {
     conversations.closeConversation();
