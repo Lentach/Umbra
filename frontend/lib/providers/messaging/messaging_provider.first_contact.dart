@@ -40,7 +40,7 @@ extension MessagingFirstContact on MessagingProvider {
           : null);
 
   void _firstContactLog(String step, int peer, [Map<String, Object?>? more]) =>
-      _e2eFlowLog(step, {'peer': peer, ...?more});
+      e2eFlowLog(step, {'peer': peer, ...?more});
 
   // ---------- Send (E15a, E15b, E15e) ----------
 

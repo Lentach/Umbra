@@ -185,10 +185,10 @@ extension MessagingBoxResend on MessagingProvider {
     } on Object catch (e) {
       failed++;
       _markBoxResend(friend, since);
-      _e2eFlowLog('BOX_RESEND_ERROR', {'error': e.runtimeType.toString()});
+      e2eFlowLog('BOX_RESEND_ERROR', {'error': e.runtimeType.toString()});
     }
     if (pick.rows.isNotEmpty || pick.skipped > 0) {
-      _e2eFlowLog('BOX_RESEND', {
+      e2eFlowLog('BOX_RESEND', {
         'rows': pick.rows.length,
         'sent': sent,
         'failed': failed,

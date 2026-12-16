@@ -45,7 +45,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     // decrypting it would replace the real session with that device. Local
     // and cheap, so it runs first.
     if (!await enc.carriesOwnIdentity(signal)) {
-      _e2eFlowLog('BOX_SIBLING_FOREIGN_IDENTITY', {'device': device});
+      e2eFlowLog('BOX_SIBLING_FOREIGN_IDENTITY', {'device': device});
       return true;
     }
     // What cannot be read NOW is held only on a self-queue, whose sid only
@@ -74,7 +74,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
               .any((d) => d.deviceId == device && d.revokedAtMs != null) ??
           false;
       if (revoked) {
-        _e2eFlowLog('BOX_SIBLING_REVOKED_ORIGIN', {'device': device});
+        e2eFlowLog('BOX_SIBLING_REVOKED_ORIGIN', {'device': device});
         return true;
       }
       return !heldIfUnreadable;
@@ -88,7 +88,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     // that really lost its session then takes ours: it asked.
     if (!link.awaitingRekeyFrom(device) &&
         await enc.preKeyWouldReplaceSession(entry.peerUserId, device, signal)) {
-      _e2eFlowLog('BOX_SIBLING_PREKEY_REFUSED', {'device': device});
+      e2eFlowLog('BOX_SIBLING_PREKEY_REFUSED', {'device': device});
       await link.rekeySibling(device);
       return true;
     }
@@ -120,7 +120,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     try {
       parsed = E2eEnvelope.parse(plaintext);
     } on Object {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {'device': device});
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {'device': device});
       return true;
     }
     switch (parsed.type) {
@@ -129,7 +129,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       case E2eEnvelope.typeQueueHandoffAck:
         final sid = E2eEnvelope.parseQueueHandoffAck(plaintext);
         if (sid == null) {
-          _e2eFlowLog('BOX_SIBLING_UNREADABLE', {
+          e2eFlowLog('BOX_SIBLING_UNREADABLE', {
             'device': device,
             't': parsed.type,
           });
@@ -139,7 +139,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       case E2eEnvelope.typeMessage:
         // A sent copy travels only into our self-queue.
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         return _takeSentCopy(link, msg, parsed);
@@ -150,7 +150,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         // Our own action, as a sibling sent it (item 4, E19a): like a sent
         // copy, only through our self-queue, filed by the peer `to` names.
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         final chat = _sentCopyChat(link, msg, parsed);
@@ -174,7 +174,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
           E2eEnvelope.typeGoodbye ||
           E2eEnvelope.typeTimer:
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         final to = parsed.sentTo;
@@ -195,7 +195,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       // more. Only through our self-queue, like every copy.
       case E2eEnvelope.typeAlive:
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         _siblingReadsRelays(device);
@@ -204,7 +204,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       // ours. Only through our self-queue, like every copy.
       case E2eEnvelope.typeSyncRequest || E2eEnvelope.typeSyncResponse:
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         _siblingReadsRelays(device);
@@ -217,7 +217,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       // Only through our self-queue: anyone can fill the request queue.
       case E2eEnvelope.typeRelay:
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         _siblingReadsRelays(device);
@@ -226,17 +226,17 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       // reference. Only through our self-queue, like every copy.
       case E2eEnvelope.typeProfile:
         if (!viaSelf) {
-          _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
+          e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
         return _takeOwnProfile(plaintext);
       // Receipts and typing go to the peer's devices only (E61b): a copy
       // on our own queues is not one we send, and is dropped.
       case E2eEnvelope.typeReceipt || E2eEnvelope.typeTyping:
-        _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': parsed.type});
+        e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': parsed.type});
         return true;
       default:
-        _e2eFlowLog('BOX_UNKNOWN_TYPE', {
+        e2eFlowLog('BOX_UNKNOWN_TYPE', {
           'msgId': entry.localId,
           't': parsed.type,
         });
@@ -258,22 +258,22 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     const done = (conversationId: null, finished: true);
     final to = parsed.sentTo;
     if (to == null || to == msg.senderId) {
-      _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'no_peer'});
+      e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'no_peer'});
       return done;
     }
     final peer = link.contactOf(to);
     final conversationId = MessagingFirstContact._boxChatOf(peer);
     if (peer?.state == ContactState.blocked) {
-      _e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'blocked'});
+      e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'blocked'});
       return done;
     }
     if (conversationId == null) {
       if (DateTime.now().toUtc().difference(msg.createdAt) >
           kBoxRedeliveryWindow) {
-        _e2eFlowLog('BOX_SIBLING_COPY_EXPIRED', {'peer': to});
+        e2eFlowLog('BOX_SIBLING_COPY_EXPIRED', {'peer': to});
         return done;
       }
-      _e2eFlowLog('BOX_SIBLING_COPY_WAITING', {'peer': to});
+      e2eFlowLog('BOX_SIBLING_COPY_WAITING', {'peer': to});
       return (conversationId: null, finished: false);
     }
     return (conversationId: conversationId, finished: false);
@@ -323,7 +323,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
   ) async {
     final address = E2eEnvelope.parseQueueHandoff(plaintext);
     if (address == null) {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {
         'device': device,
         't': E2eEnvelope.typeQueueHandoff,
       });
@@ -337,7 +337,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       case SiblingWrite.retryLater:
         return false;
       case SiblingWrite.refused:
-        _e2eFlowLog('BOX_SIBLING_HANDOFF_REFUSED', {'device': device});
+        e2eFlowLog('BOX_SIBLING_HANDOFF_REFUSED', {'device': device});
         return true;
       case SiblingWrite.stored:
         return true;
@@ -357,7 +357,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       isHistory: false,
     );
     _logDecryptionFailure(decision.rule, msg, e);
-    _e2eFlowLog('BOX_SIBLING_DECRYPT_FAILED', {
+    e2eFlowLog('BOX_SIBLING_DECRYPT_FAILED', {
       'msgId': msg.id,
       'device': msg.originDeviceId,
       'rule': decision.rule.name,
@@ -391,7 +391,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       final verified =
           enc.cachedDeviceList(own) ?? await enc.getVerifiedDeviceList(own);
       if (deviceId == enc.ownDeviceId || !verified.isLiveDevice(deviceId)) {
-        _e2eFlowLog('BOX_SIBLING_NOT_LIVE', {'device': deviceId});
+        e2eFlowLog('BOX_SIBLING_NOT_LIVE', {'device': deviceId});
         return null;
       }
       if (fresh) enc.markSessionRebuild(own, deviceId: deviceId);
@@ -401,7 +401,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         senderDeviceId: enc.ownDeviceId,
       );
     } on Object catch (e) {
-      _e2eFlowLog('BOX_SIBLING_ENCRYPT_FAILED', {
+      e2eFlowLog('BOX_SIBLING_ENCRYPT_FAILED', {
         'device': deviceId,
         'error': e.runtimeType.toString(),
       });

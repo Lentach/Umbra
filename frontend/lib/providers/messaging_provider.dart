@@ -36,6 +36,10 @@ import '../services/contacts/contact_store.dart';
 import '../services/device_list/device_list_cache.dart';
 import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
+import '../services/messaging/box_action_failure.dart';
+import '../services/messaging/calm_holds.dart';
+import '../services/messaging/flow_log.dart';
+import '../services/messaging/send_wait_reason.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
@@ -47,7 +51,6 @@ import '../services/profile/profile_photo_codec.dart';
 import '../services/profile/profile_photos.dart';
 import '../utils/anti_quantum_note_link.dart';
 import '../utils/decryption_failure_policy.dart';
-import '../utils/e2e_diag_log.dart';
 import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
@@ -91,11 +94,6 @@ part 'messaging/messaging_provider.profile.dart';
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
 // reference them by bare name (an extension cannot see a class's statics).
-
-void _e2eFlowLog(String step, [Map<String, dynamic>? data]) {
-  E2eDiagLog.add(step, data ?? {});
-  if (kDebugMode) debugPrint('[E2E-FLOW] $step | ${data ?? {}}');
-}
 
 int _deliveryStatusRank(MessageDeliveryStatus status) {
   switch (status) {

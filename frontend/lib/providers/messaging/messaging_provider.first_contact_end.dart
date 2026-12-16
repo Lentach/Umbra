@@ -228,7 +228,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
           ]);
           await boxFirstContact?.retireAccountQueues();
         } on Object catch (e) {
-          _e2eFlowLog('BOX_ACCOUNT_GOODBYE_FAILED', {
+          e2eFlowLog('BOX_ACCOUNT_GOODBYE_FAILED', {
             'error': e.runtimeType.toString(),
           });
         }

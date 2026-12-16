@@ -57,8 +57,8 @@ const MUTANTS = [
   {
     id: 'M01', pr: 'phase 0', file: `${PART}send.dart`,
     what: 'the duplicate-send latch never blocks',
-    find: "    if (!_emittedSendTempIds.add(tempId)) {\n      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
-    replace: "    if (!_emittedSendTempIds.add(tempId) && false) {\n      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    find: "    if (!_emittedSendTempIds.add(tempId)) {\n      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    replace: "    if (!_emittedSendTempIds.add(tempId) && false) {\n      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
     tests: [`${T}messaging_provider_no_route_test.dart`],
   },
   {
@@ -420,13 +420,13 @@ const MUTANTS = [
   },
   {
     id: 'U09', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup reads every device, not device 1 only',
-    find: "      if (originDeviceId == 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
-    replace: "      if (originDeviceId >= 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+    find: "      if (originDeviceId == 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
+    replace: "      if (originDeviceId >= 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
   },
   {
     id: 'U10', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup refuses device 1 too',
-    find: "      if (originDeviceId == 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
-    replace: "      if (originDeviceId == 0) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+    find: "      if (originDeviceId == 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
+    replace: "      if (originDeviceId == 0) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
   },
   {
     id: 'U11', pr: '2.0-5', file: `${PART}send.dart`, what: 'a text is kept as an unsent copy BEFORE its link-preview fetch',

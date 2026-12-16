@@ -206,7 +206,7 @@ extension MessagingBoxStore on MessagingProvider {
       isHistory: false,
     );
     _logDecryptionFailure(decision.rule, msg, e);
-    _e2eFlowLog('BOX_DECRYPT_FAILED', {
+    e2eFlowLog('BOX_DECRYPT_FAILED', {
       'msgId': msg.id,
       'senderId': msg.senderId,
       'rule': decision.rule.name,
@@ -252,7 +252,7 @@ extension MessagingBoxStore on MessagingProvider {
       // its timer, retention). Either way the copy is dropped.
       final tombstone = await enc.boxTombstoneOf(wire);
       if (tombstone != null) {
-        _e2eFlowLog('BOX_TOMBSTONED', {
+        e2eFlowLog('BOX_TOMBSTONED', {
           'msgId': decrypted.id,
           'local': tombstone == BoxTombstone.local,
         });
@@ -265,7 +265,7 @@ extension MessagingBoxStore on MessagingProvider {
       final held = await enc.wireHeldByOther(wire, decrypted.id);
       if (held == null) return false;
       if (held) {
-        _e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
+        e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
         // The sender may never have got our first confirmation (lost or
         // refused): a peer's copy owes it again. A sibling's sent copy owes
         // nothing, nor does a message deleted for everyone (above).
@@ -342,7 +342,7 @@ extension MessagingBoxStore on MessagingProvider {
         await _applyParkedBoxActions(msg);
       } on Object catch (e) {
         // Stored all the same: the message is finished, its actions lost.
-        _e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
+        e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
       return true;
     }

@@ -37,7 +37,7 @@ extension MessagingBoxSync on MessagingProvider {
         await catchUp.save(user, (at: now, owed: null));
       }
     } on Object catch (e) {
-      _e2eFlowLog('BOX_SYNC_TICK_FAILED', {'error': e.runtimeType.toString()});
+      e2eFlowLog('BOX_SYNC_TICK_FAILED', {'error': e.runtimeType.toString()});
     } finally {
       catchUp.endTick();
     }
@@ -68,7 +68,7 @@ extension MessagingBoxSync on MessagingProvider {
         if (d != mine.self) d,
     ];
     if (siblings.isEmpty) {
-      _e2eFlowLog('BOX_SYNC_NO_SIBLING', const {});
+      e2eFlowLog('BOX_SYNC_NO_SIBLING', const {});
       return true;
     }
     final addresses = outbox.siblingAddresses();
@@ -91,7 +91,7 @@ extension MessagingBoxSync on MessagingProvider {
       _noteBoxAnswer(user, device, outcome);
       switch (outcome) {
         case BoxSendOutcome.taken:
-          _e2eFlowLog('BOX_SYNC_ASKED', {
+          e2eFlowLog('BOX_SYNC_ASKED', {
             'device': device,
             'since': since.millisecondsSinceEpoch,
           });
@@ -105,7 +105,7 @@ extension MessagingBoxSync on MessagingProvider {
     // None asked (no address or session yet, every queue full or paused):
     // still owed. A paused sibling costs the next ticks nothing, and the
     // first tick after its pause ends asks it.
-    _e2eFlowLog('BOX_SYNC_NOT_ASKED', {
+    e2eFlowLog('BOX_SYNC_NOT_ASKED', {
       'siblings': siblings.length,
       'asked': order.length,
       'full': anyFull,
@@ -131,7 +131,7 @@ extension MessagingBoxSync on MessagingProvider {
         mode: BoxSendMode.quiet,
       );
     } on Object catch (e) {
-      _e2eFlowLog('BOX_SYNC_SEND_FAILED', {
+      e2eFlowLog('BOX_SYNC_SEND_FAILED', {
         'device': device,
         'error': e.runtimeType.toString(),
       });
@@ -147,7 +147,7 @@ extension MessagingBoxSync on MessagingProvider {
   bool _takeSyncRequest(int device, String plaintext) {
     final since = BoxCatchUpEnvelope.parseRequest(plaintext);
     if (since == null) {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {
         'device': device,
         't': E2eEnvelope.typeSyncRequest,
       });
@@ -155,7 +155,7 @@ extension MessagingBoxSync on MessagingProvider {
     }
     final now = clock.now().toUtc();
     if (!boxCatchUp.mayAnswer(device, now)) {
-      _e2eFlowLog('BOX_SYNC_REQUEST_REPEATED', {'device': device});
+      e2eFlowLog('BOX_SYNC_REQUEST_REPEATED', {'device': device});
       return true;
     }
     unawaited(_answerCatchUp(device, catchUpFloor(since, now)));
@@ -179,7 +179,7 @@ extension MessagingBoxSync on MessagingProvider {
     final user = _currentUserId;
     final to = outbox?.siblingAddresses()[device];
     if (outbox == null || enc == null || user == null || to == null) {
-      _e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});
+      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});
       boxCatchUp.forgetAnswer(device);
       return;
     }
@@ -187,7 +187,7 @@ extension MessagingBoxSync on MessagingProvider {
       // No session, no answer (E38b: a box frame never builds one); checked
       // before the upload, which would otherwise be paid for nothing.
       if (!await _hasUsableBoxSession(enc, user, device)) {
-        _e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});
+        e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});
         boxCatchUp.forgetAnswer(device);
         return;
       }
@@ -201,7 +201,7 @@ extension MessagingBoxSync on MessagingProvider {
         usable: (id, record) => _catchUpRow(id, record, now) != null,
       );
       if (records.isEmpty || user != _currentUserId) {
-        _e2eFlowLog('BOX_SYNC_NOTHING', {'device': device});
+        e2eFlowLog('BOX_SYNC_NOTHING', {'device': device});
         return;
       }
       final sealed = await boxCatchUp.seal(
@@ -215,14 +215,14 @@ extension MessagingBoxSync on MessagingProvider {
         case BoxOk(:final value):
           id = value.id;
         case BoxRefused(:final code):
-          _e2eFlowLog('BOX_SYNC_UPLOAD_REFUSED', {
+          e2eFlowLog('BOX_SYNC_UPLOAD_REFUSED', {
             'device': device,
             'code': code.wire,
           });
           boxCatchUp.forgetAnswer(device);
           return;
         case BoxUnknown(:final reason):
-          _e2eFlowLog('BOX_SYNC_UPLOAD_UNKNOWN', {
+          e2eFlowLog('BOX_SYNC_UPLOAD_UNKNOWN', {
             'device': device,
             'reason': reason.name,
           });
@@ -242,7 +242,7 @@ extension MessagingBoxSync on MessagingProvider {
       _noteBoxAnswer(user, device, outcome);
       // `full` keeps the record: the queue would answer a repeat the same.
       if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);
-      _e2eFlowLog('BOX_SYNC_ANSWERED', {
+      e2eFlowLog('BOX_SYNC_ANSWERED', {
         'device': device,
         'count': records.length,
         'outcome': outcome.name,
@@ -268,7 +268,7 @@ extension MessagingBoxSync on MessagingProvider {
         ? null
         : boxB64Decode(response.media, kBoxMediaIdBytes);
     if (response == null || id == null) {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {
         'device': device,
         't': E2eEnvelope.typeSyncResponse,
       });
@@ -278,7 +278,7 @@ extension MessagingBoxSync on MessagingProvider {
     final user = _currentUserId;
     if (outbox == null || user == null) return false;
     if (boxCatchUp.imported(response.media)) {
-      _e2eFlowLog('BOX_SYNC_REPEATED', {'device': device});
+      e2eFlowLog('BOX_SYNC_REPEATED', {'device': device});
       return true;
     }
     final Uint8List framed;
@@ -288,7 +288,7 @@ extension MessagingBoxSync on MessagingProvider {
       case BoxRefused(code: BoxCode.rateLimited) || BoxUnknown():
         return false;
       case BoxRefused(:final code):
-        _e2eFlowLog('BOX_SYNC_GONE', {'device': device, 'code': code.wire});
+        e2eFlowLog('BOX_SYNC_GONE', {'device': device, 'code': code.wire});
         return true;
     }
     final body = unframeMedia(framed);
@@ -305,17 +305,17 @@ extension MessagingBoxSync on MessagingProvider {
               ),
             );
     } on Object {
-      _e2eFlowLog('BOX_SYNC_UNREADABLE', {'device': device});
+      e2eFlowLog('BOX_SYNC_UNREADABLE', {'device': device});
       return true;
     }
     if (records == null) {
-      _e2eFlowLog('BOX_SYNC_UNREADABLE', {'device': device});
+      e2eFlowLog('BOX_SYNC_UNREADABLE', {'device': device});
       return true;
     }
     final stored = await _importCatchUp(user, records);
     if (stored == null) return false;
     boxCatchUp.markImported(response.media);
-    _e2eFlowLog('BOX_SYNC_IMPORTED', {
+    e2eFlowLog('BOX_SYNC_IMPORTED', {
       'device': device,
       'offered': records.length,
       'stored': stored,
@@ -359,7 +359,7 @@ extension MessagingBoxSync on MessagingProvider {
     if (fresh.isEmpty) return 0;
     final first = await convs.contactStore?.allocateLocalIds(fresh.length);
     if (first == null || user != _currentUserId) {
-      _e2eFlowLog('BOX_SYNC_NO_IDS', {'count': fresh.length});
+      e2eFlowLog('BOX_SYNC_NO_IDS', {'count': fresh.length});
       return null;
     }
     final moved = {
@@ -384,7 +384,7 @@ extension MessagingBoxSync on MessagingProvider {
       try {
         await _applyParkedBoxActions(row);
       } on Object catch (e) {
-        _e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
+        e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
     }
     if (stored.isNotEmpty && !_isDisposed && convs == _conversationsProvider) {

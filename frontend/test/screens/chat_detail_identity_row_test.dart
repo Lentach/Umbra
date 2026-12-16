@@ -29,6 +29,7 @@ import 'package:fireplace/providers/friends_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/chat_detail_screen.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/calm_hold_line.dart';
 import 'package:fireplace/widgets/glass/glass_top_bar.dart';

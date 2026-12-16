@@ -60,7 +60,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
     final timer = E2eEnvelope.parseTimer(plaintext);
     if (timer == null ||
         !(boxFriends?.contactOf(peerUserId)?.onBoxRoute ?? false)) {
-      _e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeTimer});
+      e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeTimer});
       return true;
     }
     final at = timer.sentAt.isAfter(receivedAt) ? receivedAt : timer.sentAt;
@@ -115,7 +115,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
         );
       } on DeviceListVerificationException catch (e) {
         // Judged again by the caller under whatever anchor is held.
-        _e2eFlowLog('BOX_LIST_LOOKUP_NOT_ADOPTED', {
+        e2eFlowLog('BOX_LIST_LOOKUP_NOT_ADOPTED', {
           'userId': userId,
           'reason': e.reason,
         });

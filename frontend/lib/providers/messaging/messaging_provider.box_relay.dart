@@ -82,7 +82,7 @@ extension MessagingBoxRelay on MessagingProvider {
     // when this account reads (E50f).
     final ownList = enc.cachedDeviceList(own);
     if (ownList == null) {
-      _e2eFlowLog('BOX_RELAY_SKIPPED', {'peer': friend, 'why': 'no_own_list'});
+      e2eFlowLog('BOX_RELAY_SKIPPED', {'peer': friend, 'why': 'no_own_list'});
       return;
     }
     final selfQueues = outbox.siblingAddresses();
@@ -92,7 +92,7 @@ extension MessagingBoxRelay on MessagingProvider {
     ];
     final targets = [for (final d in missing) ?selfQueues[d]];
     if (targets.length != missing.length) {
-      _e2eFlowLog('BOX_RELAY_SKIPPED', {
+      e2eFlowLog('BOX_RELAY_SKIPPED', {
         'peer': friend,
         'why': 'no_self_queue',
         'devices': missing.length - targets.length,
@@ -138,7 +138,7 @@ extension MessagingBoxRelay on MessagingProvider {
           continue;
         }
         if (!_boxPaused.admit(own, device)) {
-          _e2eFlowLog('BOX_RELAY_SKIPPED', {
+          e2eFlowLog('BOX_RELAY_SKIPPED', {
             'peer': friend,
             'device': device,
             'why': 'paused',
@@ -172,7 +172,7 @@ extension MessagingBoxRelay on MessagingProvider {
       );
       for (var i = 0; i < answers.length; i++) {
         final device = frames[i].$1.peerDeviceId;
-        _e2eFlowLog('BOX_RELAY_SENT', {
+        e2eFlowLog('BOX_RELAY_SENT', {
           'peer': friend,
           'device': device,
           'outcome': answers[i].name,
@@ -180,7 +180,7 @@ extension MessagingBoxRelay on MessagingProvider {
         if (answers[i] == BoxSendOutcome.failed) failed(device, 'deliver');
       }
     } on Object catch (e) {
-      _e2eFlowLog('BOX_RELAY_FAILED', {
+      e2eFlowLog('BOX_RELAY_FAILED', {
         'peer': friend,
         'error': e.runtimeType.toString(),
       });
@@ -200,7 +200,7 @@ extension MessagingBoxRelay on MessagingProvider {
     MessageModel msg,
     String plaintext,
   ) async {
-    void refused(String why, [int? peer]) => _e2eFlowLog('BOX_RELAY_REFUSED', {
+    void refused(String why, [int? peer]) => e2eFlowLog('BOX_RELAY_REFUSED', {
       'device': msg.originDeviceId,
       'peer': ?peer,
       'why': why,
@@ -240,7 +240,7 @@ extension MessagingBoxRelay on MessagingProvider {
         refused('expired', user);
         return true;
       }
-      _e2eFlowLog('BOX_RELAY_WAITING', {'peer': user});
+      e2eFlowLog('BOX_RELAY_WAITING', {'peer': user});
       return false;
     }
     return _runDecryptSerialized(

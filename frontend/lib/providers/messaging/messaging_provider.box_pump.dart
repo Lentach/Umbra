@@ -3,17 +3,6 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// Why an own message waits to be sent ([MessageModel.waitingToSend]); the row
-/// draws its words from it.
-enum SendWaitReason {
-  /// A calm hold is pending for the friend: the person has not tapped the
-  /// line about the new device yet.
-  calmLineUntapped,
-
-  /// Anything else the gate waits for (a stale address, the journal, the box).
-  other,
-}
-
 /// One message waiting to be sent: its record (null for an attachment whose
 /// bytes live only in RAM) and its place in the friend's order.
 typedef _Waiter = ({
@@ -122,7 +111,7 @@ extension MessagingBoxPump on MessagingProvider {
         await _pumpOnce(own, friend);
       } while (_pumpAgain.contains(key) && _pumpLive(own));
     } on Object catch (e) {
-      _e2eFlowLog('BOX_PUMP_ERROR', {
+      e2eFlowLog('BOX_PUMP_ERROR', {
         'peer': friend,
         'error': e.runtimeType.toString(),
       });
@@ -410,7 +399,7 @@ extension MessagingBoxPump on MessagingProvider {
     bool toEnd = false,
   }) async {
     final own = _currentUserId;
-    _e2eFlowLog('BOX_SEND_WAITS', {'tempId': tempId, 'peer': friend});
+    e2eFlowLog('BOX_SEND_WAITS', {'tempId': tempId, 'peer': friend});
     _markMessageFailed(tempId, 'Could not send. Try again.');
     _setRowWaiting(tempId, waiting: true);
     if (own == null) return;

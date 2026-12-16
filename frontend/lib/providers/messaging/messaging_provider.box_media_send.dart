@@ -85,7 +85,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
       }
       if (outbox == null || addresses.isEmpty) {
         if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
-        _e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
+        e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
@@ -99,7 +99,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
       }
       if (route == null) {
         if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
-        _e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
+        e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
@@ -117,7 +117,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
       }
       if (effectiveReplyToId != null && _boxQuoteOf(atSend.replyTo) == null) {
         _sendNeverGoes.add(tempId);
-        _e2eFlowLog('BOX_MEDIA_NO_QUOTE', {'tempId': tempId});
+        e2eFlowLog('BOX_MEDIA_NO_QUOTE', {'tempId': tempId});
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
@@ -137,7 +137,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
         mediaThumbHash: mediaThumbHash,
       );
     } on Object catch (e) {
-      _e2eFlowLog('BOX_MEDIA_SEND_FAILED', {
+      e2eFlowLog('BOX_MEDIA_SEND_FAILED', {
         'tempId': tempId,
         'error': e.runtimeType.toString(),
       });
@@ -211,14 +211,14 @@ extension MessagingBoxMediaSend on MessagingProvider {
         secret = value.deleteSecret;
       case BoxRefused(:final code):
         // quota_exceeded / rate_limited included: 'Ponów' (decision 31).
-        _e2eFlowLog('BOX_MEDIA_UPLOAD_REFUSED', {
+        e2eFlowLog('BOX_MEDIA_UPLOAD_REFUSED', {
           'tempId': tempId,
           'code': code.wire,
         });
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       case BoxUnknown(:final reason):
-        _e2eFlowLog('BOX_MEDIA_UPLOAD_UNKNOWN', {
+        e2eFlowLog('BOX_MEDIA_UPLOAD_UNKNOWN', {
           'tempId': tempId,
           'reason': reason.name,
         });
@@ -255,7 +255,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
       } on Object catch (e) {
         // Left behind like the old path's on a failed delete; the send goes
         // on.
-        _e2eFlowLog('BOX_RECORDING_NOT_DELETED', {
+        e2eFlowLog('BOX_RECORDING_NOT_DELETED', {
           'tempId': tempId,
           'error': e.runtimeType.toString(),
         });

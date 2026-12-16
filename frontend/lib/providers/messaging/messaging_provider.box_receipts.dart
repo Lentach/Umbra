@@ -366,7 +366,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   ) async {
     final type = envelope['t'];
     void dropped(String why) =>
-        _e2eFlowLog('BOX_SIGNAL_DROPPED', {'t': type, 'why': why});
+        e2eFlowLog('BOX_SIGNAL_DROPPED', {'t': type, 'why': why});
     final outbox = boxOutbox;
     final addresses = outbox?.addressesFor(peer) ?? const {};
     if (outbox == null || addresses.isEmpty) {
@@ -413,7 +413,7 @@ extension MessagingBoxReceipts on MessagingProvider {
           peerFrames: route.targets.length,
         );
       }
-      _e2eFlowLog('BOX_SIGNAL_SEND', {
+      e2eFlowLog('BOX_SIGNAL_SEND', {
         't': type,
         'frames': sealed.frames.length,
         'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
@@ -435,7 +435,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     String plaintext,
   ) async {
     void dropped(String why) =>
-        _e2eFlowLog('BOX_SIGNAL_DROPPED', {'t': type, 'why': why});
+        e2eFlowLog('BOX_SIGNAL_DROPPED', {'t': type, 'why': why});
     final conversationId = msg.conversationId;
     if (type == E2eEnvelope.typeTyping) {
       if (!receiptsAndTyping()) {

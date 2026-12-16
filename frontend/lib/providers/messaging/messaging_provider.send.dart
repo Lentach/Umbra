@@ -149,7 +149,7 @@ extension MessagingSend on MessagingProvider {
       // Camera metadata (GPS, time, device, thumbnail) never leaves the
       // device (plan A2); the orientation stays.
       final image = scrubImageMetadata(rawBytes);
-      _e2eFlowLog('MEDIA_METADATA_SCRUBBED', {
+      e2eFlowLog('MEDIA_METADATA_SCRUBBED', {
         'type': 'IMAGE',
         'bytes': image.scrubbed,
       });
@@ -331,7 +331,7 @@ extension MessagingSend on MessagingProvider {
       }
 
       final video = Uint8List.fromList(videoBytes);
-      _e2eFlowLog('MEDIA_METADATA_SCRUBBED', {
+      e2eFlowLog('MEDIA_METADATA_SCRUBBED', {
         'type': 'VIDEO',
         'bytes': scrubVideoMetadataInPlace(video),
       });
@@ -764,7 +764,7 @@ extension MessagingSend on MessagingProvider {
     // (decision 104) written into the next session.
     final sendOwner = _currentUserId;
     final e2eReady = _encryptionProvider?.isE2EReady ?? false;
-    _e2eFlowLog('SEND_START', {
+    e2eFlowLog('SEND_START', {
       'recipientId': recipientId,
       'e2eInitialized': e2eReady,
       'messageType': messageType,
@@ -784,7 +784,7 @@ extension MessagingSend on MessagingProvider {
     // whole attempt; released by _markMessageFailed so a deliberate user
     // retry of a FAILED message still goes through.
     if (!_emittedSendTempIds.add(tempId)) {
-      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {
+      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {
         'recipientId': recipientId,
         'tempId': tempId,
       });
@@ -943,7 +943,7 @@ extension MessagingSend on MessagingProvider {
       if (effectiveReplyToId != null && _boxQuoteOf(replyTo) == null) {
         _sendNeverGoes.add(tempId);
       }
-      _e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
+      e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
       _markMessageFailed(tempId, 'Could not send. Try again.');
       return false;
     } catch (e) {

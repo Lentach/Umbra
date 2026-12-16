@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/message_model.dart';
 import '../../providers/messaging_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/messaging/send_wait_reason.dart';
 import '../../theme/rpg_theme.dart';
 
 /// The row under an own message whose send failed: the red "Retry" button,

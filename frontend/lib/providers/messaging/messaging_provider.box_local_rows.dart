@@ -349,7 +349,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       promoted = true;
       _sendTokenByTempId[tempId] = wireId;
       _boxTempIds.add(tempId);
-      _e2eFlowLog('BOX_UNSENT_CONFIRMED', {
+      e2eFlowLog('BOX_UNSENT_CONFIRMED', {
         'tempId': tempId,
         'to': status.name,
       });

@@ -78,7 +78,7 @@ extension MessagingBoxSend on MessagingProvider {
     final enc = _encryptionProvider;
     final ownUserId = _currentUserId;
     if (enc == null || ownUserId == null) return null;
-    void declined(String why) => _e2eFlowLog('BOX_ROUTE_OLD_PATH', {
+    void declined(String why) => e2eFlowLog('BOX_ROUTE_OLD_PATH', {
       'peer': recipientId,
       'why': why,
     });
@@ -113,7 +113,7 @@ extension MessagingBoxSend on MessagingProvider {
       peer = heldPeer;
       own = heldOwn;
     } on Object {
-      _e2eFlowLog('BOX_ROUTE_UNVERIFIED', {'peer': recipientId});
+      e2eFlowLog('BOX_ROUTE_UNVERIFIED', {'peer': recipientId});
       rethrow;
     }
     final siblingIds = [
@@ -202,11 +202,11 @@ extension MessagingBoxSend on MessagingProvider {
       if (user == own && device == enc.ownDeviceId) continue;
       if (!addressed.containsKey(device)) continue;
       if (await _hasUsableBoxSession(enc, user, device)) continue;
-      _e2eFlowLog('BOX_SESSION_PREBUILD', {'userId': user, 'device': device});
+      e2eFlowLog('BOX_SESSION_PREBUILD', {'userId': user, 'device': device});
       try {
         await enc.ensureSession(user, deviceId: device);
       } on Object catch (e, st) {
-        _e2eFlowLog('BOX_SESSION_PREBUILD_FAILED', {
+        e2eFlowLog('BOX_SESSION_PREBUILD_FAILED', {
           'userId': user,
           'device': device,
           'error': e.runtimeType.toString(),
@@ -339,7 +339,7 @@ extension MessagingBoxSend on MessagingProvider {
       );
       switch (sealed.failure) {
         case _BoxSealFailure.noSession:
-          _e2eFlowLog('BOX_SEND_NO_SESSION', {
+          e2eFlowLog('BOX_SEND_NO_SESSION', {
             'tempId': tempId,
             ...sealed.detail,
           });
@@ -350,7 +350,7 @@ extension MessagingBoxSend on MessagingProvider {
           return false;
         case _BoxSealFailure.tooLong:
           _sendNeverGoes.add(tempId);
-          _e2eFlowLog('BOX_SEND_TOO_LONG', {
+          e2eFlowLog('BOX_SEND_TOO_LONG', {
             'tempId': tempId,
             ...sealed.detail,
           });
@@ -366,7 +366,7 @@ extension MessagingBoxSend on MessagingProvider {
           sealed.permit?.identity ?? enc.accountAnchorSync(recipientId);
       final localId = await route.outbox.nextLocalId();
       if (localId == null) {
-        _e2eFlowLog('BOX_SEND_NO_LOCAL_ID', {'tempId': tempId});
+        e2eFlowLog('BOX_SEND_NO_LOCAL_ID', {'tempId': tempId});
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
@@ -389,7 +389,7 @@ extension MessagingBoxSend on MessagingProvider {
         if (answers[i] != BoxSendOutcome.failed) continue;
         (peerFrame ? owedPeers : owedSiblings).add(frames[i].$1.peerDeviceId);
       }
-      _e2eFlowLog('BOX_SEND', {
+      e2eFlowLog('BOX_SEND', {
         'tempId': tempId,
         'frames': frames.length,
         'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
@@ -647,7 +647,7 @@ extension MessagingBoxSend on MessagingProvider {
     switch (answer) {
       case BoxSendOutcome.taken:
         if (_boxPaused.resume(user, device)) {
-          _e2eFlowLog('BOX_DEVICE_RESUMED', {
+          e2eFlowLog('BOX_DEVICE_RESUMED', {
             'user': user,
             'device': device,
             'by': 'taken',
@@ -655,7 +655,7 @@ extension MessagingBoxSend on MessagingProvider {
         }
       case BoxSendOutcome.full:
         if (_boxPaused.full(user, device)) {
-          _e2eFlowLog('BOX_DEVICE_FULL', {'user': user, 'device': device});
+          e2eFlowLog('BOX_DEVICE_FULL', {'user': user, 'device': device});
         }
       case BoxSendOutcome.failed:
         break;
@@ -669,7 +669,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// once a probe is due goes to that device.
   bool _peersAllPaused(_BoxRoute route, int peer, String tempId) {
     if (route.targets.isNotEmpty) return false;
-    _e2eFlowLog('BOX_SEND_PEERS_FULL', {'tempId': tempId, 'peer': peer});
+    e2eFlowLog('BOX_SEND_PEERS_FULL', {'tempId': tempId, 'peer': peer});
     _markMessageFailed(tempId, 'Could not send. Try again.');
     return true;
   }

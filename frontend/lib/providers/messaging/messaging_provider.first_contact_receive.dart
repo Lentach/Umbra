@@ -180,7 +180,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
     );
     final identity = peer?.identityKey;
     if (peer == null || identity == null || peer.userId == own) {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': type});
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': type});
       return true;
     }
     final userId = peer.userId;

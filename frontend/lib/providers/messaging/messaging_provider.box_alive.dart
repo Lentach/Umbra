@@ -131,7 +131,7 @@ extension MessagingBoxAlive on MessagingProvider {
             frame.encode(),
             mode: BoxSendMode.quiet,
           );
-          _e2eFlowLog('BOX_SIBLING_ALIVE', {
+          e2eFlowLog('BOX_SIBLING_ALIVE', {
             'device': device,
             'outcome': outcome.name,
           });
@@ -140,7 +140,7 @@ extension MessagingBoxAlive on MessagingProvider {
           // and a retry at every connect would seal one step each time.
           if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);
         } on Object catch (e) {
-          _e2eFlowLog('BOX_SIBLING_ALIVE_FAILED', {
+          e2eFlowLog('BOX_SIBLING_ALIVE_FAILED', {
             'device': device,
             'error': e.runtimeType.toString(),
           });
