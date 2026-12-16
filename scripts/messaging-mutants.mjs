@@ -56,6 +56,7 @@ const SHELL_SLOT = [`${T}messaging_shell_box_links_test.dart`];
 const FIRST_CONTACT = [`${T}messaging_provider_box_first_contact_test.dart`];
 const RESEND = [`${T}messaging_provider_box_resend_test.dart`];
 const PRIVACY_ROW = ['test/screens/privacy_safety_receipts_row_test.dart'];
+const LISTS = [`${T}messaging_provider_box_lists_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -602,16 +603,16 @@ const MUTANTS = [
     find: FRESH, replace: FRESH.replace('freshConnect', 'chatClosed'), tests: SHELL_TIMELINE,
   },
   {
-    id: 'B01', pr: '2.1-2', file: SLOT, what: 'an attach does not hand over the media copies',
-    find: '    _media = links.media;\n', replace: '', tests: SLOT_TESTS,
+    id: 'B01', pr: '2.1-2', file: SLOT, what: 'an attach keeps the links attached before',
+    find: '    _links = links;\n', replace: '', tests: SLOT_TESTS,
   },
   {
     id: 'B02', pr: '2.1-2', file: SLOT, what: 'a reset drops the sibling clock',
-    find: '    _profilePhotos = null;\n', replace: '    _profilePhotos = null;\n    _alive = null;\n', tests: SLOT_TESTS,
+    find: '    _links = const BoxLinks();\n', replace: '    _links = const BoxLinks();\n    _alive = null;\n', tests: SLOT_TESTS,
   },
   {
-    id: 'B03', pr: '2.1-2', file: SLOT, what: 'a reset keeps the profile photos',
-    find: '    _profilePhotos = null;\n', replace: '', tests: SLOT_TESTS,
+    id: 'B03', pr: '2.1-2', file: SLOT, what: 'a reset keeps the links',
+    find: '    _links = const BoxLinks();\n', replace: '', tests: SLOT_TESTS,
   },
   {
     id: 'B04', pr: '2.1-2', file: SLOT, what: 'an attach that names no sibling clock keeps the old one',
@@ -620,6 +621,10 @@ const MUTANTS = [
   {
     id: 'B05', pr: '2.1-2', file: MP, what: 'clearAll takes the box away (the slot reset on a full reset)',
     find: CLEAR_ALL, replace: `${CLEAR_ALL}    _boxLinks.reset();\n`, tests: SHELL_SLOT,
+  },
+  {
+    id: 'B06', pr: '2.1-2', file: MP, what: 'a fresh connect takes the box away',
+    find: FRESH, replace: `${FRESH}      _boxLinks.reset();\n`, tests: SHELL_SLOT,
   },
   {
     id: 'E01', pr: '2.1-2', file: `${PART}first_contact.dart`, what: 'a failed request of ours is retired even when the crossing request made us friends',
@@ -651,6 +656,15 @@ const MUTANTS = [
   {
     id: 'E07', pr: '2.1-2', file: 'frontend/lib/screens/privacy_safety_screen.dart', what: 'the receipts row shows with no box session',
     find: 'boxLinks.friends?.onBox ?? false,', replace: 'boxLinks.friends?.onBox ?? true,', tests: PRIVACY_ROW,
+  },
+  {
+    id: 'E08', pr: '2.1-2', file: MP, what: 'the box-ready stamp is written only while this device is NOT on the box',
+    find: '    if (_boxLinks.friends?.onBox ?? false) {\n      enc.markBoxListsReady(',
+    replace: '    if (!(_boxLinks.friends?.onBox ?? false)) {\n      enc.markBoxListsReady(', tests: LISTS,
+  },
+  {
+    id: 'E09', pr: '2.1-2', file: `${PART}box_send.dart`, what: 'the session pre-build fetches no bundle',
+    find: '        await enc.ensureSession(user, deviceId: device);\n', replace: '', tests: LISTS,
   },
 ];
 

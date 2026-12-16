@@ -29,7 +29,7 @@ void main() {
   final photos = _Photos();
   final alive = _Alive();
 
-  const all = BoxLinks();
+  const none = BoxLinks();
 
   void attachAll() => slot.attach(
     BoxLinks(
@@ -73,12 +73,12 @@ void main() {
     attachAll();
     final next = _Outbox();
 
-    slot.attach(BoxLinks(outbox: next));
+    slot.attach(BoxLinks(outbox: next), alive: null);
 
     expect(links(), [next, null, null, null, null, null]);
     expect(slot.alive, isNull);
 
-    slot.attach(all, alive: alive);
+    slot.attach(none, alive: alive);
     expect(links(), everyElement(isNull));
     expect(slot.alive, same(alive));
   });

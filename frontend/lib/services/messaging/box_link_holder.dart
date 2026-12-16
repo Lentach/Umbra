@@ -11,53 +11,38 @@ import 'box_link_slot.dart';
 /// [attach] and [reset], which `ConnectionProvider` calls; read by the
 /// messaging code through [BoxLinkSource]. No dependencies, no notifier.
 final class BoxLinkHolder implements BoxLinkSlot {
-  BoxOutbox? _outbox;
-  BoxSiblingLink? _siblings;
-  BoxFriendLink? _friends;
-  BoxFirstContactLink? _firstContact;
-  BoxMediaFetcher? _media;
-  ProfilePhotos? _profilePhotos;
+  BoxLinks _links = const BoxLinks();
   BoxSiblingAlive? _alive;
 
   @override
-  BoxOutbox? get outbox => _outbox;
+  BoxOutbox? get outbox => _links.outbox;
 
   @override
-  BoxSiblingLink? get siblings => _siblings;
+  BoxSiblingLink? get siblings => _links.siblings;
 
   @override
-  BoxFriendLink? get friends => _friends;
+  BoxFriendLink? get friends => _links.friends;
 
   @override
-  BoxFirstContactLink? get firstContact => _firstContact;
+  BoxFirstContactLink? get firstContact => _links.firstContact;
 
   @override
-  BoxMediaFetcher? get media => _media;
+  BoxMediaFetcher? get media => _links.media;
 
   @override
-  ProfilePhotos? get profilePhotos => _profilePhotos;
+  ProfilePhotos? get profilePhotos => _links.profilePhotos;
 
   @override
   BoxSiblingAlive? get alive => _alive;
 
   @override
-  void attach(BoxLinks links, {BoxSiblingAlive? alive}) {
-    _outbox = links.outbox;
-    _siblings = links.siblings;
-    _friends = links.friends;
-    _firstContact = links.firstContact;
-    _media = links.media;
-    _profilePhotos = links.profilePhotos;
+  void attach(BoxLinks links, {required BoxSiblingAlive? alive}) {
+    _links = links;
     _alive = alive;
   }
 
   @override
   void reset() {
-    _outbox = null;
-    _siblings = null;
-    _friends = null;
-    _firstContact = null;
-    _media = null;
-    _profilePhotos = null;
+    _links = const BoxLinks();
   }
 }

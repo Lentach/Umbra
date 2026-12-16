@@ -64,12 +64,13 @@ final class BoxLinks {
 }
 
 /// The slot `ConnectionProvider` wires the account's box into. It changes
-/// only through [attach] and [reset]: the shell's own resets (`clearAll`,
-/// `onConnect`) never touch it.
+/// only through [attach] and [reset]: the shell's own resets (`clearAll`, a
+/// fresh connect) never touch it.
 abstract interface class BoxLinkSlot implements BoxLinkSource {
   /// The box session of a connect is wired: every link is replaced by
-  /// [links], and the sibling clock by [alive].
-  void attach(BoxLinks links, {BoxSiblingAlive? alive});
+  /// [links], and the sibling clock by [alive] (named, so that no caller
+  /// drops the clock by leaving it out).
+  void attach(BoxLinks links, {required BoxSiblingAlive? alive});
 
   /// The box is taken away (a logout, a revoked device's retire, a new device
   /// life): the six links go null; [alive] stays.

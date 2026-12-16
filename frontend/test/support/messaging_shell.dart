@@ -435,7 +435,7 @@ class MessagingShell {
       ..onConnect(false)
       ..setCurrentUserId(user)
       ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box));
+      ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
     _user = user;
     await encryption.store.initialize(
       user,
