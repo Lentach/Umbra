@@ -273,7 +273,7 @@ extension MessagingBoxRelay on MessagingProvider {
     final user = peer.userId;
     // Read and shown earlier, its record never committed: only the store
     // is owed.
-    final unsaved = _boxUnsaved[msg.id];
+    final unsaved = _timeline.unsaved(msg.id);
     if (unsaved != null && unsaved.senderId == user) {
       return _storeBoxMessage(
         unsaved,

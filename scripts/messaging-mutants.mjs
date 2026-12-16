@@ -46,11 +46,16 @@ const ORDER = [`${T}messaging_shell_order_test.dart`];
 const UNRUN = [`${T}messaging_shell_unrun_test.dart`];
 const DEFECTS = [`${T}messaging_shell_suspected_defects_test.dart`];
 const RECEIPTS = [`${T}messaging_provider_box_receipts_test.dart`];
+const TIMELINE_TESTS = ['test/services/messaging/timeline_test.dart'];
+const SHELL_TIMELINE = [`${T}messaging_shell_timeline_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
-const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _messages = [];\n';
+const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
 const RECONNECT_END = '      _boxLists.reset();\n      _cancelDelayedRetryIfAny();\n    }\n\n    notifyListeners();\n';
-const CLEAR_ALL = '  void clearAll() {\n    _messages = [];\n';
+const CLEAR_ALL = '  void clearAll() {\n    _timeline.reset(TimelineReset.signOut);\n';
+// The timeline's rules (PR 2.1-1): the reset table and the row, cache and unsaved writes.
+const TIMELINE = 'frontend/lib/services/messaging/open_chat_timeline.dart';
+const ROWS = (scope) => `      case TimelineReset.${scope}:\n        _rows = [];\n`;
 const inReconnect = (line) => RECONNECT_END.replace('      _cancelDelayedRetryIfAny();', `      ${line}\n      _cancelDelayedRetryIfAny();`);
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
@@ -128,15 +133,15 @@ const MUTANTS = [
   {
     id: 'M11', pr: '2.0-2', file: MP,
     what: 'sign-out does not start a new read epoch',
-    find: '\n    _boxUnsaved.clear();\n    _boxSessionEpoch++;\n',
-    replace: '\n    _boxUnsaved.clear();\n',
+    find: '    _pingEffectFiredIds.clear();\n    _boxSessionEpoch++;\n',
+    replace: '    _pingEffectFiredIds.clear();\n',
     tests: RESETS,
   },
   {
     id: 'M12', pr: '2.0-2', file: MP,
     what: 'a fresh connect does not start a new read epoch',
-    find: '\n      _boxUnsaved.clear();\n      _boxSessionEpoch++;\n',
-    replace: '\n      _boxUnsaved.clear();\n',
+    find: "(the timeline's fresh-connect reset above forgot them).\n      _boxSessionEpoch++;\n",
+    replace: "(the timeline's fresh-connect reset above forgot them).\n",
     tests: [...RESETS, `${T}messaging_provider_box_test.dart`],
   },
   {
@@ -193,20 +198,22 @@ const MUTANTS = [
       'on a reconnect (R01) and a fresh connect (R02) that is load-bearing, at sign-out it is not observable.',
   },
   { id: 'R04', pr: '2.0-2', file: MP, what: 'a same-account reconnect starts a new read epoch', find: RECONNECT_END, replace: inReconnect('_boxSessionEpoch++;'), tests: RESETS },
-  { id: 'R05', pr: '2.0-2', file: MP, what: 'sign-out keeps the chat cache', find: `${CLEAR_ALL}    _conversationCache.clear();\n`, replace: CLEAR_ALL, tests: RESETS },
   {
-    id: 'R06', pr: '2.0-2', file: MP, what: 'wiping the local history keeps the chat cache',
-    find: '  void onLocalHistoryWiped() {\n    _messages = [];\n    _conversationCache.clear();\n',
-    replace: '  void onLocalHistoryWiped() {\n    _messages = [];\n',
-    tests: RESETS,
+    id: 'R05', pr: '2.0-2', file: TIMELINE, what: 'sign-out keeps the chat cache',
+    find: `${ROWS('signOut')}        _cache.clear();\n`, replace: ROWS('signOut'), tests: [...RESETS, ...TIMELINE_TESTS],
   },
-  { id: 'R07', pr: '2.0-2', file: MP, what: 'a fresh connect clears the chat cache', find: FRESH, replace: `${FRESH}      _conversationCache.clear();\n`, tests: RESETS },
-  { id: 'R08', pr: '2.0-2', file: MP, what: 'a same-account reconnect empties the open chat', find: RECONNECT_END, replace: inReconnect('_messages = [];'), tests: RESETS },
   {
-    id: 'R09', pr: '2.0-2', file: MP, what: 'leaving the chat clears the chat cache',
-    find: '  void clearMessages() {\n    _messages = [];\n',
-    replace: '  void clearMessages() {\n    _messages = [];\n    _conversationCache.clear();\n',
-    tests: RESETS,
+    id: 'R06', pr: '2.0-2', file: TIMELINE, what: 'wiping the local history keeps the chat cache',
+    find: `${ROWS('historyWiped')}        _cache.clear();\n`, replace: ROWS('historyWiped'), tests: [...RESETS, ...TIMELINE_TESTS],
+  },
+  {
+    id: 'R07', pr: '2.0-2', file: TIMELINE, what: 'a fresh connect clears the chat cache',
+    find: ROWS('freshConnect'), replace: `${ROWS('freshConnect')}        _cache.clear();\n`, tests: [...RESETS, ...TIMELINE_TESTS],
+  },
+  { id: 'R08', pr: '2.0-2', file: MP, what: 'a same-account reconnect empties the open chat', find: RECONNECT_END, replace: inReconnect('_timeline.removeWhere((_) => true);'), tests: RESETS },
+  {
+    id: 'R09', pr: '2.0-2', file: TIMELINE, what: 'leaving the chat clears the chat cache',
+    find: ROWS('chatClosed'), replace: `${ROWS('chatClosed')}        _cache.clear();\n`, tests: [...RESETS, ...TIMELINE_TESTS],
   },
   {
     id: 'R10', pr: '2.0-2', file: MP, what: 'a fresh connect destroys the kept unsent copies',
@@ -220,14 +227,23 @@ const MUTANTS = [
     replace: '    _account.userId = null;\n    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
     tests: RESETS,
   },
-  { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
-  { id: 'R13', pr: '2.0-2', file: MP, what: 'a fresh connect keeps the rows of the open chat', find: FRESH, replace: FRESH.replace('      _messages = [];\n', ''), tests: RESETS },
-  { id: 'R14', pr: '2.0-2', file: MP, what: 'sign-out keeps the rows of the open chat', find: CLEAR_ALL, replace: '  void clearAll() {\n', tests: RESETS },
+  {
+    id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache',
+    find: RECONNECT_END, replace: inReconnect('_timeline.dropCache(_timeline.openConversationId);'), tests: RESETS,
+  },
+  {
+    id: 'R13', pr: '2.0-2', file: TIMELINE, what: 'a fresh connect keeps the rows of the open chat',
+    find: ROWS('freshConnect'), replace: '      case TimelineReset.freshConnect:\n', tests: [...RESETS, ...TIMELINE_TESTS],
+  },
+  {
+    id: 'R14', pr: '2.0-2', file: TIMELINE, what: 'sign-out keeps the rows of the open chat',
+    find: ROWS('signOut'), replace: '      case TimelineReset.signOut:\n', tests: [...RESETS, ...TIMELINE_TESTS],
+  },
   // PR 2.0-4: notifications — a call removed on a flow's path, or a notification moved across the cache write next to it.
   {
     id: 'N01', pr: '2.0-4', file: `${PART}send.dart`, what: 'a text send does not notify for its optimistic row',
-    find: '    _messages.add(tempMessage);\n    if (_replyingToMessage != null) {\n      _replyingToMessage = null;\n    }\n    notifyListeners();\n',
-    replace: '    _messages.add(tempMessage);\n    if (_replyingToMessage != null) {\n      _replyingToMessage = null;\n    }\n',
+    find: '    _timeline.addRow(tempMessage);\n    if (_replyingToMessage != null) {\n      _replyingToMessage = null;\n    }\n    notifyListeners();\n',
+    replace: '    _timeline.addRow(tempMessage);\n    if (_replyingToMessage != null) {\n      _replyingToMessage = null;\n    }\n',
     tests: NOTIFY,
   },
   {
@@ -239,19 +255,19 @@ const MUTANTS = [
   {
     id: 'N03', pr: '2.0-4', file: `${PART}history.dart`, what: 'a shown message: the cache is written BEFORE the notification instead of after',
     find: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    notifyListeners();\n',
-    replace: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    if (_conversationCache.containsKey(msg.conversationId)) {\n      _updateCache(msg.conversationId);\n    }\n    notifyListeners();\n',
+    replace: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
     tests: NOTIFY,
   },
   {
     id: 'N04', pr: '2.0-4', file: `${PART}box_send.dart`, what: 'a send settled: the warm cache is written before the sent row is shown and notified',
     find: '      _addMessageToState(sent);\n',
-    replace: '      if (_conversationCache.containsKey(sent.conversationId)) {\n        _updateCache(sent.conversationId);\n      }\n      _addMessageToState(sent);\n',
+    replace: '      _updateCacheIfWarm(sent.conversationId);\n      _addMessageToState(sent);\n',
     tests: NOTIFY,
   },
   {
     id: 'N05', pr: '2.0-4', file: `${PART}send.dart`, what: 'a failed send does not notify',
-    find: '        deliveryStatus: MessageDeliveryStatus.failed,\n      );\n    }\n    notifyListeners();\n  }\n\n  bool _isTimeoutError',
-    replace: '        deliveryStatus: MessageDeliveryStatus.failed,\n      );\n    }\n  }\n\n  bool _isTimeoutError',
+    find: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    notifyListeners();\n  }\n\n  bool _isTimeoutError',
+    replace: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n  }\n\n  bool _isTimeoutError',
     tests: NOTIFY,
   },
   {
@@ -267,9 +283,9 @@ const MUTANTS = [
     tests: NOTIFY,
   },
   {
-    id: 'N08', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message of a chat that is not open is added to the open chat rows',
-    find: '    if (msg.conversationId == viewingConversationId) {\n      final existingById',
-    replace: '    if (true) {\n      final existingById',
+    id: 'N08', pr: '2.0-4', file: TIMELINE, what: 'a message of a chat that is not open is added to the open chat rows',
+    find: '    if (msg.conversationId != viewing) return;\n',
+    replace: '',
     tests: NOTIFY,
   },
   {
@@ -280,8 +296,8 @@ const MUTANTS = [
   },
   {
     id: 'N10', pr: '2.0-4', file: `${PART}actions.dart`, what: 'an edit notifies BEFORE the cache takes the edited row',
-    find: '    if (_conversationCache.containsKey(activeConversationId)) {\n      _updateCache(activeConversationId);\n    }\n    cancelEditMessage();\n    notifyListeners();\n',
-    replace: '    cancelEditMessage();\n    notifyListeners();\n    if (_conversationCache.containsKey(activeConversationId)) {\n      _updateCache(activeConversationId);\n    }\n',
+    find: '    _updateCacheIfWarm(activeConversationId);\n    cancelEditMessage();\n    notifyListeners();\n',
+    replace: '    cancelEditMessage();\n    notifyListeners();\n    _updateCacheIfWarm(activeConversationId);\n',
     tests: NOTIFY,
   },
   {
@@ -291,10 +307,10 @@ const MUTANTS = [
     tests: NOTIFY,
   },
   {
-    id: 'N12', pr: '2.0-4', file: `${PART}box_actions.dart`, what: 'a held box row changed is not patched into the chat cache',
-    find: '    _patchMessageInCache(updated.conversationId, updated.id, (_) => updated);\n    if (_boxUnsaved',
-    replace: '    if (_boxUnsaved',
-    tests: NOTIFY,
+    id: 'N12', pr: '2.0-4', file: TIMELINE, what: 'a held box row changed is not patched into the chat cache',
+    find: '    _patchCached(updated.conversationId, updated.id, (_) => updated);\n',
+    replace: '',
+    tests: [...NOTIFY, ...TIMELINE_TESTS],
   },
   {
     id: 'N13', pr: '2.0-4', file: `${PART}box_receipts.dart`, what: 'a receipt received moves no row',
@@ -304,20 +320,20 @@ const MUTANTS = [
   },
   {
     id: 'N14', pr: '2.0-4', file: `${PART}events.dart`, what: 'a message deleted locally does not notify',
-    find: '    notifyListeners();\n    // Reflect deletion in cache; remove entry entirely',
-    replace: '    // Reflect deletion in cache; remove entry entirely',
+    find: '    notifyListeners();\n    // Reflect deletion in a warm cache;',
+    replace: '    // Reflect deletion in a warm cache;',
     tests: NOTIFY,
   },
   {
     id: 'N15', pr: '2.0-4', file: `${PART}events.dart`, what: 'a message deleted locally: the cache is updated BEFORE the notification',
-    find: '    notifyListeners();\n    // Reflect deletion in cache; remove entry entirely if the conversation is now empty.\n    if (_conversationCache.containsKey(conversationId)) {\n      final remaining = _messages\n          .where((m) => m.conversationId == conversationId)\n          .toList();\n      if (remaining.isEmpty) {\n        _conversationCache.remove(conversationId);\n      } else {\n        _updateCache(conversationId);\n      }\n    }\n',
-    replace: '    // Reflect deletion in cache; remove entry entirely if the conversation is now empty.\n    if (_conversationCache.containsKey(conversationId)) {\n      final remaining = _messages\n          .where((m) => m.conversationId == conversationId)\n          .toList();\n      if (remaining.isEmpty) {\n        _conversationCache.remove(conversationId);\n      } else {\n        _updateCache(conversationId);\n      }\n    }\n    notifyListeners();\n',
+    find: '    notifyListeners();\n    // Reflect deletion in a warm cache; an emptied chat loses its entry\n    // ([Timeline.cacheChat]).\n    _updateCacheIfWarm(conversationId);\n',
+    replace: '    // Reflect deletion in a warm cache; an emptied chat loses its entry\n    // ([Timeline.cacheChat]).\n    _updateCacheIfWarm(conversationId);\n    notifyListeners();\n',
     tests: NOTIFY,
   },
   {
     id: 'N16', pr: '2.0-4', file: `${PART}actions.dart`, what: 'deleting a failed unsent row does not notify',
-    find: '        _updateCache(unsent.conversationId);\n      }\n      notifyListeners();\n      return;',
-    replace: '        _updateCache(unsent.conversationId);\n      }\n      return;',
+    find: '      _updateCacheIfWarm(unsent.conversationId);\n      notifyListeners();\n      return;',
+    replace: '      _updateCacheIfWarm(unsent.conversationId);\n      return;',
     tests: NOTIFY,
   },
   {
@@ -456,8 +472,8 @@ const MUTANTS = [
     replace: '      if (own != _account.userId) return;\n', tests: RECEIPTS,
   },
   {
-    id: 'F104', pr: 'F1', file: `${PART}box_local_rows.dart`, what: "the chat's warm cache keeps the red row of a promoted send",
-    find: '      if (at != -1) cached[at] = sent;\n', replace: '', tests: RECEIPTS,
+    id: 'F104', pr: 'F1', file: TIMELINE, what: "the chat's warm cache keeps the red row of a promoted send",
+    find: '      if (at != -1) cached[at] = sent;\n', replace: '', tests: [...RECEIPTS, ...TIMELINE_TESTS],
   },
   {
     id: 'F105', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a send that is running (a Retry) is promoted too',
@@ -491,6 +507,91 @@ const MUTANTS = [
   {
     id: 'P07', pr: '2.1-0', file: `${PART}box_friend_read.dart`, what: 'a calm hold no longer closes the friend write gate',
     find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: HOLDERS,
+  },
+  // PR 2.1-1: the timeline's rules (plan §3 "timeline": a reset scope keeps unsaved or deleted ids, a sign-out
+  // resets the open chat, a cache aliases the live list, a replace reuses the list, a first-match write changes two rows).
+  {
+    id: 'T01', pr: '2.1-1', file: TIMELINE, what: 'a fresh connect keeps the unsaved rows',
+    find: '        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.signOut:',
+    replace: '        _deleted.clear();\n      case TimelineReset.signOut:', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T02', pr: '2.1-1', file: TIMELINE, what: 'a fresh connect keeps the ids deleted here',
+    find: `${ROWS('freshConnect')}        _deleted.clear();\n`, replace: ROWS('freshConnect'), tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T03', pr: '2.1-1', file: TIMELINE, what: 'sign-out keeps the unsaved rows',
+    find: '        _unsaved.clear();\n      case TimelineReset.chatClosed:',
+    replace: '      case TimelineReset.chatClosed:', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T04', pr: '2.1-1', file: TIMELINE, what: 'sign-out keeps the ids deleted here',
+    find: '        _cache.clear();\n        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:',
+    replace: '        _cache.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T05', pr: '2.1-1', file: TIMELINE, what: 'sign-out resets the open chat',
+    find: ROWS('signOut'), replace: `${ROWS('signOut')}        _openConversationId = -1;\n`, tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T06', pr: '2.1-1', file: TIMELINE, what: 'leaving the chat keeps it open',
+    find: `${ROWS('chatClosed')}        _openConversationId = -1;\n`, replace: ROWS('chatClosed'), tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T07', pr: '2.1-1', file: TIMELINE, what: 'a merge reuses the list where it made a new one',
+    find: '    _rows = [..._rows, ...missing]..sort(_byTimeThenId);\n',
+    replace: '    _rows = (_rows..addAll(missing))..sort(_byTimeThenId);\n', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T08', pr: '2.1-1', file: TIMELINE, what: 'a cache snapshot aliases the live rows',
+    find: '      _cache[conversationId] = filtered;\n',
+    replace: '      _cache[conversationId] = _rows;\n', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T09', pr: '2.1-1', file: TIMELINE, what: 'a first-match write changes every row it names',
+    find: '    final i = _rows.indexWhere(where);\n    if (i == -1) return false;\n    _rows[i] = update(_rows[i]);\n    return true;\n',
+    replace:
+      '    var hit = false;\n    for (var i = 0; i < _rows.length; i++) {\n      if (!where(_rows[i])) continue;\n' +
+      '      _rows[i] = update(_rows[i]);\n      hit = true;\n    }\n    return hit;\n',
+    tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T10', pr: '2.1-1', file: TIMELINE, what: 'our own sent message keeps the optimistic row of its tempId',
+    find: '      _rows.removeWhere((m) => m.tempId == msg.tempId);\n', replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T11', pr: '2.1-1', file: TIMELINE, what: 'opening a chat shows a row deleted here',
+    find: '            !_deleted.contains(m.id) &&\n', replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T12', pr: '2.1-1', file: TIMELINE, what: 'expiry keeps a cache it emptied',
+    find: '      if (list.isEmpty) _cache.remove(cid);\n', replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T13', pr: '2.1-1', file: TIMELINE, what: 'a promoted send leaves the red row in the open rows',
+    find: '    if (shown != -1) _rows[shown] = sent;\n', replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T14', pr: '2.1-1', file: TIMELINE, what: 'a changed row is not put into the unsaved rows',
+    find: '    if (_unsaved.containsKey(updated.id)) {\n      _unsaved[updated.id] = updated;\n    }\n', replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T15', pr: '2.1-1', file: TIMELINE, what: "a chat's patch skips its unsaved rows",
+    find: '        _unsaved[id] = update(m);\n', replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'T16', pr: '2.1-1', file: TIMELINE, what: 'a held row is looked for in the warm cache before the unsaved rows',
+    find: '    for (final rows in [_rows, _unsaved.values, ?_cache[conversationId]]) {\n',
+    replace: '    for (final rows in [_rows, ?_cache[conversationId], _unsaved.values]) {\n', tests: TIMELINE_TESTS,
+  },
+  // Plan §2 rule 3: the shell's resets leave the timeline as its table says (a scope swapped at a call site).
+  {
+    id: 'T17', pr: '2.1-1', file: MP, what: 'sign-out also forgets the chat last opened (clearAll resets as leaving the chat too)',
+    find: CLEAR_ALL, replace: `${CLEAR_ALL}    _timeline.reset(TimelineReset.chatClosed);\n`, tests: SHELL_TIMELINE,
+  },
+  {
+    id: 'T18', pr: '2.1-1', file: MP, what: 'a fresh connect resets the timeline as leaving the chat',
+    find: FRESH, replace: FRESH.replace('freshConnect', 'chatClosed'), tests: SHELL_TIMELINE,
   },
 ];
 

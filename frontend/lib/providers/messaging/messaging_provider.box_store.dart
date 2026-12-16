@@ -96,7 +96,7 @@ extension MessagingBoxStore on MessagingProvider {
   ) async {
     final wireId = quote.wireId;
     if (wireId == null) return null;
-    for (final m in _messages) {
+    for (final m in _timeline.rows) {
       if (m.conversationId == conversationId &&
           m.senderId == quote.senderId &&
           m.wireId == wireId) {
@@ -156,7 +156,8 @@ extension MessagingBoxStore on MessagingProvider {
   /// deadline and when it started, so a restart keeps counting.
   void _startBoxCountdowns(int conversationId) {
     if (_conversationsProvider?.isClientVisible == false) return;
-    final viewing = _effectiveActiveConversationId ?? _openConversationId;
+    final viewing =
+        _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (conversationId != viewing) return;
     final own = _account.userId;
     // Whole ms: the stored start and the row's deadline must agree.
@@ -165,8 +166,8 @@ extension MessagingBoxStore on MessagingProvider {
       isUtc: true,
     );
     var started = false;
-    for (var i = 0; i < _messages.length; i++) {
-      final m = _messages[i];
+    for (var i = 0; i < _timeline.rows.length; i++) {
+      final m = _timeline.rows[i];
       final ttl = m.disappearAfterSeconds;
       if (m.conversationId != conversationId ||
           !isLocalMessageId(m.id) ||
@@ -177,17 +178,15 @@ extension MessagingBoxStore on MessagingProvider {
         continue;
       }
       final shown = m.copyWith(expiresAt: now.add(Duration(seconds: ttl)));
-      _messages[i] = shown;
+      _timeline.replaceAt(i, shown);
       started = true;
       _encryptionProvider?.cacheDecryption(shown.id, shown);
       // An unsaved row's next store must not undo the start.
-      if (_boxUnsaved.containsKey(shown.id)) _boxUnsaved[shown.id] = shown;
+      _timeline.patchUnsaved(shown);
       unawaited(_persistDecryptedContent(shown));
     }
     if (!started) return;
-    if (_conversationCache.containsKey(conversationId)) {
-      _updateCache(conversationId);
-    }
+    _updateCacheIfWarm(conversationId);
     notifyListeners();
   }
 
@@ -320,7 +319,7 @@ extension MessagingBoxStore on MessagingProvider {
     // Held BEFORE it is shown: showing starts its countdown
     // ([_startBoxCountdowns]), which updates the held row, so the next
     // store keeps the start instead of resetting it to the unread cap.
-    if (!stored) _boxUnsaved[msg.id] = msg;
+    if (!stored) _timeline.holdUnsaved(msg);
     if (!alreadyShown) {
       _showBoxMessage(msg);
       // H1 (decision R81, ER81b): the NATIVE app's card, posted only off
@@ -335,7 +334,7 @@ extension MessagingBoxStore on MessagingProvider {
       }
     }
     if (stored) {
-      _boxUnsaved.remove(msg.id);
+      _timeline.releaseUnsaved(msg.id);
       _owedBoxDelivered(msg);
       _prefetchBoxMedia(msg, receivedAt);
       try {
@@ -359,7 +358,8 @@ extension MessagingBoxStore on MessagingProvider {
   }
 
   void _showBoxMessage(MessageModel msg) {
-    final viewing = _effectiveActiveConversationId ?? _openConversationId;
+    final viewing =
+        _effectiveActiveConversationId ?? _timeline.openConversationId;
     final inView = msg.conversationId == viewing;
     // A chat that was deleted here comes back with its next message
     // (owner decision 52).
@@ -380,9 +380,7 @@ extension MessagingBoxStore on MessagingProvider {
     }
     // Shown: a disappearing one starts counting now (decision 41).
     if (inView) _startBoxCountdowns(msg.conversationId);
-    if (inView && _conversationCache.containsKey(msg.conversationId)) {
-      _updateCache(msg.conversationId);
-    }
+    if (inView) _updateCacheIfWarm(msg.conversationId);
     // Owner decision 11: a sound only for the chat on screen; any other
     // chat gets its badge and nothing else. A sibling's sent copy is ours:
     // nothing arrived.

@@ -40,7 +40,9 @@ import '../services/messaging/account_scope.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
+import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
@@ -434,21 +436,9 @@ class MessagingProvider extends ChangeNotifier {
 
   // ---------- Message State ----------
 
-  List<MessageModel> _messages = [];
-
-  /// The chat [getMessages] last opened (-1 = none): where a box message is
-  /// shown while [ConversationsProvider] names no active chat yet.
-  int _openConversationId = -1;
-
-  /// Per-conversation message cache for the current session.
-  /// Populated/updated by [getMessages] and all mutation handlers.
-  /// Survives back-navigation (clearMessages) and socket reconnects (onConnect).
-  /// Cleared only on logout (clearAll).
-  final Map<int, List<MessageModel>> _conversationCache = {};
-
-  /// IDs of messages deleted on this device or for everyone: a later read of
-  /// a stored record must not show them again.
-  final Set<int> _deletedMessageIds = {};
+  /// The rows of the open chat, the warm caches, the ids deleted here and the
+  /// unsaved rows, each written by one rule ([Timeline]).
+  final OpenChatTimeline _timeline = OpenChatTimeline();
 
   /// Message being replied to (set when user taps Reply in bubble bottom sheet).
   MessageModel? _replyingToMessage;
@@ -470,11 +460,6 @@ class MessagingProvider extends ChangeNotifier {
   /// guarantees the effect flips at most once per id. Cleared on
   /// fresh-connect with the rest of the transient state.
   final Set<int> _pingEffectFiredIds = {};
-
-  /// Box messages shown whose plaintext record has not been PROVEN stored
-  /// yet, by local id (`messaging_provider.box_store.dart`, `_storeBoxMessage`): the only copy until
-  /// the journal's next offer stores it.
-  final Map<int, MessageModel> _boxUnsaved = {};
 
   /// Bumped by `clearAll` and a fresh connect. A box read remembers the value
   /// it was queued under ([_runDecryptSerialized]); a read that finds it moved
@@ -689,7 +674,7 @@ class MessagingProvider extends ChangeNotifier {
   // ---------- Public Getters ----------
 
   /// The rows of the open chat, oldest first.
-  List<MessageModel> get messages => _messages;
+  List<MessageModel> get messages => _timeline.rows;
 
   MessageModel? get replyingToMessage => _replyingToMessage;
   MessageModel? get editingMessage => _editingMessage;
@@ -699,7 +684,7 @@ class MessagingProvider extends ChangeNotifier {
   /// Test-only: seed the cache directly without going through [getMessages].
   @visibleForTesting
   void seedCacheForTest(int conversationId, List<MessageModel> messages) {
-    _conversationCache[conversationId] = List.from(messages);
+    _timeline.seedCache(conversationId, messages);
   }
 
   /// Test-only: a calm hold of [peerId] in [state] (the screen tests need one
@@ -727,42 +712,29 @@ class MessagingProvider extends ChangeNotifier {
   /// Test-only: the loaded rows INCLUDING the ones [messages] hides, so a test
   /// can prove a hidden row still exists (I8: a marker never destroys).
   @visibleForTesting
-  List<MessageModel> get loadedMessagesForTest => List.unmodifiable(_messages);
+  List<MessageModel> get loadedMessagesForTest =>
+      List.unmodifiable(_timeline.rows);
 
   @visibleForTesting
   MessageModel? cacheMessageForTest(int conversationId, int messageId) {
-    final list = _conversationCache[conversationId];
-    if (list == null) return null;
-    for (final m in list) {
+    for (final m in _timeline.cached(conversationId)) {
       if (m.id == messageId) return m;
     }
     return null;
   }
 
   /// Loaded row for the open chat (oldest-first), if present.
-  MessageModel? messageById(int messageId) {
-    for (final m in _messages) {
-      if (m.id == messageId) return m;
-    }
-    return null;
-  }
+  MessageModel? messageById(int messageId) => _timeline.rowById(messageId);
 
   MessageModel _enrichReplyPreview(MessageModel msg) {
     return enrichMessageReplyPreview(
       msg,
       encryption: _encryptionProvider,
-      messagesForLookup: _messages,
+      messagesForLookup: _timeline.rows,
     );
   }
 
-  void _reEnrichAllReplyQuotes() {
-    for (var i = 0; i < _messages.length; i++) {
-      final enriched = _enrichReplyPreview(_messages[i]);
-      if (enriched != _messages[i]) {
-        _messages[i] = enriched;
-      }
-    }
-  }
+  void _reEnrichAllReplyQuotes() => _timeline.updateEach(_enrichReplyPreview);
 
   /// The reply target, only when it was picked in [conversationId]. A message
   /// of another chat is never quoted: the envelope would carry its snippet,
@@ -1043,8 +1015,7 @@ class MessagingProvider extends ChangeNotifier {
   void onConnect(bool isReconnect) {
     if (!isReconnect) {
       // Fresh connect or switch user: clear ALL message state
-      _messages = [];
-      _deletedMessageIds.clear();
+      _timeline.reset(TimelineReset.freshConnect);
       _typingStatus.clear();
       for (final t in _typingTimers.values) {
         t.cancel();
@@ -1077,8 +1048,8 @@ class MessagingProvider extends ChangeNotifier {
       // (Reconnect deliberately KEEPS it so resync redelivery stays silent.)
       _pingEffectFiredIds.clear();
       // Local ids restart at the same base for every account: an unsaved
-      // row of the previous session must never be stored into this one.
-      _boxUnsaved.clear();
+      // row of the previous session must never be stored into this one
+      // (the timeline's fresh-connect reset above forgot them).
       _boxSessionEpoch++;
       _boxHeld.clear();
       _calmHolds.clear();
@@ -1126,9 +1097,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Full reset — called on logout / account deletion.
   void clearAll() {
-    _messages = [];
-    _conversationCache.clear();
-    _deletedMessageIds.clear();
+    _timeline.reset(TimelineReset.signOut);
     _typingStatus.clear();
     for (final t in _typingTimers.values) {
       t.cancel();
@@ -1144,7 +1113,6 @@ class MessagingProvider extends ChangeNotifier {
     _identityResetRebuildNotified.clear();
     _rebuildRequestedPeers.clear();
     _pingEffectFiredIds.clear();
-    _boxUnsaved.clear();
     _boxSessionEpoch++;
     _boxHeld.clear();
     _calmHolds.clear();
@@ -1180,8 +1148,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Clear messages for the active conversation (used when clearing active chat).
   void clearMessages() {
-    _messages = [];
-    _openConversationId = -1;
+    _timeline.reset(TimelineReset.chatClosed);
     notifyListeners();
   }
 
@@ -1190,8 +1157,7 @@ class MessagingProvider extends ChangeNotifier {
   /// chat-list previews are copies of it and go too. The open chat stays
   /// open and empty; the session itself is untouched.
   void onLocalHistoryWiped() {
-    _messages = [];
-    _conversationCache.clear();
+    _timeline.reset(TimelineReset.historyWiped);
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();

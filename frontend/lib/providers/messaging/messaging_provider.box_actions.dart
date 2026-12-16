@@ -455,22 +455,15 @@ extension MessagingBoxActions on MessagingProvider {
         m.senderId == wire.senderId &&
         m.wireId == wire.wireId &&
         isLocalMessageId(m.id) &&
-        !_deletedMessageIds.contains(m.id);
-    for (final rows in [
-      _messages,
-      _boxUnsaved.values,
-      ?_conversationCache[conversationId],
-    ]) {
-      for (final m in rows) {
-        if (names(m)) return m;
-      }
-    }
+        !_timeline.isDeleted(m.id);
+    final held = _timeline.heldWhere(conversationId, names);
+    if (held != null) return held;
     final enc = _encryptionProvider;
     if (enc == null) return null;
     final id = await enc.wireHolder(wire);
     if (id == null ||
         !isLocalMessageId(id) ||
-        _deletedMessageIds.contains(id)) {
+        _timeline.isDeleted(id)) {
       return null;
     }
     final record = await enc.getDecryptedContent(id);
@@ -489,10 +482,7 @@ extension MessagingBoxActions on MessagingProvider {
   /// Shows [updated] — a held box row an action changed — wherever it is
   /// displayed; RAM only.
   void _showBoxRow(MessageModel updated) {
-    final i = _messages.indexWhere((m) => m.id == updated.id);
-    if (i != -1) _messages[i] = updated;
-    _patchMessageInCache(updated.conversationId, updated.id, (_) => updated);
-    if (_boxUnsaved.containsKey(updated.id)) _boxUnsaved[updated.id] = updated;
+    _timeline.replaceEverywhere(updated);
     _encryptionProvider?.cacheDecryption(updated.id, updated);
     _maybeUpdateLastEdited(updated.conversationId, updated.id, updated);
     _reEnrichAllReplyQuotes();
@@ -505,7 +495,7 @@ extension MessagingBoxActions on MessagingProvider {
     // a removal of this message can land in that gap (its purge already took
     // its snapshot of pending saves). Saving now would rewrite the WHOLE
     // record of a deleted message, so the removal wins.
-    if (_deletedMessageIds.contains(updated.id)) return;
+    if (_timeline.isDeleted(updated.id)) return;
     _showBoxRow(updated);
     await _persistDecryptedContent(updated);
   }
@@ -643,8 +633,8 @@ extension MessagingBoxActions on MessagingProvider {
     bool names(MessageModel m) =>
         m.senderId == wire.senderId && m.wireId == wire.wireId;
     if ((wire.senderId != peer && wire.senderId != _account.userId) ||
-        _messages.any(names) ||
-        (_conversationCache[conversationId]?.any(names) ?? false) ||
+        _timeline.rows.any(names) ||
+        _timeline.cacheAny(conversationId, names) ||
         await enc.wireHolder(wire) != null ||
         await enc.boxTombstoned(wire)) {
       e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
@@ -719,7 +709,7 @@ extension MessagingBoxActions on MessagingProvider {
     await _encryptionProvider?.addBoxTombstone(wire);
     final target = await _heldBoxTarget(wire, conversationId);
     if (target != null) {
-      _boxUnsaved.remove(target.id);
+      _timeline.releaseUnsaved(target.id);
       // The local path of delete-for-me: purge (media copy included via
       // `onBoxMediaDestroyed`) and drop the row.
       _deleteMessageLocally(target.id, conversationId);
@@ -758,23 +748,11 @@ extension MessagingBoxActions on MessagingProvider {
       );
     }
 
-    final shown = <int, MessageModel>{};
-    for (var i = 0; i < _messages.length; i++) {
-      final m = _messages[i];
-      if (m.conversationId != conversationId || !quotes(m.replyTo)) continue;
-      shown[m.id] = _messages[i] = cleared(m);
-    }
-    final cached = _conversationCache[conversationId];
-    if (cached != null) {
-      for (var i = 0; i < cached.length; i++) {
-        if (quotes(cached[i].replyTo)) cached[i] = cleared(cached[i]);
-      }
-    }
-    for (final MapEntry(key: id, value: m) in _boxUnsaved.entries.toList()) {
-      if (m.conversationId == conversationId && quotes(m.replyTo)) {
-        _boxUnsaved[id] = cleared(m);
-      }
-    }
+    final shown = _timeline.patchWhere(
+      conversationId,
+      (m) => quotes(m.replyTo),
+      cleared,
+    );
     if (shown.isNotEmpty) notifyListeners();
     final enc = _encryptionProvider;
     if (enc == null) return;
@@ -792,7 +770,7 @@ extension MessagingBoxActions on MessagingProvider {
       // are awaits a removal of this reply can land in (its purge already took
       // its own snapshot), and a write now would rewrite the WHOLE record of
       // a deleted message. Checked here, with no await before the write.
-      if (_deletedMessageIds.contains(id)) continue;
+      if (_timeline.isDeleted(id)) continue;
       final row =
           shown[id] ?? _boxRowFrom(id, conversationId, record, conversation);
       if (row == null || row.replyTo == null) continue;

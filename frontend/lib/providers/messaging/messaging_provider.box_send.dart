@@ -485,10 +485,10 @@ extension MessagingBoxSend on MessagingProvider {
       // chat on screen takes the sent row, or a resume (`loadCachedMessages`)
       // would drop the bubble until the records are read again, and close
       // the fullscreen player of a clip just sent.
-      final viewing = _effectiveActiveConversationId ?? _openConversationId;
-      if (sent.conversationId == viewing &&
-          _conversationCache.containsKey(sent.conversationId)) {
-        _updateCache(sent.conversationId);
+      final viewing =
+          _effectiveActiveConversationId ?? _timeline.openConversationId;
+      if (sent.conversationId == viewing) {
+        _updateCacheIfWarm(sent.conversationId);
       }
       return true;
     } finally {

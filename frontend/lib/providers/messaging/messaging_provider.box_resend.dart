@@ -169,7 +169,7 @@ extension MessagingBoxResend on MessagingProvider {
     try {
       for (final (:id, :record, :devices) in pick.rows) {
         if (!_pumpLive(own)) return;
-        if (_deletedMessageIds.contains(id)) continue;
+        if (_timeline.isDeleted(id)) continue;
         switch (await _resendOne(outbox, friend, record, devices)) {
           case _ResendResult.sent:
             sent++;

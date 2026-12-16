@@ -38,9 +38,9 @@ extension MessagingActions on MessagingProvider {
   void deleteMessage(int messageId, {required bool forEveryone}) {
     // A box message that did not go out (decision 104) has no record:
     // deleting it drops this device's kept copy, nothing else.
-    final unsent = _messages
-        .where((m) => m.id == messageId && m.tempId != null)
-        .firstOrNull;
+    final unsent = _timeline.rowWhere(
+      (m) => m.id == messageId && m.tempId != null,
+    );
     final owner = _account.userId;
     if (unsent != null &&
         owner != null &&
@@ -48,11 +48,9 @@ extension MessagingActions on MessagingProvider {
         (_boxUnsentTempIds.remove(unsent.tempId) |
             (_ramWaiting.remove(unsent.tempId) != null))) {
       _userDeletedTempIds.add(unsent.tempId!);
-      _messages.remove(unsent);
+      _timeline.removeRow(unsent);
       _encryptionProvider?.dropBoxUnsent(owner, unsent.tempId!).ignore();
-      if (_conversationCache.containsKey(unsent.conversationId)) {
-        _updateCache(unsent.conversationId);
-      }
+      _updateCacheIfWarm(unsent.conversationId);
       notifyListeners();
       return;
     }
@@ -79,14 +77,13 @@ extension MessagingActions on MessagingProvider {
     final activeConversationId = _conversationsProvider?.activeConversationId;
     if (activeConversationId == null) return;
 
-    final idx = _messages.indexWhere((m) => m.id == messageId);
-    if (idx == -1) {
+    final original = _timeline.rowById(messageId);
+    if (original == null) {
       // The open chat does not hold it (the target came from another chat):
       // leave edit mode, or every later send would be swallowed by it.
       cancelEditMessage();
       return;
     }
-    final original = _messages[idx];
     if (original.conversationId != activeConversationId ||
         original.senderId != _account.userId ||
         !isLocalMessageId(messageId) ||
@@ -106,16 +103,14 @@ extension MessagingActions on MessagingProvider {
     // keeps the same `editedAt` for last-writer-wins (E19b).
     final editedAt = _wholeMsNow();
     final edited = original.copyWith(content: trimmed, editedAt: editedAt);
-    _messages[idx] = edited;
+    _timeline.replaceFirst((m) => m.id == messageId, (_) => edited);
     _reEnrichAllReplyQuotes();
     final lastMessages = _conversationsProvider?.lastMessages;
     if (lastMessages != null &&
         lastMessages[activeConversationId]?.id == messageId) {
       _conversationsProvider?.updateLastMessage(activeConversationId, edited);
     }
-    if (_conversationCache.containsKey(activeConversationId)) {
-      _updateCache(activeConversationId);
-    }
+    _updateCacheIfWarm(activeConversationId);
     cancelEditMessage();
     notifyListeners();
 
@@ -128,18 +123,14 @@ extension MessagingActions on MessagingProvider {
   void _revertPendingEdit(int messageId) {
     final original = _pendingEdits.remove(messageId);
     if (original == null) return;
-    final idx = _messages.indexWhere((m) => m.id == messageId);
-    if (idx != -1) {
-      _messages[idx] = original;
+    if (_timeline.replaceFirst((m) => m.id == messageId, (_) => original)) {
       _reEnrichAllReplyQuotes();
-      if (_conversationCache.containsKey(original.conversationId)) {
-        _updateCache(original.conversationId);
-      }
+      _updateCacheIfWarm(original.conversationId);
     }
     // Roll back the persisted plaintext written with the optimistic edit —
     // unless the message was deleted meanwhile: [original] is a whole record
     // and its purge already ran (as in [_replaceBoxRow]).
-    if (!_deletedMessageIds.contains(messageId)) {
+    if (!_timeline.isDeleted(messageId)) {
       _persistDecryptedContent(original).ignore();
     }
     final lastMessages = _conversationsProvider?.lastMessages;
@@ -185,20 +176,7 @@ extension MessagingActions on MessagingProvider {
 
   /// Remove messages whose expiresAt has passed. Called every second by ChatDetailScreen timer.
   void removeExpiredMessages() {
-    final now = DateTime.now();
-    final hadExpiredInList = _messages.any((m) => isMessageExpired(m, now));
-    var hadExpiredInCache = false;
-    for (final cid in _conversationCache.keys.toList()) {
-      final list = _conversationCache[cid];
-      if (list == null) continue;
-      final before = list.length;
-      list.removeWhere((m) => isMessageExpired(m, now));
-      if (list.length != before) hadExpiredInCache = true;
-      if (list.isEmpty) _conversationCache.remove(cid);
-    }
-    if (!hadExpiredInList && !hadExpiredInCache) return;
-
-    _messages.removeWhere((m) => isMessageExpired(m, now));
+    if (!_timeline.expire(DateTime.now())) return;
     _conversationsProvider?.pruneExpiredLastMessages();
     notifyListeners();
   }
