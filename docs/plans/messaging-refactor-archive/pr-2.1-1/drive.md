@@ -18,6 +18,16 @@ Release web build of the head `dd7d60f8` (`GIT_COMMIT=pr211`, footer `0.2.128 ·
 | 10 | emulator | open the chat after the in-place upgrade | full history, voice notes |
 | 11 | emulator | send "pr211android"; delete it for me; back; reopen | sent; gone after delete and after the warm reopen |
 
-Observation, not from this PR: after step 8 the chat showed the "klucze zaktualizowane" note TWICE until the next page reload. The same logout/login on a master build (`99e51a3d`, same origin) also showed two; the note comes from `EncryptionService`'s key-change log (`_mergeStoredKeyChangeLog`), which the timeline never touches. Owner-owed: file it or not.
+## Recipes (on top of `../drive-kit.md` and `../pr-2.1-0/drive.md`)
+- **Every fault applies once (run before a ledger run, from the worktree root):**
+  ```bash
+  node -e 'const fs=require("fs");const src=fs.readFileSync("scripts/messaging-mutants.mjs","utf8");const body=src.slice(src.indexOf("const MP ="),src.indexOf("function git("));const M=new Function("root","path",body+"; return MUTANTS;")(".",require("path"));let bad=0;for(const m of M){if(!m.find)continue;const t=fs.readFileSync(m.file,"utf8").replace(/\r\n/g,"\n");const n=t.split(m.find).length-1;if(n!==1){bad++;console.log(m.id,n,m.what)}}console.log("bad",bad,"of",M.length)'
+  ```
+- **Web build while the ledger runs:** `git worktree add --detach ../fireplace-msg-<step>-build <sha>`, `flutter pub get` there, then the build of `../drive-kit.md` §2 in that worktree's `frontend` (from PowerShell, `Set-Location` to it AFTER dot-sourcing `deploy-web.config.ps1`). Remove it with `rm -rf` if `git worktree remove` says "Filename too long".
+- **An in-place web upgrade:** on the open tab drop only the service worker and Cache Storage (`navigator.serviceWorker.getRegistrations()` → `unregister()`, `caches.keys()` → `caches.delete`), then `goto` the origin; site data (keys, records) stays. Check the footer label (Settings, scroll to the end).
+- **Emulator:** `F:\Android\Sdk\emulator\emulator.exe -avd umbra_drive -port 5560 -no-snapshot-save -memory 4096` as a supervised service (ready log "Boot completed"); then `adb install -r`, `adb reverse tcp:3100 tcp:3100`, `svc power stayon usb`. Long-press a bubble: `input swipe x y x y 900`.
+- **Bubble menu (web, 420×860):** long-press the bubble ~0.9 s → "Odpowiedz" / "Edytuj" / "Usuń"; delete dialog: "Usuń u mnie" (left) / "Usuń dla wszystkich" (right). Edit: select all (Ctrl+A), type, Enter.
+
+Observation, not from this PR: after step 8 the chat showed the "klucze zaktualizowane" note TWICE until the next page reload. The same logout/login on a master build (`99e51a3d`, same origin) also showed two; the note comes from `EncryptionService`'s key-change log (`_mergeStoredKeyChangeLog`), which the timeline never touches. Filed as issue #358 on the owner's answer (reliability phase).
 
 NOT driven: the Samsung and the Xiaomi (not attached this session); a history wipe ("delete all local messages") and leaving a chat via `clearMessages` on a device (shell tests R06, R09, T06 cover them); iPhone.

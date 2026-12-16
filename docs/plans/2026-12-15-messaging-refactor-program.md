@@ -81,6 +81,10 @@ Added on 2026-12-16 (baseline result form), binding:
 
 15. **Release 1: GO.** Asked "Start release 1 of the refactor (first small step, no visible change)?" with the baseline result; answer: "Yes, start release 1".
 16. **F1 and F2 are fixed FIRST, before release 1.** Asked what to do with the two pre-existing bugs of the baseline (`docs/architecture/messaging-baseline-0.2.128.md`); answer: "Fix them first, before release 1". Each is a bug fix under the lock (§5): a failing test first, a device drive, master releasable after the merge. Release 1 starts after both are merged.
+17. **#356 (2.1-0) merged after its two-axis review** (2026-12-16, form): "Squash-merge once CI is green, then start PR 2.1-1"; `f3b8722e`.
+18. **M (module references) accepted as a fifth gated count, with a rule** (2026-12-16, form, after a plain explanation): a PR that adds an M reference must also move the logic that uses its data; a bare wrapper earns no S or W drop (plan §4).
+19. **The writable holders and the missing "still live" check are fixed in 2.1-3**, not in #356 (2026-12-16, form): the first module handed `AccountScope` gets a read-only view whose liveness also sees dispose (plan §3 row 2.1-3).
+20. **#357 (2.1-1): first "hold, I'll look first", then "merge it"** (2026-12-16); squash-merged as `5c455c95`. The duplicate key-change note found in its drive: "file it" → issue #358, for the reliability phase (encryption layer locked).
 
 Engineering note (lead, same day): the owner asked whether `github.com/shadcn/improve` helps. Its audit step repeats Phase 0 with less proof (no mutants, no device). Its PLAN TEMPLATE is adopted for the brief every helper agent gets per PR: the commit the brief was written against and a drift check, current code excerpts, exact commands with expected results, in-scope and out-of-scope files, STOP conditions, machine-checkable done criteria. Its "cheaper model executes" step is NOT adopted: helpers on this program run on the lead's model class, and "tests pass" is never the done criterion here (device drive, mutants, the dependency list).
 
@@ -188,7 +192,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,459 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #356 (`9356efad`); PR 2.1-1 adds 16 | 4,658 (1 skipped) | 4,749 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,749 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
