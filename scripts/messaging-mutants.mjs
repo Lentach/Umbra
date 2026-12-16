@@ -40,6 +40,7 @@ const PART = 'frontend/lib/providers/messaging/messaging_provider.';
 const BOX = 'frontend/lib/services/box/';
 const T = 'test/providers/';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
+const HOLDERS = [`${T}messaging_shell_holders_test.dart`];
 const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
 const ORDER = [`${T}messaging_shell_order_test.dart`];
 const UNRUN = [`${T}messaging_shell_unrun_test.dart`];
@@ -466,16 +467,16 @@ const MUTANTS = [
   // PR 2.1-0: the signed-in account and the calm holds become holders the shell writes (AccountScope, CalmHolds).
   {
     id: 'P01', pr: '2.1-0', file: MP, what: 'a fresh connect keeps the calm holds',
-    find: '      _calmHolds.clear();\n      _profileSent.clear();\n', replace: '      _profileSent.clear();\n', tests: RESETS,
+    find: '      _calmHolds.clear();\n      _profileSent.clear();\n', replace: '      _profileSent.clear();\n', tests: HOLDERS,
   },
   {
     id: 'P02', pr: '2.1-0', file: MP, what: 'clearAll keeps the calm holds (a new device life of the same account keeps them)',
-    find: '    _boxHeld.clear();\n    _calmHolds.clear();\n', replace: '    _boxHeld.clear();\n', tests: RESETS,
+    find: '    _boxHeld.clear();\n    _calmHolds.clear();\n', replace: '    _boxHeld.clear();\n', tests: HOLDERS,
   },
-  { id: 'P03', pr: '2.1-0', file: MP, what: 'a same-account reconnect clears the calm holds', find: RECONNECT_END, replace: inReconnect('_calmHolds.clear();'), tests: RESETS },
+  { id: 'P03', pr: '2.1-0', file: MP, what: 'a same-account reconnect clears the calm holds', find: RECONNECT_END, replace: inReconnect('_calmHolds.clear();'), tests: HOLDERS },
   {
     id: 'P04', pr: '2.1-0', file: MP, what: 'signing in does not reach the account the shell reads',
-    find: '  void setCurrentUserId(int userId) {\n    _account.userId = userId;\n', replace: '  void setCurrentUserId(int userId) {\n', tests: RESETS,
+    find: '  void setCurrentUserId(int userId) {\n    _account.userId = userId;\n', replace: '  void setCurrentUserId(int userId) {\n', tests: HOLDERS,
   },
   {
     id: 'P05', pr: '2.1-0', file: `${PART}box_send.dart`, what: 'a send stored after another account signed in still shows its row',
@@ -489,7 +490,7 @@ const MUTANTS = [
   },
   {
     id: 'P07', pr: '2.1-0', file: `${PART}box_friend_read.dart`, what: 'a calm hold no longer closes the friend write gate',
-    find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: RESETS,
+    find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: HOLDERS,
   },
 ];
 
