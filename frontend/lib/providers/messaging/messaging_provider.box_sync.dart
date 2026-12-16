@@ -17,7 +17,8 @@ extension MessagingBoxSync on MessagingProvider {
   /// most one request per absence.
   Future<void> catchUpTick() async {
     final user = _account.userId;
-    if (user == null || _isDisposed || !(_boxLinks.friends?.onBox ?? false)) return;
+    if (user == null || _isDisposed) return;
+    if (!(_boxLinks.friends?.onBox ?? false)) return;
     final catchUp = boxCatchUp;
     if (!catchUp.claimTick()) return;
     try {

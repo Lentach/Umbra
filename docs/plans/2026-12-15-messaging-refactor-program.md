@@ -176,23 +176,23 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
-| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,791 (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126) |
+| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,766 (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126; 2.1-2 −25) |
 | **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 68 (2.1-0: `_calmHolds` into `CalmHolds`; 2.1-1: the five timeline fields into `OpenChatTimeline`) |
-| **W** wiring fields on the class | same | 20 | 19 (2.1-0: `_currentUserId` into `AccountScope`) |
-| **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 3 (`_account`, `_calmHolds`, `_timeline`) |
-| **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 125 |
+| **W** wiring fields on the class | same | 20 | 12 (2.1-0: `_currentUserId` into `AccountScope`; 2.1-2: the seven box links into `BoxLinkHolder`) |
+| **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 4 (`_account`, `_calmHolds`, `_timeline`, `_boxLinks`) |
+| **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 119 (2.1-2: the seven box fields gone, `boxLinks` added) |
 | Library variables that are not `const` (state outside the class) | same; held by `--check` so that S cannot fall by moving a field to top level | 1 (`_boxReadEpochKey`) | 1 |
 | Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 64 (F1: +1) |
-| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,792 (1,193 + 10,599) |
+| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,766 (1,165 + 10,601) |
 | Part files of `messaging_provider.dart` | `rg -c "^part '" lib/providers/messaging_provider.dart` | 26 | 26 |
-| Non-test files outside the library that name `MessagingProvider` | `rg -l "\bMessagingProvider\b" lib \| rg -v "lib/providers/messaging(_provider\.dart\|/)" \| wc -l` | 42 | 42 |
-| Test files that name it | `rg -l MessagingProvider test \| wc -l` | 94 | 100 (re-measured 2026-12-16 after #357) |
+| Non-test files outside the library that name `MessagingProvider` | `rg -l "\bMessagingProvider\b" lib \| rg -v "lib/providers/messaging(_provider\.dart\|/)" \| wc -l` | 42 | 43 (re-measured 2026-12-16 on master `6093194d`: already 43 there) |
+| Test files that name it | `rg -l MessagingProvider test \| wc -l` | 94 | 101 (2.1-2: +`messaging_shell_box_links_test.dart`, which names it in its header) |
 | Test fakes subclassing it | `rg -n "extends MessagingProvider" test lib` | 4 | 4 |
 | `notifyListeners()` sites in the library | `rg -o "notifyListeners\(\)" lib/providers/messaging_provider.dart lib/providers/messaging/ \| wc -l` | 80 | 81 (F1: +1) |
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
-| Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,459 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,749 |
+| Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,458 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,754 (2.1-2: +5) |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -238,9 +238,22 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 - F1 bug fix (baseline finding, 2026-12-16): 5 faults on the promotion of a kept send by a peer's receipt (F101-F105: no promotion, waiting send promoted, kept copy left, warm cache left red, running Retry promoted), killed by `frontend/test/providers/messaging_provider_box_receipts_test.dart`.
 - PR 2.1-0 (release 1, prerequisites): 7 faults on the user id and the calm holds that moved into `AccountScope` and `CalmHolds` (P01-P07: a fresh connect keeps the holds, `clearAll` keeps them, a reconnect clears them, sign-in does not reach the account, two "still the same account?" re-checks dropped, a hold no longer closes the gate), all killed by the new `messaging_shell_holders_test.dart` (groups "a calm hold", "an account switch"; a new file, so the 2.0 shell test files stay byte-identical) and the existing box send and pump tests. P02 is seen through a new device life: `ConnectionProvider._startFreshDeviceLife` runs `clearAll` and keeps its user id, so the same account then only reconnects. R10, R11, F103 and P04-P06 were re-pointed at `_account.userId` in the same PR.
 - PR 2.1-1 (release 1, `OpenChatTimeline`): 18 faults on the timeline's rules (T01-T18: a reset scope keeps unsaved rows or deleted ids, a reset call site swapped to the wrong scope (T17, T18, killed by the new shell test `messaging_shell_timeline_test.dart`, plan §2 rule 3), sign-out resets the open chat, leaving a chat keeps it open, a merge reuses the list, a cache aliases the live rows, a first-match write changes two rows, the own send keeps its optimistic row, an opened chat shows a deleted row, expiry keeps an emptied cache, promotion and patches skip a copy, the held-row search order), all killed by `frontend/test/services/messaging/timeline_test.dart` on the commit-2 tree (old fields behind the adapter) and on the head. 20 earlier faults whose text moved were re-pointed at the module or the new call sites (M11, M12, R02-R14, N01-N16, F104); R12 drops the open chat's cache through `dropCache`.
+- PR 2.1-2 (release 1, `BoxLinkSlot`): 6 faults on the slot (B01-B04 on `BoxLinkHolder`: an attach keeps the old links, a reset drops the sibling clock or keeps the links, an attach naming no clock keeps the old one; B05, B06: `clearAll` or a fresh connect resets the slot), killed by `frontend/test/services/messaging/box_link_slot_test.dart` and the new shell test `messaging_shell_box_links_test.dart`, on the commit-2 tree (old fields behind the adapter) and on the head (B06, added by the review, on the head only).
+- PR 2.1-2 ledger rows: E01-E09 are the faults behind the rows below: commit 1 rewired how ten existing test BODIES hand the box to the provider (the old one-field writes became `boxLinks.wire(...)`, `test/support/box_links.dart`); setUp, builders and helpers are wiring and carry no row.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
 |---|---|---|---|---|---|
+| 2026-12-16 | 2.1-2 | `messaging_provider_box_first_contact_test.dart` "a request of ours that fails after the account's own crossing request made us friends…" | E01 `messaging_provider.first_contact.dart:219`, the `_boxPending` check of `_retireUnansweredRequest` removed | RED | RED |
+| 2026-12-16 | 2.1-2 | same file, "a request of ours that fails while the crossing request is still being taken…" | E02 same file `:219`, `await _crossingsInFlight[userId]` removed | RED | RED |
+| 2026-12-16 | 2.1-2 | same file, "declining a request whose record holds a queue of ours…" | E03 `messaging_provider.first_contact_accept.dart:250`, the retire condition negated | RED | RED |
+| 2026-12-16 | 2.1-2 | same file, "declining a request that holds no queue of ours…" | E03 (as above) | RED | RED |
+| 2026-12-16 | 2.1-2 | `messaging_provider_box_receipts_test.dart` "a friend one of whose live devices handed us no queue gets no typing…" | E04 `messaging_provider.box_friend_read.dart:556`, `boxFriendPending` answers false | RED | RED |
+| 2026-12-16 | 2.1-2 | same test | E05 `messaging_provider.send.dart:533`, typing also emitted on the account socket | RED | RED |
+| 2026-12-16 | 2.1-2 | same file, "a friend made over the box keeps typing off the account socket…" | E05 (as above) | RED | RED |
+| 2026-12-16 | 2.1-2 | `messaging_provider_box_resend_test.dart` "the same after a restart between the accept and the handoff" | E06 `messaging_provider.box_resend.dart:46`, `sealedFor == null` negated | RED | RED |
+| 2026-12-16 | 2.1-2 | `frontend/test/screens/privacy_safety_receipts_row_test.dart` "no row without a box session at all" | E07 `privacy_safety_screen.dart:245`, `?? false` → `?? true` | RED | RED |
+| 2026-12-16 | 2.1-2 | `messaging_provider_box_lists_test.dart` "a box peer whose list the server answers but that never verifies…" | E08 `messaging_provider.dart` `_markBoxListsReady`, the on-box condition negated | RED | RED |
+| 2026-12-16 | 2.1-2 | same file, "a pre-box friend this install holds no list for…" | E09 `messaging_provider.box_send.dart` `_prebuildBoxSessions`, `ensureSession` removed | RED | RED |
 
 ## 8. Release log
 

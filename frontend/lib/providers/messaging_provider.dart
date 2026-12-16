@@ -341,7 +341,8 @@ class MessagingProvider extends ChangeNotifier {
   /// a revoke announcement is decided on (E50d).
   late final BoxDeviceListRefresh _boxLists = BoxDeviceListRefresh(
     users: () {
-      final covered = _boxLinks.outbox?.coveredPeers().toList() ?? const <int>[];
+      final covered =
+          _boxLinks.outbox?.coveredPeers().toList() ?? const <int>[];
       final own = _account.userId;
       return [if (covered.isNotEmpty && own != null) own, ...covered];
     },

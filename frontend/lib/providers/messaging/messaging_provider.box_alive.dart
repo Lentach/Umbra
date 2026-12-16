@@ -14,7 +14,8 @@ typedef SiblingToUnlink = ({int deviceId, String name});
 extension MessagingBoxAlive on MessagingProvider {
   /// When own sibling [deviceId] was last heard on this device's self-queue,
   /// or first known on this install; null when unknown or the store is shut.
-  DateTime? siblingLastHeardAt(int deviceId) => _boxLinks.alive?.heardAt(deviceId);
+  DateTime? siblingLastHeardAt(int deviceId) =>
+      _boxLinks.alive?.heardAt(deviceId);
 
   /// The live own sibling this device — only when it is the account's
   /// primary — should ask to unlink now, or null. Read from the own VERIFIED
