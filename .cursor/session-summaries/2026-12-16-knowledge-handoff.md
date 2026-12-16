@@ -29,7 +29,7 @@
 - Edited: `.claude/skills/umbra-session-start/SKILL.md`, `.claude/skills/umbra-session-end/SKILL.md`, `docs/plans/2026-12-15-messaging-refactor-lead-handbook.md`, `docs/plans/messaging-refactor-archive/README.md`, `docs/plans/2026-12-15-messaging-refactor-plan.md`, `docs/plans/2026-12-15-messaging-refactor-program.md`, `CLAUDE.md`, `.cursor/session-summaries/2026-12-16-baseline-f1-f2-fix.md`.
 
 ## Verification
-- CI: docs only since code commit `999be57d` (13/13 success on master); the docs commits start no CI.
+- CI: success on `1424f8cf` (13/13, master HEAD at write time). Commits touching `CLAUDE.md` or `.claude/skills/**` DO run CI (`ci.yml` `paths-ignore` skips only `.cursor/**`, `docs/**`, `README.md`, `AGENTS.md`, `CONTEXT-MAP.md`). Also success: `bb2b92a1`, `8aed4deb` (13/13). `21fd89d8` cancelled by the newer push. Last app-code commit `999be57d`: 13/13.
 - `gitleaks git --staged`: no leaks. The new files were also searched by hand for the device PINs and for long key-like strings: none found.
 - Blind quiz on the F1/F2 research (scout, before the model rule): 12/12 answered from repo files, no contradictions.
 - Reading check run by a fresh agent following the session-start skill (scout): 8/8.
