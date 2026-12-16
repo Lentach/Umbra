@@ -44,6 +44,7 @@ const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
 const ORDER = [`${T}messaging_shell_order_test.dart`];
 const UNRUN = [`${T}messaging_shell_unrun_test.dart`];
 const DEFECTS = [`${T}messaging_shell_suspected_defects_test.dart`];
+const RECEIPTS = [`${T}messaging_provider_box_receipts_test.dart`];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _messages = [];\n';
@@ -436,6 +437,31 @@ const MUTANTS = [
       '            content: content, messageType: messageType, ttl: null, replyToId: effectiveReplyToId, replyTo: replyTo);\n' +
       '      }\n      Map<String, String?>? linkPreview;\n',
     tests: DEFECTS,
+  },
+  // F1 of the 0.2.128 device baseline: a peer's receipt for a send kept red
+  // (decision 104) promotes it (`_promoteConfirmedUnsent`).
+  {
+    id: 'F101', pr: 'F1', file: `${PART}box_receipts.dart`, what: 'a receipt for a send kept red is dropped as before (no promotion)',
+    find: '        await _promoteConfirmedUnsent(\n', replace: '        if (false) await _promoteConfirmedUnsent(\n', tests: RECEIPTS,
+  },
+  {
+    id: 'F102', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a send waiting in line is promoted by a receipt too',
+    find: '        _pumpOwned.contains(tempId) ||\n        EncryptionService.boxUnsentWaits(match.value)) {\n',
+    replace: '        _pumpOwned.contains(tempId)) {\n', tests: RECEIPTS,
+  },
+  {
+    id: 'F103', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a promoted send keeps its kept copy (red again after a restart)',
+    find: '      await enc.dropBoxUnsent(own, tempId);\n      if (own != _currentUserId) return;\n',
+    replace: '      if (own != _currentUserId) return;\n', tests: RECEIPTS,
+  },
+  {
+    id: 'F104', pr: 'F1', file: `${PART}box_local_rows.dart`, what: "the chat's warm cache keeps the red row of a promoted send",
+    find: '      if (at != -1) cached[at] = sent;\n', replace: '', tests: RECEIPTS,
+  },
+  {
+    id: 'F105', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a send that is running (a Retry) is promoted too',
+    find: '        _boxInFlight.contains(tempId) ||\n        _emittedSendTempIds.contains(tempId) ||\n        _pumpOwned.contains(tempId) ||\n',
+    replace: '', tests: RECEIPTS,
   },
 ];
 
