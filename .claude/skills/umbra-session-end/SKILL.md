@@ -65,9 +65,9 @@ Standing warnings live here and nowhere else. Never put them in LATEST.
 
 The writer cannot tell what a reader will miss. When this session wrote research, a drive recipe or a new rule into the docs, prove that the docs carry it before committing:
 
-- Spawn ONE read-only helper (`scout`) with no context. Tell it: read only the working tree of this repo, starting at `CLAUDE.md` and `LATEST.md`; NEVER `session://`, `history://`, `agent://`, `local://`, `~/.omp` or `AppData`; cite a file for every answer; write NOT FOUND rather than guess.
+- Spawn ONE helper with no context on the primary's model class (CLAUDE.md §1): a `task` agent, with `task:high` written to `agent://<Name>/model` at spawn (as handbook §2 prescribes). NOT `scout`: it runs on a low tier and invents gaps. Tell it: read-only, no edits; read only the working tree of this repo, starting at `CLAUDE.md` and `LATEST.md`; NEVER `session://`, `history://`, `agent://`, `local://`, `~/.omp` or `AppData`; cite a file for every answer; write NOT FOUND rather than guess.
 - Ask 8–12 questions a fresh agent would need to continue THIS work: the why, the evidence, the rejected options, the recipe, the NOT-verified surfaces, the next action.
-- Grade it against what you know. Every wrong answer or NOT FOUND is a doc gap: fix the doc, then re-ask only those questions.
+- Grade it against what you know. Before editing any doc, open the cited file and confirm each gap, stale line or contradiction the helper claims: a helper can be wrong (one claimed a stale test count that the file did not have). Only a confirmed gap gets fixed; then re-ask only those questions.
 - Write the result into the summary's Verification (`Blind quiz: N/N from repo files`). If the session changed a rule a handbook's reading check asks about, update that question too.
 
 Skip it for a session that changed no knowledge (a pure version bump, a typo).
