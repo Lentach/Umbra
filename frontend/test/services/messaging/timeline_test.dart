@@ -1,5 +1,5 @@
 import 'package:fireplace/models/message_model.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/messaging/open_chat_timeline.dart';
 import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,7 +17,7 @@ void main() {
   late Timeline t;
 
   setUp(() {
-    t = MessagingProvider().timelineForTest;
+    t = OpenChatTimeline();
   });
 
   MessageModel row(

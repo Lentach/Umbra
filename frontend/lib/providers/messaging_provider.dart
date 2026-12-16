@@ -40,6 +40,7 @@ import '../services/messaging/account_scope.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
+import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
@@ -92,7 +93,6 @@ part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
-part 'messaging/messaging_provider.timeline_adapter.dart';
 
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
@@ -438,27 +438,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The rows of the open chat, the warm caches, the ids deleted here and the
   /// unsaved rows, each written by one rule ([Timeline]).
-  late final Timeline _timeline = _TimelineAdapter(this);
-
-  /// Test-only: the timeline itself, for its own tests.
-  @visibleForTesting
-  Timeline get timelineForTest => _timeline;
-
-  List<MessageModel> _messages = [];
-
-  /// The chat [getMessages] last opened (-1 = none): where a box message is
-  /// shown while [ConversationsProvider] names no active chat yet.
-  int _openConversationId = -1;
-
-  /// Per-conversation message cache for the current session.
-  /// Populated/updated by [getMessages] and all mutation handlers.
-  /// Survives back-navigation (clearMessages) and socket reconnects (onConnect).
-  /// Cleared only on logout (clearAll).
-  final Map<int, List<MessageModel>> _conversationCache = {};
-
-  /// IDs of messages deleted on this device or for everyone: a later read of
-  /// a stored record must not show them again.
-  final Set<int> _deletedMessageIds = {};
+  final Timeline _timeline = OpenChatTimeline();
 
   /// Message being replied to (set when user taps Reply in bubble bottom sheet).
   MessageModel? _replyingToMessage;
@@ -480,11 +460,6 @@ class MessagingProvider extends ChangeNotifier {
   /// guarantees the effect flips at most once per id. Cleared on
   /// fresh-connect with the rest of the transient state.
   final Set<int> _pingEffectFiredIds = {};
-
-  /// Box messages shown whose plaintext record has not been PROVEN stored
-  /// yet, by local id (`messaging_provider.box_store.dart`, `_storeBoxMessage`): the only copy until
-  /// the journal's next offer stores it.
-  final Map<int, MessageModel> _boxUnsaved = {};
 
   /// Bumped by `clearAll` and a fresh connect. A box read remembers the value
   /// it was queued under ([_runDecryptSerialized]); a read that finds it moved

@@ -50,7 +50,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 - **`libraryVars` is gated too** (top-level variables that are not `const`; 1 today, `_boxReadEpochKey`). Without it S could fall by moving a field out of the class to the top of the file.
 - **State, wiring or module is decided by a committed list**, `scripts/messaging-fields.json` (73 state, 19 wiring, 2 modules after PR 2.1-0), not by a guess in the script. A new field fails CI until it is listed.
 - **Direction check** (`scripts/verify-messaging-direction.mjs`): nothing under `frontend/lib/services/messaging/` is a `part of`, or imports `messaging_provider.dart` or its parts, even through other files; `services/box` imports nothing from `providers/` except `box_client.dart -> chat_reconnect_manager.dart`. PR 2.1-0 created the directory (the holders and the shared types); it is locked with the rest (program doc §5).
-- **The mutant ledger is a command, not a CI job**: a full run is minutes of Flutter time. A fault with `survives` is one a run proved no entry point can see; it must still survive (a kill means the note is stale). Ids: M01 to M18 the Phase 0 sample, R resets, N notifications, O order, U code that was never run, F the F1 fix, P the prerequisites of PR 2.1-0.
+- **The mutant ledger is a command, not a CI job**: a full run is minutes of Flutter time. A fault with `survives` is one a run proved no entry point can see; it must still survive (a kill means the note is stale). Ids: M01 to M18 the Phase 0 sample, R resets, N notifications, O order, U code that was never run, F the F1 fix, P the prerequisites of PR 2.1-0, T the timeline rules of PR 2.1-1 (module tests in `test/services/messaging/timeline_test.dart`).
 
 ## 4. What the shell tests rest on
 
