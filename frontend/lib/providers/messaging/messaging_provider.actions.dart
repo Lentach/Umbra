@@ -41,7 +41,7 @@ extension MessagingActions on MessagingProvider {
     final unsent = _messages
         .where((m) => m.id == messageId && m.tempId != null)
         .firstOrNull;
-    final owner = _currentUserId;
+    final owner = _account.userId;
     if (unsent != null &&
         owner != null &&
         unsent.deliveryStatus == MessageDeliveryStatus.failed &&
@@ -75,7 +75,7 @@ extension MessagingActions on MessagingProvider {
     // Same marking as a sent text (A3-UTL-03); an edit to a label's literal
     // text must not become the fake "unreadable" row either.
     final trimmed = neutralizeSentinelText(newContent.trim());
-    if (trimmed.isEmpty || _currentUserId == null) return;
+    if (trimmed.isEmpty || _account.userId == null) return;
     final activeConversationId = _conversationsProvider?.activeConversationId;
     if (activeConversationId == null) return;
 
@@ -88,7 +88,7 @@ extension MessagingActions on MessagingProvider {
     }
     final original = _messages[idx];
     if (original.conversationId != activeConversationId ||
-        original.senderId != _currentUserId ||
+        original.senderId != _account.userId ||
         !isLocalMessageId(messageId) ||
         original.wireId == null ||
         original.messageType != MessageType.text ||

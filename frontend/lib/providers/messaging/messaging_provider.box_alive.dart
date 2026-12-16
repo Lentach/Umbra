@@ -22,7 +22,7 @@ extension MessagingBoxAlive on MessagingProvider {
   SiblingToUnlink? get siblingToUnlink {
     final alive = boxAlive;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (alive == null || enc == null || own == null) return null;
     if (!enc.isE2EReady || !enc.ownDeviceIdConfirmed) return null;
     final list = enc.cachedDeviceList(own);
@@ -75,7 +75,7 @@ extension MessagingBoxAlive on MessagingProvider {
   bool get _vouchesRelay {
     final alive = boxAlive;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (alive == null || enc == null || own == null) return false;
     if (!enc.ownDeviceIdConfirmed) return false;
     final list = enc.cachedDeviceList(own);
@@ -95,7 +95,7 @@ extension MessagingBoxAlive on MessagingProvider {
   Future<void> _siblingAlivePass() async {
     final alive = boxAlive;
     final outbox = boxOutbox;
-    final own = _currentUserId;
+    final own = _account.userId;
     final enc = _encryptionProvider;
     if (alive == null || outbox == null || own == null || enc == null) return;
     if (!alive.beginPass()) return;
@@ -131,7 +131,7 @@ extension MessagingBoxAlive on MessagingProvider {
             frame.encode(),
             mode: BoxSendMode.quiet,
           );
-          _e2eFlowLog('BOX_SIBLING_ALIVE', {
+          e2eFlowLog('BOX_SIBLING_ALIVE', {
             'device': device,
             'outcome': outcome.name,
           });
@@ -140,7 +140,7 @@ extension MessagingBoxAlive on MessagingProvider {
           // and a retry at every connect would seal one step each time.
           if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);
         } on Object catch (e) {
-          _e2eFlowLog('BOX_SIBLING_ALIVE_FAILED', {
+          e2eFlowLog('BOX_SIBLING_ALIVE_FAILED', {
             'device': device,
             'error': e.runtimeType.toString(),
           });

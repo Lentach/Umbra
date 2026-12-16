@@ -1,5 +1,5 @@
 import 'package:fireplace/l10n/app_localizations.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/calm_hold_line.dart';
 import 'package:flutter/material.dart';

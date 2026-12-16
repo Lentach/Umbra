@@ -11,6 +11,7 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter/foundation.dart' show VoidCallback;
@@ -556,6 +557,12 @@ class MessagingShell {
       acked: true,
     );
   }
+
+  // PR 2.1-0
+  /// Friend [id]'s new-key frame waits calmly for the person's tap (decision
+  /// 152): what the box reader leaves when it holds one.
+  void calmHold(int id) =>
+      _provider.seedCalmHoldForTest(id, CalmHoldState.waiting);
 
   // PR 2.0-4
   /// The account's "read receipts and typing" switch, as `ConnectionProvider`

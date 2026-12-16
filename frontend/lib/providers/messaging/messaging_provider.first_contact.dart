@@ -40,7 +40,7 @@ extension MessagingFirstContact on MessagingProvider {
           : null);
 
   void _firstContactLog(String step, int peer, [Map<String, Object?>? more]) =>
-      _e2eFlowLog(step, {'peer': peer, ...?more});
+      e2eFlowLog(step, {'peer': peer, ...?more});
 
   // ---------- Send (E15a, E15b, E15e) ----------
 
@@ -58,7 +58,7 @@ extension MessagingFirstContact on MessagingProvider {
     final link = boxFirstContact;
     final friends = boxFriends;
     final outbox = boxOutbox;
-    final own = _currentUserId;
+    final own = _account.userId;
     final peer = FirstContactPeer.fromSearchEntry(entry);
     if (enc == null ||
         link == null ||

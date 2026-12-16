@@ -23,7 +23,7 @@ extension MessagingBoxStore on MessagingProvider {
     final quote = parsed.replyQuote;
     return row.copyWith(
       disappearAfterSeconds: ttl,
-      expiresAt: ttl != null && row.senderId == _currentUserId
+      expiresAt: ttl != null && row.senderId == _account.userId
           ? row.createdAt.add(Duration(seconds: ttl))
           : null,
       replyTo: quote == null
@@ -158,7 +158,7 @@ extension MessagingBoxStore on MessagingProvider {
     if (_conversationsProvider?.isClientVisible == false) return;
     final viewing = _effectiveActiveConversationId ?? _openConversationId;
     if (conversationId != viewing) return;
-    final own = _currentUserId;
+    final own = _account.userId;
     // Whole ms: the stored start and the row's deadline must agree.
     final now = DateTime.fromMillisecondsSinceEpoch(
       DateTime.now().millisecondsSinceEpoch,
@@ -206,7 +206,7 @@ extension MessagingBoxStore on MessagingProvider {
       isHistory: false,
     );
     _logDecryptionFailure(decision.rule, msg, e);
-    _e2eFlowLog('BOX_DECRYPT_FAILED', {
+    e2eFlowLog('BOX_DECRYPT_FAILED', {
       'msgId': msg.id,
       'senderId': msg.senderId,
       'rule': decision.rule.name,
@@ -252,7 +252,7 @@ extension MessagingBoxStore on MessagingProvider {
       // its timer, retention). Either way the copy is dropped.
       final tombstone = await enc.boxTombstoneOf(wire);
       if (tombstone != null) {
-        _e2eFlowLog('BOX_TOMBSTONED', {
+        e2eFlowLog('BOX_TOMBSTONED', {
           'msgId': decrypted.id,
           'local': tombstone == BoxTombstone.local,
         });
@@ -265,7 +265,7 @@ extension MessagingBoxStore on MessagingProvider {
       final held = await enc.wireHeldByOther(wire, decrypted.id);
       if (held == null) return false;
       if (held) {
-        _e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
+        e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
         // The sender may never have got our first confirmation (lost or
         // refused): a peer's copy owes it again. A sibling's sent copy owes
         // nothing, nor does a message deleted for everyone (above).
@@ -330,7 +330,7 @@ extension MessagingBoxStore on MessagingProvider {
       // stays silent exactly as it was on the old path.
       final muted =
           _conversationsProvider?.isChatMuted(msg.conversationId) ?? false;
-      if (msg.senderId != _currentUserId && !muted) {
+      if (msg.senderId != _account.userId && !muted) {
         boxHiddenNotifier.notifyIfHidden().ignore();
       }
     }
@@ -342,7 +342,7 @@ extension MessagingBoxStore on MessagingProvider {
         await _applyParkedBoxActions(msg);
       } on Object catch (e) {
         // Stored all the same: the message is finished, its actions lost.
-        _e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
+        e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
       return true;
     }
@@ -353,7 +353,7 @@ extension MessagingBoxStore on MessagingProvider {
   /// Queues [msg]'s box attachment for download; never awaited.
   void _prefetchBoxMedia(MessageModel msg, DateTime receivedAt) {
     final id = boxMediaIdOf(msg.mediaUrl);
-    final user = _currentUserId;
+    final user = _account.userId;
     if (id == null || user == null) return;
     boxMedia?.prefetch(user, id, receivedAt: receivedAt);
   }
@@ -367,7 +367,7 @@ extension MessagingBoxStore on MessagingProvider {
     // A sibling's sent ping is ours: nothing arrived.
     if (inView &&
         msg.messageType == MessageType.ping &&
-        msg.senderId != _currentUserId &&
+        msg.senderId != _account.userId &&
         _pingEffectFiredIds.add(msg.id)) {
       _showPingEffect = true;
     }
@@ -375,7 +375,7 @@ extension MessagingBoxStore on MessagingProvider {
     // A peer's message that reached a HIDDEN page (owner decision 76): its
     // socket was alive, so the box sent no push; the page asks for the card
     // itself. Not a sibling's sent copy, which is ours.
-    if (msg.senderId != _currentUserId) {
+    if (msg.senderId != _account.userId) {
       _conversationsProvider?.postHiddenArrivalCard(msg.conversationId);
     }
     // Shown: a disappearing one starts counting now (decision 41).
@@ -388,7 +388,7 @@ extension MessagingBoxStore on MessagingProvider {
     // nothing arrived.
     if (inView &&
         msg.messageType != MessageType.ping &&
-        msg.senderId != _currentUserId) {
+        msg.senderId != _account.userId) {
       _incomingSound.play().ignore();
     }
   }

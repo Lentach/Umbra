@@ -166,7 +166,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
   Future<bool> _takeFirstContactCopy(String type, String plaintext) async {
     final link = boxFirstContact;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (link == null || enc == null || own == null) return false;
     if (type == E2eEnvelope.typeFriendDeclined) {
       final to = E2eEnvelope.parse(plaintext).sentTo;
@@ -180,7 +180,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
     );
     final identity = peer?.identityKey;
     if (peer == null || identity == null || peer.userId == own) {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': type});
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': type});
       return true;
     }
     final userId = peer.userId;

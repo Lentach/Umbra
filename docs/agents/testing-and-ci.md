@@ -59,7 +59,7 @@ CI job).
   `scripts/verify-messaging-direction.mjs` (no module under `lib/services/messaging/` reaches
   `MessagingProvider`; `lib/services/box` imports nothing from `lib/providers` beyond the listed
   exception) and `scripts/messaging-metrics.mjs --check` (every `MessagingProvider` field is in
-  `scripts/messaging-fields.json`; S, W, P equal `scripts/messaging-metrics-baseline.json`).
+  `scripts/messaging-fields.json`; S, W, M, P equal `scripts/messaging-metrics-baseline.json`).
 - `frontend-tests` — `flutter test` split by DIRECTORY into 4 parallel legs (providers+root,
   services, widgets+models+theme, screens+main+utils). Not `--total-shards`: it shards test
   cases, so every leg still pays every file's compile/load. A new top-level `test/` dir must join

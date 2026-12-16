@@ -40,6 +40,7 @@ const PART = 'frontend/lib/providers/messaging/messaging_provider.';
 const BOX = 'frontend/lib/services/box/';
 const T = 'test/providers/';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
+const HOLDERS = [`${T}messaging_shell_holders_test.dart`];
 const NOTIFY = [`${T}messaging_shell_notifications_test.dart`];
 const ORDER = [`${T}messaging_shell_order_test.dart`];
 const UNRUN = [`${T}messaging_shell_unrun_test.dart`];
@@ -57,8 +58,8 @@ const MUTANTS = [
   {
     id: 'M01', pr: 'phase 0', file: `${PART}send.dart`,
     what: 'the duplicate-send latch never blocks',
-    find: "    if (!_emittedSendTempIds.add(tempId)) {\n      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
-    replace: "    if (!_emittedSendTempIds.add(tempId) && false) {\n      _e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    find: "    if (!_emittedSendTempIds.add(tempId)) {\n      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    replace: "    if (!_emittedSendTempIds.add(tempId) && false) {\n      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
     tests: [`${T}messaging_provider_no_route_test.dart`],
   },
   {
@@ -210,13 +211,13 @@ const MUTANTS = [
   {
     id: 'R10', pr: '2.0-2', file: MP, what: 'a fresh connect destroys the kept unsent copies',
     find: FRESH,
-    replace: `${FRESH}      if (_currentUserId case final own?) {\n        _encryptionProvider?.clearBoxUnsent(own).ignore();\n      }\n`,
+    replace: `${FRESH}      if (_account.userId case final own?) {\n        _encryptionProvider?.clearBoxUnsent(own).ignore();\n      }\n`,
     tests: RESETS,
   },
   {
     id: 'R11', pr: '2.0-2', file: MP, what: 'sign-out forgets the account BEFORE it destroys the kept unsent copies',
-    find: '    final signedOut = _currentUserId;\n    if (signedOut != null) {\n',
-    replace: '    _currentUserId = null;\n    final signedOut = _currentUserId;\n    if (signedOut != null) {\n',
+    find: '    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
+    replace: '    _account.userId = null;\n    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
     tests: RESETS,
   },
   { id: 'R12', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the chat cache', find: RECONNECT_END, replace: inReconnect('_conversationCache.clear();'), tests: RESETS },
@@ -420,13 +421,13 @@ const MUTANTS = [
   },
   {
     id: 'U09', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup reads every device, not device 1 only',
-    find: "      if (originDeviceId == 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
-    replace: "      if (originDeviceId >= 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+    find: "      if (originDeviceId == 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
+    replace: "      if (originDeviceId >= 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
   },
   {
     id: 'U10', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup refuses device 1 too',
-    find: "      if (originDeviceId == 1) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
-    replace: "      if (originDeviceId == 0) {\n        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+    find: "      if (originDeviceId == 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
+    replace: "      if (originDeviceId == 0) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
   },
   {
     id: 'U11', pr: '2.0-5', file: `${PART}send.dart`, what: 'a text is kept as an unsent copy BEFORE its link-preview fetch',
@@ -451,8 +452,8 @@ const MUTANTS = [
   },
   {
     id: 'F103', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a promoted send keeps its kept copy (red again after a restart)',
-    find: '      await enc.dropBoxUnsent(own, tempId);\n      if (own != _currentUserId) return;\n',
-    replace: '      if (own != _currentUserId) return;\n', tests: RECEIPTS,
+    find: '      await enc.dropBoxUnsent(own, tempId);\n      if (own != _account.userId) return;\n',
+    replace: '      if (own != _account.userId) return;\n', tests: RECEIPTS,
   },
   {
     id: 'F104', pr: 'F1', file: `${PART}box_local_rows.dart`, what: "the chat's warm cache keeps the red row of a promoted send",
@@ -462,6 +463,34 @@ const MUTANTS = [
     id: 'F105', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a send that is running (a Retry) is promoted too',
     find: '        _boxInFlight.contains(tempId) ||\n        _emittedSendTempIds.contains(tempId) ||\n        _pumpOwned.contains(tempId) ||\n',
     replace: '', tests: RECEIPTS,
+  },
+  // PR 2.1-0: the signed-in account and the calm holds become holders the shell writes (AccountScope, CalmHolds).
+  {
+    id: 'P01', pr: '2.1-0', file: MP, what: 'a fresh connect keeps the calm holds',
+    find: '      _calmHolds.clear();\n      _profileSent.clear();\n', replace: '      _profileSent.clear();\n', tests: HOLDERS,
+  },
+  {
+    id: 'P02', pr: '2.1-0', file: MP, what: 'clearAll keeps the calm holds (a new device life of the same account keeps them)',
+    find: '    _boxHeld.clear();\n    _calmHolds.clear();\n', replace: '    _boxHeld.clear();\n', tests: HOLDERS,
+  },
+  { id: 'P03', pr: '2.1-0', file: MP, what: 'a same-account reconnect clears the calm holds', find: RECONNECT_END, replace: inReconnect('_calmHolds.clear();'), tests: HOLDERS },
+  {
+    id: 'P04', pr: '2.1-0', file: MP, what: 'signing in does not reach the account the shell reads',
+    find: '  void setCurrentUserId(int userId) {\n    _account.userId = userId;\n', replace: '  void setCurrentUserId(int userId) {\n', tests: HOLDERS,
+  },
+  {
+    id: 'P05', pr: '2.1-0', file: `${PART}box_send.dart`, what: 'a send stored after another account signed in still shows its row',
+    find: '      if (_account.userId != ownUserId) return true;\n      _addMessageToState(sent);\n',
+    replace: '      _addMessageToState(sent);\n', tests: [`${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'P06', pr: '2.1-0', file: `${PART}box_pump.dart`, what: 'a pump goes on after its account signed out',
+    find: '  bool _pumpLive(int own) => !_isDisposed && _account.userId == own;\n',
+    replace: '  bool _pumpLive(int own) => !_isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`],
+  },
+  {
+    id: 'P07', pr: '2.1-0', file: `${PART}box_friend_read.dart`, what: 'a calm hold no longer closes the friend write gate',
+    find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: HOLDERS,
   },
 ];
 

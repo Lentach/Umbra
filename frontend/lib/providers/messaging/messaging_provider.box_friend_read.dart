@@ -37,7 +37,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     if (enc == null || link == null || !enc.isE2EReady) return false;
     final user = entry.peerUserId;
     final device = entry.senderDeviceId;
-    void refused(String why) => _e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
+    void refused(String why) => e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
       'peer': user,
       'device': device,
       'why': why,
@@ -183,7 +183,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     }
     final before = enc.cachedDeviceList(userId)?.liveDeviceIds ?? const [];
     final outcome = await enc.adoptCarriedDeviceList(userId, auth);
-    _e2eFlowLog('BOX_LIST_CARRIED', {'peer': userId, 'outcome': outcome.name});
+    e2eFlowLog('BOX_LIST_CARRIED', {'peer': userId, 'outcome': outcome.name});
     if (outcome != CarriedListOutcome.adopted &&
         outcome != CarriedListOutcome.refetched) {
       return false;
@@ -211,7 +211,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// not verifiable now. The own list names only the caller.
   Future<Map<String, dynamic>?> ownDeviceList() async {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (enc == null || own == null || !enc.isE2EReady) return null;
     try {
       final list =
@@ -232,7 +232,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// the baseline.
   Future<void> _announceOwnListIfRevoked() async {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     final link = boxFriends;
     if (enc == null || own == null || link == null || _announcingOwnList) {
       return;
@@ -270,7 +270,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// without asking the server.
   void _answerStaleView(int peer, int device, int? claimedVersion) {
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     final link = boxFriends;
     if (enc == null || own == null || link == null || claimedVersion == null) {
       return;
@@ -282,7 +282,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     if (!_staleViewsAnswered.add('$peer:$device:$version')) return;
     unawaited(
       link.sendListUpdate(peer, device, auth).then((sent) {
-        _e2eFlowLog('BOX_LIST_UPDATE_ANSWERED', {
+        e2eFlowLog('BOX_LIST_UPDATE_ANSWERED', {
           'peer': peer,
           'device': device,
           'sent': sent,
@@ -307,7 +307,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   }) async {
     final address = E2eEnvelope.parseQueueHandoff(plaintext);
     if (address == null) {
-      _e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
+      e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
         'peer': userId,
         'device': device,
         'why': 'not_a_handoff',
@@ -321,7 +321,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // same rule, once the record is a friend).
     final anchor = _encryptionProvider?.accountAnchorSync(userId);
     if (learnedUnder != null && anchor != null && learnedUnder != anchor) {
-      _e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
+      e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
         'peer': userId,
         'device': device,
         'why': 'learned_under_other_identity',
@@ -339,7 +339,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
       case FriendWrite.retryLater:
         return false;
       case FriendWrite.refused:
-        _e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
+        e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
           'peer': userId,
           'device': device,
           'why': 'store',
@@ -385,11 +385,11 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // (the gate: a calm hold, an unjudged journal, a stale address all
     // refuse it) and carries it to the write. None taken seals nothing.
     if (permit == null) {
-      _e2eFlowLog('BOX_FRIEND_NO_PERMIT', {'peer': userId, 'device': deviceId});
+      e2eFlowLog('BOX_FRIEND_NO_PERMIT', {'peer': userId, 'device': deviceId});
       return null;
     }
     if (!await _friendDeviceIsLive(userId, deviceId)) {
-      _e2eFlowLog('BOX_FRIEND_NOT_LIVE', {'peer': userId, 'device': deviceId});
+      e2eFlowLog('BOX_FRIEND_NOT_LIVE', {'peer': userId, 'device': deviceId});
       return null;
     }
     return _sealOnSession(
@@ -438,7 +438,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
       }
       return frame;
     } on Object catch (e) {
-      _e2eFlowLog('BOX_FRIEND_ENCRYPT_FAILED', {
+      e2eFlowLog('BOX_FRIEND_ENCRYPT_FAILED', {
         'peer': userId,
         'device': deviceId,
         'error': e.runtimeType.toString(),
@@ -458,7 +458,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // A calm hold waits for the person's tap (option C): the session held
     // belongs to the key being replaced, so nothing is sealed on it.
     if (_calmHolds.containsKey(userId)) {
-      _e2eFlowLog('BOX_FRIEND_CALM_HELD', {'peer': userId});
+      e2eFlowLog('BOX_FRIEND_CALM_HELD', {'peer': userId});
       return null;
     }
     final outbox = boxOutbox;

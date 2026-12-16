@@ -8,13 +8,23 @@
  *   L  lines of the library (`wc -l` of those files).
  *   S  STATE fields declared in `class MessagingProvider`.
  *   W  WIRING fields declared in `class MessagingProvider`.
+ *   M  MODULE fields: `final` references to the holders and modules the
+ *      program moves state into (a class declared under
+ *      `frontend/lib/services/messaging/`). Neither S nor W: the plan counts
+ *      state and wiring "not references to modules, ports" (§4), so a field
+ *      that moves into a holder leaves S or W. Held EQUAL like the others, so
+ *      every new module reference shows in the baseline diff, and checked:
+ *      a field listed as a module whose type is not declared there, that is
+ *      not `final`, or that is `static`, is an error (a Map, a swappable or a
+ *      shared field would hide state from S). What a module holds inside is
+ *      NOT checked here: a bag of fields is the reviewer's to catch (plan §4).
  *   P  public members: names not starting with `_` that the class or a named
  *      public `extension … on MessagingProvider` of the library declares.
  *      A field counts once, a getter and a setter of one name count once,
  *      `@override` members and constructors do not count (they are the
  *      supertype's surface, not this class's).
  *
- * Which field is wiring and which is state is NOT decided here: the committed
+ * Which field is wiring, state or a module is NOT decided here: the committed
  * list `scripts/messaging-fields.json` is the authority. A field that is in the
  * code and not in the list (or the reverse) is an error, so the list cannot rot.
  *
@@ -25,9 +35,9 @@
  *
  *   node scripts/messaging-metrics.mjs              print the numbers
  *   node scripts/messaging-metrics.mjs --json       the same as JSON
- *   node scripts/messaging-metrics.mjs --check      CI: the field list is complete and S, W, P,
+ *   node scripts/messaging-metrics.mjs --check      CI: the field list is complete and S, W, M, P,
  *                                                   libraryVars EQUAL scripts/messaging-metrics-baseline.json
- *   node scripts/messaging-metrics.mjs --update     write the measured S, W, P, libraryVars to that file
+ *   node scripts/messaging-metrics.mjs --update     write the measured S, W, M, P, libraryVars to that file
  *   node scripts/messaging-metrics.mjs --self-test  parser fixtures
  *
  * `--check` wants equality, not "no higher": a PR that changes S, W or P runs
@@ -38,7 +48,7 @@
  * The parser is a comment/string mask plus a bracket-depth splitter, not a Dart
  * front end. Anything it cannot classify is exit 2 (tooling error), never a pass.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -48,7 +58,8 @@ const MAIN = 'frontend/lib/providers/messaging_provider.dart';
 const CLASS = 'MessagingProvider';
 const fieldsFile = path.join(here, 'messaging-fields.json');
 const baselineFile = path.join(here, 'messaging-metrics-baseline.json');
-const GATED = ['S', 'W', 'P', 'libraryVars'];
+const MODULES_DIR = 'frontend/lib/services/messaging';
+const GATED = ['S', 'W', 'M', 'P', 'libraryVars'];
 
 class ParseError extends Error {}
 
@@ -206,7 +217,8 @@ const MODIFIERS = /^(?:static|final|const|late|var|external|abstract|covariant)\
 
 /**
  * What one declaration is: `{ kind, name, isConst, isStatic, override, testing }`
- * with kind `field | method | getter | setter | operator | constructor | type | directive`.
+ * with kind `field | method | getter | setter | operator | constructor | type | directive`;
+ * a field also has `type` (its declared type, type arguments dropped) and `isFinal`.
  */
 function classify(chunk, ownerName) {
   let text = chunk.trim();
@@ -259,11 +271,13 @@ function classify(chunk, ownerName) {
   let header = stripGenerics(text.slice(0, cut)).trim().replace(/\s+(?:async\*?|sync\*)$/, '');
   let isStatic = false;
   let isConst = false;
+  let isFinal = false;
   for (;;) {
     const m = MODIFIERS.exec(header);
     if (!m) break;
     if (m[0].startsWith('static')) isStatic = true;
     if (m[0].startsWith('const')) isConst = true;
+    if (m[0].startsWith('final')) isFinal = true;
     header = header.slice(m[0].length);
   }
   const base = { isStatic, isConst, ...flags };
@@ -313,7 +327,8 @@ function classify(chunk, ownerName) {
   if (hasInitializerComma) {
     throw new ParseError(`several variables in one declaration are not supported: ${text.slice(0, 80)}`);
   }
-  return { kind: 'field', name: name[1], ...base };
+  const declaredType = header.slice(0, header.length - name[1].length).trim();
+  return { kind: 'field', name: name[1], type: declaredType, isFinal, ...base };
 }
 
 /** The `{ … }` body of a class or extension declaration, as [from, to) inside the braces. */
@@ -371,8 +386,17 @@ function measure(files, className) {
           throw new ParseError(`${where}: a ${member.kind} inside a class body`);
         }
         if (member.kind === 'field' && !member.isConst) {
-          if (isClass) fields.push({ name: member.name, at: where, isStatic: member.isStatic });
-          else libraryVars.push({ name: `${top.name}.${member.name}`, at: where });
+          if (isClass) {
+            fields.push({
+              name: member.name,
+              at: where,
+              isStatic: member.isStatic,
+              type: member.type,
+              isFinal: member.isFinal,
+            });
+          } else {
+            libraryVars.push({ name: `${top.name}.${member.name}`, at: where });
+          }
         }
         if (member.kind === 'constructor' || member.override) continue;
         if (member.testing) testing++;
@@ -384,27 +408,68 @@ function measure(files, className) {
   return { lines, fields, publicNames: [...publicNames].sort(), libraryVars, testing, notifySites };
 }
 
-/** S and W from the measured fields and the committed list; `problems` when they disagree. */
-function classifyFields(fields, list) {
+/**
+ * S, W and M from the measured fields and the committed list; `problems` when
+ * they disagree. [moduleTypes]: the classes declared under [MODULES_DIR], the
+ * only types a field listed as a module may have.
+ */
+function classifyFields(fields, list, moduleTypes) {
   const problems = [];
-  const wiring = new Set(list.wiring);
-  const state = new Set(list.state);
-  if (wiring.size !== list.wiring.length || state.size !== list.state.length) {
+  const groups = { wiring: new Set(list.wiring), state: new Set(list.state), modules: new Set(list.modules ?? []) };
+  const { wiring, state, modules } = groups;
+  if (
+    wiring.size !== list.wiring.length ||
+    state.size !== list.state.length ||
+    modules.size !== (list.modules ?? []).length
+  ) {
     problems.push('a field is listed twice in one group');
   }
-  for (const name of wiring) if (state.has(name)) problems.push(`${name}: listed as wiring AND as state`);
+  for (const [a, b] of [['wiring', 'state'], ['wiring', 'modules'], ['state', 'modules']]) {
+    for (const name of groups[a]) if (groups[b].has(name)) problems.push(`${name}: listed as ${a} AND as ${b}`);
+  }
   const declared = new Set(fields.map((f) => f.name));
   for (const f of fields) {
-    if (!wiring.has(f.name) && !state.has(f.name)) problems.push(`${f.name} (${f.at}): in the code, not in the list`);
+    if (!wiring.has(f.name) && !state.has(f.name) && !modules.has(f.name)) {
+      problems.push(`${f.name} (${f.at}): in the code, not in the list`);
+    }
+    if (!modules.has(f.name)) continue;
+    if (!moduleTypes.has(f.type)) {
+      problems.push(`${f.name} (${f.at}): listed as a module, but its type \`${f.type}\` is not a class of ${MODULES_DIR}/`);
+    }
+    if (!f.isFinal) problems.push(`${f.name} (${f.at}): listed as a module, but not final`);
+    if (f.isStatic) problems.push(`${f.name} (${f.at}): listed as a module, but static`);
   }
-  for (const name of [...wiring, ...state]) {
+  for (const name of [...wiring, ...state, ...modules]) {
     if (!declared.has(name)) problems.push(`${name}: in the list, not a field of the class any more`);
   }
   return {
     S: fields.filter((f) => state.has(f.name)).length,
     W: fields.filter((f) => wiring.has(f.name)).length,
+    M: fields.filter((f) => modules.has(f.name)).length,
     problems,
   };
+}
+
+/** The class names declared in the Dart files under [MODULES_DIR] (none when it does not exist). */
+function readModuleTypes() {
+  const dir = path.join(root, MODULES_DIR);
+  let files;
+  try {
+    files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.dart'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return new Set();
+    throw error;
+  }
+  const types = new Set();
+  for (const file of files) {
+    for (const name of classesIn(readFileSync(path.join(dir, file), 'utf8'))) types.add(name);
+  }
+  return types;
+}
+
+/** The names of the classes one Dart source declares (comments and strings masked). */
+function classesIn(src) {
+  return [...mask(src).matchAll(/^\s*(?:(?:abstract|final|base|sealed|interface)\s+)*class\s+(\w+)/gm)].map((m) => m[1]);
 }
 
 function readLibrary() {
@@ -503,13 +568,47 @@ function selfTest() {
   };
   if (JSON.stringify(got) !== JSON.stringify(want)) fail('measure', got, want);
 
-  const split = classifyFields(m.fields, {
-    wiring: ['onEvent', '_api', 'gone'],
-    state: ['_waiting', '_seq', 'scaler', 'flag'],
-  });
-  const wantSplit = { S: 4, W: 2, problems: 2 };
-  const gotSplit = { S: split.S, W: split.W, problems: split.problems.length };
+  const split = classifyFields(
+    m.fields,
+    {
+      wiring: ['onEvent', 'gone'],
+      state: ['_waiting', '_seq', 'scaler', 'flag'],
+      modules: ['_api'],
+    },
+    new Set(['Api']),
+  );
+  const wantSplit = { S: 4, W: 1, M: 1, problems: 2 };
+  const gotSplit = { S: split.S, W: split.W, M: split.M, problems: split.problems.length };
   if (JSON.stringify(gotSplit) !== JSON.stringify(wantSplit)) fail('field list', gotSplit, wantSplit);
+
+  // A module field must be a `final` reference to a class of the modules
+  // directory: a Map, or a holder that can be swapped, would hide state from S.
+  const asModules = classifyFields(m.fields, { wiring: [], state: [], modules: m.fields.map((f) => f.name) }, new Set(['Api']));
+  const typeOf = Object.fromEntries(m.fields.map((f) => [f.name, `${f.isFinal ? 'final ' : ''}${f.type}`]));
+  const wantTypes = { _waiting: 'final Map', _api: 'final Api', flag: 'bool', _rows: 'List' };
+  for (const [name, want] of Object.entries(wantTypes)) {
+    if (typeOf[name] !== want) fail(`type of ${name}`, typeOf[name], want);
+  }
+  const notModules = asModules.problems.map((p) => p.split(' ')[0]).sort();
+  // Each name once per reason: a type that is not a module class, not final, static.
+  const wantNotModules = [
+    '_rows', '_rows', '_seq', '_seq', '_seq', '_waiting', 'flag', 'flag', 'onEvent', 'onEvent', 'scaler', 'scaler',
+  ];
+  if (JSON.stringify(notModules) !== JSON.stringify(wantNotModules)) fail('module fields', notModules, wantNotModules);
+
+  const classes = classesIn(
+    [
+      '/// A doc naming class Docs.',
+      'final class Scope { int? userId; }',
+      'abstract interface class Port {}',
+      "const s = 'class Quoted';",
+      'enum Kind { a }',
+      'class Plain {}',
+    ].join('\n'),
+  );
+  if (JSON.stringify(classes) !== JSON.stringify(['Scope', 'Port', 'Plain'])) {
+    fail('classes of a module file', classes, ['Scope', 'Port', 'Plain']);
+  }
 
   for (const [what, src] of [
     ['two variables in one declaration', 'class Target { int a = 1, b = 2; }'],
@@ -527,6 +626,7 @@ function selfTest() {
   console.log(
     'self-test OK: fields, public names, library variables and notify sites are counted through record types, ' +
       'function types, strings with braces and annotations; an unknown or missing field fails the list; ' +
+      'a module field must be a final, non-static reference to a class of the modules directory; ' +
       'unparseable input is an error',
   );
 }
@@ -538,8 +638,8 @@ function main() {
   const files = readLibrary();
   const m = measure(files, CLASS);
   const list = JSON.parse(readFileSync(fieldsFile, 'utf8')).fields;
-  const { S, W, problems } = classifyFields(m.fields, list);
-  const now = { L: m.lines, S, W, P: m.publicNames.length, libraryVars: m.libraryVars.length };
+  const { S, W, M, problems } = classifyFields(m.fields, list, readModuleTypes());
+  const now = { L: m.lines, S, W, M, P: m.publicNames.length, libraryVars: m.libraryVars.length };
   const baseline = JSON.parse(readFileSync(baselineFile, 'utf8'));
 
   if (args.has('--json')) {
@@ -569,8 +669,9 @@ function main() {
     row('L', 'lines of the library', now.L);
     row('S', 'state fields on the class', now.S);
     row('W', 'wiring fields on the class', now.W);
+    row('M', 'module references on the class', now.M);
     row('P', 'public members, class + extensions', now.P);
-    console.log(`   ${'fields on the class (S + W)'.padEnd(44)} ${String(m.fields.length).padStart(6)}`);
+    console.log(`   ${'fields on the class (S + W + M)'.padEnd(44)} ${String(m.fields.length).padStart(6)}`);
     console.log(`   ${'library variables that are not const'.padEnd(44)} ${String(now.libraryVars).padStart(6)}   ${m.libraryVars.map((v) => v.name).join(', ')}`);
     console.log(`   ${'notifyListeners() call sites'.padEnd(44)} ${String(m.notifySites).padStart(6)}`);
     console.log(`   ${'@visibleForTesting members'.padEnd(44)} ${String(m.testing).padStart(6)}`);
@@ -579,7 +680,7 @@ function main() {
   if (problems.length > 0) {
     console.error(`\nscripts/messaging-fields.json does not match the fields of class ${CLASS}:`);
     for (const p of problems) console.error(`  ${p}`);
-    console.error('Every field is listed once, as wiring or as state (the definitions are in that file).');
+    console.error('Every field is listed once, as wiring, state or a module (the definitions are in that file).');
     process.exit(1);
   }
   if (args.has('--update')) {
@@ -594,7 +695,8 @@ function main() {
       console.error('\nmeasured numbers differ from scripts/messaging-metrics-baseline.json:');
       for (const key of moved) console.error(`  ${key}: baseline ${baseline.now[key]}, measured ${now[key]}`);
       console.error(
-        'A structural PR of the messaging refactor raises none of S, W, P (program doc §2.1 item 2).\n' +
+        'A structural PR of the messaging refactor raises none of S, W, P (program doc §2.1 item 2);\n' +
+          'M rises when a field moves into a module of frontend/lib/services/messaging/.\n' +
           'If the change is meant (a number fell, or a bug fix needs a field): run\n' +
           '  node scripts/messaging-metrics.mjs --update\n' +
           'and commit the baseline file; its diff is what the reviewer reads.',

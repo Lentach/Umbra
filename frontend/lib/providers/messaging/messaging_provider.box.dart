@@ -24,13 +24,13 @@ extension MessagingBox on MessagingProvider {
     // a queue whose sid that device was handed: our sibling's on a
     // self-queue, a friend's on its contact queue. Anyone may write to the
     // public request queue and claim any account and device there.
-    final own = _currentUserId;
+    final own = _account.userId;
     final fromItsQueue = entry.peerUserId == own
         ? entry.viaSelfQueue
         : !entry.viaRequestQueue;
     if (fromItsQueue &&
         _boxPaused.resume(entry.peerUserId, entry.senderDeviceId)) {
-      _e2eFlowLog('BOX_DEVICE_RESUMED', {
+      e2eFlowLog('BOX_DEVICE_RESUMED', {
         'user': entry.peerUserId,
         'device': entry.senderDeviceId,
         'by': 'heard',
@@ -66,7 +66,7 @@ extension MessagingBox on MessagingProvider {
       _ => null,
     };
     if (refusal != null) {
-      _e2eFlowLog('BOX_DROPPED', {
+      e2eFlowLog('BOX_DROPPED', {
         'peer': entry.peerUserId,
         'reason': refusal,
       });
@@ -158,7 +158,7 @@ extension MessagingBox on MessagingProvider {
               .any((d) => d.deviceId == device && d.revokedAtMs != null) ??
           false;
       if (revoked) {
-        _e2eFlowLog('BOX_REVOKED_ORIGIN', {
+        e2eFlowLog('BOX_REVOKED_ORIGIN', {
           'peer': msg.senderId,
           'device': device,
         });
@@ -252,7 +252,7 @@ extension MessagingBox on MessagingProvider {
     try {
       parsed = E2eEnvelope.parse(plaintext);
     } on Object {
-      _e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
+      e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
       return true;
     }
     // Whether that device relays to the siblings a sender cannot address
@@ -284,7 +284,7 @@ extension MessagingBox on MessagingProvider {
               link.contactOf(msg.senderId),
               ContactState.pendingOut,
             )) {
-          _e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
+          e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
             'peer': msg.senderId,
             'device': device,
             'why': 'prekey_unasked',
@@ -292,7 +292,7 @@ extension MessagingBox on MessagingProvider {
           return true;
         }
         if (newIdentity) {
-          _e2eFlowLog('BOX_FRIEND_HANDOFF_NEW_IDENTITY', {
+          e2eFlowLog('BOX_FRIEND_HANDOFF_NEW_IDENTITY', {
             'peer': msg.senderId,
             'device': device,
           });
@@ -308,7 +308,7 @@ extension MessagingBox on MessagingProvider {
       case E2eEnvelope.typeQueueHandoffAck when link != null:
         final sid = E2eEnvelope.parseQueueHandoffAck(plaintext);
         if (sid == null) {
-          _e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
+          e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
           return true;
         }
         return switch (await link.friendAcked(
@@ -327,7 +327,7 @@ extension MessagingBox on MessagingProvider {
       case E2eEnvelope.typeListUpdate:
         final auth = E2eEnvelope.carriedDeviceList(plaintext);
         if (auth == null) {
-          _e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
+          e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
           return true;
         }
         if (await _adoptCarriedList(msg.senderId, auth)) {
@@ -359,7 +359,7 @@ extension MessagingBox on MessagingProvider {
         // never dropped. Anyone else's is dropped, as before.
         final friend =
             link?.contactOf(msg.senderId)?.state == ContactState.friend;
-        _e2eFlowLog(friend ? 'BOX_HELD' : 'BOX_DROPPED', {
+        e2eFlowLog(friend ? 'BOX_HELD' : 'BOX_DROPPED', {
           'peer': msg.senderId,
           'reason': 'no_conversation',
         });
@@ -397,7 +397,7 @@ extension MessagingBox on MessagingProvider {
         return taken;
       default:
         // A type a newer peer speaks: nothing here can show it.
-        _e2eFlowLog('BOX_UNKNOWN_TYPE', {'msgId': msg.id, 't': parsed.type});
+        e2eFlowLog('BOX_UNKNOWN_TYPE', {'msgId': msg.id, 't': parsed.type});
         return true;
     }
   }
@@ -419,7 +419,7 @@ extension MessagingBox on MessagingProvider {
     }
     final identity = preKeyIdentityOf(msg.encryptedContent!);
     if (identity == null) {
-      _e2eFlowLog('BOX_FOREIGN_FRAME_UNPARSEABLE', {'peer': msg.senderId});
+      e2eFlowLog('BOX_FOREIGN_FRAME_UNPARSEABLE', {'peer': msg.senderId});
       return true;
     }
     final held = _calmHolds[msg.senderId];
@@ -442,7 +442,7 @@ extension MessagingBox on MessagingProvider {
       _boxHeld[msg.id] = remint;
       enc.holdCalm(msg.senderId);
       if (fresh) {
-        _e2eFlowLog('BOX_FOREIGN_IDENTITY_CALM', {
+        e2eFlowLog('BOX_FOREIGN_IDENTITY_CALM', {
           'peer': msg.senderId,
           'device': msg.originDeviceId ?? 1,
         });
@@ -570,7 +570,7 @@ extension MessagingBox on MessagingProvider {
     final chat = msg.conversationId;
     if (chat != 0) convs?.noteHeldArrival(chat, receivedAt);
     final store = convs?.contactStore;
-    if (store == null || msg.senderId == _currentUserId) return;
+    if (store == null || msg.senderId == _account.userId) return;
     if (!await store.claimHeldAnnouncement(msg.id)) return;
     final muted = convs?.isChatMuted(chat) ?? false;
     if (!muted) boxHiddenNotifier.notifyIfHidden().ignore();
@@ -604,7 +604,7 @@ extension MessagingBox on MessagingProvider {
   bool _dropHeld(MessageModel msg) {
     _boxHeld.remove(msg.id);
     _clearCalmHold(msg.senderId);
-    _e2eFlowLog('BOX_HELD_DISCARDED', {
+    e2eFlowLog('BOX_HELD_DISCARDED', {
       'peer': msg.senderId,
       'device': msg.originDeviceId ?? 1,
     });
@@ -635,31 +635,9 @@ extension MessagingBox on MessagingProvider {
   /// Once per held frame per run (the caller's `_boxHeld` mark): peer and
   /// device only, never key material or content.
   void _logBoxHeld(MessageModel msg) {
-    _e2eFlowLog('BOX_FOREIGN_IDENTITY_HELD', {
+    e2eFlowLog('BOX_FOREIGN_IDENTITY_HELD', {
       'peer': msg.senderId,
       'device': msg.originDeviceId ?? 1,
     });
   }
-}
-
-/// The line a calm hold shows ([MessagingBox.calmHoldState]).
-enum CalmHoldState { waiting, checking, failed }
-
-/// One friend's calm hold: the key its held frames claim, the device that sent
-/// the first, when the first arrived (the note is stamped just before it) and
-/// a ciphertext to turn into the visible hold when the key is refused.
-class CalmHold {
-  CalmHold({
-    required this.identity,
-    required this.device,
-    required this.firstReceivedAt,
-    required this.ciphertext,
-    required this.state,
-  });
-
-  final String identity;
-  final int device;
-  DateTime firstReceivedAt;
-  final String ciphertext;
-  CalmHoldState state;
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
-import '../providers/messaging_provider.dart';
+import '../services/messaging/calm_holds.dart';
 import '../theme/rpg_theme.dart';
 
 /// The neutral line a CALM hold shows (decision 152, option C): a friend's

@@ -45,11 +45,12 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 3. Why the tools are built this way
 
-- **CI wants S, W, P EQUAL to the baseline, not "no higher".** Every PR that changes one commits the new baseline, so a reviewer sees the change as a diff. L (lines) is printed, not gated.
+- **M counts module references (PR 2.1-0).** A field whose type is a class of `frontend/lib/services/messaging/` and that is `final` is listed under `modules` in `scripts/messaging-fields.json`; it is in neither S nor W, as plan §4 defines them. The script checks the type, the `final` and that it is not `static`, so a `Map` or a swappable or shared field cannot be listed there. What a module holds inside is not checked: a bag of fields is the reviewer's to catch. Owner 2026-12-16 (plan §4): a new M reference must come with the logic that uses its data; a bare wrapper does not earn the S or W drop.
+- **CI wants S, W, M, P EQUAL to the baseline, not "no higher".** Every PR that changes one commits the new baseline, so a reviewer sees the change as a diff. L (lines) is printed, not gated.
 - **`libraryVars` is gated too** (top-level variables that are not `const`; 1 today, `_boxReadEpochKey`). Without it S could fall by moving a field out of the class to the top of the file.
-- **State or wiring is decided by a committed list**, `scripts/messaging-fields.json` (74 state, 20 wiring), not by a guess in the script. A new field fails CI until it is listed.
-- **Direction check** (`scripts/verify-messaging-direction.mjs`): nothing under `frontend/lib/services/messaging/` is a `part of`, or imports `messaging_provider.dart` or its parts, even through other files; `services/box` imports nothing from `providers/` except `box_client.dart -> chat_reconnect_manager.dart`. The directory does not exist yet: release 1 creates it, and it joins the lock then.
-- **The mutant ledger is a command, not a CI job**: a full run is minutes of Flutter time. A fault with `survives` is one a run proved no entry point can see; it must still survive (a kill means the note is stale). Ids: M01 to M18 the Phase 0 sample, R resets, N notifications, O order, U code that was never run.
+- **State, wiring or module is decided by a committed list**, `scripts/messaging-fields.json` (73 state, 19 wiring, 2 modules after PR 2.1-0), not by a guess in the script. A new field fails CI until it is listed.
+- **Direction check** (`scripts/verify-messaging-direction.mjs`): nothing under `frontend/lib/services/messaging/` is a `part of`, or imports `messaging_provider.dart` or its parts, even through other files; `services/box` imports nothing from `providers/` except `box_client.dart -> chat_reconnect_manager.dart`. PR 2.1-0 created the directory (the holders and the shared types); it is locked with the rest (program doc §5).
+- **The mutant ledger is a command, not a CI job**: a full run is minutes of Flutter time. A fault with `survives` is one a run proved no entry point can see; it must still survive (a kill means the note is stale). Ids: M01 to M18 the Phase 0 sample, R resets, N notifications, O order, U code that was never run, F the F1 fix, P the prerequisites of PR 2.1-0.
 
 ## 4. What the shell tests rest on
 
@@ -89,4 +90,4 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 7. Open, in order
 
-1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 2.1-0 built 2026-12-16 (S 73, W 19, M 2), waits for its device drive and the owner's merge OK. 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

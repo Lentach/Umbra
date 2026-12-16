@@ -38,22 +38,22 @@ extension MessagingDecrypt on MessagingProvider {
     switch (rule) {
       case DecryptionFailureRule.duplicate:
         // Ratchet already consumed this key (live-decrypted earlier); session valid.
-        _e2eFlowLog('DECRYPT_DUPLICATE', {'msgId': msg.id});
+        e2eFlowLog('DECRYPT_DUPLICATE', {'msgId': msg.id});
         break;
       case DecryptionFailureRule.badMac:
         // MAC mismatch: encrypted for a different/old session key; session valid.
-        _e2eFlowLog('DECRYPT_BAD_MAC', {'msgId': msg.id});
+        e2eFlowLog('DECRYPT_BAD_MAC', {'msgId': msg.id});
         break;
       case DecryptionFailureRule.identityReset:
         // Identity regenerated (reinstall / storage loss) — old messages unrecoverable.
-        _e2eFlowLog('DECRYPT_IDENTITY_RESET', {'msgId': msg.id});
+        e2eFlowLog('DECRYPT_IDENTITY_RESET', {'msgId': msg.id});
         break;
       case DecryptionFailureRule.noSession:
-        _e2eFlowLog('DECRYPT_SKIP', {'msgId': msg.id, 'reason': e.toString()});
+        e2eFlowLog('DECRYPT_SKIP', {'msgId': msg.id, 'reason': e.toString()});
         break;
       case DecryptionFailureRule.unknown:
         debugPrint('[E2E] Decrypt failed for msg ${msg.id}: $e');
-        _e2eFlowLog('DECRYPT_FAIL', {'msgId': msg.id, 'error': e.toString()});
+        e2eFlowLog('DECRYPT_FAIL', {'msgId': msg.id, 'error': e.toString()});
         break;
     }
   }
@@ -76,7 +76,7 @@ extension MessagingDecrypt on MessagingProvider {
     final cached = enc.cachedDeviceList(m.senderId);
     if (cached != null) {
       if (cached.isLiveDevice(originDeviceId)) return true;
-      _e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
+      e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
         'msgId': m.id,
         'senderId': m.senderId,
         'originDeviceId': originDeviceId,
@@ -92,7 +92,7 @@ extension MessagingDecrypt on MessagingProvider {
     try {
       final fetched = await enc.getVerifiedDeviceList(m.senderId);
       if (fetched.isLiveDevice(originDeviceId)) return true;
-      _e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
+      e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
         'msgId': m.id,
         'senderId': m.senderId,
         'originDeviceId': originDeviceId,
@@ -107,14 +107,14 @@ extension MessagingDecrypt on MessagingProvider {
       // `originDeviceId >= 2` exists only under multi-device, so a row we
       // cannot verify is withheld.
       if (originDeviceId == 1) {
-        _e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1', {
+        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1', {
           'msgId': m.id,
           'senderId': m.senderId,
           'error': e.toString(),
         });
         return true;
       }
-      _e2eFlowLog('DECRYPT_WITHHELD_NO_LIST', {
+      e2eFlowLog('DECRYPT_WITHHELD_NO_LIST', {
         'msgId': m.id,
         'senderId': m.senderId,
         'originDeviceId': originDeviceId,
@@ -140,7 +140,7 @@ extension MessagingDecrypt on MessagingProvider {
     required int boxDevice,
   }) {
     final enc = _encryptionProvider;
-    final me = _currentUserId;
+    final me = _account.userId;
     if (enc == null || me == null || senderId == me) return;
     final claim = SenderListInfo.fromJson(rawClaim);
     if (claim == null) return;
@@ -161,7 +161,7 @@ extension MessagingDecrypt on MessagingProvider {
       case SenderListInfoOutcome.ownDevicesSyncing:
         break;
       case SenderListInfoOutcome.refreshPeerList:
-        _e2eFlowLog('SENDER_LIST_INFO_NEWER_ON_BOX', {
+        e2eFlowLog('SENDER_LIST_INFO_NEWER_ON_BOX', {
           'senderId': senderId,
           'claimedVersion': claim.ownVersion,
         });
@@ -184,7 +184,7 @@ extension MessagingDecrypt on MessagingProvider {
           },
           matchAll: ['senderId: $senderId,'],
         );
-        _e2eFlowLog('SENDER_LIST_INFO_FROZEN', {
+        e2eFlowLog('SENDER_LIST_INFO_FROZEN', {
           'senderId': senderId,
           'claimedVersion': claim.ownVersion,
           'ourVersion': ourPeerView?.version,
@@ -289,7 +289,7 @@ extension MessagingDecrypt on MessagingProvider {
       // How far a peer's receipt moved OUR box message, and whether this
       // device reported a PEER's box message read (slice (g), E61d/E61f).
       if (decrypted.deliveryStatus == MessageDeliveryStatus.read ||
-          (decrypted.senderId == _currentUserId &&
+          (decrypted.senderId == _account.userId &&
               decrypted.deliveryStatus == MessageDeliveryStatus.delivered))
         _boxTickKey: decrypted.deliveryStatus.name,
       if (decrypted.editedAt != null)
@@ -359,7 +359,7 @@ extension MessagingDecrypt on MessagingProvider {
     // A friendship made over the box (owner decision 52): the server does
     // not know the pair, and `requestSessionRebuild` would name it.
     if (_boxOnlyPeer(peerId)) {
-      _e2eFlowLog('SESSION_RESET_SKIPPED', {
+      e2eFlowLog('SESSION_RESET_SKIPPED', {
         'peerId': peerId,
         'trigger': trigger,
         'reason': 'boxOnly',
@@ -371,7 +371,7 @@ extension MessagingDecrypt on MessagingProvider {
     // lossful local delete), so the old per-pass dedupe re-spammed it on
     // every reconnect/history pass — the SESSION_RESET{historyRetry} loop.
     if (!_rebuildRequestedPeers.add(peerId)) {
-      _e2eFlowLog('SESSION_RESET_SKIPPED', {
+      e2eFlowLog('SESSION_RESET_SKIPPED', {
         'peerId': peerId,
         'trigger': trigger,
         'reason': 'alreadyRequested',
@@ -405,7 +405,7 @@ extension MessagingDecrypt on MessagingProvider {
         // identity is gone); without this the peer keeps sending
         // undecryptable messages until we happen to reply.
         _emit?.call('requestSessionRebuild', {'recipientId': senderId});
-        _e2eFlowLog('IDENTITY_RESET_REBUILD_REQUESTED', {'peerId': senderId});
+        e2eFlowLog('IDENTITY_RESET_REBUILD_REQUESTED', {'peerId': senderId});
       }
     } else if (decision.rule == DecryptionFailureRule.badMac) {
       // The failed row is unrecoverable, but a Bad MAC on a fresh type-2

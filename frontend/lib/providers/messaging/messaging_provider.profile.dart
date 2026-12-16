@@ -78,7 +78,7 @@ extension MessagingProfile on MessagingProvider {
         await _syncOwnPhotoOnce(photos);
       } while (_profileSyncAgain && !_isDisposed);
     } on Object catch (e) {
-      _e2eFlowLog('PROFILE_SYNC_FAILED', {'error': e.runtimeType.toString()});
+      e2eFlowLog('PROFILE_SYNC_FAILED', {'error': e.runtimeType.toString()});
     } finally {
       _syncingProfile = false;
     }
@@ -87,7 +87,7 @@ extension MessagingProfile on MessagingProvider {
   Future<void> _syncOwnPhotoOnce(ProfilePhotos photos) async {
     final refreshed = await photos.refreshIfDue();
     if (refreshed != null) {
-      _e2eFlowLog('PROFILE_PHOTO_REFRESHED', {'outcome': refreshed.name});
+      e2eFlowLog('PROFILE_PHOTO_REFRESHED', {'outcome': refreshed.name});
     }
     if (photos.ownPending) await _announceOwnPhoto();
     if (!_profileFilesChecked) {
@@ -129,7 +129,7 @@ extension MessagingProfile on MessagingProvider {
         await _announceOwnPhotoOnce();
       } while (_profileAnnounceAgain && !_isDisposed);
     } on Object catch (e) {
-      _e2eFlowLog('PROFILE_ANNOUNCE_FAILED', {
+      e2eFlowLog('PROFILE_ANNOUNCE_FAILED', {
         'error': e.runtimeType.toString(),
       });
     } finally {
@@ -161,7 +161,7 @@ extension MessagingProfile on MessagingProvider {
   Future<bool> _fanOutProfile(String json, int rev) async {
     final outbox = boxOutbox;
     final enc = _encryptionProvider;
-    final own = _currentUserId;
+    final own = _account.userId;
     if (outbox == null || enc == null || own == null || !enc.isE2EReady) {
       return false;
     }
@@ -219,7 +219,7 @@ extension MessagingProfile on MessagingProvider {
         }
       }
     }
-    _e2eFlowLog('PROFILE_ANNOUNCED', {'rev': rev, 'all': all});
+    e2eFlowLog('PROFILE_ANNOUNCED', {'rev': rev, 'all': all});
     return all;
   }
 
@@ -238,7 +238,7 @@ extension MessagingProfile on MessagingProvider {
     final key = '$user:$device:$rev';
     if (_profileSent.contains(key)) return true;
     void skipped(String why) =>
-        _e2eFlowLog('PROFILE_FRAME_SKIPPED', {'why': why});
+        e2eFlowLog('PROFILE_FRAME_SKIPPED', {'why': why});
     try {
       // Never builds a session (E38b) and never seals to a full queue
       // (E93a): a device that is not ready is owed the frame, not probed.
@@ -286,17 +286,17 @@ extension MessagingProfile on MessagingProvider {
   Future<bool> _takeFriendProfile(int senderId, String plaintext) async {
     final parsed = E2eEnvelope.parseProfile(plaintext);
     if (parsed == null) {
-      _e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeProfile});
+      e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeProfile});
       return true;
     }
     final photos = profilePhotos;
     if (photos == null) return false;
     if (boxFriends?.contactOf(senderId)?.state != ContactState.friend) {
-      _e2eFlowLog('BOX_PROFILE_REFUSED', {'peer': senderId, 'why': 'no_friend'});
+      e2eFlowLog('BOX_PROFILE_REFUSED', {'peer': senderId, 'why': 'no_friend'});
       return true;
     }
     if (await photos.takeFriend(senderId, parsed.avatar)) {
-      _e2eFlowLog('BOX_PROFILE_TAKEN', {
+      e2eFlowLog('BOX_PROFILE_TAKEN', {
         'peer': senderId,
         'rev': parsed.avatar.rev,
       });
@@ -310,13 +310,13 @@ extension MessagingProfile on MessagingProvider {
   Future<bool> _takeOwnProfile(String plaintext) async {
     final parsed = E2eEnvelope.parseProfile(plaintext);
     if (parsed == null) {
-      _e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': E2eEnvelope.typeProfile});
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': E2eEnvelope.typeProfile});
       return true;
     }
     final photos = profilePhotos;
     if (photos == null) return false;
     if (await photos.takeSibling(parsed.avatar, madeAt: parsed.madeAt)) {
-      _e2eFlowLog('BOX_PROFILE_OWN_TAKEN', {'rev': parsed.avatar.rev});
+      e2eFlowLog('BOX_PROFILE_OWN_TAKEN', {'rev': parsed.avatar.rev});
       notifyListeners();
     }
     return true;

@@ -3,11 +3,6 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// A box message action NO device took (metadata-privacy item 4, E19a,
-/// E19l): its optimistic state is already undone, and the chat screen says
-/// so. A reaction reports through its own `Future<bool>`.
-enum BoxActionFailure { pin, edit, delete }
-
 /// A received react, pin or edit, as live receipt and the park both apply
 /// it (E19b, E19k): the AUTHENTICATED `actor`, the clamped `at`, and per
 /// type the reaction's `emoji` and `on`, a pin's `on`, an edit's `content`.
@@ -180,13 +175,13 @@ extension MessagingBoxActions on MessagingProvider {
     String content = '',
   }) async {
     void failed(String why, [Object? error]) =>
-        _e2eFlowLog('BOX_ACTION_FAILED', {
+        e2eFlowLog('BOX_ACTION_FAILED', {
           't': type,
           'why': why,
           if (error != null) 'error': error.runtimeType.toString(),
         });
     final send = ++_boxActionSendSeq;
-    final own = _currentUserId;
+    final own = _account.userId;
     final outbox = boxOutbox;
     final conversation = _conversationsProvider?.getConversationById(
       conversationId,
@@ -261,7 +256,7 @@ extension MessagingBoxActions on MessagingProvider {
       message: false,
       permit: permit,
     );
-    _e2eFlowLog('BOX_ACTION_SEND', {
+    e2eFlowLog('BOX_ACTION_SEND', {
       't': type,
       'frames': frames.length,
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
@@ -305,9 +300,9 @@ extension MessagingBoxActions on MessagingProvider {
     if (retry == null || retry.running) return;
     retry.timer?.cancel();
     retry.timer = null;
-    if (retry.owner != _currentUserId ||
+    if (retry.owner != _account.userId ||
         clock.now().difference(retry.since) >= _boxActionRetryLife) {
-      _e2eFlowLog('BOX_ACTION_RETRY_EXPIRED', {'seq': retry.seq});
+      e2eFlowLog('BOX_ACTION_RETRY_EXPIRED', {'seq': retry.seq});
       _dropBoxActionRetry(key);
       return;
     }
@@ -315,7 +310,7 @@ extension MessagingBoxActions on MessagingProvider {
     try {
       await _resendBoxAction(retry);
     } on Object catch (e) {
-      _e2eFlowLog('BOX_ACTION_RETRY_FAILED', {'error': e.runtimeType});
+      e2eFlowLog('BOX_ACTION_RETRY_FAILED', {'error': e.runtimeType});
     } finally {
       retry.running = false;
     }
@@ -380,7 +375,7 @@ extension MessagingBoxActions on MessagingProvider {
       final device = sealed.frames[i].$1.peerDeviceId;
       (i < targets.length ? retry.peerDevices : retry.siblings).remove(device);
     }
-    _e2eFlowLog('BOX_ACTION_RETRY', {
+    e2eFlowLog('BOX_ACTION_RETRY', {
       'frames': sealed.frames.length,
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
     });
@@ -399,7 +394,7 @@ extension MessagingBoxActions on MessagingProvider {
     required Set<int> peerDevices,
     required Set<int> siblings,
   }) {
-    final own = _currentUserId;
+    final own = _account.userId;
     if (own == null) return;
     final retry =
         _BoxActionRetry(
@@ -531,7 +526,7 @@ extension MessagingBoxActions on MessagingProvider {
   }) async {
     final action = E2eEnvelope.parseAction(plaintext);
     if (action == null) {
-      _e2eFlowLog('BOX_ACTION_UNREADABLE', {'t': parsed.type});
+      e2eFlowLog('BOX_ACTION_UNREADABLE', {'t': parsed.type});
       return true;
     }
     // Decision 13: the sender's clock, never past our receive time.
@@ -541,7 +536,7 @@ extension MessagingBoxActions on MessagingProvider {
         : sentAt;
     final wire = (senderId: action.targetSender, wireId: action.targetWire);
     void dropped(String why) =>
-        _e2eFlowLog('BOX_ACTION_DROPPED', {'t': action.type, 'why': why});
+        e2eFlowLog('BOX_ACTION_DROPPED', {'t': action.type, 'why': why});
     final type = action.type;
     if ((type == E2eEnvelope.typeDelete || type == E2eEnvelope.typeEdit) &&
         actor != wire.senderId) {
@@ -591,7 +586,7 @@ extension MessagingBoxActions on MessagingProvider {
     WireKey wire,
   ) async {
     void dropped(String why) =>
-        _e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': why});
+        e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': why});
     final at = take.at;
     switch (take.type) {
       case E2eEnvelope.typeEdit:
@@ -647,12 +642,12 @@ extension MessagingBoxActions on MessagingProvider {
     if (enc == null) return;
     bool names(MessageModel m) =>
         m.senderId == wire.senderId && m.wireId == wire.wireId;
-    if ((wire.senderId != peer && wire.senderId != _currentUserId) ||
+    if ((wire.senderId != peer && wire.senderId != _account.userId) ||
         _messages.any(names) ||
         (_conversationCache[conversationId]?.any(names) ?? false) ||
         await enc.wireHolder(wire) != null ||
         await enc.boxTombstoned(wire)) {
-      _e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
+      e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
       return;
     }
     await enc.parkBoxAction(
@@ -661,7 +656,7 @@ extension MessagingBoxActions on MessagingProvider {
       _parkedJson(take),
       receivedAt: receivedAt,
     );
-    _e2eFlowLog('BOX_ACTION_PARKED', {'t': take.type});
+    e2eFlowLog('BOX_ACTION_PARKED', {'t': take.type});
     // Stored while this was parked, after its own store read the park:
     // applied here instead (twice is harmless — each rule is idempotent).
     final target = await _heldBoxTarget(wire, conversationId);
@@ -816,7 +811,7 @@ extension MessagingBoxActions on MessagingProvider {
     String emoji, {
     required bool on,
   }) async {
-    final own = _currentUserId;
+    final own = _account.userId;
     final target = messageById(messageId);
     final wire = target == null
         ? null
@@ -912,7 +907,7 @@ extension MessagingBoxActions on MessagingProvider {
     final wire = target == null
         ? null
         : _wireKey(target.senderId, target.wireId);
-    if (target == null || wire == null || target.senderId != _currentUserId) {
+    if (target == null || wire == null || target.senderId != _account.userId) {
       _boxActionFailed(BoxActionFailure.delete);
       return;
     }
@@ -942,14 +937,14 @@ extension MessagingBoxActions on MessagingProvider {
   Future<Future<void> Function()?> _boxMediaRemoval(MessageModel target) async {
     final url = target.mediaUrl;
     final id = url == null ? null : boxMediaIdOf(url);
-    final user = _currentUserId;
+    final user = _account.userId;
     final outbox = boxOutbox;
     if (id == null || user == null || outbox == null) return null;
     final Uint8List? secret;
     try {
       secret = await boxMedia?.deleteSecretFor(user, id);
     } on Object catch (e) {
-      _e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
+      e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
         'error': e.runtimeType.toString(),
       });
       return null;
@@ -960,12 +955,12 @@ extension MessagingBoxActions on MessagingProvider {
       try {
         final result = await outbox.deleteMedia(id, held);
         if (result is! BoxOk) {
-          _e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
+          e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
             'result': '${result.runtimeType}',
           });
         }
       } on Object catch (e) {
-        _e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
+        e2eFlowLog('BOX_MEDIA_DELETE_FAILED', {
           'error': e.runtimeType.toString(),
         });
       }
