@@ -38,6 +38,8 @@ Exact template (the four `##` headings are checked by the hook on NEW files):
 - Owner-owed decisions.
 - NOT-verified surfaces.
 - Recipes a later session must repeat (a drive scaffold's key names and encoding, a data seed, a CDP trick) — or a pointer to where `.planning/<task>/findings.md` records them. Record them BEFORE deleting the throwaway code.
+- Research worth keeping (evidence, options weighed, dead ends, a review's full report) goes into a COMMITTED doc next to its program's other research (e.g. `docs/plans/messaging-refactor-archive/`), linked here. `.planning/` is gitignored and dies with the disk. No PINs, passwords or keys: name the env var instead.
+- The full transcript: `omp session <id>` (`read session://<id>`; the id is in `session://`'s list). It lives on this PC only and may hold PINs: point to it, never paste from it.
 - Traps: one line each, ALSO appended to docs/agents/traps.md (step 2).
 ```
 

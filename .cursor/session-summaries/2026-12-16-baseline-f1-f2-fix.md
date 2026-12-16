@@ -1,4 +1,4 @@
-# Baseline F1 and F2 fixed in PR #355 (not merged): a red send confirmed by the friend turns sent; web voice notes carry their length
+# Baseline F1 and F2 fixed in PR #355 (merged `999be57d`): a red send confirmed by the friend turns sent; web voice notes carry their length
 
 **Date:** 2026-12-16 · **Version:** unchanged (0.2.128) · **Tiers deployed:** none
 
@@ -32,9 +32,8 @@
 - NOT verified: the emulator sibling during F1; iPhone; the Xiaomi / published APK 0.2.120 as a receiver (the send-side fix covers it, driven only on an old debug build); Retry tapped during the pause, on a device.
 
 ## Notes for next session
-- Next action: the owner's merge OK for PR #355 (squash; recheck CI on its head first). Then release 1 (plan §3, PRs 2.1-0 to 2.1-3; GO given, program doc §2.1 item 15).
-- This summary and its LATEST entry ride on the PR branch; they reach master with the merge.
-- Drive recipe: `docker pause fireplace-staging-backend-1` during a web send reproduces "frame delivered, answer lost" on demand.
-  - Web build: `.planning/build-web-f1f2.ps1` (gitignored), served from `frontend/build/web` on `:8301`.
+- Next action: release 1 (plan §3, PRs 2.1-0 to 2.1-3; GO given, program doc §2.1 item 15). PR #355 was squash-merged on the owner's OK as `999be57d` (CI 13/13 success on master); not deployed.
+- Research (evidence, options weighed, dead ends, the review verbatim): `docs/plans/messaging-refactor-archive/baseline-f1-f2/`. Drive recipe (staging, headless web, adb helpers, `docker pause` for "frame delivered, answer lost"): `docs/plans/messaging-refactor-archive/drive-kit.md`.
   - Accounts: bla1216 (web) and blb1216 (Samsung). Passwords are not written down; the owner has them.
+- Full transcript: omp session `01a27cbd-8b4c-7118-854e-039af5b38a25` (`read session://<id>`), this PC only. It holds device PINs: read it, never paste it.
 - Traps (also in traps.md): dart2js has no `getUint64`; a stride-0 `trun` fixture must drop the size flag; the Samsung contact-backup sheet after a reinstall; `git apply --unidiff-zero`; the edit tool's bracket repair; `commit.draft()` and formatter lines.

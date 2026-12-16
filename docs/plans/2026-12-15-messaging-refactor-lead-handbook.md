@@ -65,6 +65,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
   - A2: link the emulator to account A with the app's own device-link flow (A on web must be standalone to enable linking; see traps "Headless Chromium is not a standalone PWA").
   - Steps 18 (upgrade) and 20 (server log watch after deploy) have nothing to compare on a baseline: record them as "not applicable to the baseline".
   - Results file: `docs/architecture/messaging-baseline-0.2.128.md` (new), one row per step and surface, linked from the architecture doc §10 and the program doc §6.
+- **How the drives were scripted** (staging, headless web, adb helpers, the `docker pause` trick): `messaging-refactor-archive/drive-kit.md`. The research behind the F1/F2 fixes: `messaging-refactor-archive/baseline-f1-f2/`.
 
 ## 6. The owner
 
@@ -75,4 +76,4 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 7. Open, in order
 
-1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. Fix F1 and F2 of the baseline first (owner, item 16). 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

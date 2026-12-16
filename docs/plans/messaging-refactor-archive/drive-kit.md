@@ -1,0 +1,68 @@
+# Drive kit: how the 2026-12-16 device drives were scripted
+
+How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the F1/F2 fix drives (`baseline-f1-f2/findings.md`) were driven by an agent: a release web build in headless Chromium plus the Samsung over adb, both against the local staging stack. The handbook §5 says WHAT to set up; this file says HOW it was scripted, so a later session does not rebuild the scaffold from nothing.
+
+**No secrets here, by rule** (the repo is public): keys appear as variable names only. Device PINs and account passwords come from the owner in the session, and are never written into a tracked file.
+
+## 1. Backend: the staging stack (port 3100)
+- Make a throwaway VAPID pair once, kept in gitignored `.planning/`:
+  `cd backend && node -e "const k=require('web-push').generateVAPIDKeys(); require('fs').writeFileSync('../.planning/vapid-staging.json', JSON.stringify(k))"`
+- Start it with that pair and the staging origins:
+  `export WEB_PUSH_VAPID_PUBLIC_KEY=… WEB_PUSH_VAPID_PRIVATE_KEY=… ALLOWED_ORIGINS=$(grep '^ALLOWED_ORIGINS=' .env.staging | cut -d= -f2-)`, then `powershell -File staging.ps1 up`.
+  - Containers: `fireplace-staging-backend-1`, `fireplace-staging-db-1`.
+  - Check: `curl localhost:3100/version`.
+- **"Frame delivered, answer lost" on demand:** `docker pause fireplace-staging-backend-1` during a send, wait past the 15 s answer timeout, then `docker unpause …`. Blocking URLs over CDP does not cut websockets (traps.md).
+
+## 2. Web: release build served locally
+- Build (PowerShell, so `deploy-web.config.ps1` can be dot-sourced for `$GiphyApiKey`):
+  ```powershell
+  . .\deploy-web.config.ps1
+  $v = Get-Content .planning\vapid-staging.json | ConvertFrom-Json
+  Set-Location frontend
+  flutter build web --release --no-web-resources-cdn "--dart-define=BASE_URL=http://127.0.0.1:3100" `
+    "--dart-define=GIT_COMMIT=<label>" "--dart-define=BUILD_TIME=<utc>" `
+    "--dart-define=WEB_PUSH_VAPID_PUBLIC_KEY=$($v.publicKey)" "--dart-define=GIPHY_API_KEY=$GiphyApiKey"
+  ```
+  - `--no-web-resources-cdn`: headless Chromium has no TLS to the CanvasKit CDN (traps.md).
+- Serve it as a supervised service: `cd frontend/build/web && python -m http.server 8301 --bind 127.0.0.1`. A second account C used a second origin (`:8302`) instead of a private window.
+
+## 3. Headless Chromium (eval `browser`, JS)
+- The app must believe it runs standalone, or device linking stays off (traps.md "Headless Chromium is not a standalone PWA"). Open the tab like this:
+  ```js
+  const A = await browser.open({ name: "A", url: "about:blank", app: "chromium" });
+  await A.run(async ({page}) => {
+    await page.setViewport({width: 420, height: 860});
+    await page.evaluateOnNewDocument(() => { const orig = window.matchMedia.bind(window);
+      window.matchMedia = (q) => /display-mode:\s*standalone/.test(q)
+        ? new Proxy(orig('(min-width: 0px)'), {get:(t,p)=> p==='matches' ? true : (typeof t[p]==='function' ? t[p].bind(t) : t[p])})
+        : orig(q); });
+    await page.goto('http://127.0.0.1:8301/', {waitUntil: 'load'});
+  });
+  ```
+- Microphone, notifications and clipboard: `page.browserContext().overridePermissions('http://127.0.0.1:8301', ['microphone','notifications','clipboard-read','clipboard-write'])`. Repeat it after a reload. The recording then uses the PC's real default microphone, so a voice note needs a microphone attached to the PC.
+- Coordinates at 420×860: first chat row (200,100), composer (220,811), mic button (377,811), back (40,34). Type with `page.keyboard.type(text, {delay: 40})`, then `Enter`.
+- Offline: `page.setOfflineMode(true/false)`.
+- Websocket capture: `page.target().createCDPSession()`, then `Network.enable` and listen to `Network.webSocketCreated`, `…Closed`, `…FrameSent`, `…FrameReceived` and `…FrameError`.
+  - Enable the session BEFORE the socket opens, or its URL is never recorded.
+  - Box frames share the engine.io socket, so filter payloads on `/box`, not URLs.
+- Diag markers on web: Settings → Prywatność i bezpieczeństwo → long-press the shield ("hacker mode") → scroll to the E2E diagnostic log → Copy. Then run `navigator.clipboard.readText()` in the page (with `clipboard-read` granted and the page focused) and count the markers. A reload loses the in-RAM part (traps.md).
+
+## 4. Android over adb (eval Python)
+```python
+import subprocess
+def adb(s, *a, timeout=60): return subprocess.run(["adb", "-s", s, *a], capture_output=True, timeout=timeout).stdout
+def sh(s, cmd, timeout=60): return adb(s, "shell", cmd, timeout=timeout).decode(errors="replace")
+def tap(s, x, y): sh(s, f"input tap {x} {y}")
+def key(s, *k): sh(s, "input keyevent " + " ".join(map(str, k)))
+# screenshot: PIL.Image.open(io.BytesIO(adb(s, "exec-out", "screencap", "-p")))
+```
+- Samsung `R8YW3175YJY`, 1080×2408. Scale a 360-px-wide screenshot by 3 to get tap points. A voice note's play button sits at x ≈ 46·3.
+- Debug APK: `flutter build apk --debug --dart-define=BASE_URL=http://localhost:3100`, then `adb install -r` (never uninstall), then `adb reverse tcp:3100 tcp:3100`.
+- Keep it awake: `svc power stayon usb`; undo with `svc power stayon false` and `adb reverse --remove-all`.
+- Unlock: swipe up, `input text <PIN from the owner>`, keyevent 66.
+- After a reinstall the "Chroń swoje kontakty" sheet opens first: tap "Później" before anything else.
+- Playback proof: take screenshots every ~0.8 s while it plays, crop the time label, and run `logcat -c` before / `logcat -d` after. The system's `AudioTrack stop() called with N frames delivered` line still shows, though the app's own `[E2E-FLOW]` lines never reach logcat on a debug build (traps.md); N / 48000 = seconds.
+- Emulator: AVD `umbra_drive`, SDK `F:\Android\Sdk` (`emulator.exe -avd umbra_drive -port 5560 -no-snapshot-save -memory 4096`), serial `emulator-5560`.
+
+## 5. Cleanup
+Stop the web services, kill the emulator, turn off stayon, remove the reverse rules. Leave staging up only if the next step needs it, and say so in the summary.
