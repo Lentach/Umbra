@@ -33,10 +33,9 @@
 - NOT verified: Web Push on web (headless), iPhone, the Xiaomi (published 0.2.120, left alone), defect candidates 3 and 7, the unread count of a muted chat before opening.
 
 ## Notes for next session
-- Next action: the owner's go for release 1 (plan §3, PRs 2.1-0 to 2.1-3). It was asked at the end of this session; his answer goes verbatim into program doc §2.1. No app code before his go.
+- Next action: fix F1 and F2 FIRST (owner, program doc §2.1 item 16: "Fix them first, before release 1"), each as a bug fix under the lock with a failing test first and a device drive; then release 1, which has his GO (item 15).
 - After every later release: repeat the script on the same surfaces and compare row by row with the baseline file. Any difference is a regression until explained.
-- Owner-owed:
-  - whether F1 and F2 get their own fixes. They are bugs, and the messaging lock allows bug fixes, each with a failing test first.
+- Owner-owed: the merge OK for each F1/F2 fix PR.
 - Recipes:
   - The Samsung's PIN comes from the owner each session; never write it.
   - The accounts' passwords are in the gitignored `.planning/baseline/accounts.txt`.

@@ -71,8 +71,8 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 - He is not a programmer and he is afraid of regressions: messages exist only on devices. A god-class refactor was dropped by him once (2026-09-19; `.cursor/session-summaries/2026-09-19-refactor-dropped-d10-closed.md`).
 - Answer him verdict first, in plain words, with numbers as proof. No jargon, no menu of technical options: ask only what only he can decide, in one short form with the recommended answer preselected.
 - He answers in a few words. Record them verbatim (program doc §2.1) and act on the plain meaning.
-- Nothing merges to master and nothing is released without his explicit OK. Release 1 has NO go (2026-12-16).
+- Nothing merges to master and nothing is released without his explicit OK. Release 1 has his GO (2026-12-16), after F1 and F2 are fixed first (program doc §2.1 items 15, 16).
 
 ## 7. Open, in order
 
-1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. The owner's go for release 1. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. Fix F1 and F2 of the baseline first (owner, item 16). 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
