@@ -1,0 +1,24 @@
+# Locks, latches, epochs and chains — MessagingProvider library, box services, ConnectionProvider, ContactStore
+
+Read-only map at HEAD `20abf630`. Every `path:line` was read this session; lines were re-pinned with `sed -n` in the verification pass. Abbreviations are defined at the top of section 1.
+
+## Summary
+
+- **GUARD_COUNT: 83 inventory rows = 83 detail blocks** (`grep -c '^| \(MP\|BX\|CS\|CP\)' locks.md` = 83; `grep -c '^### \(MP\|BX\|CS\|CP\)[0-9]' locks.md` = 83): 38 in the MessagingProvider library (MP), 30 in `services/box/` (BX), 3 in ContactStore (CS), 12 in ConnectionProvider (CP). A row groups fields that form one guard (e.g. `_pumping` and `_pumpAgain` are two rows; a timer and its key are one).
+- Encryption layer: 63 distinct methods are called from messaging/box code; the per-call lock is in section 3. Unguarded candidates: 9 (S1–S9). Doc drift: 5. Not verified: 12 items (2 closed).
+
+Findings that matter most for a split into modules:
+
+1. **Three chains order one inbound frame, on three different keys**: `BoxInbox._reads` (one per box session, all senders), `MessagingProvider._runDecryptSerialized` (per sender USER id) and `EncryptionService._sessionTails` (per peer AND device). The middle one exists only so that `_openKept` is ordered against that sender's inbox reads, and it is taken NESTED in two places (a sibling read holds the own-id chain and takes a friend's: relay, and a sibling's copy of an accept). Lock order is own → friend; a module boundary that lets a friend read take the own-id chain would deadlock (section 4 Q1, MP11).
+2. **`_boxSessionEpoch` is narrower than its comment reads.** Only `_storeBoxMessage` and `_announceHeld` ask `_boxReadStale` (3 sites). Every other effect of an old-session read is stopped, if at all, by a different mechanism: `ContactStore._generation`, `EncryptionService._userId`, a captured `_currentUserId`, or the disposed `BoxSession`. RAM state written by an old read after `clearAll` has no guard (MP12, Q7, S3).
+3. **A failed row's `deliveryStatus` is a lock** (MP38): Retry, the 4 s retry and the pump each do "check `failed` → flip to `sending`" with no `await` between. It lives in `_messages`, which is not a guard-shaped field and is replaced when another chat opens.
+4. **One send is covered by four overlapping per-tempId guards** with different reset rules: `_emittedSendTempIds` (cleared on EVERY connect, also same-user), `_boxInFlight` (never reset; a Set with nested owners, S1), `_pumpOwned` (clearAll only), `_userDeletedTempIds` (clearAll only). They are read together in `_claimWaiter` (`box_pump.dart:351-364`); splitting send, pump and retry into modules splits this one check.
+5. **Guards released only by their own `finally`, reset by neither `clearAll`, `onConnect` nor `dispose`**: `_boxInFlight`, `_crossingsInFlight`, `_announcingProfile`, `_syncingProfile`, `_announcingOwnList`, `_boxOwedFlushing`. The pump trio is reset by `clearAll` only, on purpose (a pump for the same account survives a fresh connect); `_decryptChainBySender` by `clearAll` only.
+6. **Send order across two ordinary sends to one peer has no guard** (Q2: NOT FOUND). The ratchet is safe (encryption-side tail); only rows the gate refused are ordered, by the pump.
+7. **The friend write gate is opened by two one-way latches owned by `BoxSession`** (`_journalJudged`, `_labelled`) plus the calm hold owned by MessagingProvider (`_calmHolds`, read through a callback). None has a timeout: a module that never fires `onJournalJudged`/`onAddressesLabelled` leaves every friend send waiting forever (BX05, BX09, BX17, MP28).
+8. **"Store before subscribe" (EC-12) and "journal before ack" are plain `await` order, not locks**: six `.subscribe(` sites (Q3) and `BoxInbox._journal` (Q4). Four tests pin EC-12; the journal row holds ciphertext, and the plaintext record is proven on disk before the row is consumed.
+9. **All box-session guards (BX01–BX25) are reset by object replacement, not by field resets**: one `BoxSession` per account, kept across same-user reconnects. `accountLost()` clears only `_e2eReady`, `_rekeyed`, the publish state and re-holds the subscribes (BX06).
+10. **`ContactStore` writes are safe off web only because of the in-process `_queue`**; the cross-context lock is a pass-through there. The same holds for the encryption-side box rows, except the tombstone row, which has the Web Lock only (section 3, S9).
+
+Surprises: `BoxDeviceListRefresh` fires `onReady` for a pass of a previous connect after `reset()` (S5); `MessagingProvider.onDisconnect` is not a socket event (D4); `clearAll` does not reset `_openConversationId` (S2); the docs still name `markSendingMessagesFailed` and `_pendingSendContent`, which do not exist (D1, D2); no test asserts `SEND_DUPLICATE_BLOCKED` or the `_boxInFlight` window.
+

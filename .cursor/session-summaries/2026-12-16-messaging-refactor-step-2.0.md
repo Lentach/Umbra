@@ -24,7 +24,7 @@
 - CI: 13 rows `success` on master `77652eec` (the last code commit; "Verify CLAUDE.md frontend test counts" at 4,717).
   - Before merge: green on PR heads `5c7f7c39` (14 rows), `c89a05c8` (11), `b60a0bbe` (11).
   - #352 and #353 were merged from rebased heads `4fc6dec0` and `9450329b`; their trees equal those of `c89a05c8` and `b60a0bbe` (`git rev-parse <sha>^{tree}`), so their own PR runs were cancelled.
-- `git diff --name-only 33176da0 77652eec -- frontend/lib backend/src`: 0 files.
+- `git diff --name-only 33176da0 77652eec -- frontend/lib backend/src`: 0 files (`33176da0` = master before step 2.0, the docs merge #348).
 - On master `77652eec`: `node scripts/messaging-metrics.mjs --check` → `OK … S 74, W 20, P 125, libraryVars 1 equal the baseline`; `node scripts/verify-messaging-direction.mjs` → `OK: 0 module file(s) …`.
 - `flutter test` on the stack tip (same tree as master): `+4704 ~14: All tests passed!` (14 skipped locally, 1 in CI: crypto tests that need the native library). Flutter tests 4,658 → 4,717 (+59).
 - Mutants: `node scripts/messaging-mutants.mjs` on the stack tip: 69 faults, 67 killed, 0 owed. All 18 of the Phase 0 sample are killed (10 before). 2 survive and are recorded as not observable, with no test and no code change:
@@ -39,6 +39,7 @@
   - Web: the 0.2.128 build in a desktop browser.
   - Test Samsung: ask the owner for its PIN first (never write it). It holds debug 0.2.126: install a 0.2.128 debug build OVER the app, never uninstall. The script's cast puts account B on it.
   - Emulator: AVD `umbra_drive` (`emulator -avd umbra_drive -port 5560`). `emulator -list-avds` printed nothing this session (PATH, then `%LOCALAPPDATA%/Android/Sdk/emulator`): locate the binary and the AVD first.
+- A lead with no memory of this work reads `docs/plans/2026-12-15-messaging-refactor-lead-handbook.md` FIRST (where the knowledge is, how a step is run, why the tools are as they are). The raw research (maps, designs, reviews, helper notes) is now in git: `docs/plans/messaging-refactor-archive/`, trust table in its README.
 - Owner-owed: the go for release 1 (after the baseline); later the outbox go / no-go and phase 5.
 - Release 1 (plan §3), web only, no backend deploy, no migration: 2.1-0 prerequisites, 2.1-1 `OpenChatTimeline`, 2.1-2 `BoxLinkSlot`, 2.1-3 `FrameSender`; targets S ≤ 67, W ≤ 12, L ≤ 11,300. Each PR = three commits and a device drive.
 - Recipes:

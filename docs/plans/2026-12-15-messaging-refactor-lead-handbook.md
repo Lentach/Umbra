@@ -1,0 +1,80 @@
+# Messaging refactor: lead handbook
+
+**Written:** 2026-12-16, at the end of step 2.0, by the lead who ran Phases 0 and 1 and step 2.0. **For:** a lead who starts with no memory of them. It holds what the other program files do not say: where each piece of knowledge is, how the work is run, why the tools are built as they are, and what the tests rest on. Code wins over this file; the program doc and the plan win on rules. Update it at the end of every step.
+
+## 1. Where the knowledge is
+
+| Need | Read |
+|---|---|
+| The rules, the owner's decisions, the numbers, the defect candidates | `2026-12-15-messaging-refactor-program.md` (§2, §2.1, §3, §6, §7, §10) |
+| What is built next, PR by PR, with its cost in tests and its mutants | `2026-12-15-messaging-refactor-plan.md` (§2 rule 7, §3, §4, appendix) |
+| How the code works today, with `file:line`; the device script | `docs/architecture/messaging.md` (§10 is the script) |
+| The five claims, coverage, outside patterns | `2026-12-15-messaging-refactor-research.md` |
+| Raw research: 11 code maps, 9 designs, 2 reviews, helper notes | `messaging-refactor-archive/` (start with its `README.md`: the trust table) |
+| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md` |
+| Standing warnings | `docs/agents/traps.md`: groups Tests, E2E, Android / push, Deploy / CI, Agent tooling |
+| The lead's scratch notes and the scripts' outputs (about 5 MB) | gitignored `.planning/messaging-refactor/` in the main checkout; `lead-notes.md` there |
+| The full conversation of the sessions so far | `session://` (lists past sessions of this project), `history://<agent>` for a helper |
+
+Before a module is cut, read its rows in the archive: `locks.md` (which guards and serial chains it crosses), `fields.md` (who writes and reads each field), `notify.md` and `tools/pr-2.0-4-notes.md` (where a notification sits relative to a cache write). Re-open every cited line in the code first: the maps were made at master `20abf630`.
+
+## 2. How a step is run
+
+- **One worktree per PR**, `../fireplace-msg-<step>`, branch `test/…` or `refactor/…`. In a worktree the read, edit and write tools need ABSOLUTE paths. `flutter.bat` and `dart.bat` from Git Bash. Commit there with `git add -- <paths>` and `git commit -F -`. In the MAIN checkout commit with the eval `commit` namespace.
+- **Three commits per structural PR** (program doc §2): interface over the old code, tests red under recorded mutants, the move. Then the PR's four lists (plan §3): members deleted or created, existing tests edited, mutants, dependencies still reaching the shell.
+- **Mutants.** `node scripts/messaging-mutants.mjs --pr <id>` and paste the table into the PR. A fault whose text moved fails "NOT APPLIED": re-point it in the same PR. Nothing else may run in that worktree meanwhile (it edits `frontend/lib` in place).
+- **Numbers.** A field or public member changes: list it in `scripts/messaging-fields.json`, run `node scripts/messaging-metrics.mjs --update`, commit the baseline. The diff of the baseline IS the verified metric change of the PR.
+- **CI costs minutes** (free plan, 2,000 a month, spent once already: header of `.github/workflows/ci.yml`). A run is about 7 minutes of wall time and 10 jobs. Push a branch when it is finished, not as you go. A commit that touches only `docs/**` or `.cursor/**` starts no CI. A newer push cancels the run of the older one on the same ref.
+- **Stacked PRs.** Before a base branch is deleted, retarget every PR stacked on it. After a squash-merge, rebase the next branch with `--onto origin/master <old base tip>` and compare trees with the head CI passed (two traps, Deploy / CI group).
+- **Helper agents.** One worktree each. The brief follows the template in program doc §2.1 (drift check, code excerpts, commands with expected results, scope, STOP conditions, done criteria). Write `task:high` to `agent://<Name>/model` at spawn AND again after its first file write. Have it save verified `file:line` facts as notes. Then the lead reads every line and re-runs every test and mutant: in step 2.0 the helpers' tests named `MessagingProvider` directly and had to be moved onto `MessagingEntryPoints`.
+- **Docs.** Every owner decision goes into program doc §2.1 the same day. No doc line over about 700 characters (the read tool cuts at 768). `gh --body-file` cannot read `/tmp`: use a path under the repo.
+- **Session end:** skill `umbra-session-end`; then copy changed working files into `messaging-refactor-archive/` and update this handbook.
+
+## 3. Why the tools are built this way
+
+- **CI wants S, W, P EQUAL to the baseline, not "no higher".** Every PR that changes one commits the new baseline, so a reviewer sees the change as a diff. L (lines) is printed, not gated.
+- **`libraryVars` is gated too** (top-level variables that are not `const`; 1 today, `_boxReadEpochKey`). Without it S could fall by moving a field out of the class to the top of the file.
+- **State or wiring is decided by a committed list**, `scripts/messaging-fields.json` (74 state, 20 wiring), not by a guess in the script. A new field fails CI until it is listed.
+- **Direction check** (`scripts/verify-messaging-direction.mjs`): nothing under `frontend/lib/services/messaging/` is a `part of`, or imports `messaging_provider.dart` or its parts, even through other files; `services/box` imports nothing from `providers/` except `box_client.dart -> chat_reconnect_manager.dart`. The directory does not exist yet: release 1 creates it, and it joins the lock then.
+- **The mutant ledger is a command, not a CI job**: a full run is minutes of Flutter time. A fault with `survives` is one a run proved no entry point can see; it must still survive (a kill means the note is stale). Ids: M01 to M18 the Phase 0 sample, R resets, N notifications, O order, U code that was never run.
+
+## 4. What the shell tests rest on
+
+- `frontend/test/support/messaging_shell.dart` is the ONE place that builds and wires the provider. Tests get `shell.messaging`, typed `MessagingEntryPoints` (plan §2 rule 7), and never name `MessagingProvider`: the compiler holds them to the fixed entry points. When wiring changes in phase 2 or 3, the helper changes and the tests stay byte-identical.
+- The adapter behind `MessagingEntryPoints` forwards WITHOUT `async`. An `async` forwarder adds one turn of the event loop and changes what the order tests see.
+- `MessagingShell.signIn` copies `ConnectionProvider.connect`: `clearAll`, `onConnect(false)`, `setCurrentUserId`, `setToken`, box wired; it also re-opens the record store, because records are per account. `signOut` = `clearAll` + box unwired. `reconnect` = `onConnect(true)`. If `ConnectionProvider` changes that order, the helper must follow.
+- Facts found while writing them (each is pinned by a test):
+  - after a reconnect a retry fails "device list not looked up this connect" until the device lists are refreshed (the shell's `refreshDeviceLists()`);
+  - the 4-second automatic retry after a timeout has one slot and no cap;
+  - with the receipts switch off (the default) an inbound message to the open chat notifies twice: the second is the local read mark;
+  - a chat's RAM cache entry is created only when `getMessages` runs while that chat's rows are loaded;
+  - a second send pump cannot be seen from outside (fault O05); sign-out clearing the in-flight set cannot either (R03);
+  - an ordinary message envelope has `type == E2eEnvelope.typeMessage` (`'msg'`).
+- Line-level detail per flow: `messaging-refactor-archive/tools/pr-2.0-{3,4,5}-notes.md`.
+- Two tests pin SUSPECTED DEFECTS as the code behaves today (`messaging_shell_suspected_defects_test.dart`, candidates 3 and 7 of program doc §10). They are outside the byte-identical set: the PR that fixes a defect changes its test.
+
+## 5. Devices
+
+- Rules and recipes are in `docs/agents/traps.md`, group "Android / push" (the Samsung and its PIN rule, the Xiaomi, the AVD `umbra_drive`, debug over release). Read the whole group before a drive.
+- Seen on 2026-12-16, read-only: the Samsung holds a DEBUG build 0.2.126 (`versionCode` 1) and was locked; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over; prod web and backend are 0.2.128 / `39e4116c`; `emulator -list-avds` printed nothing from PATH or `%LOCALAPPDATA%/Android/Sdk/emulator`.
+- The Xiaomi: `traps.md` calls it the owner's real phone in an older line and a test phone in a newer one (owner, 2026-11-21). The newer line wins, but it holds the published APK and is the release-gate phone: the baseline does not need it, leave it alone.
+- The baseline of step 2.0 was NOT run. Cast (architecture doc §10): account A on the web, A2 = the same account on the emulator, B on the Samsung, C in a private window. The oracle of every later release is this run, so write down what each step SHOWS, not "ok".
+- **Baseline setup: the lead's proposal, nothing of it done yet.** It follows how the last three drives were run (`.cursor/session-summaries/2026-12-14-privacy-audit-fixes.md`, `2026-12-15-rehearsal-0034-0035.md`, `2026-12-15-box-followups.md`: read their Verification and Recipes).
+  - Backend: the STAGING stack on this PC (`staging.ps1 up`, port 3100) on master, not prod. The script logs out, deletes local messages and registers a third account; later releases are driven on staging before any deploy, so the oracle must be on staging too.
+  - Samsung: its debug 0.2.126 was built with `BASE_URL=http://localhost:3100` and reaches staging through `adb reverse`; it was last signed in as a throwaway staging account. Build the 0.2.128 debug APK the same way and install it over the app.
+  - Accounts: throwaway accounts registered on staging for the run, as in those drives. No file lists standing test accounts; write the names used into the results file.
+  - A2: link the emulator to account A with the app's own device-link flow. No recipe for it was found by the lead: look in `traps.md` (E2E group) before trying.
+  - Steps 18 (upgrade) and 20 (server log watch after deploy) have nothing to compare on a baseline: record them as "not applicable to the baseline".
+  - Results file: `docs/architecture/messaging-baseline-0.2.128.md` (new), one row per step and surface, linked from the architecture doc §10 and the program doc §6.
+  - If the AVD `umbra_drive` is really gone, say so to the owner before recreating it: A2's linked state would have to be built again either way.
+
+## 6. The owner
+
+- He is not a programmer and he is afraid of regressions: messages exist only on devices. A god-class refactor was dropped by him once (2026-09-19; `.cursor/session-summaries/2026-09-19-refactor-dropped-d10-closed.md`).
+- Answer him verdict first, in plain words, with numbers as proof. No jargon, no menu of technical options: ask only what only he can decide, in one short form with the recommended answer preselected.
+- He answers in a few words. Record them verbatim (program doc §2.1) and act on the plain meaning.
+- Nothing merges to master and nothing is released without his explicit OK. Release 1 has NO go (2026-12-16).
+
+## 7. Open, in order
+
+1. Device baseline on 0.2.128 (above). 2. The owner's go for release 1. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

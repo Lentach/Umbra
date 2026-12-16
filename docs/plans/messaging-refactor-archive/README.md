@@ -1,0 +1,24 @@
+# Messaging refactor: archive of the lead's working files
+
+A copy, made on 2026-12-16, of the lead's gitignored working folder `.planning/messaging-refactor/` (main checkout only). It is here so the research survives a lost disk or a new checkout. The live folder may be newer; if it is missing, read this copy.
+
+**Trust.** These files are RAW research, written by helper agents in Phase 0 and Phase 1 against master `20abf630` (0.2.128). Line numbers drift as code moves. Code wins, then the committed program files (`../2026-12-15-messaging-refactor-program.md`, `-plan.md`, `-research.md`, `docs/architecture/messaging.md`), which carry only what the lead re-opened in the code. A claim found only here is a hypothesis: re-open the code before it enters a decision or a committed doc.
+
+| File | What it maps | Trust |
+|---|---|---|
+| `claims.md` | The lead's own verdicts on the five claims, 16 map claims re-opened in code, and a "not verified by the lead" list | lead |
+| `coverage.md`, `mutants.md` | Line coverage per file; the 18-mutant Phase 0 sample | lead (superseded by `scripts/messaging-mutants.mjs`) |
+| `reading-notes.md` | Digests of the required reading (rules, decisions, traps) | lead |
+| `fields.md` | Every field of `MessagingProvider`: writers, readers, clusters, the not-reset list | helper, with its own `## Verification pass` |
+| `locks.md` | 83 locks, latches, epochs and serial chains; what breaks if one is lost; 9 SUSPECT rows | helper, with pass |
+| `flows-outbound.md`, `flows-inbound.md`, `flows-topology.md` | Send, receive, first contact, handoff, sibling queues, step by step | helper, with pass |
+| `keys-wire.md` | Persisted names, wire names, backend behaviours, delta since 0.2.120 | helper, with pass |
+| `encryption-map.md` | The encryption layer by concern (cryptography, message storage, lifecycle) | helper, with pass |
+| `surface.md` | Public members with their callers, the 18 test hooks, the 4 fakes, the 94 test files | helper, NO pass |
+| `wiring.md`, `notify.md`, `external-research.md` | Box wiring and closures; the `notifyListeners()` sites; outside patterns | helper on a low-tier model, NO pass: least trusted |
+| `designs/` | 9 designs for the three hardest seams (3 each: Timeline, Outbound, Wiring), 2 reviews of the plan, and the two reviewers' transcripts (round 2 is only there) | helper; the plan §2.1 and §7 say what was chosen and why |
+| `tools/` | The scripts that produced the maps, and `pr-2.0-{3,4,5}-notes.md`: line-level facts the step-2.0 tests rest on | scripts; notes verified by the helper and re-run by the lead |
+
+Not copied: the scripts' JSON and text outputs (about 5 MB, reproducible) and `lead-notes.md` (working memory; its lasting content is in `../2026-12-15-messaging-refactor-lead-handbook.md`).
+
+Chosen from `designs/` (plan §2.1): timeline = `TimelineMin` as written; sending = layered (`OutboundLayered`); wiring = constructor ports (`WiringPorts`). A "SendLedger" PR was removed after review as a bag of fields.

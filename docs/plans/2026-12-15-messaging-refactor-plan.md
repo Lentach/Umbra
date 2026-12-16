@@ -55,7 +55,7 @@ Rules of the shape:
 
 ### 2.1 The three hardest seams, each designed three times
 
-Nine independent designs were written against the code, three per seam, each under a different constraint (kept in the lead's working folder `designs/`; the chosen interfaces are in the appendix).
+Nine independent designs were written against the code, three per seam, each under a different constraint (kept in `messaging-refactor-archive/designs/`; the chosen interfaces are in the appendix).
 
 **A. The open-chat message list** (5 fields; about 60 write statements and 56 reads in 17 files).
 - Chosen: the "minimal" design as written. A RAM store with two mutation calls (`apply(change)` with 13 change types, `reset(scope)`) and one read surface. It has no dependencies and never notifies, so it passes the module rule on the day it merges. The shell keeps every notification where it is; cache writes stay separate changes, so the four places that notify BEFORE the cache is updated keep that order.
