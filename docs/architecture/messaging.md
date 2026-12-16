@@ -130,7 +130,7 @@ Renaming any of these strands data on devices or makes old clients drop messages
 
 ## 10. Device regression script (v0)
 
-Run before every release of the program, on three surfaces: the web build in a desktop browser, the test Samsung, and the Android emulator. The ORACLE is the previous release on the same devices: run the script once on the old build, write down what each step shows, then run it on the new build. Any difference is a regression until explained. The first baseline run (on 0.2.128) happens before phase 2 starts.
+Run before every release of the program, on three surfaces: the web build in a desktop browser, the test Samsung, and the Android emulator. The ORACLE is the previous release on the same devices: run the script once on the old build, write down what each step shows, then run it on the new build. Any difference is a regression until explained. **The baseline run on 0.2.128 (master `059d5786`, staging, 2026-12-16) is in `messaging-baseline-0.2.128.md`:** what each step showed per surface, the setup, and the pre-existing findings F1 (a red "Ponów" web text can still be delivered) and F2 (a web-recorded voice note does not play on Android).
 
 Cast: account **A** on the web, **A2** = the same account on the emulator (a linked sibling), account **B** on the Samsung. For step 11 a third account **C** in a private browser window.
 

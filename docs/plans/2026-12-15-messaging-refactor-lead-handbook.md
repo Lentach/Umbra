@@ -56,17 +56,15 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 ## 5. Devices
 
 - Rules and recipes are in `docs/agents/traps.md`, group "Android / push" (the Samsung and its PIN rule, the Xiaomi, the AVD `umbra_drive`, debug over release). Read the whole group before a drive.
-- Seen on 2026-12-16, read-only: the Samsung holds a DEBUG build 0.2.126 (`versionCode` 1) and was locked; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over; prod web and backend are 0.2.128 / `39e4116c`; `emulator -list-avds` printed nothing from PATH or `%LOCALAPPDATA%/Android/Sdk/emulator`.
+- State on 2026-12-16 after the baseline: the Samsung and the `umbra_drive` emulator hold DEBUG 0.2.128 (`059d5786`, `BASE_URL=http://localhost:3100`); the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
 - The Xiaomi: `traps.md` calls it the owner's real phone in an older line and a test phone in a newer one (owner, 2026-11-21). The newer line wins, but it holds the published APK and is the release-gate phone: the baseline does not need it, leave it alone.
-- The baseline of step 2.0 was NOT run. Cast (architecture doc §10): account A on the web, A2 = the same account on the emulator, B on the Samsung, C in a private window. The oracle of every later release is this run, so write down what each step SHOWS, not "ok".
-- **Baseline setup: the lead's proposal, nothing of it done yet.** It follows how the last three drives were run (`.cursor/session-summaries/2026-12-14-privacy-audit-fixes.md`, `2026-12-15-rehearsal-0034-0035.md`, `2026-12-15-box-followups.md`: read their Verification and Recipes).
+- **The baseline was run on 2026-12-16: `docs/architecture/messaging-baseline-0.2.128.md`** (setup table, per-step results, findings F1 and F2, what was not covered). The next release repeats it on the same surfaces and compares row by row. The setup below is how it was done; deviations are in the results file (C on a second origin instead of a private window, a standalone shim for headless web).
   - Backend: the STAGING stack on this PC (`staging.ps1 up`, port 3100) on master, not prod. The script logs out, deletes local messages and registers a third account; later releases are driven on staging before any deploy, so the oracle must be on staging too.
   - Samsung: its debug 0.2.126 was built with `BASE_URL=http://localhost:3100` and reaches staging through `adb reverse`; it was last signed in as a throwaway staging account. Build the 0.2.128 debug APK the same way and install it over the app.
   - Accounts: throwaway accounts registered on staging for the run, as in those drives. No file lists standing test accounts; write the names used into the results file.
-  - A2: link the emulator to account A with the app's own device-link flow. No recipe for it was found by the lead: look in `traps.md` (E2E group) before trying.
+  - A2: link the emulator to account A with the app's own device-link flow (A on web must be standalone to enable linking; see traps "Headless Chromium is not a standalone PWA").
   - Steps 18 (upgrade) and 20 (server log watch after deploy) have nothing to compare on a baseline: record them as "not applicable to the baseline".
   - Results file: `docs/architecture/messaging-baseline-0.2.128.md` (new), one row per step and surface, linked from the architecture doc §10 and the program doc §6.
-  - If the AVD `umbra_drive` is really gone, say so to the owner before recreating it: A2's linked state would have to be built again either way.
 
 ## 6. The owner
 
@@ -77,4 +75,4 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 7. Open, in order
 
-1. Device baseline on 0.2.128 (above). 2. The owner's go for release 1. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. The owner's go for release 1. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

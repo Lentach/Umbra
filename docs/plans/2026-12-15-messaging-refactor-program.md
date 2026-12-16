@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** No app code has changed (no file under `frontend/lib` or `backend/src`), nothing is deployed. Owed from step 2.0: the baseline run of the device script (`docs/architecture/messaging.md` §10) on 0.2.128, in a fresh session. **Release 1 has NO go yet:** the owner decides after that baseline.
+**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** No app code has changed (no file under `frontend/lib` or `backend/src`), nothing is deployed. **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **Release 1 has NO go yet:** the owner decides with the baseline result.
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -74,6 +74,7 @@ Added on 2026-12-16 (step-2.0 result form), binding:
 
 12. **Step 2.0 is merged.** The owner's answer to "merge the five pull requests?": "merge first tell me whats step 2". All five went to master the same day: #349, #350, #354 (in place of #351, which GitHub closed), #352, #353.
 13. **Device baseline in a fresh session.** The baseline run of the device script on 0.2.128 (web, the test Samsung, the emulator) was not run with the merge. The owner chose a fresh session for it and gives the Samsung PIN there.
+    Done on 2026-12-16 (master `059d5786`, staging): results in `docs/architecture/messaging-baseline-0.2.128.md`, two pre-existing findings (F1, F2), no app code changed.
 14. **Release 1: no go given.** He asked what the next step is; step 2.1 (release 1, plan §3) was explained to him the same day. The decision is asked again after the device baseline, with its result (item 1 stands).
 
 Engineering note (lead, same day): the owner asked whether `github.com/shadcn/improve` helps. Its audit step repeats Phase 0 with less proof (no mutants, no device). Its PLAN TEMPLATE is adopted for the brief every helper agent gets per PR: the commit the brief was written against and a drift check, current code excerpts, exact commands with expected results, in-scope and out-of-scope files, STOP conditions, machine-checkable done criteria. Its "cheaper model executes" step is NOT adopted: helpers on this program run on the lead's model class, and "tests pass" is never the done criterion here (device drive, mutants, the dependency list).
@@ -162,7 +163,7 @@ Files that join the program at plan approval (candidates: `connection_provider.d
 
 ## 6. Metrics (updated by every PR)
 
-Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from `frontend/`.
+Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from `frontend/`. The device baseline (behaviour, not numbers) is `docs/architecture/messaging-baseline-0.2.128.md`.
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
