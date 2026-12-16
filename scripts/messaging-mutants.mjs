@@ -50,7 +50,7 @@ const TIMELINE_TESTS = ['test/services/messaging/timeline_test.dart'];
 const SHELL_TIMELINE = [`${T}messaging_shell_timeline_test.dart`];
 // The box slot (PR 2.1-2): its module test, its shell test, and the existing
 // tests whose bodies changed how they wire the box (program §7 ledger rows).
-const SLOT = `${PART}box_link_adapter.dart`;
+const SLOT = 'frontend/lib/services/messaging/box_link_holder.dart';
 const SLOT_TESTS = ['test/services/messaging/box_link_slot_test.dart'];
 const SHELL_SLOT = [`${T}messaging_shell_box_links_test.dart`];
 const FIRST_CONTACT = [`${T}messaging_provider_box_first_contact_test.dart`];
@@ -603,19 +603,19 @@ const MUTANTS = [
   },
   {
     id: 'B01', pr: '2.1-2', file: SLOT, what: 'an attach does not hand over the media copies',
-    find: '      ..boxMedia = links.media\n', replace: '', tests: SLOT_TESTS,
+    find: '    _media = links.media;\n', replace: '', tests: SLOT_TESTS,
   },
   {
     id: 'B02', pr: '2.1-2', file: SLOT, what: 'a reset drops the sibling clock',
-    find: '      ..profilePhotos = null;\n', replace: '      ..profilePhotos = null\n      ..boxAlive = null;\n', tests: SLOT_TESTS,
+    find: '    _profilePhotos = null;\n', replace: '    _profilePhotos = null;\n    _alive = null;\n', tests: SLOT_TESTS,
   },
   {
     id: 'B03', pr: '2.1-2', file: SLOT, what: 'a reset keeps the profile photos',
-    find: '      ..boxMedia = null\n      ..profilePhotos = null;\n', replace: '      ..boxMedia = null;\n', tests: SLOT_TESTS,
+    find: '    _profilePhotos = null;\n', replace: '', tests: SLOT_TESTS,
   },
   {
     id: 'B04', pr: '2.1-2', file: SLOT, what: 'an attach that names no sibling clock keeps the old one',
-    find: '      ..boxAlive = alive;\n', replace: '      ..boxAlive = alive ?? _p.boxAlive;\n', tests: SLOT_TESTS,
+    find: '    _alive = alive;\n', replace: '    _alive = alive ?? _alive;\n', tests: SLOT_TESTS,
   },
   {
     id: 'B05', pr: '2.1-2', file: MP, what: 'clearAll takes the box away (the slot reset on a full reset)',

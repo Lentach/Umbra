@@ -38,6 +38,7 @@ import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/box_action_failure.dart';
+import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
@@ -70,7 +71,6 @@ import 'encryption_provider.dart';
 
 part 'messaging/messaging_provider.box.dart';
 part 'messaging/messaging_provider.box_alive.dart';
-part 'messaging/messaging_provider.box_link_adapter.dart';
 part 'messaging/messaging_provider.box_actions.dart';
 part 'messaging/messaging_provider.box_friend_read.dart';
 part 'messaging/messaging_provider.box_local_rows.dart';
@@ -481,36 +481,10 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The account's box as every reader here sees it; `ConnectionProvider`
   /// attaches the session's links and resets them ([BoxLinkSlot]).
-  late final BoxLinkSlot _boxLinks = _BoxLinkAdapter(this);
+  final BoxLinkHolder _boxLinks = BoxLinkHolder();
 
   /// The slot `ConnectionProvider` wires the account's box into.
   BoxLinkSlot get boxLinks => _boxLinks;
-
-  /// Where a message goes: the box, the only path. `ConnectionProvider`
-  /// wires the account session's one. Null = no route: every send fails.
-  BoxOutbox? boxOutbox;
-
-  /// This account's own devices over the box (PR3.1 sibling queues): where a
-  /// sibling's handoff is stored and its ack sent. `ConnectionProvider`
-  /// wires the account session's one; null = sibling entries wait.
-  BoxSiblingLink? boxSiblings;
-
-  /// When each own sibling was last heard, the daily `alive` this device
-  /// owes it and the user's "Keep" (decisions 101 B, 103).
-  /// `ConnectionProvider` wires one over the account's contact store; null =
-  /// nothing is stamped, sent or asked.
-  BoxSiblingAlive? boxAlive;
-
-  /// Friendships moving onto the box (item 5, decision 47): where a friend's
-  /// queue handoff is stored and acknowledged, and whether this device is on
-  /// the box at all. `ConnectionProvider` wires the account session's one;
-  /// null = friend handoffs wait and no composer notice shows.
-  BoxFriendLink? boxFriends;
-
-  /// First contact over the box (slice (f), decisions 52–55): the records a
-  /// request makes and the queue it offers. `ConnectionProvider` wires the
-  /// account session's one; null = every request fails.
-  BoxFirstContactLink? boxFirstContact;
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -531,18 +505,6 @@ class MessagingProvider extends ChangeNotifier {
   /// A friendship over the box ended from another device (a friend's
   /// `goodbye`, a sibling's copy of ours, E15j): its chat and history go.
   void Function(int userId)? onBoxFriendshipEnded;
-
-  /// This account's box attachment copies (item 3 / media wiring, decision
-  /// 40): kept on send and arrival, read to display. `ConnectionProvider`
-  /// wires the one owned beside the account's box session; null = box
-  /// attachments neither download nor show.
-  BoxMediaFetcher? boxMedia;
-
-  /// This account's own profile photo and its friends' (decision 138): the
-  /// reference in the contact store, the file in the box media copies.
-  /// `ConnectionProvider` wires the one made with the box session; null = no
-  /// photo is sent, fetched or changed.
-  ProfilePhotos? profilePhotos;
 
   /// Makes a picked image the ≤256 px JPEG that is sent
   /// ([ProfilePhotoCodec.scale]). A seam for tests only: the platform image

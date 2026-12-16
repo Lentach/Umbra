@@ -1,10 +1,10 @@
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_media_fetcher.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_sibling_alive.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +18,7 @@ void main() {
   late BoxLinkSlot slot;
 
   setUp(() {
-    slot = MessagingProvider().boxLinks;
+    slot = BoxLinkHolder();
   });
 
   final outbox = _Outbox();
