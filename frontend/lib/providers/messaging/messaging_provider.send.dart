@@ -62,7 +62,7 @@ extension MessagingSend on MessagingProvider {
       replyTo: replyPreview,
     );
 
-    _messages.add(tempMessage);
+    _timeline.addRow(tempMessage);
     if (_replyingToMessage != null) {
       _replyingToMessage = null;
     }
@@ -100,7 +100,7 @@ extension MessagingSend on MessagingProvider {
       tempId: tempId,
     );
 
-    _messages.add(tempMessage);
+    _timeline.addRow(tempMessage);
     _showPingEffect = true;
     notifyListeners();
 
@@ -127,7 +127,7 @@ extension MessagingSend on MessagingProvider {
     final tempId = _newTempId();
     final effectiveReplyToId = _replyTargetIn(activeConversationId)?.id;
 
-    _messages.add(
+    _timeline.addRow(
       _buildOptimisticMediaMessage(
         tempId: tempId,
         conversationId: activeConversationId,
@@ -177,12 +177,15 @@ extension MessagingSend on MessagingProvider {
 
   /// Shows the geometry of the attachment [tempId] on its optimistic row.
   void _applyMediaPreview(String tempId, MediaPreviewMetadata preview) {
-    final index = _messages.indexWhere((m) => m.tempId == tempId);
+    final index = _timeline.rows.indexWhere((m) => m.tempId == tempId);
     if (index == -1) return;
-    _messages[index] = _messages[index].copyWith(
-      mediaWidth: preview.width,
-      mediaHeight: preview.height,
-      mediaThumbHash: preview.thumbHash,
+    _timeline.replaceAt(
+      index,
+      _timeline.rows[index].copyWith(
+        mediaWidth: preview.width,
+        mediaHeight: preview.height,
+        mediaThumbHash: preview.thumbHash,
+      ),
     );
     notifyListeners();
   }
@@ -229,7 +232,7 @@ extension MessagingSend on MessagingProvider {
       mediaDuration: duration,
     );
 
-    _messages.add(optimisticMessage);
+    _timeline.addRow(optimisticMessage);
     _conversationsProvider?.updateLastMessage(
       effectiveConvId,
       optimisticMessage,
@@ -295,7 +298,7 @@ extension MessagingSend on MessagingProvider {
     final tempId = _newTempId();
     final effectiveReplyToId = _replyTargetIn(activeConversationId)?.id;
 
-    _messages.add(
+    _timeline.addRow(
       _buildOptimisticMediaMessage(
         tempId: tempId,
         conversationId: activeConversationId,
@@ -365,7 +368,7 @@ extension MessagingSend on MessagingProvider {
     final tempId = _newTempId();
     final effectiveReplyToId = _replyTargetIn(activeConversationId)?.id;
     // 1. Optimistic message
-    _messages.add(
+    _timeline.addRow(
       _buildOptimisticMediaMessage(
         tempId: tempId,
         conversationId: activeConversationId,
@@ -433,7 +436,7 @@ extension MessagingSend on MessagingProvider {
         _conversationsProvider!.conversationDisappearingTimer;
     final tempId = _newTempId();
     final effectiveReplyToId = _replyTargetIn(activeConversationId)?.id;
-    _messages.add(
+    _timeline.addRow(
       _buildOptimisticMediaMessage(
         tempId: tempId,
         conversationId: activeConversationId,
@@ -560,7 +563,7 @@ extension MessagingSend on MessagingProvider {
   /// closed for its friend or a line exists; otherwise it is sent now.
   Future<void> retryFailedMessage(String tempId) async {
     _cancelDelayedRetry(tempId);
-    final message = _messages.where((m) => m.tempId == tempId).firstOrNull;
+    final message = _timeline.rowWhere((m) => m.tempId == tempId);
     if (message == null) return;
     if (message.deliveryStatus != MessageDeliveryStatus.failed) return;
     final conv = _conversationsProvider?.conversations
@@ -580,9 +583,9 @@ extension MessagingSend on MessagingProvider {
   /// from the status check to the flip to `sending`. True when a peer
   /// device's box took it.
   Future<bool> _retryNow(String tempId) async {
-    final index = _messages.indexWhere((m) => m.tempId == tempId);
+    final index = _timeline.rows.indexWhere((m) => m.tempId == tempId);
     if (index == -1) return false;
-    final message = _messages[index];
+    final message = _timeline.rows[index];
     if (message.deliveryStatus != MessageDeliveryStatus.failed) return false;
 
     final conversations = _conversationsProvider?.conversations ?? [];
@@ -600,9 +603,12 @@ extension MessagingSend on MessagingProvider {
         message.messageType != MessageType.ping &&
         !isBoxMediaUrl(message.mediaUrl) &&
         _boxMediaBodies.containsKey(tempId)) {
-      _messages[index] = _messages[index].copyWith(
-        deliveryStatus: MessageDeliveryStatus.sending,
-        waitingToSend: false,
+      _timeline.replaceAt(
+        index,
+        _timeline.rows[index].copyWith(
+          deliveryStatus: MessageDeliveryStatus.sending,
+          waitingToSend: false,
+        ),
       );
       notifyListeners();
       return _sendMediaOverBox(
@@ -620,9 +626,12 @@ extension MessagingSend on MessagingProvider {
     }
 
     if (message.messageType == MessageType.ping) {
-      _messages[index] = _messages[index].copyWith(
-        deliveryStatus: MessageDeliveryStatus.sending,
-        waitingToSend: false,
+      _timeline.replaceAt(
+        index,
+        _timeline.rows[index].copyWith(
+          deliveryStatus: MessageDeliveryStatus.sending,
+          waitingToSend: false,
+        ),
       );
       notifyListeners();
       return _encryptAndSend(
@@ -641,9 +650,12 @@ extension MessagingSend on MessagingProvider {
       // so only the frames go again (geometry + ThumbHash ride along, or a
       // clip that failed once reaches the peer as a square legacy bubble).
       if (isBoxMediaUrl(url) && key != null && iv != null) {
-        _messages[index] = _messages[index].copyWith(
-          deliveryStatus: MessageDeliveryStatus.sending,
-          waitingToSend: false,
+        _timeline.replaceAt(
+          index,
+          _timeline.rows[index].copyWith(
+            deliveryStatus: MessageDeliveryStatus.sending,
+            waitingToSend: false,
+          ),
         );
         notifyListeners();
         return _encryptAndSend(
@@ -668,9 +680,12 @@ extension MessagingSend on MessagingProvider {
           url != null &&
           url.isNotEmpty &&
           !isBoxMediaUrl(url)) {
-        _messages[index] = _messages[index].copyWith(
-          deliveryStatus: MessageDeliveryStatus.sending,
-          waitingToSend: false,
+        _timeline.replaceAt(
+          index,
+          _timeline.rows[index].copyWith(
+            deliveryStatus: MessageDeliveryStatus.sending,
+            waitingToSend: false,
+          ),
         );
         notifyListeners();
         // The SAME row goes again: its tempId, quote and timer as it was
@@ -703,9 +718,12 @@ extension MessagingSend on MessagingProvider {
     if (content.isEmpty) return false;
     // Retry in place against the message's OWN conversation, re-sending to
     // recipientId (sendMessage() would target the active conversation).
-    _messages[index] = _messages[index].copyWith(
-      deliveryStatus: MessageDeliveryStatus.sending,
-      waitingToSend: false,
+    _timeline.replaceAt(
+      index,
+      _timeline.rows[index].copyWith(
+        deliveryStatus: MessageDeliveryStatus.sending,
+        waitingToSend: false,
+      ),
     );
     notifyListeners();
     return _encryptAndSend(
@@ -794,13 +812,13 @@ extension MessagingSend on MessagingProvider {
     // attempt for this row left behind, so a retry that fails for a different
     // reason (or succeeds) stops claiming the peer's keys changed.
     _identityRefusedSendTempIds.remove(tempId);
-    // Read before the first await: the optimistic row leaves [_messages] once
+    // Read before the first await: the optimistic row leaves the open rows once
     // the user opens another chat. A box send quotes and times the message
     // from its row, a retry included (E18a/E18b): a retry reuses the wire
     // id, so a device already holding the message drops the copy, and a
     // timer changed since would differ between devices. A box attachment
     // read its row before its upload ([boxRowAtSend]).
-    final row = _messages.where((m) => m.tempId == tempId).firstOrNull;
+    final row = _timeline.rowWhere((m) => m.tempId == tempId);
     final (:replyTo, ttl: boxTtl) =
         boxRowAtSend ??
         (
@@ -996,10 +1014,13 @@ extension MessagingSend on MessagingProvider {
   void _markMessageFailed(String tempId, String errorMsg) {
     // Failed = eligible for retry; release the exactly-once send latch.
     _emittedSendTempIds.remove(tempId);
-    final idx = _messages.indexWhere((m) => m.tempId == tempId);
+    final idx = _timeline.rows.indexWhere((m) => m.tempId == tempId);
     if (idx != -1) {
-      _messages[idx] = _messages[idx].copyWith(
-        deliveryStatus: MessageDeliveryStatus.failed,
+      _timeline.replaceAt(
+        idx,
+        _timeline.rows[idx].copyWith(
+          deliveryStatus: MessageDeliveryStatus.failed,
+        ),
       );
     }
     notifyListeners();
@@ -1042,9 +1063,9 @@ extension MessagingSend on MessagingProvider {
   void retrySendInPlaceForTest(String tempId) => _retrySendInPlace(tempId);
 
   void _retrySendInPlace(String tempId) {
-    final idx = _messages.indexWhere((m) => m.tempId == tempId);
+    final idx = _timeline.rows.indexWhere((m) => m.tempId == tempId);
     if (idx == -1) return;
-    final message = _messages[idx];
+    final message = _timeline.rows[idx];
     if (message.deliveryStatus != MessageDeliveryStatus.failed) {
       return;
     }
@@ -1079,8 +1100,11 @@ extension MessagingSend on MessagingProvider {
     } else {
       effectiveExpiresIn = conv.disappearingTimer;
     }
-    _messages[idx] = message.copyWith(
-      deliveryStatus: MessageDeliveryStatus.sending,
+    _timeline.replaceAt(
+      idx,
+      message.copyWith(
+        deliveryStatus: MessageDeliveryStatus.sending,
+      ),
     );
     notifyListeners();
     _encryptAndSend(

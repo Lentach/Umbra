@@ -171,7 +171,9 @@ extension MessagingBoxReceipts on MessagingProvider {
         }
       } finally {
         _boxOwedFlushing.remove(peer);
-        if (_boxOwedRerun.remove(peer) && _account.userId == own && !_isDisposed) {
+        if (_boxOwedRerun.remove(peer) &&
+            _account.userId == own &&
+            !_isDisposed) {
           unawaited(_flushOwedBoxDelivered(onlyPeer: peer));
         }
       }
@@ -201,7 +203,8 @@ extension MessagingBoxReceipts on MessagingProvider {
     if (own == null) return;
     final on = receiptsAndTyping();
     if (_conversationsProvider?.isClientVisible == false) return;
-    final viewing = _effectiveActiveConversationId ?? _openConversationId;
+    final viewing =
+        _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (conversationId != viewing) return;
     final conversation = _conversationsProvider?.getConversationById(
       conversationId,
@@ -209,7 +212,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     if (conversation == null) return;
     final peer = conv_helpers.getOtherUserId(conversation, own);
     final wires = <String>[];
-    for (final m in _messages) {
+    for (final m in _timeline.rows) {
       final wire = m.wireId;
       if (wire == null ||
           m.conversationId != conversationId ||
@@ -235,7 +238,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// ready this connect, or the app is visible again.
   void _reportShownBoxChatRead() {
     _sendBoxReadReceipt(
-      _effectiveActiveConversationId ?? _openConversationId,
+      _effectiveActiveConversationId ?? _timeline.openConversationId,
     );
   }
 

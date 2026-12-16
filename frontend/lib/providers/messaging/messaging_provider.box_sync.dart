@@ -422,7 +422,8 @@ extension MessagingBoxSync on MessagingProvider {
     convs
       ..applyNewerLastMessages(newest)
       ..seedBoxUnread(unread);
-    final viewing = _effectiveActiveConversationId ?? _openConversationId;
+    final viewing =
+        _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (newest.containsKey(viewing)) await _mergeLocalBoxRows(viewing);
   }
 

@@ -24,7 +24,7 @@ extension MessagingEvents on MessagingProvider {
           .ignore();
     }
 
-    _messages.removeWhere((m) => m.conversationId == conversationId);
+    _timeline.removeWhere((m) => m.conversationId == conversationId);
     // An open reply or edit target of this chat quotes a row that is gone now.
     if (_replyingToMessage?.conversationId == conversationId) {
       _replyingToMessage = null;
@@ -35,7 +35,7 @@ extension MessagingEvents on MessagingProvider {
     _conversationsProvider?.updateLastMessage(conversationId, null);
 
     notifyListeners();
-    _conversationCache.remove(conversationId);
+    _timeline.dropCache(conversationId);
   }
 
   /// Unfriend / block: destroy the local plaintext for [conversationIds] and
@@ -47,10 +47,8 @@ extension MessagingEvents on MessagingProvider {
     final targets = conversationIds.toSet();
     if (targets.isEmpty) return;
     _purgeConversationsLocally(targets);
-    _messages.removeWhere((m) => targets.contains(m.conversationId));
-    for (final id in targets) {
-      _conversationCache.remove(id);
-    }
+    _timeline.removeWhere((m) => targets.contains(m.conversationId));
+    targets.forEach(_timeline.dropCache);
     notifyListeners();
   }
 
@@ -58,7 +56,7 @@ extension MessagingEvents on MessagingProvider {
   /// [conversationIds] — including messages this session never loaded.
   ///
   /// The ids come from a scan of the store, keyed on the `_cid` stamped into
-  /// each record, NOT from `_messages`: up to 2000 records persist across
+  /// each record, NOT from the open rows: up to 2000 records persist across
   /// sessions, so purging only the loaded rows would strand the rest
   /// permanently — a cleared or unfriended message has no expiry, so no later
   /// sweep would find it either.
@@ -94,7 +92,7 @@ extension MessagingEvents on MessagingProvider {
   /// only copy of its words and, for a box message, its attachment's key —
   /// and its row leaves the chat, the cache and the chat list.
   void _deleteMessageLocally(int messageId, int conversationId) {
-    _deletedMessageIds.add(messageId);
+    _timeline.markDeleted(messageId);
 
     // Replies quoting this message must not keep its words (F10): the same
     // local effect as delete-for-everyone, on this device only.
@@ -112,12 +110,12 @@ extension MessagingEvents on MessagingProvider {
       _firePurge(encryption.purgeLocalPlaintext([messageId]));
     }
 
-    _messages.removeWhere((msg) => msg.id == messageId);
+    _timeline.removeWhere((msg) => msg.id == messageId);
 
     // Update last message preview for conversation list
     final lastMessages = _conversationsProvider?.lastMessages;
     if (lastMessages != null && lastMessages[conversationId]?.id == messageId) {
-      final remaining = _messages
+      final remaining = _timeline.rows
           .where((msg) => msg.conversationId == conversationId)
           .toList();
       if (remaining.isNotEmpty) {
@@ -132,17 +130,9 @@ extension MessagingEvents on MessagingProvider {
     }
 
     notifyListeners();
-    // Reflect deletion in cache; remove entry entirely if the conversation is now empty.
-    if (_conversationCache.containsKey(conversationId)) {
-      final remaining = _messages
-          .where((m) => m.conversationId == conversationId)
-          .toList();
-      if (remaining.isEmpty) {
-        _conversationCache.remove(conversationId);
-      } else {
-        _updateCache(conversationId);
-      }
-    }
+    // Reflect deletion in a warm cache; an emptied chat loses its entry
+    // ([Timeline.cacheChat]).
+    _updateCacheIfWarm(conversationId);
   }
 
   void _maybeUpdateLastEdited(

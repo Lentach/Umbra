@@ -14,7 +14,7 @@ typedef _BoxMediaBody = ({
 });
 
 /// A box message's quote and timer, read from its row when the send
-/// started: an attachment's row may leave `_messages` during its upload
+/// started: an attachment's row may leave the open rows during its upload
 /// (the user opens another chat), and its frames must still quote and time
 /// it (E18a/E18b).
 typedef _BoxRowAtSend = ({ReplyToPreview? replyTo, int? ttl});
@@ -54,9 +54,9 @@ extension MessagingBoxMediaSend on MessagingProvider {
     // The row is not failed under an upload in flight.
     _boxInFlight.add(tempId);
     try {
-      // Before the first await: the row leaves [_messages] once the user
+      // Before the first await: the row leaves the open rows once the user
       // opens another chat, and the frames still quote and time it.
-      final row = _messages.where((m) => m.tempId == tempId).firstOrNull;
+      final row = _timeline.rowWhere((m) => m.tempId == tempId);
       final atSend = (
         replyTo: row?.replyTo,
         ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
@@ -235,9 +235,9 @@ extension MessagingBoxMediaSend on MessagingProvider {
     if (user != null && secret != null) {
       boxMedia?.keepDeleteSecret(user, id, secret).ignore();
     }
-    final index = _messages.indexWhere((m) => m.tempId == tempId);
-    if (index != -1) {
-      _messages[index] = _messages[index].copyWith(
+    if (_timeline.replaceFirst(
+      (m) => m.tempId == tempId,
+      (m) => m.copyWith(
         mediaUrl: url,
         mediaKey: body.key,
         mediaIv: body.iv,
@@ -245,7 +245,8 @@ extension MessagingBoxMediaSend on MessagingProvider {
         mediaWidth: mediaWidth,
         mediaHeight: mediaHeight,
         mediaThumbHash: mediaThumbHash,
-      );
+      ),
+    )) {
       notifyListeners();
     }
     final recording = body.recording;

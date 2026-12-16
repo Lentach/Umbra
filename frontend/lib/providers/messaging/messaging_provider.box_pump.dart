@@ -308,7 +308,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// never go.
   Future<_WaiterResult> _sendRamWaiter(int own, int friend, _Waiter w) async {
     final tempId = w.tempId;
-    final row = _messages.where((m) => m.tempId == tempId).firstOrNull;
+    final row = _timeline.rowWhere((m) => m.tempId == tempId);
     if (row == null) return _WaiterResult.never;
     final uploaded =
         isBoxMediaUrl(row.mediaUrl) &&
@@ -366,12 +366,8 @@ extension MessagingBoxPump on MessagingProvider {
     _boxUnsentTempIds.remove(tempId);
     _boxTempIds.remove(tempId);
     _sendTokenByTempId.remove(tempId);
-    final before = _messages.length;
-    _messages.removeWhere((m) => m.tempId == tempId && m.id < 0);
-    if (_messages.length != before) {
-      if (_conversationCache.containsKey(w.conversationId)) {
-        _updateCache(w.conversationId);
-      }
+    if (_timeline.removeWhere((m) => m.tempId == tempId && m.id < 0) > 0) {
+      _updateCacheIfWarm(w.conversationId);
       notifyListeners();
     }
   }
@@ -412,7 +408,7 @@ extension MessagingBoxPump on MessagingProvider {
         queuedAt: toEnd ? DateTime.now().millisecondsSinceEpoch : null,
       );
     } else {
-      final row = _messages.where((m) => m.tempId == tempId).firstOrNull;
+      final row = _timeline.rowWhere((m) => m.tempId == tempId);
       final conversationId =
           row?.conversationId ??
           _conversationsProvider?.conversations
@@ -450,7 +446,7 @@ extension MessagingBoxPump on MessagingProvider {
     final busy =
         _pumping.contains((own, friend)) ||
         _ramWaiting.values.any((w) => w.conversationId == row.conversationId) ||
-        _messages.any(
+        _timeline.rows.any(
           (m) => m.waitingToSend && m.conversationId == row.conversationId,
         );
     if ((closed || busy) && !_pumpOwned.contains(row.tempId)) {
@@ -472,12 +468,12 @@ extension MessagingBoxPump on MessagingProvider {
     required MessageDeliveryStatus status,
     required bool waiting,
   }) {
-    final idx = _messages.indexWhere((m) => m.tempId == tempId);
-    if (idx == -1) return;
-    _messages[idx] = _messages[idx].copyWith(
-      deliveryStatus: status,
-      waitingToSend: waiting,
-    );
+    if (!_timeline.replaceFirst(
+      (m) => m.tempId == tempId,
+      (m) => m.copyWith(deliveryStatus: status, waitingToSend: waiting),
+    )) {
+      return;
+    }
     notifyListeners();
   }
 
@@ -521,7 +517,7 @@ extension MessagingBoxPump on MessagingProvider {
         ended.add(key);
       }
     }
-    for (final m in _messages) {
+    for (final m in _timeline.rows) {
       if (m.waitingToSend && ids.contains(m.conversationId)) {
         ended.add(m.tempId!);
       }

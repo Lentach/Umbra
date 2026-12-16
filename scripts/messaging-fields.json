@@ -6,7 +6,8 @@
   "fields": {
     "modules": [
       "_account",
-      "_calmHolds"
+      "_calmHolds",
+      "_timeline"
     ],
     "wiring": [
       "_api",

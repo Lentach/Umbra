@@ -1,0 +1,168 @@
+import '../../models/message_model.dart';
+
+/// What a reset of the shell forgets of the timeline ([Timeline.reset]).
+/// A same-account reconnect is none of these: it keeps all of it.
+enum TimelineReset {
+  /// A fresh connect or a switch of account: the rows, the ids deleted here
+  /// and the unsaved rows go; the warm caches and the open chat stay.
+  freshConnect,
+
+  /// Sign-out, account deletion and a new device life (`clearAll`): the rows,
+  /// the warm caches, the deleted ids and the unsaved rows go; the id of the
+  /// open chat stays.
+  signOut,
+
+  /// The open chat was left (`clearMessages`): its rows go and no chat is open.
+  chatClosed,
+
+  /// Every stored message was destroyed here: the rows and the warm caches go.
+  historyWiped,
+}
+
+/// What the timeline answers. Reads never change it.
+abstract interface class TimelineRead {
+  /// The rows of the open chat, oldest first: the LIVE list, which the UI hands
+  /// to its list view. Written only through [Timeline].
+  List<MessageModel> get rows;
+
+  /// The chat last opened (-1 = none): where a message is shown while the
+  /// conversation list names no active chat yet.
+  int get openConversationId;
+
+  /// The first row of the open chat with [id].
+  MessageModel? rowById(int id);
+
+  /// The first row of the open chat that [where] names.
+  MessageModel? rowWhere(bool Function(MessageModel) where);
+
+  /// Whether a warm cache of [conversationId] exists.
+  bool hasCache(int conversationId);
+
+  /// The warm cache of [conversationId] as an unmodifiable copy (empty when
+  /// cold).
+  List<MessageModel> cached(int conversationId);
+
+  /// Whether a row of the warm cache of [conversationId] is one [where] names.
+  bool cacheAny(int conversationId, bool Function(MessageModel) where);
+
+  /// Whether [id] was deleted on this device in this session.
+  bool isDeleted(int id);
+
+  /// The shown row of local id [id] whose record is not proven stored yet.
+  MessageModel? unsaved(int id);
+
+  /// The first row [where] names among the open rows, then the unsaved rows,
+  /// then the warm cache of [conversationId].
+  MessageModel? heldWhere(int conversationId, bool Function(MessageModel) where);
+}
+
+/// The RAM rows of the chat on screen, the warm per-chat caches, the ids
+/// deleted here and the rows not yet proven stored, with the one rule each
+/// write follows. It never notifies and never awaits: the shell notifies
+/// after a write, exactly where it did before.
+abstract interface class Timeline implements TimelineRead {
+  /// Opens [conversationId] with [rows]: a NEW list of those of that chat that
+  /// are neither deleted here nor expired at [now], by time then id.
+  void openChat(
+    int conversationId,
+    Iterable<MessageModel> rows,
+    DateTime now,
+  );
+
+  /// The rows become a NEW list of the warm cache of [conversationId] without
+  /// what expired at [now]. False, and nothing changes, when the cache is cold
+  /// or empty.
+  bool showCached(int conversationId, DateTime now);
+
+  /// The rows become a NEW list: the rows held and [missing], by time then id.
+  void merge(Iterable<MessageModel> missing);
+
+  /// [row] joins the end of the rows (the same list).
+  void addRow(MessageModel row);
+
+  /// [msg] is shown: our own message with a `tempId` replaces the optimistic
+  /// row of that `tempId`; in the chat being [viewing] it replaces the row of
+  /// its id (a real id) or joins the end.
+  void putRow(
+    MessageModel msg, {
+    required int? viewing,
+    required int? ownUserId,
+  });
+
+  /// The row at [index] becomes [row] (the same list).
+  void replaceAt(int index, MessageModel row);
+
+  /// The FIRST row [where] names becomes `update(row)`; false when none does.
+  bool replaceFirst(
+    bool Function(MessageModel) where,
+    MessageModel Function(MessageModel) update,
+  );
+
+  /// Each row, in order, becomes `update(row)` where that differs. [update]
+  /// may read [rows] as they stand.
+  void updateEach(MessageModel Function(MessageModel) update);
+
+  /// The first row equal to [row] leaves the rows; false when none is.
+  bool removeRow(MessageModel row);
+
+  /// Every row [where] names leaves the rows; returns how many left.
+  int removeWhere(bool Function(MessageModel) where);
+
+  /// [updated] takes the place of the row of its id wherever it is held: the
+  /// open rows (the first), the warm cache of its chat (the first) and the
+  /// unsaved rows (if held there).
+  void replaceEverywhere(MessageModel updated);
+
+  /// [sent] takes the place of the row of [tempId] in the open rows and in
+  /// the warm cache of its chat (the first of each).
+  void promote(String tempId, MessageModel sent);
+
+  /// In [conversationId], every row [where] names becomes `update(row)`: open
+  /// rows of that chat, its warm cache and its unsaved rows. Returns the open
+  /// rows changed, by id.
+  Map<int, MessageModel> patchWhere(
+    int conversationId,
+    bool Function(MessageModel) where,
+    MessageModel Function(MessageModel) update,
+  );
+
+  /// The warm cache of [conversationId] becomes a copy of its open rows not
+  /// expired at [now]; no such row removes the cache.
+  void cacheChat(int conversationId, DateTime now);
+
+  /// [cacheChat], only when the cache of [conversationId] is warm.
+  void refreshCacheIfWarm(int conversationId, DateTime now);
+
+  /// The warm cache of [conversationId] goes.
+  void dropCache(int conversationId);
+
+  /// The first row of [messageId] in the warm cache of [conversationId]
+  /// becomes `patch(row)`.
+  void patchCached(
+    int conversationId,
+    int messageId,
+    MessageModel Function(MessageModel) patch,
+  );
+
+  /// What expired at [now] leaves the warm caches (an emptied cache goes) and
+  /// the open rows. False, and nothing changes, when nothing had expired.
+  bool expire(DateTime now);
+
+  /// Test-only: the warm cache of [conversationId] is a copy of [rows].
+  void seedCache(int conversationId, List<MessageModel> rows);
+
+  /// [id] was deleted here: a later read of its record must not show it.
+  void markDeleted(int id);
+
+  /// [row] is shown and its record is not proven stored yet.
+  void holdUnsaved(MessageModel row);
+
+  /// The record of [id] is stored, or the message is gone.
+  void releaseUnsaved(int id);
+
+  /// [row] replaces the unsaved row of its id, if one is held.
+  void patchUnsaved(MessageModel row);
+
+  /// What [scope] forgets (see [TimelineReset]).
+  void reset(TimelineReset scope);
+}

@@ -27,10 +27,11 @@ extension MessagingBoxLocalRows on MessagingProvider {
     final rows = await _localBoxRows(conversationId);
     final unsent = await _unsentBoxRows(conversationId);
     if ((rows.isEmpty && unsent.isEmpty) || _isDisposed) return;
-    final viewing = _effectiveActiveConversationId ?? _openConversationId;
+    final viewing =
+        _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (viewing != conversationId) return;
-    final held = {for (final m in _messages) m.id};
-    final heldTempIds = {for (final m in _messages) ?m.tempId};
+    final held = {for (final m in _timeline.rows) m.id};
+    final heldTempIds = {for (final m in _timeline.rows) ?m.tempId};
     final user = _account.userId;
     // The app died between storing a sent record and dropping its kept copy
     // (decision 104): the stored message wins, and the copy goes, or a retry
@@ -58,8 +59,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     final now = DateTime.now();
     final live = [
       for (final row in rows)
-        if (!_deletedMessageIds.contains(row.id) && !isMessageExpired(row, now))
-          row,
+        if (!_timeline.isDeleted(row.id) && !isMessageExpired(row, now)) row,
     ];
     // An attachment whose download never finished (the app closed first)
     // is fetched again (E17c); its copy's presence is checked, not read.
@@ -78,10 +78,8 @@ extension MessagingBoxLocalRows on MessagingProvider {
         if (!heldTempIds.contains(row.tempId)) row,
     ];
     if (missing.isNotEmpty) {
-      _messages = [..._messages, ...missing]..sort(_byTimeThenId);
-      if (_conversationCache.containsKey(conversationId)) {
-        _updateCache(conversationId);
-      }
+      _timeline.merge(missing);
+      _updateCacheIfWarm(conversationId);
       _reEnrichAllReplyQuotes();
       notifyListeners();
     }
@@ -367,13 +365,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// resume (`loadCachedMessages`) would otherwise bring back red beside the
   /// stored record.
   void _showPromoted(String tempId, MessageModel sent) {
-    final shown = _messages.indexWhere((m) => m.tempId == tempId);
-    if (shown != -1) _messages[shown] = sent;
-    final cached = _conversationCache[sent.conversationId];
-    if (cached != null) {
-      final at = cached.indexWhere((m) => m.tempId == tempId);
-      if (at != -1) cached[at] = sent;
-    }
+    _timeline.promote(tempId, sent);
     _conversationsProvider?.updateLastMessage(sent.conversationId, sent);
     notifyListeners();
   }
@@ -480,7 +472,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       // never shown (decision 99), only swept by the retention pass.
       if (!isLocalMessageId(id)) continue;
       final conversationId = record[PlaintextRecordCodec.conversationIdKey];
-      if (conversationId is! int || _deletedMessageIds.contains(id)) continue;
+      if (conversationId is! int || _timeline.isDeleted(id)) continue;
       final row = _boxRowFrom(
         id,
         conversationId,
@@ -516,10 +508,11 @@ extension MessagingBoxLocalRows on MessagingProvider {
     if (own == null || _conversationsProvider?.isClientVisible == false) {
       return;
     }
-    final viewing = _effectiveActiveConversationId ?? _openConversationId;
+    final viewing =
+        _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (conversationId != viewing) return;
     DateTime? upTo;
-    for (final m in _messages) {
+    for (final m in _timeline.rows) {
       if (m.conversationId != conversationId ||
           !isLocalMessageId(m.id) ||
           m.senderId == own) {

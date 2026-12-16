@@ -124,7 +124,7 @@ extension MessagingBox on MessagingProvider {
   }) async {
     // Read and shown earlier, but its plaintext record never committed: only
     // the store is owed, never a second decrypt or a second display.
-    final unsaved = _boxUnsaved[msg.id];
+    final unsaved = _timeline.unsaved(msg.id);
     if (unsaved != null &&
         unsaved.senderId == msg.senderId &&
         unsaved.conversationId == msg.conversationId) {
@@ -582,7 +582,8 @@ extension MessagingBox on MessagingProvider {
       convs?.incrementUnreadCount(chat, boxId: msg.id);
     }
     convs?.postHiddenArrivalCard(chat);
-    if (chat == (_effectiveActiveConversationId ?? _openConversationId)) {
+    if (chat ==
+        (_effectiveActiveConversationId ?? _timeline.openConversationId)) {
       _incomingSound.play().ignore();
     }
   }

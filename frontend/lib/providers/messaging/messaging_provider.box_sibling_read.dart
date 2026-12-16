@@ -20,7 +20,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     if (enc == null || link == null || !enc.isE2EReady) return false;
     // A sent copy read and shown earlier whose record never committed: only
     // the store is owed.
-    final unsaved = _boxUnsaved[entry.localId];
+    final unsaved = _timeline.unsaved(entry.localId);
     if (unsaved != null && unsaved.senderId == entry.peerUserId) {
       return _storeBoxMessage(
         unsaved,

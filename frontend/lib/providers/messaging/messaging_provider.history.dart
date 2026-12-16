@@ -6,69 +6,46 @@ part of '../messaging_provider.dart';
 // the call sits in a ChangeNotifier subclass body, not an extension) don't apply.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// Timeline state: `_messages`, the RAM cache, and what a chat shows when it
-/// opens. Every message a chat holds is a box message (or an optimistic row
+/// The timeline ([Timeline]): the rows, the RAM cache, and what a chat shows
+/// when it opens. Every message a chat holds is a box message (or an optimistic row
 /// of this session): its words are read from this device's records, never
 /// fetched (decision 99).
 extension MessagingHistory on MessagingProvider {
   /// Whether a warm message cache exists for [conversationId].
   bool hasCachedMessages(int conversationId) =>
-      _conversationCache.containsKey(conversationId);
+      _timeline.hasCache(conversationId);
 
   /// Read-only snapshot of the RAM cache for [conversationId] (empty when
-  /// cold). Unlike [loadCachedMessages] this NEVER touches [_messages], so
+  /// cold). Unlike [loadCachedMessages] this NEVER touches the open rows, so
   /// passive consumers (user-card shared media) can't disturb the active chat.
   List<MessageModel> cachedMessagesFor(int conversationId) =>
-      List.unmodifiable(_conversationCache[conversationId] ?? const []);
+      _timeline.cached(conversationId);
 
-  /// Immediately populates [_messages] from RAM cache if available and calls notifyListeners().
+  /// Immediately shows the RAM cache of [conversationId], if any, and calls notifyListeners().
   /// Returns true if cache was used — caller can then skip expensive initial scroll setup.
   /// Always follow this with getMessages() to pick up what the records hold.
   bool loadCachedMessages(int conversationId) {
-    final cached = _conversationCache[conversationId];
-    if (cached == null || cached.isEmpty) return false;
-    final now = DateTime.now();
-    _messages = List.from(cached.where((m) => !isMessageExpired(m, now)));
+    if (!_timeline.showCached(conversationId, DateTime.now())) return false;
     notifyListeners();
     return true;
   }
 
-  /// Snapshots messages for [conversationId] into cache.
-  /// Filters by conversationId so async paths are safe if _messages holds another conversation.
-  /// Removes the cache entry if the filtered list is empty (keeps hasCachedMessages consistent).
-  void _updateCache(int conversationId) {
-    final now = DateTime.now();
-    final filtered = List<MessageModel>.from(
-      _messages.where(
-        (m) => m.conversationId == conversationId && !isMessageExpired(m, now),
-      ),
-    );
-    if (filtered.isEmpty) {
-      _conversationCache.remove(conversationId);
-    } else {
-      _conversationCache[conversationId] = filtered;
-    }
-  }
+  /// Snapshots the open rows of [conversationId] into its cache
+  /// ([Timeline.cacheChat]).
+  void _updateCache(int conversationId) =>
+      _timeline.cacheChat(conversationId, DateTime.now());
 
-  void _patchMessageInCache(
-    int conversationId,
-    int messageId,
-    MessageModel Function(MessageModel current) patch,
-  ) {
-    final cache = _conversationCache[conversationId];
-    if (cache == null) return;
-    final idx = cache.indexWhere((m) => m.id == messageId);
-    if (idx == -1) return;
-    cache[idx] = patch(cache[idx]);
-  }
+  /// [_updateCache], only when the cache of [conversationId] is warm.
+  void _updateCacheIfWarm(int conversationId) =>
+      _timeline.refreshCacheIfWarm(conversationId, DateTime.now());
 
-  /// Opens [conversationId]: [_messages] keeps this chat's rows alone, then
+  /// Opens [conversationId]: the open rows keep this chat's rows alone, then
   /// the messages this device stores for it are read from their records
   /// ([_mergeLocalBoxRows]), with the sends that did not go out. Nothing is
   /// asked of the server: an old-path message is never shown (decision 99),
   /// whatever plaintext of it is still on disk.
   void getMessages(int conversationId) {
-    _installChat(conversationId, _messages);
+    _installChat(conversationId, _timeline.rows);
     final active = _effectiveActiveConversationId;
     if (active != null) markConversationRead(active);
     unawaited(_mergeLocalBoxRows(conversationId));
@@ -94,21 +71,13 @@ extension MessagingHistory on MessagingProvider {
   /// picked in another chat is dropped: the composer is shared across chats
   /// on the desktop split view and must not show, quote or edit it here.
   void _installChat(int conversationId, Iterable<MessageModel> rows) {
-    _openConversationId = conversationId;
     if (_replyingToMessage?.conversationId != conversationId) {
       _replyingToMessage = null;
     }
     if (_editingMessage?.conversationId != conversationId) {
       _editingMessage = null;
     }
-    final now = DateTime.now();
-    _messages = [
-      for (final m in rows)
-        if (m.conversationId == conversationId &&
-            !_deletedMessageIds.contains(m.id) &&
-            !isMessageExpired(m, now))
-          m,
-    ]..sort(_byTimeThenId);
+    _timeline.openChat(conversationId, rows, DateTime.now());
     _reEnrichAllReplyQuotes();
     notifyListeners();
     _updateCache(conversationId);
@@ -120,33 +89,17 @@ extension MessagingHistory on MessagingProvider {
   void seedMessagesForTest(int conversationId, List<MessageModel> rows) =>
       _installChat(conversationId, rows);
 
-  int _byTimeThenId(MessageModel a, MessageModel b) {
-    final byTime = a.createdAt.compareTo(b.createdAt);
-    return byTime != 0 ? byTime : a.id.compareTo(b.id);
-  }
-
   void _addMessageToState(MessageModel msg) {
     final activeConversationId = _effectiveActiveConversationId;
 
-    // Our own message shown by its send: it replaces the optimistic row of
-    // that tempId. A `tempId` exists only on the device that minted it, so a
-    // sibling's sent copy never matches one.
-    if (msg.senderId == _account.userId && msg.tempId != null) {
-      _messages.removeWhere((m) => m.tempId == msg.tempId);
-    }
-
-    // Add or update in the open chat (active id may lag openConversation briefly).
-    final viewingConversationId = activeConversationId ?? _openConversationId;
-    if (msg.conversationId == viewingConversationId) {
-      final existingById = _messages.indexWhere(
-        (m) => m.id == msg.id && msg.id > 0,
-      );
-      if (existingById != -1) {
-        _messages[existingById] = msg;
-      } else {
-        _messages.add(msg);
-      }
-    }
+    // Our own message shown by its send replaces the optimistic row of that
+    // tempId (a sibling's sent copy never matches one); in the open chat it
+    // is added or updated (the active id may lag the opened chat briefly).
+    _timeline.putRow(
+      msg,
+      viewing: activeConversationId ?? _timeline.openConversationId,
+      ownUserId: _account.userId,
+    );
 
     _conversationsProvider?.updateLastMessage(msg.conversationId, msg);
     if (msg.senderId != _account.userId) {
