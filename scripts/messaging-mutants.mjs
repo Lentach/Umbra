@@ -48,6 +48,14 @@ const DEFECTS = [`${T}messaging_shell_suspected_defects_test.dart`];
 const RECEIPTS = [`${T}messaging_provider_box_receipts_test.dart`];
 const TIMELINE_TESTS = ['test/services/messaging/timeline_test.dart'];
 const SHELL_TIMELINE = [`${T}messaging_shell_timeline_test.dart`];
+// The box slot (PR 2.1-2): its module test, its shell test, and the existing
+// tests whose bodies changed how they wire the box (program §7 ledger rows).
+const SLOT = `${PART}box_link_adapter.dart`;
+const SLOT_TESTS = ['test/services/messaging/box_link_slot_test.dart'];
+const SHELL_SLOT = [`${T}messaging_shell_box_links_test.dart`];
+const FIRST_CONTACT = [`${T}messaging_provider_box_first_contact_test.dart`];
+const RESEND = [`${T}messaging_provider_box_resend_test.dart`];
+const PRIVACY_ROW = ['test/screens/privacy_safety_receipts_row_test.dart'];
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -592,6 +600,57 @@ const MUTANTS = [
   {
     id: 'T18', pr: '2.1-1', file: MP, what: 'a fresh connect resets the timeline as leaving the chat',
     find: FRESH, replace: FRESH.replace('freshConnect', 'chatClosed'), tests: SHELL_TIMELINE,
+  },
+  {
+    id: 'B01', pr: '2.1-2', file: SLOT, what: 'an attach does not hand over the media copies',
+    find: '      ..boxMedia = links.media\n', replace: '', tests: SLOT_TESTS,
+  },
+  {
+    id: 'B02', pr: '2.1-2', file: SLOT, what: 'a reset drops the sibling clock',
+    find: '      ..profilePhotos = null;\n', replace: '      ..profilePhotos = null\n      ..boxAlive = null;\n', tests: SLOT_TESTS,
+  },
+  {
+    id: 'B03', pr: '2.1-2', file: SLOT, what: 'a reset keeps the profile photos',
+    find: '      ..boxMedia = null\n      ..profilePhotos = null;\n', replace: '      ..boxMedia = null;\n', tests: SLOT_TESTS,
+  },
+  {
+    id: 'B04', pr: '2.1-2', file: SLOT, what: 'an attach that names no sibling clock keeps the old one',
+    find: '      ..boxAlive = alive;\n', replace: '      ..boxAlive = alive ?? _p.boxAlive;\n', tests: SLOT_TESTS,
+  },
+  {
+    id: 'B05', pr: '2.1-2', file: MP, what: 'clearAll takes the box away (the slot reset on a full reset)',
+    find: CLEAR_ALL, replace: `${CLEAR_ALL}    _boxLinks.reset();\n`, tests: SHELL_SLOT,
+  },
+  {
+    id: 'E01', pr: '2.1-2', file: `${PART}first_contact.dart`, what: 'a failed request of ours is retired even when the crossing request made us friends',
+    find: '    await _crossingsInFlight[userId];\n    if (!_boxPending(friends.contactOf(userId), ContactState.pendingOut)) {\n      return;\n    }\n',
+    replace: '    await _crossingsInFlight[userId];\n', tests: FIRST_CONTACT,
+  },
+  {
+    id: 'E02', pr: '2.1-2', file: `${PART}first_contact.dart`, what: 'a failed request of ours does not wait for the crossing request being taken',
+    find: '    await _crossingsInFlight[userId];\n    if (!_boxPending(', replace: '    if (!_boxPending(', tests: FIRST_CONTACT,
+  },
+  {
+    id: 'E03', pr: '2.1-2', file: `${PART}first_contact_accept.dart`, what: 'a declined request retires its queue exactly when it holds none',
+    find: '    if (link.firstContact.contactOf(userId)?.queues.isNotEmpty ?? false) {', replace: '    if (link.firstContact.contactOf(userId)?.queues.isEmpty ?? true) {', tests: FIRST_CONTACT,
+  },
+  {
+    id: 'E04', pr: '2.1-2', file: `${PART}box_friend_read.dart`, what: 'the older-app notice never shows for a friend a live device of whom handed no queue',
+    find: '    return !_boxCoversPeer(peerUserId);\n', replace: '    return false;\n', tests: RECEIPTS,
+  },
+  {
+    id: 'E05', pr: '2.1-2', file: `${PART}send.dart`, what: 'typing is also named on the account socket (decision 33)',
+    find: '  void sendTypingIndicator(int recipientId, int conversationId) =>\n      _sendBoxTyping(recipientId, conversationId);\n',
+    replace: "  void sendTypingIndicator(int recipientId, int conversationId) {\n    _sendBoxTyping(recipientId, conversationId);\n    _emit?.call('typing', {'recipientId': recipientId});\n  }\n",
+    tests: RECEIPTS,
+  },
+  {
+    id: 'E06', pr: '2.1-2', file: `${PART}box_resend.dart`, what: 'an address change re-sends nothing while the friend has a pinned identity',
+    find: '  if (sealedFor == null) return (rows: const [], skipped: 0);', replace: '  if (sealedFor != null) return (rows: const [], skipped: 0);', tests: RESEND,
+  },
+  {
+    id: 'E07', pr: '2.1-2', file: 'frontend/lib/screens/privacy_safety_screen.dart', what: 'the receipts row shows with no box session',
+    find: 'boxLinks.friends?.onBox ?? false,', replace: 'boxLinks.friends?.onBox ?? true,', tests: PRIVACY_ROW,
   },
 ];
 
