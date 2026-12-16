@@ -463,6 +463,34 @@ const MUTANTS = [
     find: '        _boxInFlight.contains(tempId) ||\n        _emittedSendTempIds.contains(tempId) ||\n        _pumpOwned.contains(tempId) ||\n',
     replace: '', tests: RECEIPTS,
   },
+  // PR 2.1-0: the signed-in account and the calm holds become holders the shell writes (AccountScope, CalmHolds).
+  {
+    id: 'P01', pr: '2.1-0', file: MP, what: 'a fresh connect keeps the calm holds',
+    find: '      _calmHolds.clear();\n      _profileSent.clear();\n', replace: '      _profileSent.clear();\n', tests: RESETS,
+  },
+  {
+    id: 'P02', pr: '2.1-0', file: MP, what: 'clearAll keeps the calm holds (a new device life of the same account keeps them)',
+    find: '    _boxHeld.clear();\n    _calmHolds.clear();\n', replace: '    _boxHeld.clear();\n', tests: RESETS,
+  },
+  { id: 'P03', pr: '2.1-0', file: MP, what: 'a same-account reconnect clears the calm holds', find: RECONNECT_END, replace: inReconnect('_calmHolds.clear();'), tests: RESETS },
+  {
+    id: 'P04', pr: '2.1-0', file: MP, what: 'signing in does not reach the account the shell reads',
+    find: '  void setCurrentUserId(int userId) {\n    _currentUserId = userId;\n', replace: '  void setCurrentUserId(int userId) {\n', tests: RESETS,
+  },
+  {
+    id: 'P05', pr: '2.1-0', file: `${PART}box_send.dart`, what: 'a send stored after another account signed in still shows its row',
+    find: '      if (_currentUserId != ownUserId) return true;\n      _addMessageToState(sent);\n',
+    replace: '      _addMessageToState(sent);\n', tests: [`${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'P06', pr: '2.1-0', file: `${PART}box_pump.dart`, what: 'a pump goes on after its account signed out',
+    find: '  bool _pumpLive(int own) => !_isDisposed && _currentUserId == own;\n',
+    replace: '  bool _pumpLive(int own) => !_isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`],
+  },
+  {
+    id: 'P07', pr: '2.1-0', file: `${PART}box_friend_read.dart`, what: 'a calm hold no longer closes the friend write gate',
+    find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: RESETS,
+  },
 ];
 
 function git(...args) {
