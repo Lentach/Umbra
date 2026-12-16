@@ -187,7 +187,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 28 |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,460 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,717 |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on `39e4116c` | 4,658 (1 skipped) | 4,728 |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -230,6 +230,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 - PR 2.0-3: 9 faults on order and concurrency (the send pump, a send across a reconnect, the per-sender read chain, journal → ack → read in the box inbox, a refused self-queue). 8 killed by `frontend/test/providers/messaging_shell_order_test.dart` and two new files in `frontend/test/services/box/`, among them the Phase 0 survivors M13 and M14; 1 recorded as not observable (O05: a second pump stands aside for the message the first one holds).
 - PR 2.0-5: 12 faults on code no test ran before (the 4-second automatic retry, the device-list lookup of a read) and on the two suspected defects below (§10 rows 3 and 7), all killed by `frontend/test/providers/messaging_shell_unrun_test.dart` and `messaging_shell_suspected_defects_test.dart`, among them the last Phase 0 survivor, M09.
 - Whole ledger on the tip of step 2.0: 69 faults, 67 killed, 2 recorded as not observable (R03, O05), 0 owed. All 18 of the Phase 0 sample are killed.
+- F1 bug fix (baseline finding, 2026-12-16): 5 faults on the promotion of a kept send by a peer's receipt (F101-F105: no promotion, waiting send promoted, kept copy left, warm cache left red, running Retry promoted), killed by `frontend/test/providers/messaging_provider_box_receipts_test.dart`.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
 |---|---|---|---|---|---|
