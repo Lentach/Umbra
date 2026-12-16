@@ -24,7 +24,7 @@ Answer these from the files before any work on the program, each with the file t
 | How the code works today, with `file:line`; the device script | `docs/architecture/messaging.md` (§10 is the script) |
 | The five claims, coverage, outside patterns | `2026-12-15-messaging-refactor-research.md` |
 | Raw research: 11 code maps, 9 designs, 2 reviews, helper notes | `messaging-refactor-archive/` (start with its `README.md`: the trust table) |
-| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md` |
+| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md` |
 | Standing warnings | `docs/agents/traps.md`: groups Tests, E2E, Android / push, Deploy / CI, Agent tooling |
 | The lead's scratch notes and the scripts' outputs (about 5 MB) | gitignored `.planning/messaging-refactor/` in the main checkout; `lead-notes.md` there |
 | The full conversation of the sessions so far | `session://` (lists past sessions of this project), `history://<agent>` for a helper |
@@ -90,4 +90,4 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 7. Open, in order
 
-1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 2.1-0 built 2026-12-16 (S 73, W 19, M 2), waits for its device drive and the owner's merge OK. 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 2.1-0 merged 2026-12-16 (#356, `f3b8722e`; S 73, W 19, M 2; not deployed). Next: 2.1-1 `OpenChatTimeline`. 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
