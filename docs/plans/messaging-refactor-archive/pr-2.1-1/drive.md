@@ -1,0 +1,23 @@
+# PR 2.1-1 (#357): device drive record
+
+## Device drive (2026-12-16, staging `:3100`)
+
+Release web build of the head `dd7d60f8` (`GIT_COMMIT=pr211`, footer `0.2.128 · pr211`), built in a second detached worktree (`../fireplace-msg-2.1-1-build`) while the mutant ledger ran in the PR worktree; headless Chromium (standalone shim), origins `:8303` (d210a) and `:8304` (d210b), both upgraded in place from the 2.1-0 drive (service worker and Cache Storage dropped, site data kept). Android emulator `umbra_drive` (bla1216, the sibling of web `:8301`) with a debug APK of the head installed over `pr210` (`install -r`, no uninstall).
+
+| # | Surface | Step | Result |
+|---|---|---|---|
+| 1 | A, B | open the chat (cold cache: `openChat` + records merge) | full history of the 2.1-0 drive on both sides |
+| 2 | A → B | send "t1 quote me", "t2 edit me" | both shown on B (`putRow`) |
+| 3 | B → A | reply quoting t1 | quote shown on both |
+| 4 | A | edit t2 → "t2 edited" | "edytowano" on both (`replaceFirst`, cache refresh) |
+| 5 | A | delete t1 for everyone | t1 gone on both; the reply's quote shows "Wiadomość zaszyfrowana" on both (`markDeleted`, `patchWhere`) |
+| 6 | A | back to the list, reopen the chat | rows on screen within 0.6 s from the warm cache (`showCached`); t1 still gone, quote still cleared |
+| 7 | B | delete "t2 edited" for me, leave, reopen | stays gone (deleted id, cache) |
+| 8 | A | log out (keep data), log in, open the chat | history from the records; deletions, edit and cleared quote kept |
+| 9 | A | reload the page, send "a4 back on pr211" | B receives it |
+| 10 | emulator | open the chat after the in-place upgrade | full history, voice notes |
+| 11 | emulator | send "pr211android"; delete it for me; back; reopen | sent; gone after delete and after the warm reopen |
+
+Observation, not from this PR: after step 8 the chat showed the "klucze zaktualizowane" note TWICE until the next page reload. The same logout/login on a master build (`99e51a3d`, same origin) also showed two; the note comes from `EncryptionService`'s key-change log (`_mergeStoredKeyChangeLog`), which the timeline never touches. Owner-owed: file it or not.
+
+NOT driven: the Samsung and the Xiaomi (not attached this session); a history wipe ("delete all local messages") and leaving a chat via `clearMessages` on a device (shell tests R06, R09, T06 cover them); iPhone.
