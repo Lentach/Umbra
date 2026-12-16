@@ -7,7 +7,7 @@
 Answer these from the files before any work on the program, each with the file that says it. The answers are not given here, on purpose. A question you cannot answer from the files means: read more first. If it still is not written down anywhere, fix the doc. Keep the questions current: a session that changes one of these rules updates its question.
 
 1. Which paths are locked, and what kind of change may land in them?
-2. What are the three commits of a structural PR, and the four lists every PR carries?
+2. What are the three commits of a structural PR (and of a state-only one, owner Q4), what does the review commit after them hold, and which four lists does every PR carry?
 3. Which numbers must CI see EQUAL to the baseline, and how is one changed on purpose?
 4. How do you prove a new test catches a bug, and what does a fault marked `survives` mean?
 5. What may a shell test never name, and why must the adapter forward without `async`?
@@ -75,7 +75,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 ## 5. Devices
 
 - Rules and recipes are in `docs/agents/traps.md`, group "Android / push" (the Samsung and its PIN rule, the Xiaomi, the AVD `umbra_drive`, debug over release). Read the whole group before a drive.
-- State on 2026-12-16 after the F1/F2 drives: the Samsung holds a DEBUG build of master plus the F1/F2 fixes (`GIT_COMMIT=f1f2rev`), the `umbra_drive` emulator DEBUG 0.2.128 (`059d5786`), both with `BASE_URL=http://localhost:3100`; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
+- State on 2026-12-16 after the F1/F2 drives: the Samsung holds a DEBUG build of master plus the F1/F2 fixes (`GIT_COMMIT=f1f2rev`), the `umbra_drive` emulator a DEBUG build of #357's head (`GIT_COMMIT=pr211`, since the 2.1-1 drive), both with `BASE_URL=http://localhost:3100`; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
 - The Xiaomi: `traps.md` calls it the owner's real phone in an older line and a test phone in a newer one (owner, 2026-11-21). The newer line wins, but it holds the published APK and is the release-gate phone: the baseline does not need it, leave it alone.
 - **The baseline was run on 2026-12-16: `docs/architecture/messaging-baseline-0.2.128.md`** (setup table, per-step results, findings F1 and F2, what was not covered). The next release repeats it on the same surfaces and compares row by row. The setup below is how it was done; deviations are in the results file (C on a second origin instead of a private window, a standalone shim for headless web).
   - Backend: the STAGING stack on this PC (`staging.ps1 up`, port 3100) on master, not prod. The script logs out, deletes local messages and registers a third account; later releases are driven on staging before any deploy, so the oracle must be on staging too.
