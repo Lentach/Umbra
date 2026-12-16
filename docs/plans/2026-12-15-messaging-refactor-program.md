@@ -8,7 +8,7 @@
 - `docs/architecture/messaging.md` (written at the end of Phase 0): the map of the code and the device regression script;
 - `docs/plans/2026-12-15-messaging-refactor-research.md` (end of Phase 0): the five claims proved or disproved, external patterns with sources, baseline.
 - `2026-12-15-messaging-refactor-lead-handbook.md`: what the lead knows that the files above do not say (where each piece of knowledge is, how a step is run, why the tools are built as they are, what the shell tests rest on). A new lead reads it first; it is updated at the end of every step.
-- `messaging-refactor-archive/`: a copy of the lead's raw working files (11 code maps, 9 designs, 2 reviews, helper notes), kept in git so they survive a lost disk. Raw and partly unverified: its `README.md` says how far each file can be trusted.
+- `messaging-refactor-archive/`: a copy of the lead's raw working files (11 code maps, 9 designs, 2 reviews, helper notes; since 2026-12-16 also `drive-kit.md`, how the device drives are scripted, and `baseline-f1-f2/`, the research behind PR #355), kept in git so they survive a lost disk. Raw and partly unverified: its `README.md` says how far each file can be trusted.
 
 Messages exist ONLY on devices. A lost message or an undecryptable history can never be recovered. A refactor that only cuts a giant class into more files, or one that makes things worse, is a failure even if every test is green. When in doubt: do less, prove more.
 

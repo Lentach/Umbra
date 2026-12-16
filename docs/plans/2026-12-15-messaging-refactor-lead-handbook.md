@@ -24,7 +24,7 @@ Answer these from the files before any work on the program, each with the file t
 | How the code works today, with `file:line`; the device script | `docs/architecture/messaging.md` (§10 is the script) |
 | The five claims, coverage, outside patterns | `2026-12-15-messaging-refactor-research.md` |
 | Raw research: 11 code maps, 9 designs, 2 reviews, helper notes | `messaging-refactor-archive/` (start with its `README.md`: the trust table) |
-| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md` |
+| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md` |
 | Standing warnings | `docs/agents/traps.md`: groups Tests, E2E, Android / push, Deploy / CI, Agent tooling |
 | The lead's scratch notes and the scripts' outputs (about 5 MB) | gitignored `.planning/messaging-refactor/` in the main checkout; `lead-notes.md` there |
 | The full conversation of the sessions so far | `session://` (lists past sessions of this project), `history://<agent>` for a helper |
@@ -69,7 +69,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 ## 5. Devices
 
 - Rules and recipes are in `docs/agents/traps.md`, group "Android / push" (the Samsung and its PIN rule, the Xiaomi, the AVD `umbra_drive`, debug over release). Read the whole group before a drive.
-- State on 2026-12-16 after the baseline: the Samsung and the `umbra_drive` emulator hold DEBUG 0.2.128 (`059d5786`, `BASE_URL=http://localhost:3100`); the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
+- State on 2026-12-16 after the F1/F2 drives: the Samsung holds a DEBUG build of master plus the F1/F2 fixes (`GIT_COMMIT=f1f2rev`), the `umbra_drive` emulator DEBUG 0.2.128 (`059d5786`), both with `BASE_URL=http://localhost:3100`; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
 - The Xiaomi: `traps.md` calls it the owner's real phone in an older line and a test phone in a newer one (owner, 2026-11-21). The newer line wins, but it holds the published APK and is the release-gate phone: the baseline does not need it, leave it alone.
 - **The baseline was run on 2026-12-16: `docs/architecture/messaging-baseline-0.2.128.md`** (setup table, per-step results, findings F1 and F2, what was not covered). The next release repeats it on the same surfaces and compares row by row. The setup below is how it was done; deviations are in the results file (C on a second origin instead of a private window, a standalone shim for headless web).
   - Backend: the STAGING stack on this PC (`staging.ps1 up`, port 3100) on master, not prod. The script logs out, deletes local messages and registers a third account; later releases are driven on staging before any deploy, so the oracle must be on staging too.
