@@ -29,6 +29,7 @@ Every worktree (`git worktree list`) has its own baton. Never read another workt
 - The dated summary named on the baton's `**Summary:**` line, WHOLE — even when the baton is fresh. The baton is a pointer; the summary holds the verification detail (CI, mutants, NOT-verified surfaces, out-of-repo changes, recipes). `none (mid-task)` → skip.
 - Every path under `Read first`.
 - `docs/agents/traps.md`: read the `##` groups the baton's `Area` names (whole groups, not a keyword grep — a broad keyword truncates and misses tooling traps), plus the newest ~10 lines of `## Agent tooling / editing`.
+- **Program work:** if the next action belongs to a program with a lead handbook (today the messaging refactor: `docs/plans/2026-12-15-messaging-refactor-lead-handbook.md`), read the handbook WHOLE and answer its §0 reading check for yourself, citing the file for each answer. The answers stay out of the report. A question you cannot answer: read the files it points to, then try again. Still not answered: it goes into the report as a doc gap.
 - The tier file (`backend/CLAUDE.md` / `frontend/CLAUDE.md`) if the next action edits that tier; the AGENTS.md reading order still binds.
 - CI whenever the summary's CI line is not green on the baton's HEAD (volatile — AGENTS.md: re-verify this session): `gh api repos/Lentach/Umbra/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'` — never `gh run list`. Only CodeQL, or nothing, means CI did NOT run (a conflicting PR or a bare branch push), not green.
 
@@ -40,6 +41,7 @@ At most 10 lines:
 - **Next:** the baton's next action, verbatim.
 - **Open:** owner-owed decisions, NOT-verified surfaces.
 - **Traps:** the ones that apply to this action.
+- **Handbook check** (program work only): one line, `N/8 answered from the files`, plus any doc gap by question number.
 
 Then stop for the go-ahead, unless the user's message already said to continue. A stale baton that starts editing is worse than no baton.
 

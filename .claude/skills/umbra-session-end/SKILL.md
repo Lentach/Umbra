@@ -61,6 +61,17 @@ Standing warnings live here and nowhere else. Never put them in LATEST.
 - Put a new entry on TOP, ≤ 900 chars (hook hard-fails at 1 000): `**Date:** YYYY-MM-DD — **<verdict sentence>.** <2–4 sentences: what shipped, proof, what is open>. ➡ \`YYYY-MM-DD-<slug>.md\`.`
 - **Delete the oldest entry** so five remain. Before deleting, confirm its traps are already in `traps.md` (they should be — step 2 of that session). No blockquote banner, ever.
 
+## 3a. Blind quiz — when the session added research, a recipe or a rule
+
+The writer cannot tell what a reader will miss. When this session wrote research, a drive recipe or a new rule into the docs, prove that the docs carry it before committing:
+
+- Spawn ONE read-only helper (`scout`) with no context. Tell it: read only the working tree of this repo, starting at `CLAUDE.md` and `LATEST.md`; NEVER `session://`, `history://`, `agent://`, `local://`, `~/.omp` or `AppData`; cite a file for every answer; write NOT FOUND rather than guess.
+- Ask 8–12 questions a fresh agent would need to continue THIS work: the why, the evidence, the rejected options, the recipe, the NOT-verified surfaces, the next action.
+- Grade it against what you know. Every wrong answer or NOT FOUND is a doc gap: fix the doc, then re-ask only those questions.
+- Write the result into the summary's Verification (`Blind quiz: N/N from repo files`). If the session changed a rule a handbook's reading check asks about, update that question too.
+
+Skip it for a session that changed no knowledge (a pure version bump, a typo).
+
 ## 4. Gate, then commit
 
 ```bash

@@ -2,6 +2,19 @@
 
 **Written:** 2026-12-16, at the end of step 2.0, by the lead who ran Phases 0 and 1 and step 2.0. **For:** a lead who starts with no memory of them. It holds what the other program files do not say: where each piece of knowledge is, how the work is run, why the tools are built as they are, and what the tests rest on. Code wins over this file; the program doc and the plan win on rules. Update it at the end of every step.
 
+## 0. Reading check (every session start)
+
+Answer these from the files before any work on the program, each with the file that says it. The answers are not given here, on purpose. A question you cannot answer from the files means: read more first. If it still is not written down anywhere, fix the doc. Keep the questions current: a session that changes one of these rules updates its question.
+
+1. Which paths are locked, and what kind of change may land in them?
+2. What are the three commits of a structural PR, and the four lists every PR carries?
+3. Which numbers must CI see EQUAL to the baseline, and how is one changed on purpose?
+4. How do you prove a new test catches a bug, and what does a fault marked `survives` mean?
+5. What may a shell test never name, and why must the adapter forward without `async`?
+6. Which file is the device oracle, how is a release compared with it, and which surfaces did it not cover?
+7. How is "frame delivered, answer lost" produced on demand, and where is the scripted drive setup?
+8. What is next, in order, and what may never reach master without the owner?
+
 ## 1. Where the knowledge is
 
 | Need | Read |

@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** No app code has changed (no file under `frontend/lib` or `backend/src`), nothing is deployed. **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **Release 1 has the owner's GO (§2.1 item 15), after F1 and F2 of the baseline are fixed first (item 16).**
+**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** Step 2.0 changed no app code. **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **F1 and F2 of the baseline are FIXED (item 16): PR #355, merged on his OK as `999be57d`, two bug fixes under the lock; not deployed.** **Release 1 has the owner's GO (§2.1 item 15) and is next.**
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
