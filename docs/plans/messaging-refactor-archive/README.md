@@ -19,6 +19,7 @@ A copy, made on 2026-12-16, of the lead's gitignored working folder `.planning/m
 | `designs/` | 9 designs for the three hardest seams (3 each: Timeline, Outbound, Wiring), 2 reviews of the plan, and the two reviewers' transcripts (round 2 is only there) | helper; the plan §2.1 and §7 say what was chosen and why |
 | `tools/` | The scripts that produced the maps, and `pr-2.0-{3,4,5}-notes.md`: line-level facts the step-2.0 tests rest on | scripts; notes verified by the helper and re-run by the lead |
 | `drive-kit.md` | How the 2026-12-16 device drives were scripted: staging, release web in headless Chromium (standalone shim, mic, CDP websocket capture), adb helpers, Samsung quirks. No secrets | lead, used in the baseline and the F1/F2 drives |
+| `pr-2.1-0/` | `review.md`: the independent review of PR #356 (release 1, prerequisites), verbatim, with what was done; `drive.md`: its device drive (calm line on demand, account switch, upgrade in place) and the recipes it added | lead; review by an Opus reviewer, every item resolved |
 | `baseline-f1-f2/` | `findings.md`: the evidence (websocket capture, MP4 box dump, logcat), options weighed and dead ends behind PR #355; `review.md`: the code review of that PR, verbatim, with what was done | lead; review by an Opus reviewer, every item resolved |
 
 Not copied: the scripts' JSON and text outputs (about 5 MB, reproducible) and `lead-notes.md` (working memory; its lasting content is in `../2026-12-15-messaging-refactor-lead-handbook.md`).
