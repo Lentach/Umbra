@@ -109,6 +109,6 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
    - 2.1-0 merged 2026-12-16 (#356, `f3b8722e`; S 73, W 19, M 2).
    - 2.1-1 merged 2026-12-16 (#357, `5c455c95`; S 68, W 19, M 3, L 11,791).
    - 2.1-2 merged 2026-12-17 (#359, `88b7c0dc`; S 68, W 12, M 4, P 119, L 11,766).
-   - 2.1-3 merged 2026-12-17 (#360, `525638a5`; S 66, W 10, M 7, P 119, L 11,412). L ≤ 11,300 missed by 112; the owner accepted it (program §2.1 item 22).
+   - 2.1-3 merged 2026-12-17 (#360, `525638a5`; S 66, W 10, M 7, P 119, L 11,411). L ≤ 11,300 missed by 111 (the PR and the owner's form said 11,412 / 112); the owner accepted it (program §2.1 item 22).
    - Next: the release-1 review (program §4 "Every release ends with": code-review skill from the sub-phase start `f3b8722e^`, the device script of `docs/architecture/messaging.md` §10 compared with the 0.2.128 baseline, the upgrade drive, then the release per the deploy runbook with the owner's OK).
 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

@@ -90,7 +90,9 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 21. **#359 (2.1-2): "why do you squash merge it?"** (2026-12-17, form), answered (one step = one tested commit on master; one `git revert` undoes it; the six commits stay on the PR), then "Squash-merge, then stop for today"; squash-merged as `88b7c0dc`. Not deployed.
 
-22. **#360 (2.1-3) and the release-1 line goal** (2026-12-17, form, two questions with the measured numbers): "Squash-merge it (one commit on master; nothing goes to the live app yet)" → squash-merged as `525638a5`; "Accept it and go on to the release-1 check (full device script and upgrade test, then release)" → L 11,412 against the target 11,300 (112 over) is accepted; S 66 ≤ 67 and W 10 ≤ 12 are met. Not deployed.
+22. **#360 (2.1-3) and the release-1 line goal** (2026-12-17, form, two questions with the measured numbers): "Squash-merge it (one commit on master; nothing goes to the live app yet)" → squash-merged as `525638a5`; "Accept it and go on to the release-1 check (full device script and upgrade test, then release)" → L 11,412 against the target 11,300 (112 over) is accepted; S 66 ≤ 67 and W 10 ≤ 12 are met. Not deployed. (Re-measured at the release-1 review on `525638a5`: L is 11,411, 111 over; the form quoted the PR's figure.)
+
+23. **Release 1 GO, with F3 fixed first** (2026-12-17, release-1 review form, with the review and drive result of `messaging-refactor-archive/release-1/drive.md`): "Release 0.2.129 to the live web app?" → "Yes, release it now"; the pre-existing Android bug F3 (a text sent during an offline cold start is gone after a restart) → "Fix it before the release". F3 is a bug fix under the lock (§5): a failing test first, a device drive, then the release.
 
 ## 3. Hard rules
 
@@ -180,14 +182,14 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
-| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,412 (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126; 2.1-2 −25; 2.1-3 −354) |
+| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,411 (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126; 2.1-2 −25; 2.1-3 −355, measured on `525638a5`) |
 | **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 66 (2.1-0: `_calmHolds` into `CalmHolds`; 2.1-1: the five timeline fields into `OpenChatTimeline`; 2.1-3: `_boxPaused` into `FrameSender`, `_isDisposed` into `AccountScope`) |
 | **W** wiring fields on the class | same | 20 | 10 (2.1-0: `_currentUserId` into `AccountScope`; 2.1-2: the seven box links into `BoxLinkHolder`; 2.1-3: the two providers into the ports `_signal`, `_chats`) |
 | **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 7 (`_account`, `_calmHolds`, `_timeline`, `_boxLinks`; 2.1-3: `_frames` and its two ports `_signal`, `_chats`) |
 | **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 119 (2.1-2: the seven box fields gone, `boxLinks` added) |
 | Library variables that are not `const` (state outside the class) | same; held by `--check` so that S cannot fall by moving a field to top level | 1 (`_boxReadEpochKey`) | 1 |
 | Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 64 (F1: +1) |
-| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,412 (1,192 + 10,220) |
+| `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 11,411 (1,186 + 10,225) |
 | Part files of `messaging_provider.dart` | `rg -c "^part '" lib/providers/messaging_provider.dart` | 26 | 26 |
 | Non-test files outside the library that name `MessagingProvider` | `rg -l "\bMessagingProvider\b" lib \| rg -v "lib/providers/messaging(_provider\.dart\|/)" \| wc -l` | 42 | 43 (re-measured 2026-12-16 on master `6093194d`: already 43 there) |
 | Test files that name it | `rg -l MessagingProvider test \| wc -l` | 94 | 103 (2.1-2: +`messaging_shell_box_links_test.dart`, which names it in its header; 2.1-3: +`messaging_shell_frame_sender_test.dart` (header), +`messaging_provider_dispose_test.dart`) |
@@ -266,6 +268,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 | Version | Date | Sub-phase | PRs | Driven on | Rollback |
 |---|---|---|---|---|---|
+| 0.2.129 (web only; not deployed yet, waits for the owner's OK) | 2026-12-17 (review and drive) | Release 1 (step 2.1) | #356, #357, #359, #360, plus the F1/F2 fix #355 (all after prod `39e4116c`) | Staging: web (headless Chromium), Samsung debug, `umbra_drive` debug; upgrade drive from 0.2.128 on web and the emulator. Record: `messaging-refactor-archive/release-1/drive.md` | Redeploy web 0.2.128 from `39e4116c` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change. A row the F1 fix promoted is an ordinary sent record and stays readable; F1 and F2 come back |
 
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
