@@ -35,8 +35,9 @@ abstract interface class SignalPort {
 }
 
 /// [SignalPort] over the app's [EncryptionProvider], once the shell is handed
-/// one ([provider]). Every member is a plain call that returns the
-/// provider's own answer: no `async`, no extra turn of the event loop.
+/// one ([provider]); the shell holds the provider here and nowhere else.
+/// Every member is a plain call that returns the provider's own answer: no
+/// `async`, no extra turn of the event loop.
 final class EncryptionSignalPort implements SignalPort {
   /// The encryption layer; null until the shell is wired.
   EncryptionProvider? provider;

@@ -169,9 +169,10 @@ class MessagingProvider extends ChangeNotifier {
   /// Callback to emit socket events. Set by the wiring layer.
   void Function(String event, dynamic data)? _emit;
 
-  /// Cross-provider references, set by the wiring layer.
-  EncryptionProvider? _encryptionProvider;
-  ConversationsProvider? _conversationsProvider;
+  /// Cross-provider references, set by the wiring layer and held by the
+  /// ports the modules read ([_signal], [_chats]).
+  EncryptionProvider? get _encryptionProvider => _signal.provider;
+  ConversationsProvider? get _conversationsProvider => _chats.provider;
 
   /// Auth token for REST calls (media upload, link preview).
   String? _tokenForReconnect;
@@ -490,13 +491,13 @@ class MessagingProvider extends ChangeNotifier {
   /// The slot `ConnectionProvider` wires the account's box into.
   BoxLinkSlot get boxLinks => _boxLinks;
 
-  /// The encryption layer as the modules read it; wired with
-  /// [_encryptionProvider] ([setEncryptionProvider]).
+  /// The encryption layer as the modules read it, and its one holder
+  /// ([setEncryptionProvider]).
   final EncryptionSignalPort _signal = EncryptionSignalPort();
 
-  /// The chat list as the modules read it; wired with
-  /// [_conversationsProvider] ([setConversationsProvider]).
-  final ChatDirectory _chats = ChatDirectory();
+  /// The chat list as the modules read it, and its one holder
+  /// ([setConversationsProvider]).
+  final ConversationsChatDirectory _chats = ConversationsChatDirectory();
 
   /// Routes, seals and hands over the frames of every box send, and keeps
   /// the pause of the devices whose queue is full (E93a). It waits on this
@@ -510,11 +511,6 @@ class MessagingProvider extends ChangeNotifier {
     box: _boxLinks,
     lists: _boxLists,
   );
-
-  /// [_frames] for the send harness, which seals for a friend under its
-  /// permit.
-  @visibleForTesting
-  FrameSender get framesForTest => _frames;
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -878,7 +874,6 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Wire the EncryptionProvider for E2E operations.
   void setEncryptionProvider(EncryptionProvider ep) {
-    _encryptionProvider = ep;
     _signal.provider = ep;
     // A destroyed box record takes this device's copy of its attachment.
     ep.onBoxMediaDestroyed = _forgetBoxMedia;
@@ -907,7 +902,6 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Wire the ConversationsProvider for lastMessage/unread updates.
   void setConversationsProvider(ConversationsProvider cp) {
-    _conversationsProvider = cp;
     _chats.provider = cp;
     // The app is looked at again: the chat on screen is read now (slice
     // (g), E61d).

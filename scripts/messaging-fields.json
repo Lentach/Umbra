@@ -16,8 +16,6 @@
     "wiring": [
       "_api",
       "_emit",
-      "_encryptionProvider",
-      "_conversationsProvider",
       "_tokenForReconnect",
       "lookupHandle",
       "onBoxContactsChanged",

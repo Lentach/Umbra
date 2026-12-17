@@ -45,7 +45,7 @@ Facts behind the picture:
 
 ## 3. Sending
 
-Every outbound frame (message, edit, delete, reaction, receipt, typing, re-send) goes through one three-step pipeline in the provider: **route → seal → deliver** (`_boxRoute` → `_sealBoxFrames` → `_deliverBoxFrames`), then ONE wire event `send` on the box socket; media bytes go by HTTP `POST /box/media` [map].
+Every outbound frame (message, edit, delete, reaction, receipt, typing, re-send) goes through one three-step pipeline: **route → seal → deliver** (`FrameSender.route` → `seal` → `deliver`, `services/messaging/frame_sender.dart` since PR 2.1-3), then ONE wire event `send` on the box socket; media bytes go by HTTP `POST /box/media` [map].
 
 Order of writes for a text message [map; the marked lines lead]:
 1. Row appears in the open chat (RAM).

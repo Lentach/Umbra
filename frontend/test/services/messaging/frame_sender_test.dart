@@ -22,9 +22,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../support/box_send_harness.dart';
+import '../../support/box_send_fakes.dart';
 import '../../support/chat_seed.dart';
-import '../../support/messaging_shell.dart';
 
 /// The frame sender's rules (PR 2.1-3 of the messaging refactor, plan
 /// appendix C): where a box frame goes, how it is sealed and handed over,
@@ -96,7 +95,7 @@ void main() {
     frames = FrameSender(
       account: AccountScope()..userId = own,
       signal: EncryptionSignalPort()..provider = encryption,
-      chats: ChatDirectory()..provider = conversations,
+      chats: ConversationsChatDirectory()..provider = conversations,
       holds: holds,
       box: BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: alive),
       lists: lists,

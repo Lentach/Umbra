@@ -20,12 +20,11 @@ class CalmHold {
   CalmHoldState state;
 }
 
-/// The calm holds as a module reads them: it never writes one (owner,
-/// 2026-12-16: only the shell holds, ends or clears a hold).
+/// The calm holds as a module reads them: whether a friend is held, never
+/// the hold itself, which is changed in place (owner, 2026-12-16: only the
+/// shell holds, ends or clears a hold).
+// ignore: one_member_abstracts
 abstract interface class CalmHoldsView {
-  /// The hold of [peer], or null when none waits.
-  CalmHold? operator [](int peer);
-
   /// Whether [peer]'s new-key frame waits for the person's tap.
   bool containsKey(int peer);
 }
@@ -45,7 +44,7 @@ abstract interface class CalmHoldsView {
 final class CalmHolds implements CalmHoldsView {
   final Map<int, CalmHold> _byPeer = {};
 
-  @override
+  /// The hold of [peer], or null when none waits.
   CalmHold? operator [](int peer) => _byPeer[peer];
 
   /// [peer]'s hold is now [hold].

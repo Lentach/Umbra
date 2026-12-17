@@ -447,6 +447,11 @@ extension MessagingBoxFriendRead on MessagingProvider {
     }
   }
 
+  /// [FrameSender.permitFor] for a test that calls [encryptForFriend]
+  /// itself.
+  @visibleForTesting
+  FriendPermit? friendPermitForTest(int userId) => _frames.permitFor(userId);
+
   /// Takes a permit for friend [user]'s [device] at [to], BEFORE Signal
   /// seals [json] under it: a closed gate seals nothing and moves no ratchet.
   Future<({BoxFrame? frame, FriendPermit? permit})> _sealFriend(
