@@ -54,6 +54,29 @@ void main() {
     expect(h.emitted, isEmpty);
   });
 
+  test('a text sent before encryption is ready (an offline cold start, F3) '
+      'is kept on the device, and its retry goes out once ready', () async {
+    h.bob([1]);
+    h.encryption.ready = false;
+    h.provider.sendMessage('offline cold start');
+    await h.pump();
+
+    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expectNothingLeft();
+    expect(
+      await h.encryption.boxUnsent(1, 10),
+      hasLength(1),
+      reason: 'a restart reads the kept copy: without it the red row is gone',
+    );
+
+    h.encryption.ready = true;
+    await h.provider.retryFailedMessage(lastRow().tempId!);
+    await h.pump();
+
+    expect(h.outbox.delivered, hasLength(1));
+    expect(await h.encryption.boxUnsent(1, 10), isEmpty);
+  });
+
   test('a ping fails the same way', () async {
     h.provider.sendPing(2);
     await h.pump();

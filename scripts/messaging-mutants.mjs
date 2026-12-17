@@ -497,6 +497,13 @@ const MUTANTS = [
     find: '        _boxInFlight.contains(tempId) ||\n        _emittedSendTempIds.contains(tempId) ||\n        _pumpOwned.contains(tempId) ||\n',
     replace: '', tests: RECEIPTS,
   },
+  // F3 of the release-1 drive: a send made before E2E is ready (an offline
+  // cold start) is kept on the device before it fails (decision 104).
+  {
+    id: 'F301', pr: 'F3', file: `${PART}send.dart`, what: 'a send made before E2E is ready fails without its kept copy (gone after a restart)',
+    find: '      await keep();\n      _markMessageFailed(\n', replace: '      _markMessageFailed(\n',
+    tests: [`${T}messaging_provider_no_route_test.dart`],
+  },
   // PR 2.1-0: the signed-in account and the calm holds become holders the shell writes (AccountScope, CalmHolds).
   {
     id: 'P01', pr: '2.1-0', file: MP, what: 'a fresh connect keeps the calm holds',

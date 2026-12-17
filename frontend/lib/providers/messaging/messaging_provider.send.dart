@@ -787,7 +787,70 @@ extension MessagingSend on MessagingProvider {
       'messageType': messageType,
       'tempId': tempId,
     });
+    // Read before the first await: the optimistic row leaves the open rows once
+    // the user opens another chat. A box send quotes and times the message
+    // from its row, a retry included (E18a/E18b): a retry reuses the wire
+    // id, so a device already holding the message drops the copy, and a
+    // timer changed since would differ between devices. A box attachment
+    // read its row before its upload ([boxRowAtSend]).
+    final row = _timeline.rowWhere((m) => m.tempId == tempId);
+    final (:replyTo, ttl: boxTtl) =
+        boxRowAtSend ??
+        (
+          replyTo: row?.replyTo,
+          ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
+        );
+    final onBox = isBoxMediaUrl(mediaUrl);
+    // Decision 42: the chat's setting, taken into E2E per message at its
+    // send; one outside the timer sheet's range is no timer (E18b).
+    final ttl =
+        boxTtl != null &&
+            boxTtl >= kDisappearingMinSeconds &&
+            boxTtl <= kDisappearingMaxSeconds
+        ? boxTtl
+        : null;
+    // Decision 104: a send is kept on the device from before anything can
+    // fail or hang until it goes out, so a failed one — or one a reload cut
+    // off mid-send — is still shown red with its wire id. Returns the chat.
+    Future<int?> keep() async {
+      final conversationId =
+          row?.conversationId ??
+          _conversationsProvider?.conversations
+              .where(
+                (c) =>
+                    conv_helpers.getOtherUserId(c, _account.userId) ==
+                    recipientId,
+              )
+              .firstOrNull
+              ?.id;
+      if (conversationId != null && waitingRecord == null) {
+        await _keepBoxUnsent(
+          tempId,
+          owner: sendOwner,
+          conversationId: conversationId,
+          createdAt: row?.createdAt ?? DateTime.now(),
+          content: content,
+          messageType: messageType,
+          ttl: ttl,
+          replyToId: effectiveReplyToId,
+          replyTo: replyTo,
+          mediaUrl: onBox ? mediaUrl : null,
+          mediaKey: onBox ? mediaKey : null,
+          mediaIv: onBox ? mediaIv : null,
+          mediaDuration: onBox ? mediaDuration : null,
+          mediaWidth: onBox ? mediaWidth : null,
+          mediaHeight: onBox ? mediaHeight : null,
+          mediaThumbHash: onBox ? mediaThumbHash : null,
+        );
+      }
+      return conversationId;
+    }
+
     if (!e2eReady) {
+      // An app started with no network never initialises E2E (that waits
+      // for `socketReady`): this send fails red, and is kept like every
+      // other failure, or the next start loses it (F3 of release 1).
+      await keep();
       _markMessageFailed(
         tempId,
         'Encryption not ready. Please wait and try again.',
@@ -811,19 +874,6 @@ extension MessagingSend on MessagingProvider {
     // attempt for this row left behind, so a retry that fails for a different
     // reason (or succeeds) stops claiming the peer's keys changed.
     _identityRefusedSendTempIds.remove(tempId);
-    // Read before the first await: the optimistic row leaves the open rows once
-    // the user opens another chat. A box send quotes and times the message
-    // from its row, a retry included (E18a/E18b): a retry reuses the wire
-    // id, so a device already holding the message drops the copy, and a
-    // timer changed since would differ between devices. A box attachment
-    // read its row before its upload ([boxRowAtSend]).
-    final row = _timeline.rowWhere((m) => m.tempId == tempId);
-    final (:replyTo, ttl: boxTtl) =
-        boxRowAtSend ??
-        (
-          replyTo: row?.replyTo,
-          ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
-        );
 
     try {
       // 1. Fetch client-side link preview before encrypting (TEXT only).
@@ -863,7 +913,6 @@ extension MessagingSend on MessagingProvider {
       // disappearing one included — goes there when every live device on
       // both sides has a box address, as does an attachment already uploaded
       // to the box (`box:<id>`, item 3 / media wiring).
-      final onBox = isBoxMediaUrl(mediaUrl);
       final outbox = _boxLinks.outbox;
       // Numbered BEFORE the addresses are read: a handoff stored later than
       // this number may not have reached this send's route, so the re-send
@@ -871,47 +920,7 @@ extension MessagingSend on MessagingProvider {
       // exclude a row that was sealed for the old address.
       final sendNumber = ++_boxSendSeq;
       final addresses = outbox?.addressesFor(recipientId) ?? const {};
-      // Decision 42: the chat's setting, taken into E2E per message at its
-      // send; one outside the timer sheet's range is no timer (E18b).
-      final ttl =
-          boxTtl != null &&
-              boxTtl >= kDisappearingMinSeconds &&
-              boxTtl <= kDisappearingMaxSeconds
-          ? boxTtl
-          : null;
-      // Decision 104: a send is kept on the device from before anything can
-      // fail or hang until it goes out, so a failed one — or one a reload cut
-      // off mid-send — is still shown red with its wire id.
-      final conversationId =
-          row?.conversationId ??
-          _conversationsProvider?.conversations
-              .where(
-                (c) =>
-                    conv_helpers.getOtherUserId(c, _account.userId) ==
-                    recipientId,
-              )
-              .firstOrNull
-              ?.id;
-      if (conversationId != null && waitingRecord == null) {
-        await _keepBoxUnsent(
-          tempId,
-          owner: sendOwner,
-          conversationId: conversationId,
-          createdAt: row?.createdAt ?? DateTime.now(),
-          content: content,
-          messageType: messageType,
-          ttl: ttl,
-          replyToId: effectiveReplyToId,
-          replyTo: replyTo,
-          mediaUrl: onBox ? mediaUrl : null,
-          mediaKey: onBox ? mediaKey : null,
-          mediaIv: onBox ? mediaIv : null,
-          mediaDuration: onBox ? mediaDuration : null,
-          mediaWidth: onBox ? mediaWidth : null,
-          mediaHeight: onBox ? mediaHeight : null,
-          mediaThumbHash: onBox ? mediaThumbHash : null,
-        );
-      }
+      final conversationId = await keep();
       // A send to a friend that has a line of waiting messages, or a pump
       // running, joins the END of it (no overtaking): the pump sends it.
       if (conversationId != null &&
