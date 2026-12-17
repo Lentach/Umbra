@@ -461,6 +461,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **`POST /auth/recover` strips unknown body fields (`whitelist: true`)** — a new credential field missing from `RecoverPasswordDto` arrives as "no credential" and every recovery answers 400/401; the DTO spec drives the real ValidationPipe (`2026-11-19-b7-phrase-verifier.md`).
 - **An identity backup is versioned on the WIRE, and an absent `version` means 1** — v2 blobs carry `iterations: 0` and the HKDF key; `unseal` without `version` on a v2 blob fails as `IdentityBackupCorrupt('iterations')`, never as a wrong phrase. A pre-0.2.90 client opening a v2 blob says "restore failed" (it ignores `version`), so re-enrolling on a new build before an old device restores is a one-way door (`2026-11-19-b7-phrase-verifier.md`).
 - **`ConversationsProvider.isClientVisible` consults the passcode lock (`lockUp`: locked or unknown = not visible)** — read receipts, mark-read and countdown starts must go through the getter, never `_clientVisible`; `MainShell` awaits the `evaluateOnForeground()` verdict before marking visible. Reading the field directly re-opens "the chat is read behind the lock screen" (`2026-11-25-second-pass-batch-0.2.107.md`).
+- **A device linked within 0-6 h of a contact change shows "Brak kontaktów" (F4, open)** — the backup upload waits up to 6 h (#346) and the restore of an older backup logs nothing; a drive forces it with `flutter.contact_backup_due_<uid>` = `1` plus a reload of the primary (`2026-12-17-release1-untested-surfaces.md`).
+- **The own-list announce seals to a friend device paused on `queue_full` (O1)** — `announceOwnList` ignores `BoxDevicePause`; expect `BOX_FRIEND_HANDOFF_FAILED {stage: announce}` on every own-list change during a pause (`2026-12-17-release1-untested-surfaces.md`).
 - **The copied diagnostic log is redacted by `utils/diag_export_redaction.dart` (peer#A, conv#N, dev#N, me)** — a new log key that carries an id must use a name the redactor recognises (`peer`, `user`, `conv`, `device`, `address`), and ids inside free error text are matched only by the listed patterns (`2026-11-25-second-pass-batch-0.2.107.md`).
 
 ## Android / push
@@ -555,6 +557,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **After a debug APK reinstall the Samsung opens on the "Chroń swoje kontakty" password sheet** — tap "Później" before any scripted tap, or it lands on the wrong chat row (`2026-12-16-baseline-f1-f2-fix.md`).
 - **`svc wifi disable` / `svc data disable` on the emulator does NOT cut the app from staging** — traffic rides `adb reverse`; an offline start is `adb reverse --remove tcp:3100` plus a force-stop (`2026-12-17-release1-review-0.2.129.md`).
 - **Debug build numbers on the drive devices moved forward: the Samsung holds 20132, `umbra_drive` 20133** — the next debug APK needs `--build-number` above them or `install -r` refuses it (`2026-12-17-release1-review-0.2.129.md`).
+- **A Playwright `connectOverCDP` grant dies with its process, and Chrome then drops the web push subscription (410)** — keep the driving connection alive for a whole Web Push drive, or the notifier never registers (`2026-12-17-release1-untested-surfaces.md`).
+- **The Xiaomi holds two "Umbra" WebAPKs: prod and staging `127.0.0.1:8304`** — same name and icon; check the footer before driving or touching either (`2026-12-17-release1-untested-surfaces.md`).
 
 ## Agent tooling / editing
 - **`perl -pi` on Windows doubles CR in CRLF files (`\r\r\n`), turning a 2-line edit into a whole-file diff** — normalize the bytes in Python (strip `\r`, rejoin with `\r\n`) and check `git diff --stat` (`2026-12-09-honey-theme.md`).
@@ -729,6 +733,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **An eval `tab.run` callback runs in its own runtime: a closure over a cell variable is `undefined` there** — pass values with `tab.run(fn, {args: [...]})` (`2026-12-17-release1-pr-2.1-3.md`).
 - **`dart format <directory>` rewrites files you never touched** — 2.1-3's `dart format lib/services/messaging` reformatted `timeline.dart`; format the edited files only, or `git checkout --` the strays (`2026-12-17-release1-pr-2.1-3.md`).
 - **Headless Chromium: `navigator.clipboard.readText()` returns empty after the app's "Copy"** — hook `navigator.clipboard.writeText` in the page before the tap and read the hooked value (the web diag log) (`2026-12-17-release1-review-0.2.129.md`).
+- **The in-app diag ring keeps 200 events; a 128-message burst pushes everything else out** — copy it right after each step, or read the websocket frames over CDP (keep the payload tail: `mode` sits after the blob) (`2026-12-17-release1-untested-surfaces.md`).
 - **`browser.close({name})` only RELEASES the tab; the page keeps running and its offline emulation can drop** — held frames then flush (F1 path); close with `page.close()` inside `tab.run` while still offline (`2026-12-17-release1-review-0.2.129.md`).
 
 ## Handoff / LATEST budget history
