@@ -24,7 +24,7 @@ Answer these from the files before any work on the program, each with the file t
 | How the code works today, with `file:line`; the device script | `docs/architecture/messaging.md` (§10 is the script) |
 | The five claims, coverage, outside patterns | `2026-12-15-messaging-refactor-research.md` |
 | Raw research: 11 code maps, 9 designs, 2 reviews, helper notes | `messaging-refactor-archive/` (start with its `README.md`: the trust table) |
-| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md`, `2026-12-16-release1-pr-2.1-1.md`, `2026-12-16-release1-pr-2.1-2.md` |
+| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md`, `2026-12-16-release1-pr-2.1-1.md`, `2026-12-17-release1-pr-2.1-2.md` |
 | Standing warnings | `docs/agents/traps.md`: groups Tests, E2E, Android / push, Deploy / CI, Agent tooling |
 | The lead's scratch notes and the scripts' outputs (about 5 MB) | gitignored `.planning/messaging-refactor/` in the main checkout; `lead-notes.md` there |
 | The full conversation of the sessions so far | `session://` (lists past sessions of this project), `history://<agent>` for a helper |
@@ -44,7 +44,9 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 - **Every module also needs a SHELL test of its reset table** (plan §2 rule 3): `clearAll` and a fresh connect leave it exactly as its table says, plus a mutant that swaps the scope at the call site. #357 forgot it until review (`messaging_shell_timeline_test.dart`, T17/T18).
 - **Before a ledger run, check every fault still applies once:** a fault whose anchor text moved fails NOT APPLIED only when the run reaches it, minutes later. The one-liner in `docs/plans/messaging-refactor-archive/pr-2.1-1/drive.md` § Recipes counts each `find` in its file in a second.
 - **The ledger edits `frontend/lib` in place and refuses an uncommitted file:** commit first, then run; build the drive in a second detached worktree (`git worktree add --detach ../fireplace-msg-<step>-build <sha>`); reviewers read through `git show`, never the working tree.
-- **Before asking for a merge, run the code-review skill (Standards + Spec, Opus `reviewer` agents) and fix its findings in a fourth commit;** both #356 and #357 had one hard finding the builder missed.
+- **Before asking for a merge, run the code-review skill (Standards + Spec, Opus `reviewer` agents) and fix its findings in a fourth commit;** #356, #357 and #359 each had a hard finding the builder missed.
+- **An existing test edited inside a `test(...)` / `testWidgets(...)` body needs a ledger row** (program §2, §7), an inline `MessagingProvider()` build there included; `setUp`, builders and helpers are wiring. #359 first missed two such bodies. The "before" run needs the master test text to COMPILE: run it on the commit-2 tree, where the old fields still exist (recipe and rows: program §7, `messaging-refactor-archive/pr-2.1-2/drive.md`).
+- **A module set from outside (PR 2.1-2) follows the same layering as a state-only one:** commit 1 = interface + adapter over the old fields + every call site, the tests' wiring included.
 - **Docs.** Every owner decision goes into program doc §2.1 the same day. No doc line over about 700 characters (the read tool cuts at 768). `gh --body-file` cannot read `/tmp`: use a path under the repo.
 - **Session end:** skill `umbra-session-end`; then copy changed working files into `messaging-refactor-archive/` and update this handbook.
 
@@ -75,7 +77,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 ## 5. Devices
 
 - Rules and recipes are in `docs/agents/traps.md`, group "Android / push" (the Samsung and its PIN rule, the Xiaomi, the AVD `umbra_drive`, debug over release). Read the whole group before a drive.
-- State on 2026-12-16 after the F1/F2 drives: the Samsung holds a DEBUG build of master plus the F1/F2 fixes (`GIT_COMMIT=f1f2rev`), the `umbra_drive` emulator a DEBUG build of #357's head (`GIT_COMMIT=pr211`, since the 2.1-1 drive), both with `BASE_URL=http://localhost:3100`; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
+- State on 2026-12-16 after the F1/F2 drives: the Samsung holds a DEBUG build of master plus the F1/F2 fixes (`GIT_COMMIT=f1f2rev`), the `umbra_drive` emulator a DEBUG build of #359's head (`GIT_COMMIT=pr212`, since the 2.1-2 drive), both with `BASE_URL=http://localhost:3100`; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
 - The Xiaomi: `traps.md` calls it the owner's real phone in an older line and a test phone in a newer one (owner, 2026-11-21). The newer line wins, but it holds the published APK and is the release-gate phone: the baseline does not need it, leave it alone.
 - **The baseline was run on 2026-12-16: `docs/architecture/messaging-baseline-0.2.128.md`** (setup table, per-step results, findings F1 and F2, what was not covered). The next release repeats it on the same surfaces and compares row by row. The setup below is how it was done; deviations are in the results file (C on a second origin instead of a private window, a standalone shim for headless web).
   - Backend: the STAGING stack on this PC (`staging.ps1 up`, port 3100) on master, not prod. The script logs out, deletes local messages and registers a third account; later releases are driven on staging before any deploy, so the oracle must be on staging too.
@@ -95,4 +97,11 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 7. Open, in order
 
-1. ~~Device baseline on 0.2.128~~ done 2026-12-16. 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed. 3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). 2.1-0 merged 2026-12-16 (#356, `f3b8722e`; S 73, W 19, M 2). 2.1-1 merged 2026-12-16 (#357, `5c455c95`; S 68, W 19, M 3, L 11,791). Neither deployed. Next: 2.1-2 `BoxLinkSlot` (W −7), then 2.1-3 `FrameSender` (S −1, about −400 lines). L ≤ 11,300 is at risk (11,791 − ~400 ≈ 11,400): say so at the release-1 review rather than pad deletions. 4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+1. ~~Device baseline on 0.2.128~~ done 2026-12-16.
+2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed.
+3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). None deployed.
+   - 2.1-0 merged 2026-12-16 (#356, `f3b8722e`; S 73, W 19, M 2).
+   - 2.1-1 merged 2026-12-16 (#357, `5c455c95`; S 68, W 19, M 3, L 11,791).
+   - 2.1-2 merged 2026-12-17 (#359, `88b7c0dc`; S 68, W 12, M 4, P 119, L 11,766).
+   - Next: 2.1-3 `FrameSender` (S −1, about −400 lines). L ≤ 11,300 is at risk (11,766 − ~400 ≈ 11,370): say so at the release-1 review rather than pad deletions.
+4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

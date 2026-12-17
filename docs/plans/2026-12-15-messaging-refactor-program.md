@@ -88,6 +88,8 @@ Added on 2026-12-16 (baseline result form), binding:
 
 Engineering note (lead, same day): the owner asked whether `github.com/shadcn/improve` helps. Its audit step repeats Phase 0 with less proof (no mutants, no device). Its PLAN TEMPLATE is adopted for the brief every helper agent gets per PR: the commit the brief was written against and a drift check, current code excerpts, exact commands with expected results, in-scope and out-of-scope files, STOP conditions, machine-checkable done criteria. Its "cheaper model executes" step is NOT adopted: helpers on this program run on the lead's model class, and "tests pass" is never the done criterion here (device drive, mutants, the dependency list).
 
+21. **#359 (2.1-2): "why do you squash merge it?"** (2026-12-17, form), answered (one step = one tested commit on master; one `git revert` undoes it; the six commits stay on the PR), then "Squash-merge, then stop for today"; squash-merged as `88b7c0dc`. Not deployed.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
