@@ -63,17 +63,19 @@ void main() {
 
     expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
     expectNothingLeft();
+    final tempId = lastRow().tempId!;
     expect(
       await h.encryption.boxUnsent(1, 10),
-      hasLength(1),
+      {tempId: containsPair('content', 'offline cold start')},
       reason: 'a restart reads the kept copy: without it the red row is gone',
     );
 
     h.encryption.ready = true;
-    await h.provider.retryFailedMessage(lastRow().tempId!);
+    await h.provider.retryFailedMessage(tempId);
     await h.pump();
 
     expect(h.outbox.delivered, hasLength(1));
+    expect(lastRow().deliveryStatus, MessageDeliveryStatus.sent);
     expect(await h.encryption.boxUnsent(1, 10), isEmpty);
   });
 
