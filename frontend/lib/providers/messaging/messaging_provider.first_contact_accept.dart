@@ -23,8 +23,8 @@ extension MessagingFirstContactAccept on MessagingProvider {
     FirstContactPeer? served,
   }) async {
     final enc = _encryptionProvider;
-    final link = boxFirstContact;
-    final friends = boxFriends;
+    final link = _boxLinks.firstContact;
+    final friends = _boxLinks.friends;
     if (enc == null || link == null || friends == null || !enc.isE2EReady) {
       return FirstContactAccept.failed;
     }
@@ -210,7 +210,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     )) {
       return false;
     }
-    if (theirs != null) profilePhotos?.fetch(theirs);
+    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);
     for (final MapEntry(key: device, value: queue) in offered.entries) {
       await link.acceptFirstContact(
         peer.userId,
@@ -230,7 +230,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// Declines [userId]'s request kept over the box: gone here, and on our
   /// siblings; the requester is told nothing (decision 54).
   Future<void> declineBoxFriendRequest(int userId) async {
-    final link = boxFirstContact;
+    final link = _boxLinks.firstContact;
     final record = link?.firstContact.contactOf(userId);
     if (link == null || !MessagingFirstContact._boxPending(record, ContactState.pendingIn)) return;
     if (!await _dropBoxRequest(link, userId)) return;
@@ -270,8 +270,8 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// hands us (E15d, E15e), before the handoff is taken. True when [userId]
   /// is a friend now or was one; false: the store could not take it yet.
   Future<bool> _befriendOnHandoff(int userId, String plaintext) async {
-    final link = boxFirstContact;
-    final record = boxFriends?.contactOf(userId);
+    final link = _boxLinks.firstContact;
+    final record = _boxLinks.friends?.contactOf(userId);
     if (link == null || !MessagingFirstContact._boxPending(record, ContactState.pendingOut)) {
       return true;
     }
@@ -283,7 +283,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
       return false;
     }
     final photo = theirs?.avatar;
-    if (photo != null) profilePhotos?.fetch(photo);
+    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);
     link.firstContactFriend(userId);
     await _relayFriendship(userId);
     _afterBoxFriendship(userId, outgoing: true);

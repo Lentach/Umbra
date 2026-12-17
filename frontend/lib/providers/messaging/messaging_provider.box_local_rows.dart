@@ -63,7 +63,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     ];
     // An attachment whose download never finished (the app closed first)
     // is fetched again (E17c); its copy's presence is checked, not read.
-    final media = boxMedia;
+    final media = _boxLinks.media;
     if (user != null && media != null) {
       for (final row in live) {
         final id = boxMediaIdOf(row.mediaUrl);
@@ -300,7 +300,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     required Map<String, Map<String, dynamic>> kept,
   }) async {
     final enc = _encryptionProvider;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (enc == null || outbox == null || own != _account.userId) return;
     final match = kept.entries.where((k) => k.value['w'] == wireId).firstOrNull;
     if (match == null) return;

@@ -17,9 +17,9 @@ extension MessagingFirstContactFriend on MessagingProvider {
     int? seconds,
     DateTime at,
   ) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (outbox == null ||
-        !(boxFriends?.contactOf(peerUserId)?.onBoxRoute ?? false)) {
+        !(_boxLinks.friends?.contactOf(peerUserId)?.onBoxRoute ?? false)) {
       return;
     }
     final timer = jsonEncode(E2eEnvelope.buildTimer(ttl: seconds, sentAt: at));
@@ -59,7 +59,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
   bool _takeBoxTimer(int peerUserId, String plaintext, DateTime receivedAt) {
     final timer = E2eEnvelope.parseTimer(plaintext);
     if (timer == null ||
-        !(boxFriends?.contactOf(peerUserId)?.onBoxRoute ?? false)) {
+        !(_boxLinks.friends?.contactOf(peerUserId)?.onBoxRoute ?? false)) {
       e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeTimer});
       return true;
     }
@@ -86,7 +86,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
   /// first contact pinned it (E38d). Throws when no answer names that
   /// account.
   Future<Map<String, dynamic>?> lookupBoxPeerList(int userId) async {
-    final link = boxFirstContact;
+    final link = _boxLinks.firstContact;
     final lookup = lookupHandle;
     final record = link?.firstContact.contactOf(userId);
     if (link == null || lookup == null || record == null) {

@@ -14,13 +14,14 @@ typedef SiblingToUnlink = ({int deviceId, String name});
 extension MessagingBoxAlive on MessagingProvider {
   /// When own sibling [deviceId] was last heard on this device's self-queue,
   /// or first known on this install; null when unknown or the store is shut.
-  DateTime? siblingLastHeardAt(int deviceId) => boxAlive?.heardAt(deviceId);
+  DateTime? siblingLastHeardAt(int deviceId) =>
+      _boxLinks.alive?.heardAt(deviceId);
 
   /// The live own sibling this device — only when it is the account's
   /// primary — should ask to unlink now, or null. Read from the own VERIFIED
   /// list held now; a dropped list asks nothing until it is verified again.
   SiblingToUnlink? get siblingToUnlink {
-    final alive = boxAlive;
+    final alive = _boxLinks.alive;
     final enc = _encryptionProvider;
     final own = _account.userId;
     if (alive == null || enc == null || own == null) return null;
@@ -39,7 +40,7 @@ extension MessagingBoxAlive on MessagingProvider {
   /// The user chose "Keep" for sibling [deviceId]: not asked again for
   /// [kSiblingKeepFor].
   Future<void> keepSibling(int deviceId) async {
-    final alive = boxAlive;
+    final alive = _boxLinks.alive;
     if (alive == null) return;
     await alive.keep(deviceId);
     if (!_isDisposed) notifyListeners();
@@ -48,7 +49,7 @@ extension MessagingBoxAlive on MessagingProvider {
   /// An authenticated frame from own sibling [deviceId] was read from our
   /// self-queue. A sibling the line was asking about stops being asked.
   void _heardFromSibling(int deviceId) {
-    final alive = boxAlive;
+    final alive = _boxLinks.alive;
     if (alive == null) return;
     final asked = siblingToUnlink?.deviceId == deviceId;
     unawaited(
@@ -61,7 +62,7 @@ extension MessagingBoxAlive on MessagingProvider {
   /// Own sibling [deviceId] sent a frame only a build that reads `relay`
   /// sends (E101b).
   void _siblingReadsRelays(int deviceId) {
-    final alive = boxAlive;
+    final alive = _boxLinks.alive;
     if (alive == null) return;
     if (alive.allReadRelays([deviceId])) return;
     alive.readsRelays(deviceId).ignore();
@@ -73,7 +74,7 @@ extension MessagingBoxAlive on MessagingProvider {
   /// devices it cannot reach, so a sibling on an older build would finish
   /// the relayed copy unread and lose that message for good.
   bool get _vouchesRelay {
-    final alive = boxAlive;
+    final alive = _boxLinks.alive;
     final enc = _encryptionProvider;
     final own = _account.userId;
     if (alive == null || enc == null || own == null) return false;
@@ -93,8 +94,8 @@ extension MessagingBoxAlive on MessagingProvider {
   /// again on the next pass. Never builds a session (E38b's rule for a box
   /// frame): a sibling with none waits for the connect's pre-build.
   Future<void> _siblingAlivePass() async {
-    final alive = boxAlive;
-    final outbox = boxOutbox;
+    final alive = _boxLinks.alive;
+    final outbox = _boxLinks.outbox;
     final own = _account.userId;
     final enc = _encryptionProvider;
     if (alive == null || outbox == null || own == null || enc == null) return;

@@ -214,7 +214,7 @@ extension MessagingBoxStore on MessagingProvider {
     // (decision 52): this device re-keys that device itself, over the box —
     // once per box session; the device's own refusal of our fresh session
     // re-keys us back, and the pair converges (decision 49).
-    final friendLink = boxFriends;
+    final friendLink = _boxLinks.friends;
     if (friendLink != null &&
         _boxOnlyPeer(msg.senderId) &&
         (decision.rule == DecryptionFailureRule.noSession ||
@@ -354,7 +354,7 @@ extension MessagingBoxStore on MessagingProvider {
     final id = boxMediaIdOf(msg.mediaUrl);
     final user = _account.userId;
     if (id == null || user == null) return;
-    boxMedia?.prefetch(user, id, receivedAt: receivedAt);
+    _boxLinks.media?.prefetch(user, id, receivedAt: receivedAt);
   }
 
   void _showBoxMessage(MessageModel msg) {

@@ -16,7 +16,7 @@ extension MessagingBoxRelay on MessagingProvider {
   /// ([BoxFriendLink.friendRelays]) when it changes; never awaited by the
   /// read.
   void _noteFriendRelays(int user, int device, {required bool relays}) {
-    final link = boxFriends;
+    final link = _boxLinks.friends;
     if (link == null) return;
     final held = link
         .contactOf(user)
@@ -73,7 +73,7 @@ extension MessagingBoxRelay on MessagingProvider {
     final addressed = parsed.addressed;
     final enc = _encryptionProvider;
     final own = _account.userId;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (addressed == null || enc == null || own == null || outbox == null) {
       return;
     }
@@ -121,7 +121,7 @@ extension MessagingBoxRelay on MessagingProvider {
     String json,
   ) async {
     final enc = _encryptionProvider;
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (enc == null || outbox == null) return;
     void failed(int device, String why) =>
         E2ePersistentDiag.record('BOX_RELAY_FAILED', {

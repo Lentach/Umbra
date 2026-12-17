@@ -36,7 +36,7 @@ extension MessagingProfile on MessagingProvider {
   /// told to every friend and sibling. [ProfilePhotoOutcome.done] once the
   /// reference is committed; the frames then go on their own.
   Future<ProfilePhotoOutcome> setOwnProfilePhoto(Uint8List picked) async {
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     if (photos == null) return ProfilePhotoOutcome.noRoute;
     final jpeg = await profilePhotoScaler(picked);
     if (jpeg == null) return ProfilePhotoOutcome.unreadable;
@@ -47,7 +47,7 @@ extension MessagingProfile on MessagingProvider {
 
   /// Removes the photo: a cleared reference to every friend and sibling.
   Future<ProfilePhotoOutcome> removeOwnProfilePhoto() async {
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     if (photos == null) return ProfilePhotoOutcome.noRoute;
     final outcome = await photos.clearOwn();
     if (outcome == ProfilePhotoOutcome.done) unawaited(_announceOwnPhoto());
@@ -64,7 +64,7 @@ extension MessagingProfile on MessagingProvider {
   /// At most one runs at a time; a request that lands meanwhile — the next
   /// friend's session came up, the box published — asks for one more pass.
   Future<void> syncOwnPhoto() async {
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     final enc = _encryptionProvider;
     if (photos == null || enc == null || !enc.isE2EReady || _isDisposed) return;
     if (_syncingProfile) {
@@ -101,7 +101,7 @@ extension MessagingProfile on MessagingProvider {
   /// `av` it carries names a file the box still holds. Never fails the
   /// caller; when it cannot refresh the old reference rides.
   Future<void> _refreshOwnPhotoIfStale() async {
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     if (photos == null) return;
     try {
       if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {
@@ -143,7 +143,7 @@ extension MessagingProfile on MessagingProvider {
   static const Duration _profileOwedFor = Duration(days: 14);
 
   Future<void> _announceOwnPhotoOnce() async {
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     final ref = photos?.own;
     if (photos == null || ref == null || !photos.ownPending) return;
     final made = ref.uploadedAt;
@@ -159,7 +159,7 @@ extension MessagingProfile on MessagingProvider {
   /// a box address, quiet. True when every one of them took it (or took it
   /// earlier in this process); false leaves the debt for the next connect.
   Future<bool> _fanOutProfile(String json, int rev) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final enc = _encryptionProvider;
     final own = _account.userId;
     if (outbox == null || enc == null || own == null || !enc.isE2EReady) {
@@ -289,9 +289,9 @@ extension MessagingProfile on MessagingProvider {
       e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeProfile});
       return true;
     }
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     if (photos == null) return false;
-    if (boxFriends?.contactOf(senderId)?.state != ContactState.friend) {
+    if (_boxLinks.friends?.contactOf(senderId)?.state != ContactState.friend) {
       e2eFlowLog('BOX_PROFILE_REFUSED', {'peer': senderId, 'why': 'no_friend'});
       return true;
     }
@@ -313,7 +313,7 @@ extension MessagingProfile on MessagingProvider {
       e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': E2eEnvelope.typeProfile});
       return true;
     }
-    final photos = profilePhotos;
+    final photos = _boxLinks.profilePhotos;
     if (photos == null) return false;
     if (await photos.takeSibling(parsed.avatar, madeAt: parsed.madeAt)) {
       e2eFlowLog('BOX_PROFILE_OWN_TAKEN', {'rev': parsed.avatar.rev});

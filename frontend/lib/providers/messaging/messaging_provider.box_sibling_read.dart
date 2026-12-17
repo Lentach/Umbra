@@ -16,7 +16,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
 
   Future<bool> _readSiblingBox(BoxInboxEntry entry, String signal) async {
     final enc = _encryptionProvider;
-    final link = boxSiblings;
+    final link = _boxLinks.siblings;
     if (enc == null || link == null || !enc.isE2EReady) return false;
     // A sent copy read and shown earlier whose record never committed: only
     // the store is owed.

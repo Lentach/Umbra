@@ -21,9 +21,9 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// (`FriendsProvider` removes them right after, while the chat row still
   /// names the peer).
   Future<void> endBoxFriendship(int userId, {required bool block}) async {
-    final link = boxFirstContact;
-    final friends = boxFriends;
-    final outbox = boxOutbox;
+    final link = _boxLinks.firstContact;
+    final friends = _boxLinks.friends;
+    final outbox = _boxLinks.outbox;
     final record = friends?.contactOf(userId);
     if (link == null || !(record?.onBoxRoute ?? false)) return;
     if (!await _relayToAllSiblings(
@@ -62,7 +62,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// the friendship (decision 107) — or a sibling's copy of ours: the same
   /// local end, with no goodbye sent.
   Future<bool> _takeGoodbye(int userId, {required bool block}) async {
-    final link = boxFirstContact;
+    final link = _boxLinks.firstContact;
     if (link == null) return false;
     if (!(link.firstContact.contactOf(userId)?.onBoxRoute ?? false)) {
       // This device holds no route for that account: a goodbye cannot reach
@@ -133,7 +133,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
     Duration sendBudget = const Duration(seconds: 10),
   }) async {
     final sealing = Stopwatch()..start();
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final friends = <int, Map<int, ContactOutbound>>{
       if (outbox != null)
         for (final userId in outbox.coveredPeers().toList())
@@ -226,7 +226,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
             for (final MapEntry(key: userId, value: goodbyes) in frames.entries)
               tell(userId, goodbyes),
           ]);
-          await boxFirstContact?.retireAccountQueues();
+          await _boxLinks.firstContact?.retireAccountQueues();
         } on Object catch (e) {
           e2eFlowLog('BOX_ACCOUNT_GOODBYE_FAILED', {
             'error': e.runtimeType.toString(),

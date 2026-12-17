@@ -16,6 +16,7 @@ import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
 import '../support/contact_seed.dart';
 import '../support/profile_photo_fakes.dart';
@@ -114,8 +115,7 @@ void main() {
       ..add((2, 1))
       ..add((2, 2));
     h.provider
-      ..boxOutbox = outbox
-      ..profilePhotos = photos
+      ..boxLinks.wire(outbox: outbox, profilePhotos: photos)
       ..profilePhotoScaler = (picked) async => picked;
   });
 

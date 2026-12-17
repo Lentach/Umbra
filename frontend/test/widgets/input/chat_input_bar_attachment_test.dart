@@ -29,6 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/box_links.dart';
 import '../../support/chat_seed.dart';
 import '../../support/l10n.dart';
 
@@ -307,10 +308,12 @@ pumpComposer(
     ),
   );
   messaging.setEncryptionProvider(encryption);
-  messaging.boxOutbox = _Outbox((envelope) {
-    emitted.add(envelope['messageType'] as String? ?? 'TEXT');
-    emittedData.add(envelope);
-  });
+  messaging.boxLinks.wire(
+    outbox: _Outbox((envelope) {
+      emitted.add(envelope['messageType'] as String? ?? 'TEXT');
+      emittedData.add(envelope);
+    }),
+  );
   // The connect's list refresh (its retry timer must live in the real zone,
   // not the test's fake clock): both lists are verified before a send.
   await tester.runAsync(() async {

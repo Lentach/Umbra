@@ -127,7 +127,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// that is not live is no target and must not hold the line). Without a
   /// held list every stored address counts.
   bool _gateOpenFor(int friend) {
-    final addresses = boxOutbox?.addressesFor(friend) ?? const {};
+    final addresses = _boxLinks.outbox?.addressesFor(friend) ?? const {};
     final list = _encryptionProvider?.cachedDeviceList(friend);
     final targets = [
       for (final MapEntry(:key, :value) in addresses.entries)
@@ -142,7 +142,7 @@ extension MessagingBoxPump on MessagingProvider {
   Future<void> _pumpOnce(int own, int friend) async {
     while (_pumpLive(own)) {
       final enc = _encryptionProvider;
-      if (enc == null || !enc.isE2EReady || boxOutbox == null) return;
+      if (enc == null || !enc.isE2EReady || _boxLinks.outbox == null) return;
       if (!_gateOpenFor(friend)) return;
       await _sendOwedTimer(own, friend);
       if (!_pumpLive(own)) return;
@@ -219,7 +219,7 @@ extension MessagingBoxPump on MessagingProvider {
 
   Future<_WaiterResult> _sendWaiter(int own, int friend, _Waiter w) async {
     final tempId = w.tempId;
-    final contact = boxFriends?.contactOf(friend);
+    final contact = _boxLinks.friends?.contactOf(friend);
     if (contact != null && contact.state != ContactState.friend) {
       return _WaiterResult.never;
     }
@@ -441,7 +441,7 @@ extension MessagingBoxPump on MessagingProvider {
       kickSendPump(friend);
       return Future<void>.value();
     }
-    final addresses = boxOutbox?.addressesFor(friend) ?? const {};
+    final addresses = _boxLinks.outbox?.addressesFor(friend) ?? const {};
     final closed = _friendPermit(friend, to: addresses.values) == null;
     final busy =
         _pumping.contains((own, friend)) ||

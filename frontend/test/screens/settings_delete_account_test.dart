@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/l10n.dart';
 import '../support/passcode_fakes.dart';
 
@@ -158,8 +159,7 @@ void main() {
     if (link != null) {
       messaging
         ..setEncryptionProvider(encryption)
-        ..boxOutbox = _Outbox()
-        ..boxFirstContact = link;
+        ..boxLinks.wire(outbox: _Outbox(), firstContact: link);
     }
     connection.setProviders(
       encryption: encryption,

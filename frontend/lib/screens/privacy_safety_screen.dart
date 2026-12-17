@@ -242,7 +242,7 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
             // is on the box (G5 owner call, 2026-09-29): before that the
             // switch does nothing. `onBoxReady` notifies, so it appears live.
             if (context.select<MessagingProvider, bool>(
-              (messaging) => messaging.boxFriends?.onBox ?? false,
+              (messaging) => messaging.boxLinks.friends?.onBox ?? false,
             ))
               Consumer<SettingsProvider>(
                 builder: (context, settings, _) => SettingsConsoleRow(

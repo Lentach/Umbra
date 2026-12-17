@@ -27,6 +27,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
 import '../support/chat_seed.dart';
 import '../support/verify_pinned.dart';
@@ -547,7 +548,7 @@ void main() {
     ..setIncomingMessageSoundEnabledForTest(false)
     ..onConnect(false)
     ..setEmitCallback((event, data) {})
-    ..boxFriends = side.link;
+    ..boxLinks.wire(friends: side.link);
 
   Future<void> wire(_Side side) async {
     side.enc.setEmitCallback((event, data) {
@@ -1538,7 +1539,7 @@ void main() {
       b.reader
         ..setConversationsProvider(chats)
         ..setActiveConversationIdForTest(10)
-        ..boxOutbox = outbox
+        ..boxLinks.wire(outbox: outbox)
         ..refreshBoxDeviceLists();
       await pumpEventQueue();
       b.emits.clear();

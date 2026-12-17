@@ -20,6 +20,7 @@ import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart'
     show NoSessionException;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 
 /// The real plaintext store; Signal and the device list are faked. An
@@ -236,7 +237,7 @@ void main() {
       ..onConnect(false)
       ..setEmitCallback((event, data) => emitted.add(event))
       ..setActiveConversationIdForTest(10)
-      ..boxSiblings = link;
+      ..boxLinks.wire(siblings: link);
   });
 
   BoxInboxEntry sibling({

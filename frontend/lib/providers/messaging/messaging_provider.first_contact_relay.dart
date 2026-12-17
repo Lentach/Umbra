@@ -14,7 +14,7 @@ extension MessagingFirstContactRelay on MessagingProvider {
     String json, {
     required int peer,
   }) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (outbox == null) return devices.isEmpty;
     var all = true;
     for (final device in devices) {
@@ -56,7 +56,7 @@ extension MessagingFirstContactRelay on MessagingProvider {
   /// list cannot be verified now.
   Future<({List<int> devices, Map<int, ContactOutbound> addresses})?>
   _siblingTargets() async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final mine = await ownLiveDevices();
     if (outbox == null || mine == null) return null;
     return (
@@ -88,7 +88,7 @@ extension MessagingFirstContactRelay on MessagingProvider {
   /// friend ignores it. Built from what this device holds: the record's
   /// addresses, bundles and profile, and the account's kept list.
   Future<void> _relayFriendship(int userId, {FirstContactPeer? served}) async {
-    final record = boxFirstContact?.firstContact.contactOf(userId);
+    final record = _boxLinks.firstContact?.firstContact.contactOf(userId);
     final origin = record?.boxOrigin;
     final peer =
         served ??

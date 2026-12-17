@@ -21,6 +21,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
+
 /// The real plaintext store; Signal and the own device list are faked. An
 /// outbound "ciphertext" is `2:` + base64(plaintext), so a frame handed to
 /// the box can be read back; an inbound one decrypts to [inbound].
@@ -219,9 +221,11 @@ void main() {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxSiblings = _Link()
-      ..boxOutbox = outbox
-      ..boxAlive = BoxSiblingAlive(store: contacts, now: () => now);
+      ..boxLinks.wire(
+        siblings: _Link(),
+        outbox: outbox,
+        alive: BoxSiblingAlive(store: contacts, now: () => now),
+      );
   });
 
   /// A connect's refresh, and everything the alive pass it starts writes.

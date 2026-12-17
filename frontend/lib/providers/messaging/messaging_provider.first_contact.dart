@@ -55,9 +55,9 @@ extension MessagingFirstContact on MessagingProvider {
     Map<String, dynamic> entry,
   ) async {
     final enc = _encryptionProvider;
-    final link = boxFirstContact;
-    final friends = boxFriends;
-    final outbox = boxOutbox;
+    final link = _boxLinks.firstContact;
+    final friends = _boxLinks.friends;
+    final outbox = _boxLinks.outbox;
     final own = _account.userId;
     final peer = FirstContactPeer.fromSearchEntry(entry);
     if (enc == null ||

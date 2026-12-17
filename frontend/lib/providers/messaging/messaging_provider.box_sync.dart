@@ -17,7 +17,8 @@ extension MessagingBoxSync on MessagingProvider {
   /// most one request per absence.
   Future<void> catchUpTick() async {
     final user = _account.userId;
-    if (user == null || _isDisposed || !(boxFriends?.onBox ?? false)) return;
+    if (user == null || _isDisposed) return;
+    if (!(_boxLinks.friends?.onBox ?? false)) return;
     final catchUp = boxCatchUp;
     if (!catchUp.claimTick()) return;
     try {
@@ -52,7 +53,7 @@ extension MessagingBoxSync on MessagingProvider {
   /// has not read it for a while: the next one is asked, and a paused one
   /// (E93a) is not sealed to until it reads its queue again.
   Future<bool> _askSiblingToCatchUp(int user, DateTime since) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final enc = _encryptionProvider;
     if (outbox == null || enc == null || !enc.isE2EReady) return false;
     // This connect's own lookup, when the refresh runs one: never a second.
@@ -120,7 +121,7 @@ extension MessagingBoxSync on MessagingProvider {
     ContactOutbound to,
     String json,
   ) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     if (outbox == null) return BoxSendOutcome.failed;
     try {
       final frame = await encryptForOwnDevice(device, json);
@@ -174,7 +175,7 @@ extension MessagingBoxSync on MessagingProvider {
   /// pointer the box answered queue-full is NOT un-recorded: a repeat would
   /// re-seal and re-upload a blob into a queue just reported full.
   Future<void> _answerCatchUp(int device, DateTime since) async {
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final enc = _encryptionProvider;
     final user = _account.userId;
     final to = outbox?.siblingAddresses()[device];
@@ -274,7 +275,7 @@ extension MessagingBoxSync on MessagingProvider {
       });
       return true;
     }
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final user = _account.userId;
     if (outbox == null || user == null) return false;
     if (boxCatchUp.imported(response.media)) {

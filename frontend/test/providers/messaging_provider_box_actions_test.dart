@@ -24,6 +24,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 
 /// The real plaintext store; Signal and the device lists are faked. An
@@ -359,8 +360,7 @@ void main() {
       ..onConnect(false)
       ..setActiveConversationIdForTest(10)
       ..setEmitCallback((event, data) => emitted.add((event, data)))
-      ..boxOutbox = outbox
-      ..boxSiblings = link;
+      ..boxLinks.wire(outbox: outbox, siblings: link);
     p.boxActionFailures.listen(failures.add);
     return p;
   }

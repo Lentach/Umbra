@@ -370,7 +370,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     final type = envelope['t'];
     void dropped(String why) =>
         e2eFlowLog('BOX_SIGNAL_DROPPED', {'t': type, 'why': why});
-    final outbox = boxOutbox;
+    final outbox = _boxLinks.outbox;
     final addresses = outbox?.addressesFor(peer) ?? const {};
     if (outbox == null || addresses.isEmpty) {
       dropped('no_route');

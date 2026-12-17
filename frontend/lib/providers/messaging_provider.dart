@@ -38,6 +38,8 @@ import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/box_action_failure.dart';
+import '../services/messaging/box_link_holder.dart';
+import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -339,7 +341,8 @@ class MessagingProvider extends ChangeNotifier {
   /// a revoke announcement is decided on (E50d).
   late final BoxDeviceListRefresh _boxLists = BoxDeviceListRefresh(
     users: () {
-      final covered = boxOutbox?.coveredPeers().toList() ?? const <int>[];
+      final covered =
+          _boxLinks.outbox?.coveredPeers().toList() ?? const <int>[];
       final own = _account.userId;
       return [if (covered.isNotEmpty && own != null) own, ...covered];
     },
@@ -385,8 +388,8 @@ class MessagingProvider extends ChangeNotifier {
   /// reconnecting while the box stays unreachable must not keep the stamp
   /// fresh.
   void _markBoxListsReady(EncryptionProvider enc) {
-    if (boxFriends?.onBox ?? false) {
-      enc.markBoxListsReady(boxOutbox?.coveredPeers() ?? const <int>[]);
+    if (_boxLinks.friends?.onBox ?? false) {
+      enc.markBoxListsReady(_boxLinks.outbox?.coveredPeers() ?? const <int>[]);
     }
   }
 
@@ -477,31 +480,12 @@ class MessagingProvider extends ChangeNotifier {
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
   final CalmHolds _calmHolds = CalmHolds();
 
-  /// Where a message goes: the box, the only path. `ConnectionProvider`
-  /// wires the account session's one. Null = no route: every send fails.
-  BoxOutbox? boxOutbox;
+  /// The account's box as every reader here sees it; `ConnectionProvider`
+  /// attaches the session's links and resets them ([BoxLinkSlot]).
+  final BoxLinkHolder _boxLinks = BoxLinkHolder();
 
-  /// This account's own devices over the box (PR3.1 sibling queues): where a
-  /// sibling's handoff is stored and its ack sent. `ConnectionProvider`
-  /// wires the account session's one; null = sibling entries wait.
-  BoxSiblingLink? boxSiblings;
-
-  /// When each own sibling was last heard, the daily `alive` this device
-  /// owes it and the user's "Keep" (decisions 101 B, 103).
-  /// `ConnectionProvider` wires one over the account's contact store; null =
-  /// nothing is stamped, sent or asked.
-  BoxSiblingAlive? boxAlive;
-
-  /// Friendships moving onto the box (item 5, decision 47): where a friend's
-  /// queue handoff is stored and acknowledged, and whether this device is on
-  /// the box at all. `ConnectionProvider` wires the account session's one;
-  /// null = friend handoffs wait and no composer notice shows.
-  BoxFriendLink? boxFriends;
-
-  /// First contact over the box (slice (f), decisions 52–55): the records a
-  /// request makes and the queue it offers. `ConnectionProvider` wires the
-  /// account session's one; null = every request fails.
-  BoxFirstContactLink? boxFirstContact;
+  /// The slot `ConnectionProvider` wires the account's box into.
+  BoxLinkSlot get boxLinks => _boxLinks;
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -522,18 +506,6 @@ class MessagingProvider extends ChangeNotifier {
   /// A friendship over the box ended from another device (a friend's
   /// `goodbye`, a sibling's copy of ours, E15j): its chat and history go.
   void Function(int userId)? onBoxFriendshipEnded;
-
-  /// This account's box attachment copies (item 3 / media wiring, decision
-  /// 40): kept on send and arrival, read to display. `ConnectionProvider`
-  /// wires the one owned beside the account's box session; null = box
-  /// attachments neither download nor show.
-  BoxMediaFetcher? boxMedia;
-
-  /// This account's own profile photo and its friends' (decision 138): the
-  /// reference in the contact store, the file in the box media copies.
-  /// `ConnectionProvider` wires the one made with the box session; null = no
-  /// photo is sent, fetched or changed.
-  ProfilePhotos? profilePhotos;
 
   /// Makes a picked image the ≤256 px JPEG that is sent
   /// ([ProfilePhotoCodec.scale]). A seam for tests only: the platform image
@@ -887,7 +859,7 @@ class MessagingProvider extends ChangeNotifier {
   }
 
   void _forgetBoxMedia(List<String> urls) {
-    final media = boxMedia;
+    final media = _boxLinks.media;
     final user = _account.userId;
     if (media == null || user == null) return;
     for (final url in urls) {
@@ -900,7 +872,7 @@ class MessagingProvider extends ChangeNotifier {
   /// show it (`loadDecryptedMediaBytes`' `BoxCiphertextSource`): this
   /// device's copy, else a download. Null when there is none.
   Future<Uint8List?> boxMediaCiphertext(String url) async {
-    final media = boxMedia;
+    final media = _boxLinks.media;
     final user = _account.userId;
     final id = boxMediaIdOf(url);
     if (media == null || user == null || id == null) return null;

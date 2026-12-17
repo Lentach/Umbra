@@ -18,6 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
+
 /// Metadata-privacy slice (e), decisions 50–51, on REAL Signal and a REAL
 /// device-list cache: this device S is account 1's device 2; friend F is
 /// account 5, whose DAK signs its lists. F links device 4: its handoff on
@@ -300,7 +302,7 @@ void main() {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxFriends = link;
+      ..boxLinks.wire(friends: link);
   });
 
   /// F's new device 4 hands S its queue on S's request queue; its first
@@ -516,7 +518,7 @@ void main() {
         identity: await enc.encryptionService.identityKeyPairForLinking(),
         createdAtMs: 1,
       );
-      s.boxOutbox = _Outbox();
+      s.boxLinks.wire(outbox: _Outbox());
     });
 
     Future<void> connectWith(Map<String, dynamic> ownList) async {
@@ -619,8 +621,7 @@ void main() {
         ..setCurrentUserId(1)
         ..onConnect(false)
         ..setEmitCallback((event, data) {})
-        ..boxFriends = link
-        ..boxOutbox = _Outbox()
+        ..boxLinks.wire(friends: link, outbox: _Outbox())
         ..refreshBoxDeviceLists();
       await Future<void>.delayed(const Duration(milliseconds: 300));
 
@@ -725,8 +726,7 @@ void main() {
       ..setCurrentUserId(1)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxFriends = link
-      ..boxOutbox = _Outbox()
+      ..boxLinks.wire(friends: link, outbox: _Outbox())
       ..refreshBoxDeviceLists();
     await Future<void>.delayed(const Duration(milliseconds: 300));
 

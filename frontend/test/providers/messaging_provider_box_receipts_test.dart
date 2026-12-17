@@ -25,6 +25,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 
 /// The real plaintext store; Signal and the device lists are faked. An
@@ -289,8 +290,7 @@ void main() {
     ..setIncomingMessageSoundEnabledForTest(false)
     ..onConnect(false)
     ..setEmitCallback((event, data) => emitted.add((event, data)))
-    ..boxOutbox = outbox
-    ..boxSiblings = link
+    ..boxLinks.wire(outbox: outbox, siblings: link)
     ..receiptsAndTyping = (() => switchOn);
 
   ConversationsProvider newConversations() {
@@ -1237,7 +1237,7 @@ void main() {
         inFakeTime((clock) {
           outbox.addresses[2] = {1: _address(1)};
           provider
-            ..boxFriends = (_Friends()..contacts[2] = _bob)
+            ..boxLinks.wire(friends: _Friends()..contacts[2] = _bob)
             ..emitTyping()
             ..sendRecordingVoiceIndicator(2, 10, isRecording: true);
           clock.elapse(const Duration(milliseconds: 100));
@@ -1261,15 +1261,17 @@ void main() {
         inFakeTime((clock) {
           outbox.addresses[2] = {1: _address(1)};
           provider
-            ..boxFriends = (_Friends()
-              ..contacts[2] = ContactRecord(
-                userId: 2,
-                username: 'bob',
-                tag: '0002',
-                state: ContactState.friend,
-                legacy: const ContactLegacy(conversationId: 10),
-                boxOrigin: ContactBoxOrigin(at: DateTime.utc(2026)),
-              ))
+            ..boxLinks.wire(
+              friends: _Friends()
+                ..contacts[2] = ContactRecord(
+                  userId: 2,
+                  username: 'bob',
+                  tag: '0002',
+                  state: ContactState.friend,
+                  legacy: const ContactLegacy(conversationId: 10),
+                  boxOrigin: ContactBoxOrigin(at: DateTime.utc(2026)),
+                ),
+            )
             ..emitTyping()
             ..sendRecordingVoiceIndicator(2, 10, isRecording: true);
           clock.elapse(const Duration(milliseconds: 100));

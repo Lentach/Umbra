@@ -36,6 +36,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/box_links.dart';
 import '../support/chat_seed.dart';
 import '../support/passcode_fakes.dart';
 
@@ -306,8 +307,7 @@ void main() {
         ..setToken('tok')
         ..setIncomingMessageSoundEnabledForTest(false)
         ..onConnect(false)
-        ..boxOutbox = outbox
-        ..boxSiblings = _Link()
+        ..boxLinks.wire(outbox: outbox, siblings: _Link())
         ..receiptsAndTyping = (() => true)
         ..refreshBoxDeviceLists();
       for (var i = 0; i < 60; i++) {

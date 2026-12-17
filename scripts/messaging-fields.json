@@ -6,6 +6,7 @@
   "fields": {
     "modules": [
       "_account",
+      "_boxLinks",
       "_calmHolds",
       "_timeline"
     ],
@@ -15,17 +16,10 @@
       "_encryptionProvider",
       "_conversationsProvider",
       "_tokenForReconnect",
-      "boxOutbox",
-      "boxSiblings",
-      "boxAlive",
-      "boxFriends",
-      "boxFirstContact",
       "lookupHandle",
       "onBoxContactsChanged",
       "onBoxFriendshipMade",
       "onBoxFriendshipEnded",
-      "boxMedia",
-      "profilePhotos",
       "receiptsAndTyping",
       "_incomingSound",
       "_composerFocusRequest"
