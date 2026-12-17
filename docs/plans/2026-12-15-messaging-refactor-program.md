@@ -90,6 +90,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 21. **#359 (2.1-2): "why do you squash merge it?"** (2026-12-17, form), answered (one step = one tested commit on master; one `git revert` undoes it; the six commits stay on the PR), then "Squash-merge, then stop for today"; squash-merged as `88b7c0dc`. Not deployed.
 
+22. **#360 (2.1-3) and the release-1 line goal** (2026-12-17, form, two questions with the measured numbers): "Squash-merge it (one commit on master; nothing goes to the live app yet)" → squash-merged as `525638a5`; "Accept it and go on to the release-1 check (full device script and upgrade test, then release)" → L 11,412 against the target 11,300 (112 over) is accepted; S 66 ≤ 67 and W 10 ≤ 12 are met. Not deployed.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
