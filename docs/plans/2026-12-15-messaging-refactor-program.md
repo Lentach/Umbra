@@ -94,6 +94,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 23. **Release 1 GO, with F3 fixed first** (2026-12-17, release-1 review form, with the review and drive result of `messaging-refactor-archive/release-1/drive.md`): "Release 0.2.129 to the live web app?" → "Yes, release it now"; the pre-existing Android bug F3 (a text sent during an offline cold start is gone after a restart) → "Fix it before the release". F3 is a bug fix under the lock (§5): a failing test first, a device drive, then the release.
 
+24. **#361 (F3) merged, then the release** (2026-12-17, form): "Merge it and then release 0.2.129 to the live web app?" → "Yes: merge, then release"; squash-merged as `1c8dba69`.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
@@ -268,7 +270,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 | Version | Date | Sub-phase | PRs | Driven on | Rollback |
 |---|---|---|---|---|---|
-| 0.2.129 (web only; not deployed yet, waits for the owner's OK) | 2026-12-17 (review and drive) | Release 1 (step 2.1) | #356, #357, #359, #360, plus the F1/F2 fix #355 (all after prod `39e4116c`) | Staging: web (headless Chromium), Samsung debug, `umbra_drive` debug; upgrade drive from 0.2.128 on web and the emulator. Record: `messaging-refactor-archive/release-1/drive.md` | Redeploy web 0.2.128 from `39e4116c` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change. A row the F1 fix promoted is an ordinary sent record and stays readable; F1 and F2 come back |
+| 0.2.129 (web only; owner GO, items 23-24) | 2026-12-17 | Release 1 (step 2.1) | #356, #357, #359, #360, plus the bug fixes #355 (F1/F2) and #361 (F3) (all after prod `39e4116c`) | Staging: web (headless Chromium), Samsung debug, `umbra_drive` debug; upgrade drive from 0.2.128 on web and the emulator. Record: `messaging-refactor-archive/release-1/drive.md` | Redeploy web 0.2.128 from `39e4116c` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change. A row the F1 fix promoted is an ordinary sent record and stays readable; a send F3 kept uses the existing `boxunsent` key, which 0.2.128 reads. F1, F2 and F3 come back |
 
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
