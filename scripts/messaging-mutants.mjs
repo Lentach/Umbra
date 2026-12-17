@@ -57,6 +57,14 @@ const FIRST_CONTACT = [`${T}messaging_provider_box_first_contact_test.dart`];
 const RESEND = [`${T}messaging_provider_box_resend_test.dart`];
 const PRIVACY_ROW = ['test/screens/privacy_safety_receipts_row_test.dart'];
 const LISTS = [`${T}messaging_provider_box_lists_test.dart`];
+// The frame sender (PR 2.1-3): its module test, the account view's, the shell
+// test of its resets, and the provider's `isDisposed`.
+const FRAMES_TESTS = ['test/services/messaging/frame_sender_test.dart'];
+const ACCOUNT_TESTS = ['test/services/messaging/account_scope_test.dart'];
+const SHELL_FRAMES = [`${T}messaging_shell_frame_sender_test.dart`];
+const DISPOSE = [`${T}messaging_provider_dispose_test.dart`];
+const ROUTE = `${PART}box_send.dart`;
+const ADAPTER = `${PART}frame_sender_adapter.dart`;
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -511,11 +519,11 @@ const MUTANTS = [
   {
     id: 'P06', pr: '2.1-0', file: `${PART}frame_sender_adapter.dart`, what: 'a pump goes on after its account signed out',
     find: '  bool isLive(int own) => !_mp._isDisposed && _mp._account.userId == own;\n',
-    replace: '  bool isLive(int own) => !_mp._isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`],
+    replace: '  bool isLive(int own) => !_mp._isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`, ...ACCOUNT_TESTS],
   },
   {
     id: 'P07', pr: '2.1-0', file: `${PART}box_friend_read.dart`, what: 'a calm hold no longer closes the friend write gate',
-    find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: HOLDERS,
+    find: '    if (_calmHolds.containsKey(userId)) {\n', replace: '    if (false) {\n', tests: [...HOLDERS, ...FRAMES_TESTS],
   },
   // PR 2.1-1: the timeline's rules (plan §3 "timeline": a reset scope keeps unsaved or deleted ids, a sign-out
   // resets the open chat, a cache aliases the live list, a replace reuses the list, a first-match write changes two rows).
@@ -665,6 +673,143 @@ const MUTANTS = [
   {
     id: 'E09', pr: '2.1-2', file: `${PART}box_send.dart`, what: 'the session pre-build fetches no bundle',
     find: '        await enc.ensureSession(user, deviceId: device);\n', replace: '', tests: LISTS,
+  },
+  // PR 2.1-3: the frame sender's rules (plan §3 "FrameSender": a paused device admitted, the session
+  // pre-check dropped, the permit skipped, answers not noted, the pause book kept on sign-out), the
+  // account view (owner item 19) and the shell's resets and dispose (plan §2 rule 3).
+  {
+    id: 'S01', pr: '2.1-3', file: ROUTE, what: 'a route is built before this connect looked the lists up',
+    find: '      if (peerLookup == null || ownLookup == null) {\n', replace: '      if (false) {\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S02', pr: '2.1-3', file: ROUTE, what: 'a peer list dropped since the lookup reads as one device',
+    find: '      final heldPeer = enc.cachedDeviceList(recipientId);\n',
+    replace: '      final heldPeer = enc.cachedDeviceList(recipientId) ?? const VerifiedDeviceList.notEnrolled();\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S03', pr: '2.1-3', file: ROUTE, what: 'this device counts as a sibling of its own',
+    find: '          if (d != enc.ownDeviceId) d,\n', replace: '          d,\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S04', pr: '2.1-3', file: ROUTE, what: 'a live sibling with no self-queue address does not stop the route',
+    find: '    if (siblings.length != siblingIds.length) {\n', replace: '    if (false) {\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S05', pr: '2.1-3', file: ROUTE, what: 'one addressed live device covers the peer',
+    find: '    _everyLiveAddressed(live, addresses) ||\n', replace: '    live.any(addresses.containsKey) ||\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S06', pr: '2.1-3', file: ROUTE, what: 'a relayed route does not name the devices it addressed',
+    find: '    final addressed = peerOnly || everyTarget.length == live.length\n', replace: '    final addressed = true\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S07', pr: '2.1-3', file: ROUTE, what: 'receipts and typing ask for sibling coverage',
+    find: '      if (!peerOnly)\n        for (final d in own.liveDeviceIds)', replace: '      if (true)\n        for (final d in own.liveDeviceIds)', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S08', pr: '2.1-3', file: ROUTE, what: 'the route takes a chat that is not with the peer',
+    find: '.where((c) => conv_helpers.getOtherUserId(c, ownUserId) == recipientId)', replace: '.where((c) => conv_helpers.getOtherUserId(c, ownUserId) != recipientId)', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S09', pr: '2.1-3', file: ROUTE, what: 'a paused device is admitted',
+    find: '            : _boxPaused.admit(recipientId, t.peerDeviceId))', replace: '            : true)', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S10', pr: '2.1-3', file: ROUTE, what: "receipts and typing spend a paused device's probe",
+    find: '            ? !_boxPaused.isPaused(recipientId, t.peerDeviceId)\n', replace: '            ? _boxPaused.admit(recipientId, t.peerDeviceId)\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S11', pr: '2.1-3', file: ROUTE, what: "with every peer device paused a sibling's probe is spent",
+    find: '              ? !_boxPaused.isPaused(ownUserId, s.peerDeviceId)\n', replace: '              ? _boxPaused.admit(ownUserId, s.peerDeviceId)\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S12', pr: '2.1-3', file: ROUTE, what: 'the permit is skipped: a closed gate still seals',
+    find: '    final permit = _friendPermit(recipientId, to: route.targets);\n',
+    replace: '    final FriendPermit? permit = FriendPermit.ungated(recipientId);\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S13', pr: '2.1-3', file: ROUTE, what: 'the session pre-check is dropped',
+    find: '      if (await _hasUsableBoxSession(enc, userId, to.peerDeviceId)) continue;\n', replace: '      continue;\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S14', pr: '2.1-3', file: ROUTE, what: 'a session with a rebuild pending counts as usable',
+    find: '      !enc.needsSessionRebuild(user, deviceId: device) &&\n', replace: '', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S15', pr: '2.1-3', file: ROUTE, what: 'the sent copies are sealed before the peer frames',
+    find: '      for (final to in route.targets) (recipientId, to, peerJson),\n      for (final to in route.siblings) (ownUserId, to, copyJson),\n',
+    replace: '      for (final to in route.siblings) (ownUserId, to, copyJson),\n      for (final to in route.targets) (recipientId, to, peerJson),\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S16', pr: '2.1-3', file: ROUTE, what: 'a Signal message over one frame is sent anyway',
+    find: '      if (frame.signal.length > BoxFrame.maxSignalBytes) {\n        return (\n          frames: frames,\n          failure: SealFailure.tooLong,',
+    replace: '      if (false) {\n        return (\n          frames: frames,\n          failure: SealFailure.tooLong,', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S17', pr: '2.1-3', file: ROUTE, what: 'the answers are not applied to the pause',
+    find: '    _noteBoxAnswers(peer, frames, answers, peerFrames: peerFrames);\n', replace: '', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S18', pr: '2.1-3', file: ROUTE, what: "a sibling's answer is noted under the peer",
+    find: '      final user = i < peerFrames ? peer : own;\n', replace: '      final user = peer;\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S19', pr: '2.1-3', file: ROUTE, what: 'a delivery that throws fails every frame of the send',
+    find: '        ).catchError((Object _) => BoxSendOutcome.failed),\n', replace: '        ),\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S20', pr: '2.1-3', file: `${PART}box_actions.dart`, what: "an action's peer frames may wake the device",
+    find: '    message && toPeer ? null : BoxSendMode.quiet;', replace: '    toPeer ? null : BoxSendMode.quiet;', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S21', pr: '2.1-3', file: ROUTE, what: "a sibling's frame goes through the friend gate",
+    find: '          permit: i < peerFrames ? permit : null,\n', replace: '          permit: permit,\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S22', pr: '2.1-3', file: ROUTE, what: 'a frame taken does not end a pause',
+    find: "        if (_boxPaused.resume(user, device)) {\n          e2eFlowLog('BOX_DEVICE_RESUMED', {",
+    replace: "        if (false) {\n          e2eFlowLog('BOX_DEVICE_RESUMED', {", tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S23', pr: '2.1-3', file: ADAPTER, what: 'a frame heard from a paused device does not end its pause',
+    find: '  bool resume(int user, int device) => _mp._boxPaused.resume(user, device);\n',
+    replace: '  bool resume(int user, int device) => false;\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S24', pr: '2.1-3', file: ADAPTER, what: 'a sign-out keeps the pause',
+    find: '      case SendReset.signOut:\n      case SendReset.dispose:\n',
+    replace: '      case SendReset.signOut:\n        break;\n      case SendReset.dispose:\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S25', pr: '2.1-3', file: ADAPTER, what: 'a fresh connect forgets the pause',
+    find: '      case SendReset.freshConnect:\n        break;\n',
+    replace: '      case SendReset.freshConnect:\n        _mp._boxPaused.clear();\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S26', pr: '2.1-3', file: MP, what: 'clearAll resets the frame sender as a fresh connect (a full device stays paused)',
+    find: '    _frames.reset(SendReset.signOut);\n', replace: '    _frames.reset(SendReset.freshConnect);\n', tests: SHELL_FRAMES,
+  },
+  {
+    id: 'S27', pr: '2.1-3', file: MP, what: 'a fresh connect resets the frame sender as a sign-out (a full device is tried at once)',
+    find: '      _frames.reset(SendReset.freshConnect);\n', replace: '      _frames.reset(SendReset.signOut);\n', tests: SHELL_FRAMES,
+  },
+  {
+    id: 'S28', pr: '2.1-3', file: ADAPTER, what: 'work for an account stays live after the shell is disposed',
+    find: '  bool isLive(int own) => !_mp._isDisposed && _mp._account.userId == own;\n',
+    replace: '  bool isLive(int own) => _mp._account.userId == own;\n', tests: ACCOUNT_TESTS,
+  },
+  {
+    id: 'S29', pr: '2.1-3', file: MP, what: "the shell's dispose does not reach the account",
+    find: '    _isDisposed = true;\n', replace: '', tests: DISPOSE,
+  },
+  {
+    id: 'S30', pr: '2.1-3', file: `${PART}box_alive.dart`, what: 'this device says it relays while a live sibling does not read relays',
+    find: '    return alive.allReadRelays([\n      for (final d in list.liveDeviceIds)\n        if (d != self) d,\n    ]);\n',
+    replace: '    return true;\n', tests: FRAMES_TESTS,
+  },
+  {
+    id: 'S31', pr: '2.1-3', file: `${PART}box_alive.dart`, what: 'this device says it relays before its device id is confirmed',
+    find: '    if (!enc.ownDeviceIdConfirmed) return false;\n', replace: '', tests: FRAMES_TESTS,
   },
 ];
 

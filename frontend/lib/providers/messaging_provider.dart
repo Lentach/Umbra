@@ -497,6 +497,14 @@ class MessagingProvider extends ChangeNotifier {
   /// the pause of the devices whose queue is full (E93a).
   late final FrameSender _frames = _FrameSenderAdapter(this);
 
+  /// [_frames] for its module test and the send harness.
+  @visibleForTesting
+  FrameSender get framesForTest => _frames;
+
+  /// [_accountView] for its module test.
+  @visibleForTesting
+  AccountView get accountForTest => _accountView;
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
