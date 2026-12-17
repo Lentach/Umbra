@@ -10,8 +10,10 @@
 // ceremony with the reason instead of leaving it in `staging` forever;
 // (3) a not-enrolled answer does the same.
 
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/services/device_link/dak_store.dart';
 import 'package:fireplace/services/device_link/link_ceremony_controller.dart';
 import 'package:fireplace/services/device_link/link_crypto.dart';
@@ -71,7 +73,15 @@ void main() {
   late LinkCeremonyController controller;
   late Map<String, dynamic> authorization;
 
+  /// `provisionDevice` emits seen when each contact-backup flush began.
+  late List<int> flushes;
+
+  /// What the flush hook does; replaced per test.
+  late Future<void> Function() flush;
+
   setUp(() {
+    flushes = [];
+    flush = () async {};
     emitted = [];
     final identity = generateIdentityKeyPair();
     final engine = DeviceAuthorityEngine();
@@ -89,6 +99,10 @@ void main() {
       identity: _Identity(identity),
       adoptSession: (_) async {},
       reconnect: (_) async {},
+      flushContactBackup: () {
+        flushes.add(emitted.where((e) => e.$1 == 'provisionDevice').length);
+        return flush();
+      },
       engine: engine,
       dakStore: _StubDakStore(
         DakRecord(
@@ -149,6 +163,66 @@ void main() {
       expect(count('provisionDevice'), 1);
     },
   );
+
+  // F4 (release-1 drive): the new device restores the contact backup the
+  // server holds, so the owed upload must land BEFORE the blob is staged.
+  test('approve writes the owed contact backup before staging', () async {
+    await reachSasWithoutList();
+    controller.onDeviceList({
+      'userId': _userId,
+      'authorization': authorization,
+    });
+    await settle();
+    emitted.clear();
+
+    await controller.approvePrimary();
+    await settle();
+
+    expect(flushes, [0], reason: 'flushed once, before provisionDevice');
+    expect(count('provisionDevice'), 1);
+  });
+
+  test('a contact-backup flush that hangs does not hold the link', () {
+    fakeAsync((async) {
+      flush = () => Completer<void>().future;
+      unawaited(reachSasWithoutList());
+      async.flushMicrotasks();
+      controller.onDeviceList({
+        'userId': _userId,
+        'authorization': authorization,
+      });
+      async.flushMicrotasks();
+      emitted.clear();
+
+      unawaited(controller.approvePrimary());
+      async.flushMicrotasks();
+      expect(count('provisionDevice'), 0);
+
+      async.elapse(const Duration(seconds: 6));
+      expect(count('provisionDevice'), 1);
+    });
+  });
+
+  test('a cancel during the flush stages nothing', () async {
+    final hold = Completer<void>();
+    flush = () => hold.future;
+    await reachSasWithoutList();
+    controller.onDeviceList({
+      'userId': _userId,
+      'authorization': authorization,
+    });
+    await settle();
+    emitted.clear();
+
+    final staging = controller.approvePrimary();
+    await settle();
+    controller.cancelPrimary();
+    hold.complete();
+    await staging;
+    await settle();
+
+    expect(count('provisionDevice'), 0);
+  });
 
   test('a list that does not verify fails the ceremony, never hangs', () async {
     await reachSasWithoutList();

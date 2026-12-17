@@ -518,6 +518,23 @@ class ContactBackupService {
     });
   }
 
+  /// Writes an owed store-driven upload NOW instead of at its jittered due.
+  ///
+  /// For the primary approving a link (F4, release-1 drive 2026-12-17): the
+  /// new device restores the row the server holds, so a friend added within
+  /// the 0-6 h delay would be missing from it. The server sees the link at
+  /// that moment anyway, so writing then shows it nothing the jitter hides.
+  /// True when nothing was owed or the server now holds this view; false
+  /// leaves the upload owed on its timer.
+  Future<bool> flushOwedNow() async {
+    if (_dueAtMs == null && !_dirty) return true;
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    final ok = await uploadNow();
+    if (!ok && _dueAtMs != null && _dueTimer == null) _armDueTimer();
+    return ok;
+  }
+
   void _setDue(int atMs) {
     _dueAtMs = atMs;
     final userId = _userId;

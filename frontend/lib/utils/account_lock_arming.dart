@@ -653,6 +653,9 @@ LinkCeremonyController buildLinkCeremonyController({
     // mismatch or a lock-refused identity. Read live at blob time — the
     // predicate is the provider's, not a snapshot.
     staleDisposalAuthorized: () => encryption.linkDisposesStaleMaterial,
+    // F4: the new device restores the server's contact backup; a friend
+    // added within the 0-6 h upload delay must be in it.
+    flushContactBackup: () => auth.contactBackup.flushOwedNow(),
     reconnect: (accessToken) async {
       // `immediate`: the reconnect debounce would defer this to a timer and
       // return at once, so the rebind's await would resolve BEFORE the
