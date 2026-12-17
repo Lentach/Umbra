@@ -26,7 +26,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   Future<void> _mergeLocalBoxRows(int conversationId) async {
     final rows = await _localBoxRows(conversationId);
     final unsent = await _unsentBoxRows(conversationId);
-    if ((rows.isEmpty && unsent.isEmpty) || _isDisposed) return;
+    if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;
     final viewing =
         _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (viewing != conversationId) return;
@@ -459,7 +459,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
     final records = await enc.allLocalMessageRecords();
     if (records.isEmpty) return;
     final tombstoned = await enc.boxTombstoneSnapshot();
-    if (_isDisposed ||
+    if (_account.disposed ||
         convs != _conversationsProvider ||
         user != _account.userId) {
       return;

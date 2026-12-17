@@ -930,7 +930,7 @@ extension MessagingSend on MessagingProvider {
           addresses.isNotEmpty &&
           (mediaUrl == null || onBox) &&
           (effectiveReplyToId == null || _boxQuoteOf(replyTo) != null)) {
-        final route = await _boxRoute(recipientId, outbox, addresses);
+        final route = await _frames.route(recipientId, outbox, addresses);
         if (route != null) {
           // Awaited: a throw must reach this try's failure handling.
           return await _sendOverBox(

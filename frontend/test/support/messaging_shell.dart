@@ -1,13 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
-import 'package:fireplace/services/box/box_friend_gate.dart';
-import 'package:fireplace/services/box/box_outbox.dart';
-import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption_service.dart';
@@ -336,35 +332,6 @@ class ShellEncryption extends ScriptedSendEncryption {
     }
     return records;
   }
-}
-
-/// The box as the provider sees it, with the friend write gate as a switch
-/// ([gateClosed]; open unless a test closes it).
-class ShellBox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
-  bool gateClosed = false;
-
-  @override
-  FriendPermit? permitFor(
-    int friend, {
-    Iterable<ContactOutbound> to = const [],
-    bool goodbye = false,
-  }) => gateClosed ? null : FriendPermit.ungated(friend);
-
-  @override
-  Future<BoxSendOutcome> deliverFriend(
-    ContactOutbound to,
-    Uint8List body, {
-    BoxSendMode? mode,
-    FriendPermit? permit,
-  }) async =>
-      gateClosed ? BoxSendOutcome.failed : deliver(to, body, mode: mode);
-
-  @override
-  Future<BoxResult<BoxMediaRef>> uploadMediaFriend(
-    ContactOutbound to,
-    Uint8List framed, {
-    FriendPermit? permit,
-  }) => uploadMedia(to, framed);
 }
 
 /// One device with one [MessagingProvider] over fakes of everything below

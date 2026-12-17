@@ -89,9 +89,9 @@ extension MessagingBoxMediaSend on MessagingProvider {
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
-      final _BoxRoute? route;
+      final BoxRoute? route;
       try {
-        route = await _boxRoute(recipientId, outbox, addresses);
+        route = await _frames.route(recipientId, outbox, addresses);
       } on Object {
         // The row fails for a retry, which uploads what is held here.
         if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
@@ -111,7 +111,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
       if (_peersAllPaused(route, recipientId, tempId)) return false;
       // Before the upload: a closed gate (a calm hold, a stale address) takes
       // no file for the old key either.
-      if (_friendPermit(recipientId, to: route.targets) == null) {
+      if (_frames.permitFor(recipientId, to: route.targets) == null) {
         await _holdForGate(recipientId, tempId);
         return false;
       }
@@ -172,7 +172,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
   /// and never uploads again (E17b); the sender keeps its own copy
   /// (decision 40), which replaces a voice note's plaintext recording.
   Future<bool> _uploadBoxMediaAndSend(
-    _BoxRoute route,
+    BoxRoute route,
     _BoxMediaBody body,
     _BoxRowAtSend atSend, {
     required int recipientId,
@@ -188,7 +188,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
   }) async {
     // The upload is a write to the friend's queue (its budget pays): it takes
     // its own permit, in the step before it.
-    final permit = _friendPermit(recipientId, to: [route.targets.first]);
+    final permit = _frames.permitFor(recipientId, to: [route.targets.first]);
     if (permit == null) {
       await _holdForGate(recipientId, tempId);
       return false;

@@ -17,7 +17,7 @@ extension MessagingBoxSync on MessagingProvider {
   /// most one request per absence.
   Future<void> catchUpTick() async {
     final user = _account.userId;
-    if (user == null || _isDisposed) return;
+    if (user == null || _account.disposed) return;
     if (!(_boxLinks.friends?.onBox ?? false)) return;
     final catchUp = boxCatchUp;
     if (!catchUp.claimTick()) return;
@@ -63,7 +63,7 @@ extension MessagingBoxSync on MessagingProvider {
       // Looked up below, or the ask waits for the next tick.
     }
     final mine = await ownLiveDevices();
-    if (mine == null || _isDisposed) return false;
+    if (mine == null || _account.disposed) return false;
     final siblings = [
       for (final d in mine.live)
         if (d != mine.self) d,
@@ -83,13 +83,13 @@ extension MessagingBoxSync on MessagingProvider {
     for (final device in order) {
       // A paused sibling (E93a) does not read its queue: asking it would
       // move its chain for an answer that is not coming.
-      if (_boxPaused.isPaused(user, device)) {
+      if (_frames.isPaused(user, device)) {
         anyFull = true;
         continue;
       }
-      if (!await _hasUsableBoxSession(enc, user, device)) continue;
+      if (!await _frames.sessionUsable(user, device)) continue;
       final outcome = await _sendCatchUpFrame(device, addresses[device]!, json);
-      _noteBoxAnswer(user, device, outcome);
+      _frames.noteAnswer(user, device, outcome);
       switch (outcome) {
         case BoxSendOutcome.taken:
           e2eFlowLog('BOX_SYNC_ASKED', {
@@ -187,7 +187,7 @@ extension MessagingBoxSync on MessagingProvider {
     try {
       // No session, no answer (E38b: a box frame never builds one); checked
       // before the upload, which would otherwise be paid for nothing.
-      if (!await _hasUsableBoxSession(enc, user, device)) {
+      if (!await _frames.sessionUsable(user, device)) {
         e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});
         boxCatchUp.forgetAnswer(device);
         return;
@@ -240,7 +240,7 @@ extension MessagingBoxSync on MessagingProvider {
         ),
       );
       final outcome = await _sendCatchUpFrame(device, to, json);
-      _noteBoxAnswer(user, device, outcome);
+      _frames.noteAnswer(user, device, outcome);
       // `full` keeps the record: the queue would answer a repeat the same.
       if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);
       e2eFlowLog('BOX_SYNC_ANSWERED', {
@@ -388,7 +388,7 @@ extension MessagingBoxSync on MessagingProvider {
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
     }
-    if (stored.isNotEmpty && !_isDisposed && convs == _conversationsProvider) {
+    if (stored.isNotEmpty && !_account.disposed && convs == _conversationsProvider) {
       await _showCatchUp(user, convs, stored);
     }
     return stored.length;

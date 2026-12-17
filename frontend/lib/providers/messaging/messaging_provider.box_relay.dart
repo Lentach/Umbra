@@ -133,11 +133,11 @@ extension MessagingBoxRelay on MessagingProvider {
       final frames = <(ContactOutbound, Uint8List)>[];
       for (final to in targets) {
         final device = to.peerDeviceId;
-        if (!await _hasUsableBoxSession(enc, own, device)) {
+        if (!await _frames.sessionUsable(own, device)) {
           failed(device, 'no_session');
           continue;
         }
-        if (!_boxPaused.admit(own, device)) {
+        if (!_frames.admit(own, device)) {
           e2eFlowLog('BOX_RELAY_SKIPPED', {
             'peer': friend,
             'device': device,
@@ -163,7 +163,7 @@ extension MessagingBoxRelay on MessagingProvider {
         }
       }
       if (frames.isEmpty) return;
-      final answers = await _deliverBoxFrames(
+      final answers = await _frames.deliver(
         outbox,
         own,
         frames,

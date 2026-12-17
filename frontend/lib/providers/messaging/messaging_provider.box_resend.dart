@@ -127,7 +127,11 @@ extension MessagingBoxResend on MessagingProvider {
   void _markBoxResend(int friend, Map<int, int> devices) {
     final due = _boxResendDue[friend] ??= {};
     for (final MapEntry(key: device, value: seq) in devices.entries) {
-      due.update(device, (held) => held > seq ? held : seq, ifAbsent: () => seq);
+      due.update(
+        device,
+        (held) => held > seq ? held : seq,
+        ifAbsent: () => seq,
+      );
     }
   }
 
@@ -154,7 +158,7 @@ extension MessagingBoxResend on MessagingProvider {
         ?.id;
     if (conversationId == null) return;
     final records = await enc.localMessageRecords(conversationId);
-    if (!_pumpLive(own)) return;
+    if (!_account.isLive(own)) return;
     final pick = _pickBoxResend(
       records: records,
       own: own,
@@ -168,7 +172,7 @@ extension MessagingBoxResend on MessagingProvider {
     var failed = 0;
     try {
       for (final (:id, :record, :devices) in pick.rows) {
-        if (!_pumpLive(own)) return;
+        if (!_account.isLive(own)) return;
         if (_timeline.isDeleted(id)) continue;
         switch (await _resendOne(outbox, friend, record, devices)) {
           case _ResendResult.sent:
@@ -207,7 +211,12 @@ extension MessagingBoxResend on MessagingProvider {
     final addresses = outbox.addressesFor(friend);
     if (enc == null || addresses.isEmpty) return _ResendResult.notNow;
     // Peer devices only: the sent copies our siblings hold are theirs.
-    final whole = await _boxRoute(friend, outbox, addresses, peerOnly: true);
+    final whole = await _frames.route(
+      friend,
+      outbox,
+      addresses,
+      peerOnly: true,
+    );
     if (whole == null) return _ResendResult.notNow;
     // Only the devices whose address changed: every other one holds the
     // row, or has it waiting in its queue, and a copy would only fill it.
@@ -260,21 +269,21 @@ extension MessagingBoxResend on MessagingProvider {
       mediaHeight: record['mediaHeight'] as int?,
       mediaThumbHash: record['mediaThumbHash'] as String?,
     );
-    final sealed = await _sealBoxFrames(
+    final sealed = await _frames.seal(
       route,
-      recipientId: friend,
+      peer: friend,
       json: envelope.json,
       copyJson: envelope.copyJson,
     );
     switch (sealed.failure) {
-      case _BoxSealFailure.calmHeld:
+      case SealFailure.calmHeld:
         return _ResendResult.notNow;
-      case _BoxSealFailure.noSession || _BoxSealFailure.tooLong:
+      case SealFailure.noSession || SealFailure.tooLong:
         return _ResendResult.failed;
       case null:
         break;
     }
-    final answers = await _deliverBoxFrames(
+    final answers = await _frames.deliver(
       route.outbox,
       friend,
       sealed.frames,

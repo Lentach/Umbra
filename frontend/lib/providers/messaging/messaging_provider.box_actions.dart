@@ -70,15 +70,6 @@ const List<Duration> _boxActionRetryDelays = [
 /// could no longer hold the target either.
 const Duration _boxActionRetryLife = Duration(days: 30);
 
-/// Decisions 91 and 92: a stored box frame may wake a closed device only
-/// when it brings a PEER a new message. A sibling's sent copy is ours, and an
-/// action (reaction, edit, delete, pin) carries no message, so both are
-/// stored `quiet` (decision 61): no wake-up push, read at the next open. Sent
-/// as an ordinary frame they woke the device with a "new message" card that
-/// had no message in it.
-BoxSendMode? _boxFrameMode({required bool message, required bool toPeer}) =>
-    message && toPeer ? null : BoxSendMode.quiet;
-
 /// The frames of ONE box action — or box message (E93a) — some device took
 /// and some did not (E19l): its envelopes exactly as first sent — same
 /// `ts`, same payload, since every action is idempotent or last-writer-wins
@@ -101,7 +92,7 @@ class _BoxActionRetry {
   final int owner;
   final int peer;
 
-  /// A box message's frames ([_boxFrameMode]: its peer copies may wake),
+  /// A box message's frames ([boxFrameMode]: its peer copies may wake),
   /// not an action's.
   final bool message;
   final String json;
@@ -196,9 +187,9 @@ extension MessagingBoxActions on MessagingProvider {
       failed('no_route');
       return false;
     }
-    final _BoxRoute? route;
+    final BoxRoute? route;
     try {
-      route = await _boxRoute(peer, outbox, addresses);
+      route = await _frames.route(peer, outbox, addresses);
     } on Object {
       failed('unverified');
       return false;
@@ -230,9 +221,9 @@ extension MessagingBoxActions on MessagingProvider {
     final List<(ContactOutbound, Uint8List)> frames;
     final FriendPermit? permit;
     try {
-      final sealed = await _sealBoxFrames(
+      final sealed = await _frames.seal(
         route,
-        recipientId: peer,
+        peer: peer,
         json: json,
         copyJson: copyJson,
       );
@@ -248,7 +239,7 @@ extension MessagingBoxActions on MessagingProvider {
       failed('seal_threw', e);
       return false;
     }
-    final answers = await _deliverBoxFrames(
+    final answers = await _frames.deliver(
       route.outbox,
       peer,
       frames,
@@ -272,7 +263,7 @@ extension MessagingBoxActions on MessagingProvider {
     final owedSiblings = <int>{};
     for (var i = 0; i < answers.length; i++) {
       if (answers[i] != BoxSendOutcome.failed) continue;
-      // `_sealBoxFrames` builds the peer devices' frames first.
+      // `FrameSender.seal` builds the peer devices' frames first.
       (i < route.targets.length ? owedPeers : owedSiblings).add(
         frames[i].$1.peerDeviceId,
       );
@@ -330,7 +321,7 @@ extension MessagingBoxActions on MessagingProvider {
   Future<void> _resendBoxAction(_BoxActionRetry retry) async {
     final outbox = _boxLinks.outbox;
     if (outbox == null) return;
-    final route = await _boxRoute(
+    final route = await _frames.route(
       retry.peer,
       outbox,
       outbox.addressesFor(retry.peer),
@@ -347,7 +338,7 @@ extension MessagingBoxActions on MessagingProvider {
     retry.peerDevices.retainAll({for (final t in targets) t.peerDeviceId});
     retry.siblings.retainAll({for (final s in siblings) s.peerDeviceId});
     if (retry.owesNothing) return;
-    final sealed = await _sealBoxFrames(
+    final sealed = await _frames.seal(
       (
         outbox: route.outbox,
         targets: targets,
@@ -356,12 +347,12 @@ extension MessagingBoxActions on MessagingProvider {
         senderListInfo: route.senderListInfo,
         addressed: route.addressed,
       ),
-      recipientId: retry.peer,
+      peer: retry.peer,
       json: retry.json,
       copyJson: retry.copyJson,
     );
     if (sealed.failure != null) return;
-    final answers = await _deliverBoxFrames(
+    final answers = await _frames.deliver(
       route.outbox,
       retry.peer,
       sealed.frames,
@@ -461,9 +452,7 @@ extension MessagingBoxActions on MessagingProvider {
     final enc = _encryptionProvider;
     if (enc == null) return null;
     final id = await enc.wireHolder(wire);
-    if (id == null ||
-        !isLocalMessageId(id) ||
-        _timeline.isDeleted(id)) {
+    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {
       return null;
     }
     final record = await enc.getDecryptedContent(id);
