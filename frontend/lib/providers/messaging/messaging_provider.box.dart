@@ -29,7 +29,7 @@ extension MessagingBox on MessagingProvider {
         ? entry.viaSelfQueue
         : !entry.viaRequestQueue;
     if (fromItsQueue &&
-        _boxPaused.resume(entry.peerUserId, entry.senderDeviceId)) {
+        _frames.resume(entry.peerUserId, entry.senderDeviceId)) {
       e2eFlowLog('BOX_DEVICE_RESUMED', {
         'user': entry.peerUserId,
         'device': entry.senderDeviceId,

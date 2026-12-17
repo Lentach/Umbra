@@ -1,3 +1,15 @@
+/// The account as a module reads it: never written there (owner, 2026-12-16:
+/// only the shell writes the user id).
+abstract interface class AccountView {
+  /// The signed-in account; null before the first sign-in and after a
+  /// sign-out.
+  int? get userId;
+
+  /// Whether work started for account [own] may still write: [own] is still
+  /// the signed-in account and the shell has not been disposed.
+  bool isLive(int own);
+}
+
 /// The account the messaging shell is signed in to.
 ///
 /// Read by the shell and by the modules it is handed to; written by the shell

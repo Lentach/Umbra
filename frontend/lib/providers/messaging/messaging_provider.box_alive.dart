@@ -122,9 +122,9 @@ extension MessagingBoxAlive on MessagingProvider {
         if (to == null || _isDisposed) continue;
         // A paused sibling (E93a) is not read; an `alive` is never worth its
         // probe: sealing it would move that chain for nothing (2000-step cap).
-        if (_boxPaused.isPaused(own, device)) continue;
+        if (_frames.isPaused(own, device)) continue;
         try {
-          if (!await _hasUsableBoxSession(enc, own, device)) continue;
+          if (!await _frames.sessionUsable(own, device)) continue;
           final frame = await encryptForOwnDevice(device, json);
           if (frame == null) continue;
           final outcome = await outbox.deliver(
@@ -136,7 +136,7 @@ extension MessagingBoxAlive on MessagingProvider {
             'device': device,
             'outcome': outcome.name,
           });
-          _noteBoxAnswer(own, device, outcome);
+          _frames.noteAnswer(own, device, outcome);
           // A full queue is owed nothing more today: the pause is RAM only,
           // and a retry at every connect would seal one step each time.
           if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);

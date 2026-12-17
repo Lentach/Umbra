@@ -20,6 +20,16 @@ class CalmHold {
   CalmHoldState state;
 }
 
+/// The calm holds as a module reads them: it never writes one (owner,
+/// 2026-12-16: only the shell holds, ends or clears a hold).
+abstract interface class CalmHoldsView {
+  /// The hold of [peer], or null when none waits.
+  CalmHold? operator [](int peer);
+
+  /// Whether [peer]'s new-key frame waits for the person's tap.
+  bool containsKey(int peer);
+}
+
 /// Friends whose new-key PreKey frame waits CALMLY for the person's tap
 /// (decision 152, option C), by peer id. While one is held, nothing is sealed
 /// for that friend: the friend write gate closes on it (the red key-change bar
@@ -32,15 +42,16 @@ class CalmHold {
 ///
 /// Written by the shell's box reader, the tap and the resets: a fresh connect
 /// and a sign-out [clear] it, a same-account reconnect keeps it.
-final class CalmHolds {
+final class CalmHolds implements CalmHoldsView {
   final Map<int, CalmHold> _byPeer = {};
 
-  /// The hold of [peer], or null when none waits.
+  @override
   CalmHold? operator [](int peer) => _byPeer[peer];
 
   /// [peer]'s hold is now [hold].
   void operator []=(int peer, CalmHold hold) => _byPeer[peer] = hold;
 
+  @override
   bool containsKey(int peer) => _byPeer.containsKey(peer);
 
   /// Ends [peer]'s hold; answers the hold that ended, or null when none was

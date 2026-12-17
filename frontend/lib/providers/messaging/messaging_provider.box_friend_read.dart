@@ -427,7 +427,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
       final frame = BoxFrame.fromSignalCiphertext(
         await enc.encrypt(
           userId,
-          E2eEnvelope.toFriend(json, relays: _vouchesRelay),
+          E2eEnvelope.toFriend(json, relays: _frames.vouchesRelay),
           deviceId: deviceId,
           admit: admit,
         ),
@@ -468,9 +468,10 @@ extension MessagingBoxFriendRead on MessagingProvider {
     return FriendPermit.ungated(userId);
   }
 
-  /// [_friendPermit] for a test that calls [encryptForFriend] itself.
+  /// [FrameSender.permitFor] for a test that calls [encryptForFriend]
+  /// itself.
   @visibleForTesting
-  FriendPermit? friendPermitForTest(int userId) => _friendPermit(userId);
+  FriendPermit? friendPermitForTest(int userId) => _frames.permitFor(userId);
 
   /// Takes a permit for friend [user]'s [device] at [to], BEFORE Signal
   /// seals [json] under it: a closed gate seals nothing and moves no ratchet.
@@ -481,7 +482,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     String json, {
     bool exemptJournal = false,
   }) async {
-    final permit = _friendPermit(user, to: [to], goodbye: exemptJournal);
+    final permit = _frames.permitFor(user, to: [to], goodbye: exemptJournal);
     if (permit == null) return (frame: null, permit: null);
     final frame = await encryptForFriend(user, device, json, permit: permit);
     return (frame: frame, permit: permit);

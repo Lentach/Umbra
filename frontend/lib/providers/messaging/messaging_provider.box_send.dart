@@ -1,20 +1,5 @@
 part of '../messaging_provider.dart';
 
-/// A box send's plan (slice (c)): one address per live peer device that
-/// has one, and — sibling queues part B — one self-queue per live other
-/// device of ours. `addressed` names the peer devices addressed when some
-/// live one was not (decision 101 A: the envelope's `ad`, so they relay it
-/// to the rest); null when every live device was, and for receipts and
-/// typing, which are never relayed.
-typedef _BoxRoute = ({
-  BoxOutbox outbox,
-  List<ContactOutbound> targets,
-  List<ContactOutbound> siblings,
-  int conversationId,
-  SenderListInfo senderListInfo,
-  List<int>? addressed,
-});
-
 /// Decision 16's peer rule: a verified list naming [live] devices is
 /// box-covered when it names one and every one of them has an address in
 /// [addresses].
@@ -30,9 +15,6 @@ bool _everyLiveAddressed(
 bool _boxCoversLive(List<int> live, Map<int, ContactOutbound> addresses) =>
     _everyLiveAddressed(live, addresses) ||
     live.any((d) => addresses[d]?.relays ?? false);
-
-/// Why a box send could not build its frames ([MessagingBoxSend._sealBoxFrames]).
-enum _BoxSealFailure { noSession, tooLong, calmHeld }
 
 /// The box send, out of [MessagingBox]: [_boxRoute] decides whether a
 /// message goes over the box at all, [_sendOverBox] sends it — sessions
@@ -69,7 +51,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// due. It may name no peer device at all: a new send then fails before
   /// anything is sealed ([MessagingBoxSend._peersAllPaused]), since a seal to a
   /// full queue moves that device's chain for nothing.
-  Future<_BoxRoute?> _boxRoute(
+  Future<BoxRoute?> _boxRoute(
     int recipientId,
     BoxOutbox outbox,
     Map<int, ContactOutbound> addresses, {
@@ -201,7 +183,7 @@ extension MessagingBoxSend on MessagingProvider {
     for (final device in list.liveDeviceIds) {
       if (user == own && device == enc.ownDeviceId) continue;
       if (!addressed.containsKey(device)) continue;
-      if (await _hasUsableBoxSession(enc, user, device)) continue;
+      if (await _frames.sessionUsable(user, device)) continue;
       e2eFlowLog('BOX_SESSION_PREBUILD', {'userId': user, 'device': device});
       try {
         await enc.ensureSession(user, deviceId: device);
@@ -284,7 +266,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// metadata — the SAME id in the peer frames and every sent copy
   /// (decision 44).
   Future<bool> _sendOverBox(
-    _BoxRoute route, {
+    BoxRoute route, {
     required int recipientId,
     required String content,
     required String tempId,
@@ -331,24 +313,24 @@ extension MessagingBoxSend on MessagingProvider {
         mediaThumbHash: mediaThumbHash,
       );
       final ownUserId = _account.userId!;
-      final sealed = await _sealBoxFrames(
+      final sealed = await _frames.seal(
         route,
-        recipientId: recipientId,
+        peer: recipientId,
         json: envelope.json,
         copyJson: envelope.copyJson,
       );
       switch (sealed.failure) {
-        case _BoxSealFailure.noSession:
+        case SealFailure.noSession:
           e2eFlowLog('BOX_SEND_NO_SESSION', {
             'tempId': tempId,
             ...sealed.detail,
           });
           _markMessageFailed(tempId, 'Could not send. Try again.');
           return false;
-        case _BoxSealFailure.calmHeld:
+        case SealFailure.calmHeld:
           await _holdForGate(recipientId, tempId);
           return false;
-        case _BoxSealFailure.tooLong:
+        case SealFailure.tooLong:
           _sendNeverGoes.add(tempId);
           e2eFlowLog('BOX_SEND_TOO_LONG', {
             'tempId': tempId,
@@ -372,7 +354,7 @@ extension MessagingBoxSend on MessagingProvider {
       }
       _boxTempIds.add(tempId);
       final peerFrames = route.targets.length;
-      final answers = await _deliverBoxFrames(
+      final answers = await _frames.deliver(
         route.outbox,
         recipientId,
         frames,
@@ -504,16 +486,8 @@ extension MessagingBoxSend on MessagingProvider {
   /// encrypted — a box send never fetches a pre-key bundle (decision 38,
   /// E38b) — and a Signal message over one frame fails it whole
   /// ([BoxFrame.maxSignalBytes]). `detail` names what failed, for the log.
-  Future<
-    ({
-      List<(ContactOutbound, Uint8List)> frames,
-      _BoxSealFailure? failure,
-      Map<String, Object> detail,
-      FriendPermit? permit,
-    })
-  >
-  _sealBoxFrames(
-    _BoxRoute route, {
+  Future<Sealed> _sealBoxFrames(
+    BoxRoute route, {
     required int recipientId,
     required String json,
     required String copyJson,
@@ -529,7 +503,7 @@ extension MessagingBoxSend on MessagingProvider {
     if (permit == null) {
       return (
         frames: frames,
-        failure: _BoxSealFailure.calmHeld,
+        failure: SealFailure.calmHeld,
         detail: {'peer': recipientId},
         permit: null,
       );
@@ -547,7 +521,7 @@ extension MessagingBoxSend on MessagingProvider {
       if (await _hasUsableBoxSession(enc, userId, to.peerDeviceId)) continue;
       return (
         frames: frames,
-        failure: _BoxSealFailure.noSession,
+        failure: SealFailure.noSession,
         detail: {'userId': userId, 'device': to.peerDeviceId},
         permit: permit,
       );
@@ -566,7 +540,7 @@ extension MessagingBoxSend on MessagingProvider {
       if (frame.signal.length > BoxFrame.maxSignalBytes) {
         return (
           frames: frames,
-          failure: _BoxSealFailure.tooLong,
+          failure: SealFailure.tooLong,
           detail: {'bytes': frame.signal.length},
           permit: permit,
         );
@@ -667,7 +641,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// nothing sealed — the box would refuse it, and the seal alone moves each
   /// device's chain — and never takes the old path (decision 15). A retry
   /// once a probe is due goes to that device.
-  bool _peersAllPaused(_BoxRoute route, int peer, String tempId) {
+  bool _peersAllPaused(BoxRoute route, int peer, String tempId) {
     if (route.targets.isNotEmpty) return false;
     e2eFlowLog('BOX_SEND_PEERS_FULL', {'tempId': tempId, 'peer': peer});
     _markMessageFailed(tempId, 'Could not send. Try again.');

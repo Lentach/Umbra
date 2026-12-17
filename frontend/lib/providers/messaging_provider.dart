@@ -42,6 +42,7 @@ import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/flow_log.dart';
+import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/timeline.dart';
@@ -83,6 +84,7 @@ part 'messaging/messaging_provider.box_pump.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.box_sync.dart';
+part 'messaging/messaging_provider.frame_sender_adapter.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
@@ -486,6 +488,14 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The slot `ConnectionProvider` wires the account's box into.
   BoxLinkSlot get boxLinks => _boxLinks;
+
+  /// The account as the modules read it: the user id and whether work
+  /// started for an account may still write.
+  late final AccountView _accountView = _AccountViewAdapter(this);
+
+  /// Routes, seals and hands over the frames of every box send, and keeps
+  /// the pause of the devices whose queue is full (E93a).
+  late final FrameSender _frames = _FrameSenderAdapter(this);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -1009,6 +1019,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxUnsentTempIds.clear();
       _boxMediaBodies.clear();
       _boxLists.reset();
+      _frames.reset(SendReset.freshConnect);
       _staleViewsAnswered.clear();
       _cancelBoxOwedTimer();
       _boxReadReported.clear();
@@ -1111,7 +1122,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxTypingSentAt.clear();
     _cancelDelayedRetryIfAny();
     _dropBoxActionRetries();
-    _boxPaused.clear();
+    _frames.reset(SendReset.signOut);
     boxCatchUp.reset();
     _account.userId = null;
     _tokenForReconnect = null;
@@ -1155,7 +1166,7 @@ class MessagingProvider extends ChangeNotifier {
     _cancelBoxOwedTimer();
     _boxLists.reset();
     _dropBoxActionRetries();
-    _boxPaused.clear();
+    _frames.reset(SendReset.dispose);
     boxCatchUp.reset();
     _incomingSound.dispose();
     countdownTickNotifier.dispose();

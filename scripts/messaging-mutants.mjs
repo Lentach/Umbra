@@ -509,9 +509,9 @@ const MUTANTS = [
     replace: '      _addMessageToState(sent);\n', tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
-    id: 'P06', pr: '2.1-0', file: `${PART}box_pump.dart`, what: 'a pump goes on after its account signed out',
-    find: '  bool _pumpLive(int own) => !_isDisposed && _account.userId == own;\n',
-    replace: '  bool _pumpLive(int own) => !_isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`],
+    id: 'P06', pr: '2.1-0', file: `${PART}frame_sender_adapter.dart`, what: 'a pump goes on after its account signed out',
+    find: '  bool isLive(int own) => !_mp._isDisposed && _mp._account.userId == own;\n',
+    replace: '  bool isLive(int own) => !_mp._isDisposed;\n', tests: [`${T}messaging_provider_box_pump_test.dart`],
   },
   {
     id: 'P07', pr: '2.1-0', file: `${PART}box_friend_read.dart`, what: 'a calm hold no longer closes the friend write gate',

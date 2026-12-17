@@ -359,7 +359,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   }
 
   /// Sends [envelope] once to every live device of [peer] — the peer half
-  /// of [_boxRoute] — kept as [mode] (E61b). Best effort: whatever fails is
+  /// of [FrameSender.route] — kept as [mode] (E61b). Best effort: whatever fails is
   /// logged and dropped, never retried here, never the old path, never
   /// thrown. True when at least one device's box took its frame.
   Future<bool> _sendBoxSignal(
@@ -377,15 +377,20 @@ extension MessagingBoxReceipts on MessagingProvider {
       return false;
     }
     try {
-      final route = await _boxRoute(peer, outbox, addresses, peerOnly: true);
+      final route = await _frames.route(
+        peer,
+        outbox,
+        addresses,
+        peerOnly: true,
+      );
       if (route == null) {
         dropped('no_route');
         return false;
       }
       final json = jsonEncode(envelope);
-      final sealed = await _sealBoxFrames(
+      final sealed = await _frames.seal(
         route,
-        recipientId: peer,
+        peer: peer,
         json: json,
         copyJson: json,
       );
@@ -394,12 +399,12 @@ extension MessagingBoxReceipts on MessagingProvider {
         dropped(failure.name);
         return false;
       }
-      // Not `_deliverBoxFrames`: every frame goes as [mode], and a delivery
+      // Not `FrameSender.deliver`: every frame goes as [mode], and a delivery
       // that throws drops the whole signal (the `catch` below) instead of
       // counting as one frame not taken.
       final answers = await Future.wait([
         for (final (to, body) in sealed.frames)
-          _deliverBoxFrame(
+          _frames.deliverOne(
             route.outbox,
             (to, body),
             mode: mode,
@@ -409,7 +414,7 @@ extension MessagingBoxReceipts on MessagingProvider {
       // A `live` frame is answered ok even when the box dropped it (E61a):
       // it proves nothing about the device's queue (E93a).
       if (mode != BoxSendMode.live) {
-        _noteBoxAnswers(
+        _frames.noteAnswers(
           peer,
           sealed.frames,
           answers,
