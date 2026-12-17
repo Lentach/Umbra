@@ -24,7 +24,7 @@ Answer these from the files before any work on the program, each with the file t
 | How the code works today, with `file:line`; the device script | `docs/architecture/messaging.md` (§10 is the script) |
 | The five claims, coverage, outside patterns | `2026-12-15-messaging-refactor-research.md` |
 | Raw research: 11 code maps, 9 designs, 2 reviews, helper notes | `messaging-refactor-archive/` (start with its `README.md`: the trust table) |
-| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md`, `2026-12-16-release1-pr-2.1-1.md`, `2026-12-17-release1-pr-2.1-2.md`, `2026-12-17-release1-pr-2.1-3.md` |
+| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md`, `2026-12-16-release1-pr-2.1-1.md`, `2026-12-17-release1-pr-2.1-2.md`, `2026-12-17-release1-pr-2.1-3.md`, `2026-12-17-release1-review-0.2.129.md` |
 | Standing warnings | `docs/agents/traps.md`: groups Tests, E2E, Android / push, Deploy / CI, Agent tooling |
 | The lead's scratch notes and the scripts' outputs (about 5 MB) | gitignored `.planning/messaging-refactor/` in the main checkout; `lead-notes.md` there |
 | The full conversation of the sessions so far | `session://` (lists past sessions of this project), `history://<agent>` for a helper |
@@ -83,7 +83,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 ## 5. Devices
 
 - Rules and recipes are in `docs/agents/traps.md`, group "Android / push" (the Samsung and its PIN rule, the Xiaomi, the AVD `umbra_drive`, debug over release). Read the whole group before a drive.
-- State on 2026-12-16 after the F1/F2 drives: the Samsung holds a DEBUG build of master `88b7c0dc` (`GIT_COMMIT=88b7c0dc`, since 2026-12-17; signed in as blb1216), the `umbra_drive` emulator a DEBUG build of #360's head `229d2af4` (`GIT_COMMIT=pr213`, since the 2.1-3 drive), both with `BASE_URL=http://localhost:3100`; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
+- State after the release-1 drive (2026-12-17): the Samsung holds a DEBUG 0.2.129 of `06012c16` (`GIT_COMMIT=rel1-06012c16`, build number 20132; signed in as blb1216, its local messages wiped by script step 16), the `umbra_drive` emulator a DEBUG of the F3 fix (`GIT_COMMIT=f3-002e6846`, build number 20133; bla1216's linked device, the chat with blb1216 muted for an hour by step 17), both with `BASE_URL=http://localhost:3100`. A next debug APK needs `--build-number` above those; the Xiaomi holds the published 0.2.120 (20120), which a debug build cannot go over. The SDK is `F:\Android\Sdk` and the AVDs are in `F:\Android\avd` (the PATH lookup prints nothing).
 - The Xiaomi: `traps.md` calls it the owner's real phone in an older line and a test phone in a newer one (owner, 2026-11-21). The newer line wins, but it holds the published APK and is the release-gate phone: the baseline does not need it, leave it alone.
 - **The baseline was run on 2026-12-16: `docs/architecture/messaging-baseline-0.2.128.md`** (setup table, per-step results, findings F1 and F2, what was not covered). The next release repeats it on the same surfaces and compares row by row. The setup below is how it was done; deviations are in the results file (C on a second origin instead of a private window, a standalone shim for headless web).
   - Backend: the STAGING stack on this PC (`staging.ps1 up`, port 3100) on master, not prod. The script logs out, deletes local messages and registers a third account; later releases are driven on staging before any deploy, so the oracle must be on staging too.
@@ -105,10 +105,11 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 1. ~~Device baseline on 0.2.128~~ done 2026-12-16.
 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), not yet deployed.
-3. Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300). None deployed.
+3. ~~Release 1: PRs 2.1-0 to 2.1-3 (plan §3; targets S ≤ 67, W ≤ 12, L ≤ 11,300)~~ deployed 2026-12-17 as web 0.2.129.
    - 2.1-0 merged 2026-12-16 (#356, `f3b8722e`; S 73, W 19, M 2).
    - 2.1-1 merged 2026-12-16 (#357, `5c455c95`; S 68, W 19, M 3, L 11,791).
    - 2.1-2 merged 2026-12-17 (#359, `88b7c0dc`; S 68, W 12, M 4, P 119, L 11,766).
    - 2.1-3 merged 2026-12-17 (#360, `525638a5`; S 66, W 10, M 7, P 119, L 11,411). L ≤ 11,300 missed by 111 (the PR and the owner's form said 11,412 / 112); the owner accepted it (program §2.1 item 22).
-   - Next: the release-1 review (program §4 "Every release ends with": code-review skill from the sub-phase start `f3b8722e^`, the device script of `docs/architecture/messaging.md` §10 compared with the 0.2.128 baseline, the upgrade drive, then the release per the deploy runbook with the owner's OK).
-4. Design gate before release 2. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.
+   - Release-1 review done 2026-12-17 (`messaging-refactor-archive/release-1/drive.md`): no drift; F3 found and fixed first (#361, `1c8dba69`).
+   - **Released 2026-12-17 as web 0.2.129 (`e507e404`)**; backend unchanged (0.2.128 / `39e4116c`); program §8 holds the rollback.
+4. **Next:** the design gate before release 2 (plan §3 "Step 2.2: Release 2 (3 PRs). DESIGN GATE"): design first, owner decides, then build. The release-1 review's judgement items (`release-1/drive.md` § Code review) are candidates for its PRs. Later gates: the outbox go / no-go (step 2.3), phase 5 and the per-account runtime before phase 3, the encryption-layer rule before phase 4.

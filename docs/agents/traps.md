@@ -261,6 +261,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A web "reinstall" drive restores no contacts unless the friend's backup was uploaded** — the upload is jittered up to 6 h; set `localStorage['flutter.contact_backup_due_<uid>'] = '1'` and reload first (`docs/plans/messaging-refactor-archive/pr-2.1-0/drive.md`).
 - **A test can stay green under the very fault it was written for** — 2.1-3's "kick after dispose" passed with the dispose fault on, because a disposed `ChangeNotifier` throws in debug and the pump swallowed it; read each mutant's killed-by list (`2026-12-17-release1-pr-2.1-3.md`).
 - **A module test takes its fakes from `test/support/box_send_fakes.dart`, never `box_send_harness.dart` or `messaging_shell.dart`** — those import `MessagingProvider`, so a test built on them is not built without it (program §3.1) (`2026-12-17-release1-pr-2.1-3.md`).
+- **Staging CORS allows only `:8301`-`:8304` and `:8311` as web origins** — a release bundle served on another port answers "Brak połączenia" at login; serve on an allowed port (`.env.staging` `ALLOWED_ORIGINS`) (`2026-12-17-release1-review-0.2.129.md`).
 
 ## E2E / multi-device / recovery
 - **The client pairs `searchUsersResult` with its searches by ORDER, and a never-stamped device looks up every friend at each start** — the server must answer one socket's searches in arrival order (`ChatSearchService.searchTail`); concurrent answers dropped 25 of 27 lookups, the retries spent the throttle and a restored 27-friend device could neither send nor be reached. Rehearse a restore with about 30 friends, not one (`2026-12-07-search-answer-order-0.2.122.md`).
@@ -445,6 +446,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A restore proof on a NOT-enrolled account used to force an enrolment with no words** — the roster teardown left no live device 1, so the server re-offered enrolment and the client enrolled a fresh DAK the sealed copy did not hold; since 0.2.114 the server skips the teardown there, and any new restore path must be checked against `pendingReplacementVersion` (`2026-11-29-lock-by-default-0.2.114.md`).
 - **A second `enrollDeviceAuthority` on a locked account answers `already_enrolled`, and before 0.2.114 the controller then dropped the device's DAK** — never send an enrolment without first asking the lock status and waiting for the explicit answer; every arming path goes through `account_lock_arming.dart` (`2026-11-29-lock-by-default-0.2.114.md`).
 - **A builder's "N mutants red" claim can be masked by a neighbouring guard** — review 3 removed the keep-keys busy guard and every test stayed green because the unsettled marker hid it; a guard needs a test that fails with ONLY that guard removed (`2026-11-29-lock-by-default-0.2.114.md`).
+- **E2E initialises only after `socketReady`, so an app started offline sends with `isE2EReady` false** — that path failed before the decision-104 keep until F3 (#361); history stays empty in that state, unchanged (`2026-12-17-release1-review-0.2.129.md`).
+
 ## Auth
 - A 409 the client could not SPEAK created a duplicate account — `ApiException` carries the STATUS, `classifyAuthFailure` maps per door, registration signs in and tries the typed credentials on 409 BEFORE refusing (`2026-09-06-session-register-409-diagnosis.md`).
 - iOS Safari freezes a tab's socket in the background; the first POST after resume hangs — "server error" reports from iPhone browser tabs are usually this (`2026-09-08-session-c8-register-ceremony.md`).
@@ -550,6 +553,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **"Clear this chat" (`Usuń czat na tym urządzeniu`) needs a 1.5 s HOLD; a tap does nothing** ("Trzymaj — usuwa tutaj") (`2026-12-16-messaging-baseline-0.2.128.md`).
 - **Android `NativeContentStore` moves every `e2e_`-prefixed SharedPreferences key into SQLCipher and deletes the prefs copy** — a key read straight from prefs (today `BoxCatchUp`'s `e2e_<uid>_boxsync_v1`) reads as absent after a cold start; a candidate defect, read in code, not driven (`2026-12-15-messaging-refactor-phase0-s1.md`).
 - **After a debug APK reinstall the Samsung opens on the "Chroń swoje kontakty" password sheet** — tap "Później" before any scripted tap, or it lands on the wrong chat row (`2026-12-16-baseline-f1-f2-fix.md`).
+- **`svc wifi disable` / `svc data disable` on the emulator does NOT cut the app from staging** — traffic rides `adb reverse`; an offline start is `adb reverse --remove tcp:3100` plus a force-stop (`2026-12-17-release1-review-0.2.129.md`).
+- **Debug build numbers on the drive devices moved forward: the Samsung holds 20132, `umbra_drive` 20133** — the next debug APK needs `--build-number` above them or `install -r` refuses it (`2026-12-17-release1-review-0.2.129.md`).
 
 ## Agent tooling / editing
 - **`perl -pi` on Windows doubles CR in CRLF files (`\r\r\n`), turning a 2-line edit into a whole-file diff** — normalize the bytes in Python (strip `\r`, rejoin with `\r\n`) and check `git diff --stat` (`2026-12-09-honey-theme.md`).
@@ -723,6 +728,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **An eval `tab.run` that hits the cell timeout resets the tab's emulation** — the viewport falls back to landscape ("Obróć urządzenie"); set it again and keep drive steps in short cells (`2026-12-17-release1-pr-2.1-2.md`).
 - **An eval `tab.run` callback runs in its own runtime: a closure over a cell variable is `undefined` there** — pass values with `tab.run(fn, {args: [...]})` (`2026-12-17-release1-pr-2.1-3.md`).
 - **`dart format <directory>` rewrites files you never touched** — 2.1-3's `dart format lib/services/messaging` reformatted `timeline.dart`; format the edited files only, or `git checkout --` the strays (`2026-12-17-release1-pr-2.1-3.md`).
+- **Headless Chromium: `navigator.clipboard.readText()` returns empty after the app's "Copy"** — hook `navigator.clipboard.writeText` in the page before the tap and read the hooked value (the web diag log) (`2026-12-17-release1-review-0.2.129.md`).
+- **`browser.close({name})` only RELEASES the tab; the page keeps running and its offline emulation can drop** — held frames then flush (F1 path); close with `page.close()` inside `tab.run` while still offline (`2026-12-17-release1-review-0.2.129.md`).
 
 ## Handoff / LATEST budget history
 - **2026-08-14, owner decision: per-entry WORD budgets (≤3900 total / ≤700 per entry) were REMOVED** — the shared banner counted as an "entry", so adding a genuinely new binding fact to it got the commit BLOCKED, and the cheapest escape was deleting evidence from a summary written minutes earlier; three sessions in a row burned time on the arithmetic instead of the handoff.
