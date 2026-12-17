@@ -19,8 +19,17 @@
 | 8 | emulator | open the chat after the in-place upgrade, send "pr212android" | `outbox`, `siblings` | sent (✓); the sibling web `:8301` shows it as its own copy |
 | 9 | web `:8301` | send "pr212 web sibling" | `siblings` | the emulator shows the copy |
 
+After the merge (2026-12-17), the Samsung (blb1216; debug APK of master `88b7c0dc`, `GIT_COMMIT=88b7c0dc`, installed over its debug 0.2.128 with `install -r`) and web `:8301` (bla1216, release web of master):
+
+| # | Surface | Step | Result |
+|---|---|---|---|
+| 10 | Samsung | open the app after the in-place upgrade | chat list intact; the backlog queued while it was off arrived ("pr211android", "pr212android", "pr212 web sibling") |
+| 11 | Samsung → web | send "samsung88b7" | shown on web; read ticks on the Samsung |
+| 12 | web → Samsung | send "reply to samsung" | shown on the Samsung, read ticks on web; the "pisze…" typing line showed on the Samsung |
+| 13 | Samsung | play a received voice note | plays (0:01/0:05, pause icon) |
+
 NOT driven:
-- the Samsung (not attached) and the Xiaomi (attached; it holds the published 0.2.120 and is the release-gate phone, so it was left alone);
+- the Xiaomi (attached; it holds the published 0.2.120 and is the release-gate phone, so it was left alone);
 - a revoked device's queue retire (`_retireOwnQueues` → `reset()`);
 - a new device life;
 - the daily sibling `alive` (`alive` is kept across a reset; its rule is pinned by B02 only);
