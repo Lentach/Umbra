@@ -1,4 +1,3 @@
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/messaging/account_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,14 +13,11 @@ void main() {
   late void Function() disposeShell;
 
   setUp(() {
-    final provider = MessagingProvider();
-    addTearDown(() {
-      if (!provider.isDisposed) provider.dispose();
-    });
-    account = provider.accountForTest;
-    signIn = provider.setCurrentUserId;
-    signOut = provider.clearAll;
-    disposeShell = provider.dispose;
+    final scope = AccountScope();
+    account = scope;
+    signIn = (user) => scope.userId = user;
+    signOut = () => scope.userId = null;
+    disposeShell = scope.dispose;
   });
 
   test('the account signed in is live, and only it', () {

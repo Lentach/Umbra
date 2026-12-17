@@ -6,9 +6,10 @@
   "fields": {
     "modules": [
       "_account",
-      "_accountView",
       "_boxLinks",
       "_frames",
+      "_signal",
+      "_chats",
       "_calmHolds",
       "_timeline"
     ],
@@ -75,7 +76,6 @@
       "_boxActionRetries",
       "_boxActionSends",
       "_boxActionSendSeq",
-      "_boxPaused",
       "boxOwedRandom",
       "_boxOwedTimer",
       "_boxOwedDue",
@@ -93,8 +93,7 @@
       "_typingTimers",
       "_partnerRecordingVoice",
       "countdownTickNotifier",
-      "isRecordingVoice",
-      "_isDisposed"
+      "isRecordingVoice"
     ]
   }
 }

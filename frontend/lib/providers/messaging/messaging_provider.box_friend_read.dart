@@ -447,32 +447,6 @@ extension MessagingBoxFriendRead on MessagingProvider {
     }
   }
 
-  /// A permit to seal for friend [userId] (optionally toward [to]), from the
-  /// box's gate; null while it is closed. A stand-in outbox that is not the
-  /// box session has no gate and gives an open permit.
-  FriendPermit? _friendPermit(
-    int userId, {
-    Iterable<ContactOutbound> to = const [],
-    bool goodbye = false,
-  }) {
-    // A calm hold waits for the person's tap (option C): the session held
-    // belongs to the key being replaced, so nothing is sealed on it.
-    if (_calmHolds.containsKey(userId)) {
-      e2eFlowLog('BOX_FRIEND_CALM_HELD', {'peer': userId});
-      return null;
-    }
-    final outbox = _boxLinks.outbox;
-    if (outbox case final BoxFriendGateOutbox gate) {
-      return gate.permitFor(userId, to: to, goodbye: goodbye);
-    }
-    return FriendPermit.ungated(userId);
-  }
-
-  /// [FrameSender.permitFor] for a test that calls [encryptForFriend]
-  /// itself.
-  @visibleForTesting
-  FriendPermit? friendPermitForTest(int userId) => _frames.permitFor(userId);
-
   /// Takes a permit for friend [user]'s [device] at [to], BEFORE Signal
   /// seals [json] under it: a closed gate seals nothing and moves no ratchet.
   Future<({BoxFrame? frame, FriendPermit? permit})> _sealFriend(
@@ -548,7 +522,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   /// Whether the chat with [peerUserId] shows the "older app" notice (owner
   /// decision 48): this device is on the box, [peerUserId] is a friend, and
   /// its messages cannot go out because some live device of the
-  /// friend has handed us no queue — the peer half of [MessagingBoxSend._boxRoute]'s rule,
+  /// friend has handed us no queue — the peer half of [FrameSender.route]'s rule,
   /// read from the same record and list. Never blocks a send.
   bool boxFriendPending(int peerUserId) {
     final link = _boxLinks.friends;
@@ -558,14 +532,14 @@ extension MessagingBoxFriendRead on MessagingProvider {
   }
 
   /// Whether [peerUserId] is box-covered now, synchronously: the peer half
-  /// of [MessagingBoxSend._boxRoute]'s rule on the list held, whatever the box's state. With
+  /// of [FrameSender.route]'s rule on the list held, whatever the box's state. With
   /// no list held, any address counts — covered as far as we know, as
-  /// [MessagingBoxSend._boxRoute] fails closed on a list it cannot verify.
+  /// [FrameSender.route] fails closed on a list it cannot verify.
   bool _boxCoversPeer(int peerUserId) {
     final addresses = _boxLinks.outbox?.addressesFor(peerUserId) ?? const {};
     if (addresses.isEmpty) return false;
     final list = _encryptionProvider?.cachedDeviceList(peerUserId);
-    return list == null || _boxCoversLive(list.liveDeviceIds, addresses);
+    return list == null || boxCoversLive(list.liveDeviceIds, addresses);
   }
 
   /// This device is on the box now (its request queue was published): the

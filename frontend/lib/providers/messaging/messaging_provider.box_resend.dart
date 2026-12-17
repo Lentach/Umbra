@@ -158,7 +158,7 @@ extension MessagingBoxResend on MessagingProvider {
         ?.id;
     if (conversationId == null) return;
     final records = await enc.localMessageRecords(conversationId);
-    if (!_accountView.isLive(own)) return;
+    if (!_account.isLive(own)) return;
     final pick = _pickBoxResend(
       records: records,
       own: own,
@@ -172,7 +172,7 @@ extension MessagingBoxResend on MessagingProvider {
     var failed = 0;
     try {
       for (final (:id, :record, :devices) in pick.rows) {
-        if (!_accountView.isLive(own)) return;
+        if (!_account.isLive(own)) return;
         if (_timeline.isDeleted(id)) continue;
         switch (await _resendOne(outbox, friend, record, devices)) {
           case _ResendResult.sent:

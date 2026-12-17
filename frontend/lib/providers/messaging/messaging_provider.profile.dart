@@ -66,7 +66,7 @@ extension MessagingProfile on MessagingProvider {
   Future<void> syncOwnPhoto() async {
     final photos = _boxLinks.profilePhotos;
     final enc = _encryptionProvider;
-    if (photos == null || enc == null || !enc.isE2EReady || _isDisposed) return;
+    if (photos == null || enc == null || !enc.isE2EReady || _account.disposed) return;
     if (_syncingProfile) {
       _profileSyncAgain = true;
       return;
@@ -76,7 +76,7 @@ extension MessagingProfile on MessagingProvider {
       do {
         _profileSyncAgain = false;
         await _syncOwnPhotoOnce(photos);
-      } while (_profileSyncAgain && !_isDisposed);
+      } while (_profileSyncAgain && !_account.disposed);
     } on Object catch (e) {
       e2eFlowLog('PROFILE_SYNC_FAILED', {'error': e.runtimeType.toString()});
     } finally {
@@ -127,7 +127,7 @@ extension MessagingProfile on MessagingProvider {
       do {
         _profileAnnounceAgain = false;
         await _announceOwnPhotoOnce();
-      } while (_profileAnnounceAgain && !_isDisposed);
+      } while (_profileAnnounceAgain && !_account.disposed);
     } on Object catch (e) {
       e2eFlowLog('PROFILE_ANNOUNCE_FAILED', {
         'error': e.runtimeType.toString(),
@@ -197,7 +197,7 @@ extension MessagingProfile on MessagingProvider {
     // Every friend with a route, on the lists this connect verified: a frame
     // never times a lookup (decision 21).
     for (final peer in outbox.coveredPeers().toList()) {
-      if (_isDisposed) return false;
+      if (_account.disposed) return false;
       final live = enc.cachedDeviceList(peer)?.liveDeviceIds.toSet();
       if (live == null) {
         all = false;

@@ -29,7 +29,7 @@ extension FriendSeal on MessagingProvider {
     String json, {
     bool fresh = false,
   }) {
-    final permit = friendPermitForTest(userId);
+    final permit = framesForTest.permitFor(userId);
     if (permit == null) return Future.value();
     return encryptForFriend(
       userId,

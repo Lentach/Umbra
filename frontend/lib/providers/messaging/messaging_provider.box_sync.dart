@@ -17,7 +17,7 @@ extension MessagingBoxSync on MessagingProvider {
   /// most one request per absence.
   Future<void> catchUpTick() async {
     final user = _account.userId;
-    if (user == null || _isDisposed) return;
+    if (user == null || _account.disposed) return;
     if (!(_boxLinks.friends?.onBox ?? false)) return;
     final catchUp = boxCatchUp;
     if (!catchUp.claimTick()) return;
@@ -63,7 +63,7 @@ extension MessagingBoxSync on MessagingProvider {
       // Looked up below, or the ask waits for the next tick.
     }
     final mine = await ownLiveDevices();
-    if (mine == null || _isDisposed) return false;
+    if (mine == null || _account.disposed) return false;
     final siblings = [
       for (final d in mine.live)
         if (d != mine.self) d,
@@ -388,7 +388,7 @@ extension MessagingBoxSync on MessagingProvider {
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
     }
-    if (stored.isNotEmpty && !_isDisposed && convs == _conversationsProvider) {
+    if (stored.isNotEmpty && !_account.disposed && convs == _conversationsProvider) {
       await _showCatchUp(user, convs, stored);
     }
     return stored.length;

@@ -1,0 +1,72 @@
+import '../../providers/encryption_provider.dart';
+import '../device_list/device_list_cache.dart';
+
+/// The Signal layer as a messaging module reads it (plan §2 rule 6): the
+/// verified device lists, the sessions and the encrypt of one message to one
+/// device. Nothing here builds a session or looks a list up.
+abstract interface class SignalPort {
+  /// Whether the encryption layer is wired yet; until it is, nothing is
+  /// routed and every other member fails.
+  bool get isWired;
+
+  /// This device's id in its account's list.
+  int get ownDeviceId;
+
+  /// Whether [ownDeviceId] is the one the server confirmed for this session.
+  bool get ownDeviceIdConfirmed;
+
+  /// [user]'s verified device list as held now; null when none is.
+  VerifiedDeviceList? cachedDeviceList(int user);
+
+  /// Whether the session with [deviceId] of [user] waits for a rebuild.
+  bool needsSessionRebuild(int user, {required int deviceId});
+
+  /// Whether a session with [deviceId] of [user] is held.
+  Future<bool> hasSessionWith(int user, {required int deviceId});
+
+  /// [plaintext] as one Signal message to [deviceId] of [user]; [admit]
+  /// decides on the remote identity of a session it would build.
+  Future<String> encrypt(
+    int user,
+    String plaintext, {
+    required int deviceId,
+    bool Function(String? remoteIdentity)? admit,
+  });
+}
+
+/// [SignalPort] over the app's [EncryptionProvider], once the shell is handed
+/// one ([provider]). Every member is a plain call that returns the
+/// provider's own answer: no `async`, no extra turn of the event loop.
+final class EncryptionSignalPort implements SignalPort {
+  /// The encryption layer; null until the shell is wired.
+  EncryptionProvider? provider;
+
+  @override
+  bool get isWired => provider != null;
+
+  @override
+  int get ownDeviceId => provider!.ownDeviceId;
+
+  @override
+  bool get ownDeviceIdConfirmed => provider!.ownDeviceIdConfirmed;
+
+  @override
+  VerifiedDeviceList? cachedDeviceList(int user) =>
+      provider!.cachedDeviceList(user);
+
+  @override
+  bool needsSessionRebuild(int user, {required int deviceId}) =>
+      provider!.needsSessionRebuild(user, deviceId: deviceId);
+
+  @override
+  Future<bool> hasSessionWith(int user, {required int deviceId}) =>
+      provider!.hasSessionWith(user, deviceId: deviceId);
+
+  @override
+  Future<String> encrypt(
+    int user,
+    String plaintext, {
+    required int deviceId,
+    bool Function(String? remoteIdentity)? admit,
+  }) => provider!.encrypt(user, plaintext, deviceId: deviceId, admit: admit);
+}

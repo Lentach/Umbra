@@ -70,15 +70,6 @@ const List<Duration> _boxActionRetryDelays = [
 /// could no longer hold the target either.
 const Duration _boxActionRetryLife = Duration(days: 30);
 
-/// Decisions 91 and 92: a stored box frame may wake a closed device only
-/// when it brings a PEER a new message. A sibling's sent copy is ours, and an
-/// action (reaction, edit, delete, pin) carries no message, so both are
-/// stored `quiet` (decision 61): no wake-up push, read at the next open. Sent
-/// as an ordinary frame they woke the device with a "new message" card that
-/// had no message in it.
-BoxSendMode? _boxFrameMode({required bool message, required bool toPeer}) =>
-    message && toPeer ? null : BoxSendMode.quiet;
-
 /// The frames of ONE box action — or box message (E93a) — some device took
 /// and some did not (E19l): its envelopes exactly as first sent — same
 /// `ts`, same payload, since every action is idempotent or last-writer-wins
@@ -101,7 +92,7 @@ class _BoxActionRetry {
   final int owner;
   final int peer;
 
-  /// A box message's frames ([_boxFrameMode]: its peer copies may wake),
+  /// A box message's frames ([boxFrameMode]: its peer copies may wake),
   /// not an action's.
   final bool message;
   final String json;

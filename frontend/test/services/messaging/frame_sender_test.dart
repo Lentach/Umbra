@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
@@ -11,9 +11,13 @@ import 'package:fireplace/services/box/box_sibling_alive.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
 import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -84,24 +88,32 @@ void main() {
     final conversations = ConversationsProvider()..setCurrentUserId(own);
     seedConversations(conversations, [boxSendConversation()]);
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(conversations)
-      ..setEncryptionProvider(encryption)
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..onConnect(false)
-      ..setCurrentUserId(own)
-      ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: alive);
-    addTearDown(provider.dispose);
-    frames = provider.framesForTest;
+    final holds = CalmHolds();
+    final lists = BoxDeviceListRefresh(
+      users: () => [own, ...box.coveredPeers()],
+      fetch: (_) async {},
+    );
+    frames = FrameSender(
+      account: AccountScope()..userId = own,
+      signal: EncryptionSignalPort()..provider = encryption,
+      chats: ChatDirectory()..provider = conversations,
+      holds: holds,
+      box: BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: alive),
+      lists: lists,
+    );
     listsReady = () async {
-      provider.refreshBoxDeviceLists();
+      lists.refresh();
       await settle();
       box.delivered.clear();
       box.modes.clear();
     };
-    holdCalmly = (peer) =>
-        provider.seedCalmHoldForTest(peer, CalmHoldState.waiting);
+    holdCalmly = (peer) => holds[peer] = CalmHold(
+      identity: 'seeded-identity',
+      device: 1,
+      firstReceivedAt: DateTime.utc(2026),
+      ciphertext: '3:AAAA',
+      state: CalmHoldState.waiting,
+    );
   });
 
   Future<BoxRoute?> routeToBob({bool peerOnly = false}) =>

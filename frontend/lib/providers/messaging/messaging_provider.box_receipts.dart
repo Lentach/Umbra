@@ -70,7 +70,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   void _armBoxOwedTimer() {
     _boxOwedTimer?.cancel();
     _boxOwedTimer = null;
-    if (_isDisposed) return;
+    if (_account.disposed) return;
     DateTime? next;
     for (final due in _boxOwedDue.values) {
       if (due != null && (next == null || due.isBefore(next))) next = due;
@@ -132,14 +132,14 @@ extension MessagingBoxReceipts on MessagingProvider {
   }) async {
     final own = _account.userId;
     final enc = _encryptionProvider;
-    if (own == null || enc == null || _isDisposed) return;
+    if (own == null || enc == null || _account.disposed) return;
     if (includeWaiting && onlyPeer != null) {
       _boxOwedDue.removeWhere((k, _) => k.startsWith('$onlyPeer|'));
       _armBoxOwedTimer();
     }
     final owed = await enc.boxOwedDelivered(own);
     for (final MapEntry(key: peer, value: wires) in owed.entries) {
-      if (_account.userId != own || _isDisposed) return;
+      if (_account.userId != own || _account.disposed) return;
       if (onlyPeer != null && peer != onlyPeer) continue;
       if (!_boxOwedFlushing.add(peer)) {
         _boxOwedRerun.add(peer);
@@ -166,14 +166,14 @@ extension MessagingBoxReceipts on MessagingProvider {
             E2eEnvelope.buildReceipt(E2eReceiptKind.delivered, chunk),
             BoxSendMode.quiet,
           );
-          if (_account.userId != own || _isDisposed) return;
+          if (_account.userId != own || _account.disposed) return;
           if (taken) await enc.dropBoxOwedDelivered(own, peer, chunk);
         }
       } finally {
         _boxOwedFlushing.remove(peer);
         if (_boxOwedRerun.remove(peer) &&
             _account.userId == own &&
-            !_isDisposed) {
+            !_account.disposed) {
           unawaited(_flushOwedBoxDelivered(onlyPeer: peer));
         }
       }

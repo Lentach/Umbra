@@ -63,7 +63,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// never confirmed, once ([_resendUnconfirmed]); no other kick does.
   void kickSendPump(int friend, {int? addressChangedDevice}) {
     final own = _account.userId;
-    if (own == null || _isDisposed) return;
+    if (own == null || _account.disposed) return;
     if (addressChangedDevice != null) {
       _markBoxResend(friend, {addressChangedDevice: _boxSendSeq});
     }
@@ -85,9 +85,9 @@ extension MessagingBoxPump on MessagingProvider {
   Future<void> _kickAllPumps() async {
     final own = _account.userId;
     final enc = _encryptionProvider;
-    if (own == null || enc == null || _isDisposed) return;
+    if (own == null || enc == null || _account.disposed) return;
     final waiting = await enc.boxUnsentWaiting(own);
-    if (!_accountView.isLive(own)) return;
+    if (!_account.isLive(own)) return;
     // One kick per friend that has something waiting or an owed timer.
     <int>{
       for (final e in waiting.values)
@@ -107,7 +107,7 @@ extension MessagingBoxPump on MessagingProvider {
       do {
         _pumpAgain.remove(key);
         await _pumpOnce(own, friend);
-      } while (_pumpAgain.contains(key) && _accountView.isLive(own));
+      } while (_pumpAgain.contains(key) && _account.isLive(own));
     } on Object catch (e) {
       e2eFlowLog('BOX_PUMP_ERROR', {
         'peer': friend,
@@ -138,14 +138,14 @@ extension MessagingBoxPump on MessagingProvider {
   /// `while the gate is open for the friend and a waiting message exists:
   /// send the oldest`, re-checking the account after every await.
   Future<void> _pumpOnce(int own, int friend) async {
-    while (_accountView.isLive(own)) {
+    while (_account.isLive(own)) {
       final enc = _encryptionProvider;
       if (enc == null || !enc.isE2EReady || _boxLinks.outbox == null) return;
       if (!_gateOpenFor(friend)) return;
       await _sendOwedTimer(own, friend);
-      if (!_accountView.isLive(own)) return;
+      if (!_account.isLive(own)) return;
       final next = await _nextWaiter(own, friend);
-      if (!_accountView.isLive(own)) return;
+      if (!_account.isLive(own)) return;
       if (next == null) {
         // Nothing waits, so nothing can be overtaken: the rows the friend
         // never confirmed go again, once per address change.
@@ -238,10 +238,10 @@ extension MessagingBoxPump on MessagingProvider {
     // Stored already (the app died between the store and the drop): the
     // record goes, the message is not sent again.
     if (await _ownCopyStored(own, w.conversationId, wire)) {
-      if (_accountView.isLive(own)) await _dropWaiter(own, w);
+      if (_account.isLive(own)) await _dropWaiter(own, w);
       return _WaiterResult.sent;
     }
-    if (!_accountView.isLive(own)) return _WaiterResult.passing;
+    if (!_account.isLive(own)) return _WaiterResult.passing;
     // The one synchronous flip a Retry shares: from here on nobody else may
     // seal this row.
     if (!_claimWaiter(tempId)) {
@@ -282,7 +282,7 @@ extension MessagingBoxPump on MessagingProvider {
         ),
         waitingRecord: rec,
       );
-      if (!_accountView.isLive(own)) return _WaiterResult.passing;
+      if (!_account.isLive(own)) return _WaiterResult.passing;
       if (ok) {
         // The kept copy stays when the stored one could not be proven: it
         // must not be sent again.
@@ -322,7 +322,7 @@ extension MessagingBoxPump on MessagingProvider {
     try {
       _sendNeverGoes.remove(tempId);
       final ok = await _retryNow(tempId);
-      if (!_accountView.isLive(own)) return _WaiterResult.passing;
+      if (!_account.isLive(own)) return _WaiterResult.passing;
       if (ok) {
         _ramWaiting.remove(tempId);
         return _WaiterResult.sent;

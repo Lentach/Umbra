@@ -41,10 +41,12 @@ import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
+import '../services/messaging/chat_directory.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/signal_port.dart';
 import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
@@ -84,7 +86,6 @@ part 'messaging/messaging_provider.box_pump.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.box_sync.dart';
-part 'messaging/messaging_provider.frame_sender_adapter.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
@@ -489,21 +490,31 @@ class MessagingProvider extends ChangeNotifier {
   /// The slot `ConnectionProvider` wires the account's box into.
   BoxLinkSlot get boxLinks => _boxLinks;
 
-  /// The account as the modules read it: the user id and whether work
-  /// started for an account may still write.
-  late final AccountView _accountView = _AccountViewAdapter(this);
+  /// The encryption layer as the modules read it; wired with
+  /// [_encryptionProvider] ([setEncryptionProvider]).
+  final EncryptionSignalPort _signal = EncryptionSignalPort();
+
+  /// The chat list as the modules read it; wired with
+  /// [_conversationsProvider] ([setConversationsProvider]).
+  final ChatDirectory _chats = ChatDirectory();
 
   /// Routes, seals and hands over the frames of every box send, and keeps
-  /// the pause of the devices whose queue is full (E93a).
-  late final FrameSender _frames = _FrameSenderAdapter(this);
+  /// the pause of the devices whose queue is full (E93a). It waits on this
+  /// connect's device-list lookups ([_boxLists]), which the shell still
+  /// builds.
+  late final FrameSender _frames = FrameSender(
+    account: _account,
+    signal: _signal,
+    chats: _chats,
+    holds: _calmHolds,
+    box: _boxLinks,
+    lists: _boxLists,
+  );
 
-  /// [_frames] for its module test and the send harness.
+  /// [_frames] for the send harness, which seals for a friend under its
+  /// permit.
   @visibleForTesting
   FrameSender get framesForTest => _frames;
-
-  /// [_accountView] for its module test.
-  @visibleForTesting
-  AccountView get accountForTest => _accountView;
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -571,10 +582,6 @@ class MessagingProvider extends ChangeNotifier {
   /// older send settling after it leaves no retry (E19l).
   final Map<String, int> _boxActionSends = {};
   int _boxActionSendSeq = 0;
-
-  /// Devices whose box queue is full (E93a): no frame is sealed to them
-  /// but a probe now and then, until one is taken or they send to us.
-  final BoxDevicePause _boxPaused = BoxDevicePause();
 
   /// Each pin, edit or delete-for-everyone of a box message that NO device
   /// took; its optimistic state is already undone.
@@ -872,6 +879,7 @@ class MessagingProvider extends ChangeNotifier {
   /// Wire the EncryptionProvider for E2E operations.
   void setEncryptionProvider(EncryptionProvider ep) {
     _encryptionProvider = ep;
+    _signal.provider = ep;
     // A destroyed box record takes this device's copy of its attachment.
     ep.onBoxMediaDestroyed = _forgetBoxMedia;
   }
@@ -900,6 +908,7 @@ class MessagingProvider extends ChangeNotifier {
   /// Wire the ConversationsProvider for lastMessage/unread updates.
   void setConversationsProvider(ConversationsProvider cp) {
     _conversationsProvider = cp;
+    _chats.provider = cp;
     // The app is looked at again: the chat on screen is read now (slice
     // (g), E61d).
     cp.onClientVisible = _reportShownBoxChatRead;
@@ -1159,12 +1168,11 @@ class MessagingProvider extends ChangeNotifier {
   /// True once [dispose] ran. Deferred (post-frame) callers that outlive the
   /// provider — e.g. ChatDetailScreen's teardown-deferred [clearMessages] —
   /// must check this instead of notifying a disposed ChangeNotifier.
-  bool get isDisposed => _isDisposed;
-  bool _isDisposed = false;
+  bool get isDisposed => _account.disposed;
 
   @override
   void dispose() {
-    _isDisposed = true;
+    _account.dispose();
     _pingEffectConsumerDisposed = true;
     // Mirror onDisconnect: none of onDisconnect / onConnect / clearAll is
     // guaranteed to run before teardown, so a pending typing / delayed-retry /

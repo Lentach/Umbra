@@ -43,7 +43,7 @@ extension MessagingBoxAlive on MessagingProvider {
     final alive = _boxLinks.alive;
     if (alive == null) return;
     await alive.keep(deviceId);
-    if (!_isDisposed) notifyListeners();
+    if (!_account.disposed) notifyListeners();
   }
 
   /// An authenticated frame from own sibling [deviceId] was read from our
@@ -54,7 +54,7 @@ extension MessagingBoxAlive on MessagingProvider {
     final asked = siblingToUnlink?.deviceId == deviceId;
     unawaited(
       alive.heard(deviceId).then((moved) {
-        if (moved && asked && !_isDisposed) notifyListeners();
+        if (moved && asked && !_account.disposed) notifyListeners();
       }),
     );
   }
@@ -66,26 +66,6 @@ extension MessagingBoxAlive on MessagingProvider {
     if (alive == null) return;
     if (alive.allReadRelays([deviceId])) return;
     alive.readsRelays(deviceId).ignore();
-  }
-
-  /// Whether this device tells friends it relays (`rl`, decision 101 A):
-  /// only while every live own sibling in the verified list is known to
-  /// read `relay` (E101b). A friend that trusts `rl` stops addressing the
-  /// devices it cannot reach, so a sibling on an older build would finish
-  /// the relayed copy unread and lose that message for good.
-  bool get _vouchesRelay {
-    final alive = _boxLinks.alive;
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    if (alive == null || enc == null || own == null) return false;
-    if (!enc.ownDeviceIdConfirmed) return false;
-    final list = enc.cachedDeviceList(own);
-    if (list == null) return false;
-    final self = enc.ownDeviceId;
-    return alive.allReadRelays([
-      for (final d in list.liveDeviceIds)
-        if (d != self) d,
-    ]);
   }
 
   /// One pass per connect (and per own-list change): every live sibling is
@@ -109,7 +89,7 @@ extension MessagingBoxAlive on MessagingProvider {
         // Looked up below, or the pass ends there.
       }
       final mine = await ownLiveDevices();
-      if (mine == null || _isDisposed) return;
+      if (mine == null || _account.disposed) return;
       final siblings = {
         for (final d in mine.live)
           if (d != mine.self) d,
@@ -119,7 +99,7 @@ extension MessagingBoxAlive on MessagingProvider {
       final json = jsonEncode(E2eEnvelope.buildAlive());
       for (final device in alive.aliveDue(siblings)) {
         final to = addresses[device];
-        if (to == null || _isDisposed) continue;
+        if (to == null || _account.disposed) continue;
         // A paused sibling (E93a) is not read; an `alive` is never worth its
         // probe: sealing it would move that chain for nothing (2000-step cap).
         if (_frames.isPaused(own, device)) continue;
@@ -149,7 +129,7 @@ extension MessagingBoxAlive on MessagingProvider {
       }
     } finally {
       alive.endPass();
-      if (!_isDisposed && siblingToUnlink != before) notifyListeners();
+      if (!_account.disposed && siblingToUnlink != before) notifyListeners();
     }
   }
 }
