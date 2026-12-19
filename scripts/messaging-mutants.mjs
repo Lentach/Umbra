@@ -1258,6 +1258,15 @@ const MUTANTS = [
   },
   { id: 'R-Q3', pr: '2.2-3', file: MP, what: 'a same-account reconnect resets the profile sync', find: RECONNECT_END, replace: inReconnect('_profile.reset(ProfileReset.freshConnect);'), tests: SHELL_PROFILE },
   {
+    id: 'Q20', pr: '2.2-3', file: PROF, what: "Q10 through the shell's own ownLiveDevices: this device itself counted as a sibling to tell",
+    find: '        if (device == mine.self) continue;\n', replace: '', tests: SHELL_PROFILE,
+  },
+  {
+    id: 'Q21', pr: '2.2-3', file: PROF, what: "Q12 through the shell's own seals: a sibling's frame sealed as a friend's, a friend's as a sibling's",
+    find: '          ? (frame: await _sealOwn(device, json), permit: null)\n          : await _sealFriend(user, device, to, json);\n',
+    replace: '          ? await _sealFriend(user, device, to, json)\n          : (frame: await _sealOwn(device, json), permit: null);\n', tests: SHELL_PROFILE,
+  },
+  {
     id: 'R-Q4', pr: '2.2-3', file: MP, what: 'the profile sync gets a frame sender of its own (a pause the messages set is not seen)',
     find: '    box: _boxLinks,\n    frames: _frames,\n    sealOwn: encryptForOwnDevice,\n',
     replace: '    box: _boxLinks,\n    frames: FrameSender(\n      account: _account,\n      signal: _signal,\n      chats: _chats,\n      holds: _calmHolds,\n      box: _boxLinks,\n      lists: _boxLists,\n    ),\n    sealOwn: encryptForOwnDevice,\n',
