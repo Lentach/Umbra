@@ -112,7 +112,10 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 29. **#367 merged; the RAM-only retry filed for phase 4** (2026-12-19, chat).
     - "waht about 2 bug you didint touch?" → the lead: parked on purpose (it needs a persisted key under the lock, against decision 104); recommended filing it. Owner: "ok file the issue and merge 367". #367 squash-merged as `8db61eff`; the residual filed as issue #368 (§10 row 10).
-    - Open (asked, not answered): undo an unconfirmed DELETE on the sender again (the pre-#366 behaviour, delete only), so that a lost delete plus a closed app leaves the copy on the sender, not on the friend.
+    - Asked then: undo an unconfirmed DELETE on the sender again (the pre-#366 behaviour, delete only), so that a lost delete plus a closed app leaves the copy on the sender, not on the friend. Answered in item 30.
+
+30. **The delete-only undo** (2026-12-19, chat, after "what do you mean by that" on the lead's delete case).
+    - "yes do the delete only undo pr" → a bug-fix PR under the lock: a delete for everyone stands only on a device that took it; one whose answers were all lost is failed (kept, reported, owed to nobody). Pin, edit and reaction keep E19m. Built as decision E19o; §10 row 10's delete case closed for that path.
 
 ## 3. Hard rules
 
@@ -218,7 +221,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 27 (2.2-2: `messaging_provider.box_actions.dart` 988 → 643) |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,458 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,863 (2.1-2: +5; 2.1-3: +31; F3: +1; F4: +6; 2.2-1: +26; 2.2-2: +29; F5: +11; F5 follow-up: +5) |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,864 (2.1-2: +5; 2.1-3: +31; F3: +1; F4: +6; 2.2-1: +26; 2.2-2: +29; F5: +11; F5 follow-up: +5; delete undo: +1) |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -285,6 +288,10 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
   - F525, F526 (the box file of a delete deleted when no friend device took it; kept when one did) and F528 (a frame only our sibling took read as the friend's), `messaging_provider_box_send_test.dart`; F527 (the same as F528), `action_sender_test.dart`.
   - F503-F505, A01, A04 re-pointed at `ActionDelivery`. A "the re-send looks up no device list" fault was dropped with its assertion: `refreshBoxDeviceLists` looks up nothing a connect already verified, so no fixture could tell them apart.
   - No existing test BODY was edited (the `pin()` helper of `action_sender_test.dart` now reads `.stands`; `_CountingMessaging` counts the re-send), so this fix has no ledger row.
+- The delete-only undo (E19o, §2.1 item 30): 3 faults, all KILLED (record: `messaging-refactor-archive/f5c/drive.md`).
+  - F531 (a delete no device answered stands again, `action_sender_test.dart`), F532 (the same seen through the shell, `messaging_shell_unanswered_actions_test.dart`), F533 (a delete only our sibling took undone too, `action_sender_test.dart`).
+  - F503 and F504 re-pointed at `|| mayHaveArrived`, F505 at `mayHaveArrived`'s `answers.contains(unknown)`; F504 now kills through the edit case only.
+  - One existing test BODY edited, by the owner's behaviour change, not a move: the shell test "a delete for everyone no device answered…" asserted E19m (delete done, not reported, re-sent) and now asserts E19o. Its row below: the old text could not go red under F532, which IS the old behaviour; the new text was red on master (`fe0023cc`).
 - PR 2.1-2 ledger rows: E01-E09 are the faults behind the rows below: commit 1 rewired how ten existing test BODIES hand the box to the provider (the old one-field writes became `boxLinks.wire(...)`, `test/support/box_links.dart`); setUp, builders and helpers are wiring and carry no row.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
@@ -300,6 +307,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 | 2026-12-16 | 2.1-2 | `frontend/test/screens/privacy_safety_receipts_row_test.dart` "no row without a box session at all" | E07 `privacy_safety_screen.dart:245`, `?? false` → `?? true` | RED | RED |
 | 2026-12-16 | 2.1-2 | `messaging_provider_box_lists_test.dart` "a box peer whose list the server answers but that never verifies…" | E08 `messaging_provider.dart` `_markBoxListsReady`, the on-box condition negated | RED | RED |
 | 2026-12-16 | 2.1-2 | same file, "a pre-box friend this install holds no list for…" | E09 `messaging_provider.box_send.dart` `_prebuildBoxSessions`, `ensureSession` removed | RED | RED |
+| 2026-12-19 | F5c | `messaging_shell_unanswered_actions_test.dart` "a delete for everyone no device answered is not done here, is reported, and is not sent again (E19o)" (was "…completes here, is not reported, and goes again to every device") | F532 `action_sender.dart:189`, the delete exception (`type != E2eEnvelope.typeDelete &&`) removed | n/a: the old text pinned the behaviour F532 restores | RED |
 
 ## 8. Release log
 
@@ -331,4 +339,4 @@ The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed excep
 | 7 | A same-user reconnect clears the duplicate-send latch while a send may still be running; a retry in that window could seal the message a second time (the receiver drops the repeat, but each seal moves the ratchet). No test notices if the line is removed (mutant M09) | `frontend/lib/providers/messaging_provider.dart:1103` | lead (the line). PR 2.0-5 pins it in a unit test: a send still before its box write, the chat left and opened again (the row comes back red), a reconnect, a Retry tap: TWO seals and two frames under one wire id; with the latch kept (M09) the Retry is refused. Not driven on a device |
 | 8 | F5 (driven 2026-12-19, PR 2.2-2 drive): a box ACTION reported failed while offline (revert + snackbar within the 15 s answer timeout) can still be delivered when the network returns, so sender and peer disagree (a pin shown on the peer, reverted on the sender). F1's mechanism (the browser flushes the held websocket frame); F1's repair covers messages only | the action wrappers in `messaging_provider.box_actions.dart`; the 15 s answer in `services/box` | driven on web: master `03e76b24` 1 of 2 runs, `pr222` 1 of 1 (`messaging-refactor-archive/pr-2.2-2/drive.md`); issue #365; owner: fix before release 2 goes live (§2.1 item 26). FIXED by the F5 PR (E19m, §2.1 item 27): mutants F501-F512, §7 |
 | 9 | Pre-existing E19l gap (found by the F5 spec review, 2026-12-19): owed action and message frames are re-sent at once only by `refreshBoxDeviceLists` (account `socketReady`, E2E ready, a late contact store), never when the BOX socket comes back on its own; then they wait for the ladder's next step (30 s, 2, 10, 30 min). F5 routes every all-unanswered action through this ladder | `OwedFrameLadder.retryNow` callers (`messaging_provider.dart` `refreshBoxDeviceLists`); `box_session_connection.dart` states listener | lead (the call sites). FIXED by the F5 follow-up (E19n, §2.1 item 28, `8db61eff`): mutants F521-F523 |
-| 10 | The RAM-only retry (decision 19; residual of rows 8 and 9): an owed pin, edit, reaction or delete whose frame never reached the server is lost when the app closes before the box reconnects; the sender shows it done, the friend never gets it. A delete-for-everyone cannot be repeated (the message is gone on the sender) | `OwedFrameLadder` (`services/messaging/owed_frames.dart`), RAM only | lead (the code); NOT driven. Issue #368, for the reliability phase (§2.1 item 29) |
+| 10 | The RAM-only retry (decision 19; residual of rows 8 and 9): an owed pin, edit, reaction or delete whose frame never reached the server is lost when the app closes before the box reconnects; the sender shows it done, the friend never gets it. A delete-for-everyone cannot be repeated (the message is gone on the sender) | `OwedFrameLadder` (`services/messaging/owed_frames.dart`), RAM only | lead (the code); NOT driven. Issue #368, for the reliability phase (§2.1 item 29). The all-unanswered delete no longer stands (E19o, §2.1 item 30); a delete only our sibling took (E19l) still can leave the friend's copy |
