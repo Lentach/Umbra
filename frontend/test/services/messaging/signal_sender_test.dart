@@ -5,11 +5,17 @@ import 'dart:math';
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/messaging/signal_sender.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -104,20 +110,34 @@ void main() {
       },
     ]);
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(conversations)
-      ..setEncryptionProvider(encryption)
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..onConnect(false)
-      ..setCurrentUserId(own)
-      ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
-    signals = provider.signalsForTest;
+    final account = AccountScope()..userId = own;
+    final links = BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: null);
+    final port = EncryptionSignalPort()..provider = encryption;
+    final lists = BoxDeviceListRefresh(
+      users: () => [own, ...box.coveredPeers()],
+      fetch: (_) async {},
+    );
+    signals = SignalSender(
+      account: account,
+      frames: FrameSender(
+        account: account,
+        signal: port,
+        chats: ConversationsChatDirectory()..provider = conversations,
+        holds: CalmHolds(),
+        box: links,
+        lists: lists,
+      ),
+      box: links,
+      owed: port,
+    );
     dispose = () {
-      if (!provider.isDisposed) provider.dispose();
+      account.dispose();
+      signals
+        ..reset(SignalReset.disconnect)
+        ..reset(SignalReset.dispose);
     };
-    onRaise = provider.addListener;
-    provider.refreshBoxDeviceLists();
+    onRaise = signals.indicatorsChanged.listen;
+    lists.refresh();
     await settle();
     box.delivered.clear();
     box.modes.clear();

@@ -102,7 +102,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 - Three hand-written reset lists: `onConnect(false)` `MP:1044-1087`, `onConnect(true)` `MP:1088-1112`, `clearAll` `MP:1128-1179` [lead]. They are not derived from one another.
 - `clearAll` also deletes persisted data: the kept unsent copies of the user signing out (`MP:1161-1164`, decision 104) [lead].
-- Not reset by any of them: `_boxInFlight` [lead]; `_crossingsInFlight`, `_announcingProfile`, `_syncingProfile`, `_announcingOwnList`, `_boxOwedFlushing` (each released by its own `finally`) [map]. 41 of the 94 fields are untouched by `clearAll` [map].
+- Not reset by any of them: `_boxInFlight` [lead]; `_crossingsInFlight`, `_announcingProfile`, `_syncingProfile`, `_announcingOwnList`, `_boxOwedFlushing` (in `SignalSender` since PR 2.2-1) (each released by its own `finally`) [map]. 41 of the 94 fields are untouched by `clearAll` [map].
 - 83 guards in all: 38 in the provider, 30 in `S/`, 3 in `ContactStore`, 12 in `ConnectionProvider` [map]. Box-session guards are reset by replacing the `BoxSession` object.
 - The friend write gate opens on two one-way latches in `BoxSession` (journal judged, addresses labelled) plus the provider's calm holds; none has a timeout [map].
 

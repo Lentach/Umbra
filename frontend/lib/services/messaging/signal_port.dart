@@ -34,11 +34,29 @@ abstract interface class SignalPort {
   });
 }
 
-/// [SignalPort] over the app's [EncryptionProvider], once the shell is handed
-/// one ([provider]); the shell holds the provider here and nowhere else.
-/// Every member is a plain call that returns the provider's own answer: no
-/// `async`, no extra turn of the event loop.
-final class EncryptionSignalPort implements SignalPort {
+/// The account's owed arrival confirmations (`boxowed_v1`, honest ticks), as
+/// the signal sender reads and writes them.
+abstract interface class OwedReceiptStore {
+  /// Whether the encryption layer is wired yet; until it is, nothing is owed
+  /// or sent.
+  bool get isWired;
+
+  /// Every confirmation account [own] owes: per peer, wire id → since when.
+  Future<Map<int, Map<String, int>>> owedDelivered(int own);
+
+  /// [own] owes [peer] the confirmation of [wire]; null (nothing written)
+  /// while the encryption layer is not wired.
+  Future<void>? oweDelivered(int own, int peer, String wire);
+
+  /// [wires] are confirmed to (or read by) [peer]: [own] owes them no more.
+  Future<void> dropOwedDelivered(int own, int peer, List<String> wires);
+}
+
+/// [SignalPort] and [OwedReceiptStore] over the app's [EncryptionProvider],
+/// once the shell is handed one ([provider]); the shell holds the provider
+/// here and nowhere else. Every member is a plain call that returns the
+/// provider's own answer: no `async`, no extra turn of the event loop.
+final class EncryptionSignalPort implements SignalPort, OwedReceiptStore {
   /// The encryption layer; null until the shell is wired.
   EncryptionProvider? provider;
 
@@ -70,4 +88,16 @@ final class EncryptionSignalPort implements SignalPort {
     required int deviceId,
     bool Function(String? remoteIdentity)? admit,
   }) => provider!.encrypt(user, plaintext, deviceId: deviceId, admit: admit);
+
+  @override
+  Future<Map<int, Map<String, int>>> owedDelivered(int own) =>
+      provider!.boxOwedDelivered(own);
+
+  @override
+  Future<void>? oweDelivered(int own, int peer, String wire) =>
+      provider?.oweBoxDelivered(own, peer, wire);
+
+  @override
+  Future<void> dropOwedDelivered(int own, int peer, List<String> wires) =>
+      provider!.dropBoxOwedDelivered(own, peer, wires);
 }
