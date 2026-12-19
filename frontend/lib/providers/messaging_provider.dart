@@ -382,7 +382,7 @@ class MessagingProvider extends ChangeNotifier {
       _reportShownBoxChatRead();
       unawaited(syncOwnPhoto());
       // A confirmation the box or the gate refused earlier may go now.
-      _signals.retryOwed();
+      _signalSender.retryOwed();
       // The lists a send reads are verified: what waited for them may go.
       kickSendPumps();
     },
@@ -516,7 +516,7 @@ class MessagingProvider extends ChangeNotifier {
   /// Receipts and typing of the box chats: the arrival confirmations owed,
   /// the read-report dedupe, our typing and voice frames, and the peer's
   /// indicators, whose changes the shell notifies.
-  late final SignalSender _signals = SignalSender(
+  late final SignalSender _signalSender = SignalSender(
     account: _account,
     frames: _frames,
     box: _boxLinks,
@@ -600,14 +600,15 @@ class MessagingProvider extends ChangeNotifier {
   /// `SettingsProvider.receiptsAndTyping`. OFF: no `rcpt r` and no `typ` is
   /// sent and every one received is ignored. `rcpt d` (arrived) does not
   /// depend on it. Held by the signal sender.
-  bool Function() get receiptsAndTyping => _signals.receiptsAndTyping;
-  set receiptsAndTyping(bool Function() on) => _signals.receiptsAndTyping = on;
+  bool Function() get receiptsAndTyping => _signalSender.receiptsAndTyping;
+  set receiptsAndTyping(bool Function() on) =>
+      _signalSender.receiptsAndTyping = on;
 
   /// Picks the wait before a drain's arrival confirmations go out
   /// (2 to 45 s); replaced in tests. Held by the signal sender.
   @visibleForTesting
-  Random get boxOwedRandom => _signals.random;
-  set boxOwedRandom(Random random) => _signals.random = random;
+  Random get boxOwedRandom => _signalSender.random;
+  set boxOwedRandom(Random random) => _signalSender.random = random;
 
   /// Per chat, the seen mark this session last wrote (decision 73, E73a):
   /// a show that moves nothing writes nothing.
@@ -834,10 +835,10 @@ class MessagingProvider extends ChangeNotifier {
   int get incomingSoundRequestsForTest => _incomingSound.requests;
 
   bool isPartnerTyping(int conversationId) =>
-      _signals.isPeerTyping(conversationId);
+      _signalSender.isPeerTyping(conversationId);
 
   bool isPartnerRecordingVoice(int conversationId) =>
-      _signals.isPeerRecordingVoice(conversationId);
+      _signalSender.isPeerRecordingVoice(conversationId);
 
   /// Update recording state and notify listeners. Called from ChatInputBar widget.
   void setIsRecordingVoice(bool value) {
@@ -984,7 +985,7 @@ class MessagingProvider extends ChangeNotifier {
     if (!isReconnect) {
       // Fresh connect or switch user: clear ALL message state
       _timeline.reset(TimelineReset.freshConnect);
-      _signals.reset(SignalReset.freshConnect);
+      _signalSender.reset(SignalReset.freshConnect);
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
@@ -1021,7 +1022,7 @@ class MessagingProvider extends ChangeNotifier {
       // Clear typing/recording indicators (stale after reconnect).
       // NOTE: _rebuildRequestedPeers is deliberately KEPT on reconnect —
       // reconnect storms were exactly what re-fired the rebuild-request loop.
-      _signals.reset(SignalReset.reconnect);
+      _signalSender.reset(SignalReset.reconnect);
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
@@ -1042,13 +1043,13 @@ class MessagingProvider extends ChangeNotifier {
   /// Called on socket disconnect. Cancels timers.
   void onDisconnect() {
     _cancelDelayedRetryIfAny();
-    _signals.reset(SignalReset.disconnect);
+    _signalSender.reset(SignalReset.disconnect);
   }
 
   /// Full reset — called on logout / account deletion.
   void clearAll() {
     _timeline.reset(TimelineReset.signOut);
-    _signals.reset(SignalReset.signOut);
+    _signalSender.reset(SignalReset.signOut);
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
@@ -1120,7 +1121,7 @@ class MessagingProvider extends ChangeNotifier {
     // live-decrypt-retry timer would fire past super.dispose() and notify a
     // disposed ChangeNotifier.
     onDisconnect();
-    _signals.reset(SignalReset.dispose);
+    _signalSender.reset(SignalReset.dispose);
     _boxLists.reset();
     _dropBoxActionRetries();
     _frames.reset(SendReset.dispose);

@@ -270,14 +270,14 @@ const MUTANTS = [
   },
   {
     id: 'N02', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message shown (own send settled, inbound, other chat) does not notify',
-    find: '    _signals.messageShown(msg.conversationId);\n    notifyListeners();\n',
-    replace: '    _signals.messageShown(msg.conversationId);\n',
+    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signalSender.messageShown(msg.conversationId);\n',
     tests: NOTIFY,
   },
   {
     id: 'N03', pr: '2.0-4', file: `${PART}history.dart`, what: 'a shown message: the cache is written BEFORE the notification instead of after',
-    find: '    _signals.messageShown(msg.conversationId);\n    notifyListeners();\n',
-    replace: '    _signals.messageShown(msg.conversationId);\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
+    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signalSender.messageShown(msg.conversationId);\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
     tests: NOTIFY,
   },
   {
@@ -889,15 +889,15 @@ const MUTANTS = [
   },
   {
     id: 'G16', pr: '2.2-1', file: MP, what: 'clearAll resets the signal sender as a reconnect (the typing throttle survives)',
-    find: '    _signals.reset(SignalReset.signOut);\n', replace: '    _signals.reset(SignalReset.reconnect);\n', tests: SHELL_SIGNALS,
+    find: '    _signalSender.reset(SignalReset.signOut);\n', replace: '    _signalSender.reset(SignalReset.reconnect);\n', tests: SHELL_SIGNALS,
   },
   {
     id: 'G17', pr: '2.2-1', file: MP, what: 'a fresh connect resets the signal sender as a reconnect',
-    find: '      _signals.reset(SignalReset.freshConnect);\n', replace: '      _signals.reset(SignalReset.reconnect);\n', tests: SHELL_SIGNALS,
+    find: '      _signalSender.reset(SignalReset.freshConnect);\n', replace: '      _signalSender.reset(SignalReset.reconnect);\n', tests: SHELL_SIGNALS,
   },
   {
     id: 'G18', pr: '2.2-1', file: MP, what: 'a same-account reconnect resets the signal sender as a fresh connect',
-    find: '      _signals.reset(SignalReset.reconnect);\n', replace: '      _signals.reset(SignalReset.freshConnect);\n', tests: SHELL_SIGNALS,
+    find: '      _signalSender.reset(SignalReset.reconnect);\n', replace: '      _signalSender.reset(SignalReset.freshConnect);\n', tests: SHELL_SIGNALS,
   },
   {
     id: 'G19', pr: '2.2-1', file: SIG, what: "a sign-out keeps the owed batch's moment",

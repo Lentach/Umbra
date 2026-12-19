@@ -558,22 +558,11 @@ class MessagingShell {
     List<String> wires, {
     required int from,
     int device = 1,
-  }) {
-    final id = _nextLocal++;
-    encryption.plaintexts[id] = jsonEncode(
-      E2eEnvelope.buildReceipt(kind, wires),
-    );
-    return BoxInboxEntry(
-      rid: 'rid-$from',
-      id: 'm$id',
-      localId: id,
-      peerUserId: from,
-      senderDeviceId: device,
-      signal: '2:AQID',
-      receivedAt: receivedAt,
-      acked: true,
-    );
-  }
+  }) => _inboundEnvelope(
+    E2eEnvelope.buildReceipt(kind, wires),
+    from: from,
+    device: device,
+  );
 
   // PR 2.2-1
   /// A journaled delivery from friend [from]'s [device] that decrypts to a
@@ -583,11 +572,21 @@ class MessagingShell {
     required bool on,
     required int from,
     int device = 1,
+  }) => _inboundEnvelope(
+    E2eEnvelope.buildTyping(kind, on: on),
+    from: from,
+    device: device,
+  );
+
+  /// A journaled delivery from friend [from]'s [device] that decrypts to
+  /// [envelope].
+  BoxInboxEntry _inboundEnvelope(
+    Map<String, dynamic> envelope, {
+    required int from,
+    required int device,
   }) {
     final id = _nextLocal++;
-    encryption.plaintexts[id] = jsonEncode(
-      E2eEnvelope.buildTyping(kind, on: on),
-    );
+    encryption.plaintexts[id] = jsonEncode(envelope);
     return BoxInboxEntry(
       rid: 'rid-$from',
       id: 'm$id',

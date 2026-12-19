@@ -16,7 +16,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// The inbox read everything queued so far — the end of one drain: what
   /// this device took since the last drain end is confirmed to its senders
   /// after one random delay ([SignalSender.onReadsIdle]).
-  void onBoxReadsIdle() => _signals.onReadsIdle();
+  void onBoxReadsIdle() => _signalSender.onReadsIdle();
 
   /// This device shows [conversationId] and marks it read: one `rcpt r` to
   /// the peer naming its box messages shown here that this device has not
@@ -55,7 +55,7 @@ extension MessagingBoxReceipts on MessagingProvider {
       }
       // In flight or reported: a second show before it settles names it
       // no second time, and the drain's `rcpt d` leaves it out.
-      if (!on || _signals.markReadReported(peer, wire)) {
+      if (!on || _signalSender.markReadReported(peer, wire)) {
         wires.add(wire);
       }
     }
@@ -83,14 +83,14 @@ extension MessagingBoxReceipts on MessagingProvider {
     List<String> wires,
   ) async {
     for (final chunk in receiptChunks(wires)) {
-      final taken = await _signals.send(
+      final taken = await _signalSender.send(
         peer,
         E2eEnvelope.buildReceipt(E2eReceiptKind.read, chunk),
         BoxSendMode.quiet,
       );
       if (!taken) {
         for (final wire in chunk) {
-          _signals.unmarkReadReported(peer, wire);
+          _signalSender.unmarkReadReported(peer, wire);
         }
         continue;
       }
@@ -128,7 +128,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// The composer changed in [conversationId], a box chat with [peer]
   /// ([SignalSender.typing]).
   void _sendBoxTyping(int peer, int conversationId) =>
-      _signals.typing(peer, conversationId);
+      _signalSender.typing(peer, conversationId);
 
   /// A voice recording to [peer] in [conversationId] started or stopped
   /// ([SignalSender.recordingVoice]).
@@ -136,7 +136,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     int peer,
     int conversationId, {
     required bool isRecording,
-  }) => _signals.recordingVoice(
+  }) => _signalSender.recordingVoice(
     peer,
     conversationId,
     isRecording: isRecording,
@@ -164,7 +164,7 @@ extension MessagingBoxReceipts on MessagingProvider {
         dropped('unreadable');
         return true;
       }
-      _signals.showTyping(conversationId, typing);
+      _signalSender.showTyping(conversationId, typing);
       return true;
     }
     final receipt = E2eEnvelope.parseReceipt(plaintext);

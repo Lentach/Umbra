@@ -114,7 +114,7 @@ extension MessagingHistory on MessagingProvider {
       }
     }
     // Clear typing and recording indicators when message arrives
-    _signals.messageShown(msg.conversationId);
+    _signalSender.messageShown(msg.conversationId);
     notifyListeners();
   }
 }
