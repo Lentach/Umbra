@@ -85,9 +85,12 @@ const SHELL_UNANSWERED = [`${T}messaging_shell_unanswered_actions_test.dart`];
 const SEND_TESTS = [`${T}messaging_provider_box_send_test.dart`];
 const ALIVE_TESTS = [`${T}messaging_provider_box_alive_test.dart`];
 const SYNC_TESTS = [`${T}messaging_provider_box_sync_test.dart`];
-const ACT_STANDS = '        : answers.contains(BoxSendOutcome.taken) ||\n              answers.contains(BoxSendOutcome.unknown)\n';
+const ACT_STANDS = '        : answers.contains(BoxSendOutcome.taken) || unansweredStands\n';
+const ACT_MAYBE = '        answers.contains(BoxSendOutcome.unknown);\n';
+// The delete-only undo (E19o): a delete stands only on a device that took it.
+const DELETE_UNANSWERED = '        type != E2eEnvelope.typeDelete &&\n';
 // The F5 follow-up (E19n): a re-send at every box ready, and the file of a
-// delete no device answered left to the box's expiry.
+// delete only our own devices took left to the box's expiry.
 const CP = 'frontend/lib/providers/connection_provider.dart';
 const CP_BOX_TESTS = [`${T}connection_provider_box_test.dart`];
 const ACTIONS_TESTS = [`${T}messaging_provider_box_actions_test.dart`];
@@ -1075,12 +1078,12 @@ const MUTANTS = [
     find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken)\n', tests: ACTION_TESTS,
   },
   {
-    id: 'F504', pr: 'F5', file: ACT, what: 'the same, seen through the shell: an edit reverted, a delete not done, both reported',
+    id: 'F504', pr: 'F5', file: ACT, what: 'the same, seen through the shell: an edit reverted and reported',
     find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken)\n', tests: SHELL_UNANSWERED,
   },
   {
     id: 'F505', pr: 'F5', file: ACT, what: 'an action stands only when EVERY frame went unanswered',
-    find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken) ||\n              answers.every((a) => a == BoxSendOutcome.unknown)\n', tests: ACTION_TESTS,
+    find: ACT_MAYBE, replace: '        answers.every((a) => a == BoxSendOutcome.unknown);\n', tests: ACTION_TESTS,
   },
   {
     id: 'F506', pr: 'F5', file: ACT, what: 'a device whose answer never came is not owed the action',
@@ -1124,7 +1127,7 @@ const MUTANTS = [
     find: '  void resendOwedFrames() => _owed.retryNow();\n', replace: '  void resendOwedFrames() {}\n', tests: ACTIONS_TESTS,
   },
   {
-    id: 'F525', pr: 'F5b', file: `${PART}box_actions.dart`, what: 'a delete no device answered deletes its box file',
+    id: 'F525', pr: 'F5b', file: `${PART}box_actions.dart`, what: 'a delete only our own devices took deletes its box file',
     find: DELETE_FILE, replace: '    final removal = delivery.stands\n', tests: SEND_TESTS,
   },
   {
@@ -1138,6 +1141,23 @@ const MUTANTS = [
   {
     id: 'F528', pr: 'F5b', file: ACT, what: 'the same, seen through a delete: its box file deleted though no friend device took it',
     find: PEER_TOOK, replace: '        answers.contains(BoxSendOutcome.taken)\n', tests: SEND_TESTS,
+  },
+  // The delete-only undo (E19o, program §2.1 item 30).
+  {
+    id: 'F531', pr: 'F5c', file: ACT, what: 'a delete no device answered stands again (E19o undone)',
+    find: DELETE_UNANSWERED, replace: '', tests: ACTION_TESTS,
+  },
+  {
+    id: 'F532', pr: 'F5c', file: ACT, what: 'the same, seen through the shell: the delete done, not reported, re-sent',
+    find: DELETE_UNANSWERED, replace: '', tests: SHELL_UNANSWERED,
+  },
+  {
+    id: 'F533', pr: 'F5c', file: ACT, what: 'a delete only our sibling took is undone too',
+    find: ACT_STANDS, replace: '        : (type != E2eEnvelope.typeDelete &&\n                  answers.contains(BoxSendOutcome.taken)) ||\n              unansweredStands\n', tests: ACTION_TESTS,
+  },
+  {
+    id: 'F534', pr: 'F5c', file: ACT, what: 'a failed delete still owes its frames to the devices that did not answer',
+    find: '    if (delivery == ActionDelivery.failed) return delivery;\n', replace: '    if (delivery == ActionDelivery.failed && type != E2eEnvelope.typeDelete) {\n      return delivery;\n    }\n', tests: ACTION_TESTS,
   },
 ];
 
