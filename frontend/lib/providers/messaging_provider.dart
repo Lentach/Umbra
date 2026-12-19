@@ -419,8 +419,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The box connection turned ready (its first connect or a reconnect of
   /// its own): every box frame a device still owes — actions and messages —
-  /// is sent again now, with no device-list lookup (E19n, program §10 row
-  /// 9).
+  /// is sent again now (E19n, program §10 row 9).
   void resendOwedFrames() => _owed.retryNow();
 
   /// The E2E layer dropped [userId]'s verified list (a rebuild request, an

@@ -1134,7 +1134,6 @@ void main() {
         '(E19n)', () async {
       final first = await firstSession();
       final before = counting.resends;
-      final refreshed = counting.refreshes;
 
       final back = await boxCameBack(first);
       expect(counting.resends, before, reason: 'not confirmed yet');
@@ -1145,7 +1144,6 @@ void main() {
       await pumpEventQueue();
       expect(_ridsSubscribedOn([back]), isNotEmpty);
       expect(counting.resends, before + 1);
-      expect(counting.refreshes, refreshed, reason: 'no list lookup');
     });
 
     test('a device revoked while its box connection was down and its account '

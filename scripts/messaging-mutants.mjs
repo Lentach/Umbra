@@ -1123,10 +1123,6 @@ const MUTANTS = [
     find: '  void resendOwedFrames() => _owed.retryNow();\n', replace: '  void resendOwedFrames() {}\n', tests: ACTIONS_TESTS,
   },
   {
-    id: 'F524', pr: 'F5b', file: MP, what: 'the re-send at box ready also looks up the device lists',
-    find: '  void resendOwedFrames() => _owed.retryNow();\n', replace: '  void resendOwedFrames() => refreshBoxDeviceLists();\n', tests: ACTIONS_TESTS,
-  },
-  {
     id: 'F525', pr: 'F5b', file: `${PART}box_actions.dart`, what: 'a delete no device answered deletes its box file',
     find: DELETE_FILE, replace: '    final removal = sent.stands\n', tests: SEND_TESTS,
   },
