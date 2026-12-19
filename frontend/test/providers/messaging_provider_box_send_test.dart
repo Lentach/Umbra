@@ -1425,11 +1425,12 @@ void main() {
     );
 
     test(
-      'a delete for everyone that no device answered completes here but '
-      "leaves the box file to the box's 14-day expiry: it may never have "
-      'reached the friend (E19n)',
+      "a delete for everyone the friend's device did not answer completes "
+      "here but leaves the box file to the box's 14-day expiry, though our "
+      'sibling took its copy: it may never have reached the friend (E19n)',
       () async {
         bob([1]);
+        withSibling();
         expect(await sendImage(), isTrue);
         final row = rowOf(MessageType.image);
         outbox.unanswered.add(1);

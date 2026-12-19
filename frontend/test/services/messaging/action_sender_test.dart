@@ -223,23 +223,35 @@ void main() {
       },
     );
 
-    test('what a send came to: taken when any device took a frame, '
-        'unanswered when none did but one went out without an answer, '
-        'failed when nothing can have arrived (E19n)', () async {
-      box.unanswered.addAll({4, 5});
+    test('what a send came to: peerTook when a device of the peer took a '
+        'frame, unconfirmed when none did but our sibling took its copy or '
+        'a frame went unanswered, failed when nothing can have arrived '
+        '(E19n)', () async {
+      box.unanswered.add(4);
       expect(
         await deliver(on: true),
-        ActionDelivery.taken,
-        reason: 'the sibling took it',
+        ActionDelivery.peerTook,
+        reason: 'device 5 took it',
+      );
+
+      box.unanswered.add(5);
+      expect(
+        await deliver(on: false),
+        ActionDelivery.unconfirmed,
+        reason: 'only the sibling took its copy',
       );
 
       box.unanswered.add(sibling);
-      expect(await deliver(on: false), ActionDelivery.unanswered);
+      expect(
+        await deliver(on: true),
+        ActionDelivery.unconfirmed,
+        reason: 'no answer at all',
+      );
 
       box
         ..unanswered.clear()
         ..refuse.addAll({4, 5, sibling});
-      expect(await deliver(on: true), ActionDelivery.failed);
+      expect(await deliver(on: false), ActionDelivery.failed);
     });
 
     test('every other device refused and one frame went unanswered: true, '

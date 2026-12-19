@@ -589,7 +589,7 @@ class ConnectionProvider extends ChangeNotifier {
             ..onBoxReady = messaging.onBoxReady
             // E19n: a box connection that came back on its own sends again
             // what a device is still owed.
-            ..onConnectionReady = messaging.resendOwedFrames
+            ..onEachReady = messaging.resendOwedFrames
             // The journal was judged: the last clause of the gate.
             ..onJournalJudged = messaging.kickSendPumps
             // The labelling of untagged addresses ended: what waited for it

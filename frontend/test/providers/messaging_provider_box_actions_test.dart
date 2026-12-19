@@ -705,8 +705,8 @@ void main() {
     );
 
     test(
-      'a box connection that turned ready again re-sends what a device '
-      'still owes (E19n)',
+      'the re-send a box ready asks for sends again what a device still '
+      'owes (E19n)',
       () async {
         final msg = await fromBob('hi', wire: 'wire-bob-0091');
         outbox.refuse.add(2);

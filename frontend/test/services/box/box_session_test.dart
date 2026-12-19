@@ -619,12 +619,16 @@ void main() {
       'first connect and each reconnect (E19n)',
       () async {
         var ready = 0;
-        session.onConnectionReady = () => ready++;
+        session.onEachReady = () => ready++;
         await boxUp('S1');
         expect(ready, 1);
 
         sockets.last.serverDrop();
-        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        await pumpEventQueue();
+        // The box's own backoff opens the next connection (~1-2 s).
+        for (var i = 0; i < 100 && sockets.sockets.length < 2; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
         await boxUp('S2');
         expect(ready, 2);
       },

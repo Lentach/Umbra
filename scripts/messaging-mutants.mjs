@@ -85,13 +85,14 @@ const SHELL_UNANSWERED = [`${T}messaging_shell_unanswered_actions_test.dart`];
 const SEND_TESTS = [`${T}messaging_provider_box_send_test.dart`];
 const ALIVE_TESTS = [`${T}messaging_provider_box_alive_test.dart`];
 const SYNC_TESTS = [`${T}messaging_provider_box_sync_test.dart`];
-const ACT_STANDS = '        : answers.contains(BoxSendOutcome.unknown)\n        ? ActionDelivery.unanswered\n';
+const ACT_STANDS = '        : answers.contains(BoxSendOutcome.taken) ||\n              answers.contains(BoxSendOutcome.unknown)\n';
 // The F5 follow-up (E19n): a re-send at every box ready, and the file of a
 // delete no device answered left to the box's expiry.
 const CP = 'frontend/lib/providers/connection_provider.dart';
 const CP_BOX_TESTS = [`${T}connection_provider_box_test.dart`];
 const ACTIONS_TESTS = [`${T}messaging_provider_box_actions_test.dart`];
-const DELETE_FILE = '    final removal = sent == ActionDelivery.taken\n';
+const DELETE_FILE = '    final removal = delivery == ActionDelivery.peerTook\n';
+const PEER_TOOK = '        answers.take(route.targets.length).contains(BoxSendOutcome.taken)\n';
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -1071,15 +1072,15 @@ const MUTANTS = [
   },
   {
     id: 'F503', pr: 'F5', file: ACT, what: 'an action no device answered is undone (F5 back)',
-    find: ACT_STANDS, replace: '', tests: ACTION_TESTS,
+    find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken)\n', tests: ACTION_TESTS,
   },
   {
     id: 'F504', pr: 'F5', file: ACT, what: 'the same, seen through the shell: an edit reverted, a delete not done, both reported',
-    find: ACT_STANDS, replace: '', tests: SHELL_UNANSWERED,
+    find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken)\n', tests: SHELL_UNANSWERED,
   },
   {
     id: 'F505', pr: 'F5', file: ACT, what: 'an action stands only when EVERY frame went unanswered',
-    find: ACT_STANDS, replace: '        : answers.every((a) => a == BoxSendOutcome.unknown)\n        ? ActionDelivery.unanswered\n', tests: ACTION_TESTS,
+    find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken) ||\n              answers.every((a) => a == BoxSendOutcome.unknown)\n', tests: ACTION_TESTS,
   },
   {
     id: 'F506', pr: 'F5', file: ACT, what: 'a device whose answer never came is not owed the action',
@@ -1112,11 +1113,11 @@ const MUTANTS = [
   // F5 follow-up (E19n, program §10 row 9 and E19m's delete residual).
   {
     id: 'F521', pr: 'F5b', file: `${BOX}box_session_connection.dart`, what: 'the session does not say the box turned ready again',
-    find: '          onConnectionReady?.call();\n', replace: '', tests: SESSION_TESTS,
+    find: '          onEachReady?.call();\n', replace: '', tests: SESSION_TESTS,
   },
   {
     id: 'F522', pr: 'F5b', file: CP, what: 'a box ready is not wired to the re-send',
-    find: '            ..onConnectionReady = messaging.resendOwedFrames\n', replace: '', tests: CP_BOX_TESTS,
+    find: '            ..onEachReady = messaging.resendOwedFrames\n', replace: '', tests: CP_BOX_TESTS,
   },
   {
     id: 'F523', pr: 'F5b', file: MP, what: 'the re-send at box ready sends nothing',
@@ -1124,15 +1125,19 @@ const MUTANTS = [
   },
   {
     id: 'F525', pr: 'F5b', file: `${PART}box_actions.dart`, what: 'a delete no device answered deletes its box file',
-    find: DELETE_FILE, replace: '    final removal = sent.stands\n', tests: SEND_TESTS,
+    find: DELETE_FILE, replace: '    final removal = delivery.stands\n', tests: SEND_TESTS,
   },
   {
     id: 'F526', pr: 'F5b', file: `${PART}box_actions.dart`, what: 'a delete a device took keeps its box file',
-    find: DELETE_FILE, replace: '    final removal = sent == ActionDelivery.unanswered\n', tests: SEND_TESTS,
+    find: DELETE_FILE, replace: '    final removal = delivery == ActionDelivery.unconfirmed\n', tests: SEND_TESTS,
   },
   {
-    id: 'F527', pr: 'F5b', file: ACT, what: 'a send only unanswered reads as taken',
-    find: '    final delivery = answers.contains(BoxSendOutcome.taken)\n', replace: '    final delivery = answers.any((a) => a == BoxSendOutcome.taken || a == BoxSendOutcome.unknown)\n', tests: ACTION_TESTS,
+    id: 'F527', pr: 'F5b', file: ACT, what: 'a frame only our sibling took reads as the peer took it',
+    find: PEER_TOOK, replace: '        answers.contains(BoxSendOutcome.taken)\n', tests: ACTION_TESTS,
+  },
+  {
+    id: 'F528', pr: 'F5b', file: ACT, what: 'the same, seen through a delete: its box file deleted though no friend device took it',
+    find: PEER_TOOK, replace: '        answers.contains(BoxSendOutcome.taken)\n', tests: SEND_TESTS,
   },
 ];
 

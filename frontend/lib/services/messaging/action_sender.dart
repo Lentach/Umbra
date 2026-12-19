@@ -15,14 +15,15 @@ import 'flow_log.dart';
 import 'frame_sender.dart';
 import 'owed_frames.dart';
 
-/// What [ActionSender.send] came to (E19l, E19m).
+/// What [ActionSender.send] came to (E19l, E19m, E19n).
 enum ActionDelivery {
-  /// At least one device took a frame.
-  taken,
+  /// A device of the chat's peer took a frame.
+  peerTook,
 
-  /// No device took one, but a frame went out and its answer never came
-  /// (F5): it may have arrived.
-  unanswered,
+  /// No device of the peer took one, yet the action stands: one of our own
+  /// devices took its copy, or a frame went out and its answer never came
+  /// (F5) — the peer may still lack it.
+  unconfirmed,
 
   /// Nothing can have arrived: the caller undoes the action and reports it.
   failed;
@@ -76,16 +77,16 @@ final class ActionSender {
   /// Sends one action on [target], a message of [conversationId], exactly
   /// as a box message travels (E19a): a Signal message per live peer device
   /// and a SENT COPY naming the peer per live sibling, all built before the
-  /// first goes out. [ActionDelivery.taken] when at least ONE device took
-  /// its frame (E19l); [ActionDelivery.unanswered] when none did but a
-  /// frame went out and its answer never came (F5): that device may hold it
-  /// — a browser flushes a frame it held when the network returns. Either
-  /// way the action stands, and every device not known to hold it is owed
-  /// the same envelopes by a retry. [ActionDelivery.failed] — nothing can
-  /// have arrived — for a route that is gone or cannot be verified, a
-  /// missing session, a seal that threw, or a refusal or no connection
-  /// everywhere; nothing ever goes to the server instead (decisions 19, 25,
-  /// 46).
+  /// first goes out. [ActionDelivery.peerTook] when a device of the peer
+  /// took its frame; [ActionDelivery.unconfirmed] when none did but one of
+  /// our own devices took its copy (E19l), or a frame went out and its
+  /// answer never came (F5): that device may hold it — a browser flushes a
+  /// frame it held when the network returns. Either way the action stands,
+  /// and every device not known to hold it is owed the same envelopes by a
+  /// retry. [ActionDelivery.failed] — nothing can have arrived — for a
+  /// route that is gone or cannot be verified, a missing session, a seal
+  /// that threw, or a refusal or no connection everywhere; nothing ever
+  /// goes to the server instead (decisions 19, 25, 46).
   Future<ActionDelivery> send(
     int conversationId,
     String type,
@@ -180,10 +181,13 @@ final class ActionSender {
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
       'unanswered': answers.where((a) => a == BoxSendOutcome.unknown).length,
     });
-    final delivery = answers.contains(BoxSendOutcome.taken)
-        ? ActionDelivery.taken
-        : answers.contains(BoxSendOutcome.unknown)
-        ? ActionDelivery.unanswered
+    // `FrameSender.seal` builds the peer devices' frames first.
+    final delivery =
+        answers.take(route.targets.length).contains(BoxSendOutcome.taken)
+        ? ActionDelivery.peerTook
+        : answers.contains(BoxSendOutcome.taken) ||
+              answers.contains(BoxSendOutcome.unknown)
+        ? ActionDelivery.unconfirmed
         : ActionDelivery.failed;
     if (delivery == ActionDelivery.failed) return delivery;
     final key = _actionKey(conversationId, type, target);

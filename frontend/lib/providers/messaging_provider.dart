@@ -406,11 +406,11 @@ class MessagingProvider extends ChangeNotifier {
   /// (decision 21). A lookup before E2E is ready fails locally, emits
   /// nothing, and is looked up again when E2E-ready calls this.
   ///
-  /// The account is ready again: every box frame a device still owes is
-  /// sent again now (E19l), as at [resendOwedFrames].
+  /// Every box frame a device still owes is sent again now (E19l,
+  /// [resendOwedFrames]).
   void refreshBoxDeviceLists() {
     _boxLists.refresh();
-    _owed.retryNow();
+    resendOwedFrames();
     // Decision 103: the daily `alive` to each live sibling.
     unawaited(_siblingAlivePass());
     // Decision 102: an absence that just ended asks a sibling to catch up.

@@ -534,21 +534,22 @@ extension MessagingBoxActions on MessagingProvider {
       _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
-    final sent = await _actions.send(
+    final delivery = await _actions.send(
       target.conversationId,
       E2eEnvelope.typeDelete,
       wire,
       sentAt: _wholeMsNow(),
     );
-    if (!sent.stands) {
+    if (!delivery.stands) {
       _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
     // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
-    // local delete never waits on the network. A delete no device answered
-    // may never reach the friend (E19n): its file is left to the box's
-    // 14-day expiry, so the friend never keeps a message without its file.
-    final removal = sent == ActionDelivery.taken
+    // local delete never waits on the network. A delete no device of the
+    // friend took may never reach the friend (E19n): its file is left to
+    // the box's 14-day expiry, so the friend never keeps a message without
+    // its file.
+    final removal = delivery == ActionDelivery.peerTook
         ? await _boxMediaRemoval(target)
         : null;
     await _applyBoxDelete(target.conversationId, wire);
