@@ -545,8 +545,12 @@ extension MessagingBoxActions on MessagingProvider {
       return;
     }
     // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
-    // local delete never waits on the network.
-    final removal = await _boxMediaRemoval(target);
+    // local delete never waits on the network. A delete no device answered
+    // may never reach the friend (E19n): its file is left to the box's
+    // 14-day expiry, so the friend never keeps a message without its file.
+    final removal = sent == ActionDelivery.taken
+        ? await _boxMediaRemoval(target)
+        : null;
     await _applyBoxDelete(target.conversationId, wire);
     if (removal != null) unawaited(removal());
   }
