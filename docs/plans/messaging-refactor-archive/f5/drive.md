@@ -35,4 +35,6 @@ NOT driven:
 
 - `node scripts/messaging-mutants.mjs --pr F5` on the fix commit `b124faa9` (detached worktree): F501 KILLED, F502 SURVIVED, F503-F512 KILLED. F502 (no connection read as unanswered) survived because the existing "box not connected" test refuses the address before the box client is reached; the next commit added a sibling-address send with no connection to the F5 session test, and F501, F502 were run again: both KILLED.
 - L06 (re-pointed at the ladder's `answered` check) and F102 (spot check): KILLED.
+- Review commit `aaf77022` (`answered` renamed `takenOrFull`, anchors re-pointed): `--pr F5` 12/12 KILLED, L06 KILLED.
+- Review (two Opus `reviewer` agents, Standards + Spec, fixed point `433bbb55`): no code defect; fixed in `aaf77022`: a wrong comment (`disconnected` before any emit cannot happen for `send`), four doc lines (wire.md item 4, E19m's "at once", program §10 intro, the §7 bullet's length), the `answered` name. Recorded, not fixed: program §10 row 9 (owed frames are not re-sent when the box socket alone comes back; pre-existing E19l gap) and E19m's delete-media residual.
 - Red first: commit `8e31fc0f` held the five consumer tests (session mapping, two action-sender, two shell) red against the old `ActionSender` and `BoxSession`, for the right reason (assertions, not compile errors).
