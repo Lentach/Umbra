@@ -17,7 +17,17 @@ Decision E19n (`docs/plans/metadata-privacy-decisions.md`), owner in program §2
 | 5 | B → A | 07:14:32: B's box socket closed, sends let through | the owed delete went out at 07:14:33; the image is gone on A |
 | 6 | B → A | control: B sends another image and deletes it for everyone with the box answering | `DELETE /box/media/<id>` at 07:14:58 (plan D3 unchanged for a delete a device took); gone on A |
 
-The drive ran on `9b134abe`. The review commit after it renamed `onConnectionReady` → `onEachReady` and `ActionDelivery.taken`/`unanswered` → `peerTook`/`unconfirmed`, and narrowed the file decision to a FRIEND device taking the delete (a copy only our sibling took no longer counts): rows 1-6 take the same paths; the sibling-only case is unit-tested (F527, F528), not driven (d210b has no linked device).
+The drive above ran on `9b134abe`. The review commit `b99943e7` renamed `onConnectionReady` → `onEachReady` and `ActionDelivery.taken`/`unanswered` → `peerTook`/`unconfirmed`, and narrowed the file decision to a FRIEND device taking the delete (a copy only our sibling took no longer counts). Re-driven on `b99943e7` (footer `0.2.130 · f5b-b99943e7 · 2026-12-19T07:23:54Z`), same scaffold:
+
+| # | Step | Result |
+|---|---|---|
+| R1 | A unpins (banner ✕) with box sends swallowed, 07:25:37 | stays unpinned past the timeout, no snackbar |
+| R2 | A's box socket alone closed 07:25:54 | owed unpin out at 07:25:55; B unpinned |
+| R3 | B sends an image (`POST /box/media` 07:26:07), deletes it for everyone with sends swallowed (07:26:24) | gone on B; no `DELETE /box/media`; A still shows it |
+| R4 | B's box socket alone closed 07:26:49 | owed delete out at 07:26:50; gone on A; still no `DELETE` |
+| R5 | control: B sends another image and deletes it, box answering | `DELETE /box/media/<id>` 07:27:08; gone on A |
+
+The sibling-only case is unit-tested (F527, F528), not driven: d210b has no linked device.
 
 NOT driven: the old build's timing on the same steps (the red-first unit tests carry it: on `f1b8c193` the session never reported a second ready and `ConnectionProvider` re-sent nothing); the 14-day expiry itself (server reaper, unchanged); Android, iPhone.
 
@@ -27,4 +37,4 @@ NOT driven: the old build's timing on the same steps (the red-first unit tests c
 - `node scripts/messaging-mutants.mjs --pr F5b` on `13f450fc`: F521, F522, F523, F525, F526, F527 KILLED; F524 ("the re-send also looks up the device lists") SURVIVED: `refreshBoxDeviceLists` looks up nothing a connect already verified, so the fixture cannot tell it from `retryNow`. The fault and its assertion were dropped in `9b134abe` (a test no plausible bug fails is deleted).
 - `--pr F5` 12/12 KILLED again; A01, A04 (re-pointed at `ActionDelivery`) KILLED.
 - Review (two Opus `reviewer` agents, Standards + Spec, fixed point `84b945af`): one spec gap fixed (a delete only our sibling took still deleted the file: `ActionDelivery.peerTook` now counts the friend's devices only; F527 re-pointed, F528 added); a timer race in the new session test replaced by polling for the reconnect; names (`onEachReady`, `delivery`, the box-actions test title); `refreshBoxDeviceLists` calls `resendOwedFrames`; program §6 rows P and tests updated; long doc lines split.
-- Full Flutter suite (services, providers, screens, widgets) on `9b134abe`: 4350 passed, 14 skipped locally (+5); `flutter analyze` 0 warnings/errors; Dart ratchet 2458; metrics S 50, W 9, M 10, P 120 (+1, `resendOwedFrames`), baseline committed.
+- On the review head `b99943e7`: `--pr F5b` F521-F523, F525-F528 7/7 KILLED; `--pr F5` 12/12 KILLED; A01, A04 KILLED. Full Flutter suite (services, providers, screens, widgets): 4350 passed, 14 skipped locally (+5); `flutter analyze` 0 warnings/errors; Dart ratchet 2458; metrics S 50, W 9, M 10, P 120 (+1, `resendOwedFrames`), baseline committed.
