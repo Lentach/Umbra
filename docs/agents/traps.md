@@ -267,6 +267,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A module notice the shell listens to needs a SHELL notification-count test** — module tests subscribe to the notice directly, so dropping the shell's `listen(notifyListeners)` stayed green until G21 (`2026-12-19-release2-pr-2.2-1.md`).
 - **A reset cell needs a mutant that DELETES its call, not only one that swaps the scope** — 2.2-2's A09 (swap to `dispose`) was killed, but deleting `_actions.reset(signOut)` from `clearAll` survived until the review added A10 (`2026-12-19-release2-pr-2.2-2.md`).
 - **A partial take (one device took a frame, another refused) cannot be made on a device** — an OFFLINE device's box queue still takes frames; the retry ladder is proven by mutants and unit tests only (`2026-12-19-release2-pr-2.2-2.md`).
+- **`refreshBoxDeviceLists` looks up nothing a connect already verified** — a test asserting "this path looks up no list" cannot tell it from `retryNow`; such an assertion defends nothing (F524 survived, dropped) (`2026-12-19-f5-follow-up.md`).
 - **A `BoxSession.deliver` test to a sid that is not our own lane never reaches the box client** — `_sealAndSend` refuses it first (null → `failed`), so a mutant on the client's `offline` mapping survived; send to a sibling address (`asSiblingAddress`) to test the box client's answers (`2026-12-19-f5-unanswered-action.md`).
 
 ## E2E / multi-device / recovery
@@ -749,6 +750,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A docs-only push to a PR branch still runs the full CI** — `paths-ignore` on a `pull_request` run looks at the whole PR diff, not the commit; batch doc commits before the code push or accept the minutes (`2026-12-19-release2-pr-2.2-1.md`).
 - **A backgrounded or timed-out eval cell drops or resets the browser tabs** — reopening without `headed: false` landed in a windowed Chromium with another profile (signed out); reopen headless and keep drive cells under 30 s (`2026-12-19-release2-pr-2.2-2.md`).
 - **`messaging-mutants.mjs` with ids AND `--pr` runs NOTHING and prints "OK"** — the two filters are ANDed; run `--pr <id>` and the extra ids as two calls (`2026-12-19-f5-unanswered-action.md`).
+- **A box-only outage in a web drive: subclass `WebSocket` in an init script** — the socket that sends `40/box…` is the box; drop its `42/box,<id>["send"…` frames to make answers time out, `close()` it to drop only the box; recipe in `docs/plans/messaging-refactor-archive/f5b/drive.md` (`2026-12-19-f5-follow-up.md`).
 - **`e2eFlowLog` lines never reach the browser console of a release web build** — a `console.log` hook catches nothing; read them through Privacy → long-press the shield → Copy, with `navigator.clipboard.writeText` hooked in the page (`2026-12-19-f5-unanswered-action.md`).
 
 ## Handoff / LATEST budget history
