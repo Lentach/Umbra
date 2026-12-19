@@ -128,7 +128,7 @@ extension MessagingFirstContact on MessagingProvider {
     }
     // An upload older than a week is made again FIRST (decision 138): the
     // `av` this request carries must name a file the box still holds.
-    await _refreshOwnPhotoIfStale();
+    await _profile.refreshIfStale();
     final me = link.firstContact.ownProfile;
     if (me == null) return FirstContactSend.failed;
     final asked = await link.firstContact.asked(

@@ -466,8 +466,8 @@ const MUTANTS = [
   },
   {
     id: 'U04', pr: '2.0-5', file: MP, what: 'a fresh connect does not cancel the 4 s retry',
-    find: '      _profileFilesChecked = false;\n      _cancelDelayedRetryIfAny();\n    } else {',
-    replace: '      _profileFilesChecked = false;\n    } else {', tests: UNRUN,
+    find: '      _profile.reset(ProfileReset.freshConnect);\n      _cancelDelayedRetryIfAny();\n    } else {',
+    replace: '      _profile.reset(ProfileReset.freshConnect);\n    } else {', tests: UNRUN,
   },
   { id: 'U05', pr: '2.0-5', file: MP, what: 'a same-account reconnect does not cancel the 4 s retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _cancelDelayedRetryIfAny();\n', ''), tests: UNRUN },
   {
@@ -538,7 +538,7 @@ const MUTANTS = [
   // PR 2.1-0: the signed-in account and the calm holds become holders the shell writes (AccountScope, CalmHolds).
   {
     id: 'P01', pr: '2.1-0', file: MP, what: 'a fresh connect keeps the calm holds',
-    find: '      _calmHolds.clear();\n      _profileSent.clear();\n', replace: '      _profileSent.clear();\n', tests: HOLDERS,
+    find: '      _calmHolds.clear();\n      _profile.reset(ProfileReset.freshConnect);\n', replace: '      _profile.reset(ProfileReset.freshConnect);\n', tests: HOLDERS,
   },
   {
     id: 'P02', pr: '2.1-0', file: MP, what: 'clearAll keeps the calm holds (a new device life of the same account keeps them)',

@@ -130,7 +130,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       return true;
     }
     final offered = E2eEnvelope.parseFriendRequest(plaintext);
-    await _refreshOwnPhotoIfStale();
+    await _profile.refreshIfStale();
     final me = link.firstContact.ownProfile;
     if (offered == null || me == null) {
       refused('not_a_request');

@@ -47,6 +47,7 @@ import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
+import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
@@ -101,6 +102,7 @@ part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
+part 'messaging/messaging_provider.profile_sync_adapter.dart';
 
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
@@ -547,6 +549,10 @@ class MessagingProvider extends ChangeNotifier {
     frames: _frames,
     owed: _owed,
   );
+
+  /// The sending half of the own profile photo (decision 138): its change,
+  /// the weekly upload and the `profile` frames still owed.
+  late final ProfileSync _profile = _ProfileSyncAdapter(this);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -1025,8 +1031,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxSessionEpoch++;
       _boxHeld.clear();
       _calmHolds.clear();
-      _profileSent.clear();
-      _profileFilesChecked = false;
+      _profile.reset(ProfileReset.freshConnect);
       _cancelDelayedRetryIfAny();
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
@@ -1072,8 +1077,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxSessionEpoch++;
     _boxHeld.clear();
     _calmHolds.clear();
-    _profileSent.clear();
-    _profileFilesChecked = false;
+    _profile.reset(ProfileReset.signOut);
     _emittedSendTempIds.clear();
     _identityRefusedSendTempIds.clear();
     _clearPumpState();
