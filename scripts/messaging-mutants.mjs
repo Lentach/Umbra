@@ -986,7 +986,7 @@ const MUTANTS = [
   },
   {
     id: 'L06', pr: '2.2-2', file: LADDER, what: 'a device that refuses a retry is owed nothing more',
-    find: '      if (!answers[i].answered) continue;\n', replace: '', tests: LADDER_TESTS,
+    find: '      if (!answers[i].takenOrFull) continue;\n', replace: '', tests: LADDER_TESTS,
   },
   {
     id: 'L07', pr: '2.2-2', file: LADDER, what: 'a retry runs beside one in flight',
@@ -1077,23 +1077,23 @@ const MUTANTS = [
   },
   {
     id: 'F506', pr: 'F5', file: ACT, what: 'a device whose answer never came is not owed the action',
-    find: '      if (answers[i].answered) continue;\n      // `FrameSender.seal`', replace: '      if (answers[i] != BoxSendOutcome.failed) continue;\n      // `FrameSender.seal`', tests: ACTION_TESTS,
+    find: '      if (answers[i].takenOrFull) continue;\n      // `FrameSender.seal`', replace: '      if (answers[i] != BoxSendOutcome.failed) continue;\n      // `FrameSender.seal`', tests: ACTION_TESTS,
   },
   {
     id: 'F507', pr: 'F5', file: LADDER, what: 'a retry whose answer never came stops owing that device',
-    find: '      if (!answers[i].answered) continue;\n', replace: '      if (answers[i] == BoxSendOutcome.failed) continue;\n', tests: LADDER_TESTS,
+    find: '      if (!answers[i].takenOrFull) continue;\n', replace: '      if (answers[i] == BoxSendOutcome.failed) continue;\n', tests: LADDER_TESTS,
   },
   {
     id: 'F508', pr: 'F5', file: `${PART}box_send.dart`, what: 'a message frame whose answer never came is not owed',
-    find: '        if (answers[i].answered) continue;\n', replace: '        if (answers[i] != BoxSendOutcome.failed) continue;\n', tests: SEND_TESTS,
+    find: '        if (answers[i].takenOrFull) continue;\n', replace: '        if (answers[i] != BoxSendOutcome.failed) continue;\n', tests: SEND_TESTS,
   },
   {
     id: 'F509', pr: 'F5', file: `${PART}box_alive.dart`, what: "a sibling's alive whose answer never came counts as sent",
-    find: '          if (outcome.answered) await alive.aliveSent(device);\n', replace: '          if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);\n', tests: ALIVE_TESTS,
+    find: '          if (outcome.takenOrFull) await alive.aliveSent(device);\n', replace: '          if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);\n', tests: ALIVE_TESTS,
   },
   {
     id: 'F510', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up answer whose pointer went unanswered is not answered again',
-    find: '      if (!outcome.answered) boxCatchUp.forgetAnswer(device);\n', replace: '      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);\n', tests: SYNC_TESTS,
+    find: '      if (!outcome.takenOrFull) boxCatchUp.forgetAnswer(device);\n', replace: '      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);\n', tests: SYNC_TESTS,
   },
   {
     id: 'F511', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up request whose answer never came counts as asked',

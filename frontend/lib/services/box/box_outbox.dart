@@ -25,8 +25,9 @@ enum BoxSendOutcome {
   /// [failed]; a box action stands on it (E19l).
   unknown;
 
-  /// The box answered this frame: [taken] or [full].
-  bool get answered => this == taken || this == full;
+  /// The box took this frame or answered that its queue is full: nothing
+  /// more is owed to that device for it (a full one is paused, E93a).
+  bool get takenOrFull => this == taken || this == full;
 }
 
 /// The send side of the box (metadata-privacy PR3.1 slice (c)): what the

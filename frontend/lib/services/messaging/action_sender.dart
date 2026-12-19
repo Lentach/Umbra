@@ -174,7 +174,7 @@ final class ActionSender {
     final owedPeers = <int>{};
     final owedSiblings = <int>{};
     for (var i = 0; i < answers.length; i++) {
-      if (answers[i].answered) continue;
+      if (answers[i].takenOrFull) continue;
       // `FrameSender.seal` builds the peer devices' frames first.
       (i < route.targets.length ? owedPeers : owedSiblings).add(
         frames[i].$1.peerDeviceId,
@@ -195,8 +195,8 @@ final class ActionSender {
     return true;
   }
 
-  /// Each pin, edit or delete-for-everyone NO device took, once its
-  /// optimistic state is undone.
+  /// Each pin, edit or delete-for-everyone NO device took (nor may have,
+  /// F5), once its optimistic state is undone.
   Stream<BoxActionFailure> get failures => _failures.stream;
 
   /// [failure] goes to [failures], unless the shell is gone.

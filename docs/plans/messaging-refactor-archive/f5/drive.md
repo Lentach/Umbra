@@ -22,10 +22,13 @@ Decision E19m (`docs/plans/metadata-privacy-decisions.md`), owner's choice in pr
 
 The diag export (`.planning/f5-drive-diagA.txt`, gitignored) redacts the frame counts as `peer#C`.
 
+Row 8 failed at the route (`unverified`: no device list could be confirmed offline), before any frame was sealed. The `BoxSession` branch "no connection, nothing emitted → `failed`" (F502) is proven by the unit test only.
+
 NOT driven:
 - a reaction or a delete for everyone with the answer lost (same `ActionSender.send` branch as the pin and the edit; pinned by F503-F506 and the shell test's delete);
 - an unanswered frame on the other readers (a message, a sibling's `alive`, catch-up, the pause): their behaviour is unchanged by design and pinned by F507-F512 only;
 - the app closed before the network returns (the retry is RAM only, decision 19: the residual E19m names);
+- the box socket coming back before the account socket: the owed frames then wait for the ladder's next step (program §10 row 9, pre-existing); rows 3 and 7 converged on the 30 s step;
 - Android, iPhone.
 
 ## Mutant ledger

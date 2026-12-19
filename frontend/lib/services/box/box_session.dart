@@ -491,9 +491,8 @@ class BoxSession
     BoxRefused() ||
     BoxUnknown(reason: BoxUnknownReason.offline) ||
     null => BoxSendOutcome.failed,
-    // Emitted, then no answer (F5). `disconnected` also covers a socket
-    // replaced while the frame was signed, before any emit: counted as
-    // unknown too, which only keeps and re-sends what a retry would.
+    // Emitted, then no answer (F5). `BoxClient.send` builds its frame
+    // without an await, so its `disconnected` always follows the emit.
     BoxUnknown() => BoxSendOutcome.unknown,
   };
 
