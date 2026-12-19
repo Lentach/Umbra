@@ -275,7 +275,9 @@ void main() {
 
     /// A new device: the login already filled the self row from the server
     /// profile (no end-to-end reference) before the restore runs.
-    Future<ContactBackupService> loggedInThenRestored(UserModel inBackup) async {
+    Future<ContactBackupService> loggedInThenRestored(
+      UserModel inBackup,
+    ) async {
       await seedRow(password: 'pw', contacts: [_friend(41)], self: inBackup);
       await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
       final svc = await service();
@@ -284,19 +286,21 @@ void main() {
       return svc;
     }
 
-    test('a restore applies it although the login filled the self row first',
-        () async {
-      final backup = photo(500);
-      final svc = await loggedInThenRestored(
-        UserModel(id: 7, username: 'me', tag: '0007', avatar: backup),
-      );
+    test(
+      'a restore applies it although the login filled the self row first',
+      () async {
+        final backup = photo(500);
+        final svc = await loggedInThenRestored(
+          UserModel(id: 7, username: 'me', tag: '0007', avatar: backup),
+        );
 
-      await svc.applyRestore();
+        await svc.applyRestore();
 
-      expect(store.selfPhoto.avatar, backup);
-      expect(store.selfPhoto.pending, isFalse);
-      expect(store.self?.avatar, backup);
-    });
+        expect(store.selfPhoto.avatar, backup);
+        expect(store.selfPhoto.pending, isFalse);
+        expect(store.self?.avatar, backup);
+      },
+    );
 
     test('a removal in the backup is applied too', () async {
       final svc = await loggedInThenRestored(
@@ -361,7 +365,11 @@ void main() {
       await store.open(7);
 
       expect(await svc.uploadNow(), isFalse);
-      expect(backend.puts, isEmpty, reason: 'an empty view must not replace the row');
+      expect(
+        backend.puts,
+        isEmpty,
+        reason: 'an empty view must not replace the row',
+      );
       expect(await svc.applyRestore(), 2);
       expect(store.byUserId(41)?.username, 'peer41');
       expect(store.byUserId(42)?.username, 'peer42');
@@ -1198,53 +1206,55 @@ void main() {
   // 4c, so `_pendingRestore` stays latched and `uploadNow` refuses. The
   // retry above the chat list opens the store later; it must run 4c's tail
   // too, or every change after it parks in `_dirty` until a reconnect.
-  test('a store opened by the retry still publishes later changes (A3)',
-      () async {
-    await seedRow(password: 'pw', contacts: [_friend(41)]);
-    await store.update(41, (_) => _friend(41));
-    await store.settled;
-    var fails = true;
-    final flaky = ContactStore(
-      open: () async {
-        if (fails) throw const ContentStoreUnavailable('db-open');
-        return kv;
-      },
-      lock: <T>(_, action) => action(),
-      accepts: (_) => true,
-    );
-
-    final svc = await service();
-    final connection = ConnectionProvider(socketService: _MuteSocket())
-      ..setProviders(
-        encryption: EncryptionProvider(),
-        friends: FriendsProvider(),
-        conversations: ConversationsProvider(),
-        messaging: MessagingProvider(),
-        contactStore: flaky,
-        contactBackup: svc,
+  test(
+    'a store opened by the retry still publishes later changes (A3)',
+    () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      await store.update(41, (_) => _friend(41));
+      await store.settled;
+      var fails = true;
+      final flaky = ContactStore(
+        open: () async {
+          if (fails) throw const ContentStoreUnavailable('db-open');
+          return kv;
+        },
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
       );
-    addTearDown(connection.disconnect);
 
-    await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
-    await connection.connect(7, 'jwt', 'http://t', immediate: true);
-    await pumpEventQueue();
-    expect(connection.contactStoreFailed, isTrue);
+      final svc = await service();
+      final connection = ConnectionProvider(socketService: _MuteSocket())
+        ..setProviders(
+          encryption: EncryptionProvider(),
+          friends: FriendsProvider(),
+          conversations: ConversationsProvider(),
+          messaging: MessagingProvider(),
+          contactStore: flaky,
+          contactBackup: svc,
+        );
+      addTearDown(connection.disconnect);
 
-    fails = false;
-    await connection.retryContactStore();
-    await pumpEventQueue();
-    final before = backend.puts.length;
+      await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+      await connection.connect(7, 'jwt', 'http://t', immediate: true);
+      await pumpEventQueue();
+      expect(connection.contactStoreFailed, isTrue);
 
-    await flaky.update(42, (_) => _friend(42));
-    await flaky.settled;
-    await pumpEventQueue();
+      fails = false;
+      await connection.retryContactStore();
+      await pumpEventQueue();
+      final before = backend.puts.length;
 
-    expect(
-      backend.puts.length,
-      greaterThan(before),
-      reason: 'a store opened by the retry must not freeze the backup',
-    );
-  });
+      await flaky.update(42, (_) => _friend(42));
+      await flaky.settled;
+      await pumpEventQueue();
+
+      expect(
+        backend.puts.length,
+        greaterThan(before),
+        reason: 'a store opened by the retry must not freeze the backup',
+      );
+    },
+  );
 
   group('jittered upload (F2)', () {
     const jitter = Duration(milliseconds: 300);
@@ -1327,6 +1337,68 @@ void main() {
         backend.puts,
         hasLength(before + 2),
         reason: 'the PUT that snapshotted before 43 must not settle its due',
+      );
+    });
+
+    // F4 (release-1 drive): a device linked while the jittered upload was
+    // still owed restored a backup without the newest friend. The primary
+    // writes the owed upload at once before it stages the link.
+    test('flushOwedNow writes an owed upload at once', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      await store.update(42, (_) => _friend(42));
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(before), reason: 'still held back');
+
+      await expectLater(svc.flushOwedNow(), completion(isTrue));
+      expect(backend.puts, hasLength(before + 1));
+    });
+
+    test('flushOwedNow waits out a PUT in flight, then writes', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      final release = backend.holdNextPut = Completer<void>();
+      await store.update(42, (_) => _friend(42));
+      await backend.putHeld.future; // the due fired; its PUT is in flight
+      await store.update(43, (_) => _friend(43)); // the friend the link needs
+      await pumpEventQueue();
+
+      final flushed = svc.flushOwedNow();
+      await pumpEventQueue();
+      release.complete();
+
+      await expectLater(flushed, completion(isTrue));
+      expect(
+        backend.puts,
+        hasLength(before + 2),
+        reason: 'the PUT in flight predates 43; the flush must write after it',
+      );
+    });
+
+    test('a failed flush keeps the upload owed on its timer', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      await store.update(42, (_) => _friend(42));
+      await pumpEventQueue();
+      backend.nextPutStatus = 500;
+      await expectLater(svc.flushOwedNow(), completion(isFalse));
+      expect(backend.puts, hasLength(before + 1), reason: 'tried, got a 500');
+
+      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      expect(
+        backend.puts,
+        hasLength(before + 2),
+        reason: 'the due still fires',
       );
     });
 

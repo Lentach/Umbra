@@ -89,6 +89,31 @@ extension LinkCeremonyPrimary on LinkCeremonyController {
     if (primaryStep != PrimaryLinkStep.showSas) return;
     primaryStep = PrimaryLinkStep.staging;
     notifyListeners();
+    final flush = _flushContactBackup;
+    if (flush != null) {
+      final eph = _ephP;
+      try {
+        final ok = await flush().timeout(
+          LinkCeremonyController._kBackupFlushBudget,
+        );
+        if (!ok) {
+          E2ePersistentDiag.record('LINK_BACKUP_FLUSH_FAILED', {
+            'error': 'refused',
+          });
+        }
+      } on Object catch (e) {
+        E2ePersistentDiag.record('LINK_BACKUP_FLUSH_FAILED', {
+          'error': e.runtimeType.toString(),
+        });
+      }
+      // A cancel, a dispose or a NEW ceremony may land during the flush; its
+      // ephemeral is this ceremony's identity.
+      if (_disposed ||
+          primaryStep != PrimaryLinkStep.staging ||
+          !identical(_ephP, eph)) {
+        return;
+      }
+    }
     await _stageProvisionDevice();
   }
 

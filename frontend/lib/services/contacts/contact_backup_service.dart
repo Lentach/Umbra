@@ -395,11 +395,12 @@ class ContactBackupService {
             : null,
       );
     }
-    if (missing.isNotEmpty) {
-      E2ePersistentDiag.record('CONTACT_BACKUP_RESTORED', {
-        'count': missing.length,
-      });
-    }
+    // F4: a restore that adds nothing is logged too, so a device that restored
+    // an outdated row is visible in its diag instead of silent.
+    E2ePersistentDiag.record('CONTACT_BACKUP_RESTORED', {
+      'count': missing.length,
+      'contacts': payload.contacts.length,
+    });
     return missing.length;
   }
 
@@ -516,6 +517,29 @@ class ContactBackupService {
     _debounce = Timer(_uploadDebounce, () {
       unawaited(uploadNow());
     });
+  }
+
+  /// Writes an owed store-driven upload NOW instead of at its jittered due.
+  ///
+  /// For the primary approving a link (F4, release-1 drive 2026-12-17): the
+  /// new device restores the row the server holds, so a friend added within
+  /// the 0-6 h delay would be missing from it. The server sees the link at
+  /// that moment anyway, so writing then shows it nothing the jitter hides.
+  /// True when nothing was owed or the server now holds this view; false
+  /// leaves the upload owed on its timer.
+  ///
+  /// A write already in flight is waited out first: it may predate the change
+  /// the link needs, and `_commit` would refuse a second write beside it.
+  Future<bool> flushOwedNow() async {
+    while (_uploading) {
+      await _uploadDone.future;
+    }
+    if (_dueAtMs == null && !_dirty) return true;
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    final ok = await uploadNow();
+    if (!ok && _dueAtMs != null && _dueTimer == null) _armDueTimer();
+    return ok;
   }
 
   void _setDue(int atMs) {

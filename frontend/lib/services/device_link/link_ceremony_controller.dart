@@ -49,6 +49,7 @@ class LinkCeremonyController extends ChangeNotifier
     required Future<void> Function(Map<String, dynamic> tokens) adoptSession,
     required Future<void> Function(String accessToken) reconnect,
     bool Function()? staleDisposalAuthorized,
+    Future<bool> Function()? flushContactBackup,
     DakStore? dakStore,
     DeviceAuthorityEngine? engine,
   }) : _emit = emit,
@@ -56,6 +57,7 @@ class LinkCeremonyController extends ChangeNotifier
        _adoptSession = adoptSession,
        _reconnect = reconnect,
        _staleDisposalAuthorized = staleDisposalAuthorized,
+       _flushContactBackup = flushContactBackup,
        _dakStore = dakStore ?? DakStore(),
        _engine = engine ?? DeviceAuthorityEngine();
 
@@ -68,10 +70,17 @@ class LinkCeremonyController extends ChangeNotifier
   /// Live (lxiv) mismatch state, read at blob time (amendment (lxv)). Null —
   /// the historical ctor shape — means "never authorized".
   final bool Function()? _staleDisposalAuthorized;
+
+  /// Writes the account's owed contact-backup upload (F4): the new device
+  /// restores the row the server holds, so it must be current BEFORE the
+  /// blob is staged. Waited on for at most [_kBackupFlushBudget]; a refusal,
+  /// a failure or a timeout is logged and never holds the link.
+  final Future<bool> Function()? _flushContactBackup;
   final DakStore _dakStore;
   final DeviceAuthorityEngine _engine;
 
   static const int _kResignRetryCap = 3;
+  static const Duration _kBackupFlushBudget = Duration(seconds: 5);
 
   // ---------- Devices surface ----------
 
