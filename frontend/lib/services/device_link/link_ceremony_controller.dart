@@ -49,7 +49,7 @@ class LinkCeremonyController extends ChangeNotifier
     required Future<void> Function(Map<String, dynamic> tokens) adoptSession,
     required Future<void> Function(String accessToken) reconnect,
     bool Function()? staleDisposalAuthorized,
-    Future<void> Function()? flushContactBackup,
+    Future<bool> Function()? flushContactBackup,
     DakStore? dakStore,
     DeviceAuthorityEngine? engine,
   }) : _emit = emit,
@@ -73,9 +73,9 @@ class LinkCeremonyController extends ChangeNotifier
 
   /// Writes the account's owed contact-backup upload (F4): the new device
   /// restores the row the server holds, so it must be current BEFORE the
-  /// blob is staged. Waited on for at most [_kBackupFlushBudget]; a failure
-  /// or a timeout never holds the link.
-  final Future<void> Function()? _flushContactBackup;
+  /// blob is staged. Waited on for at most [_kBackupFlushBudget]; a refusal,
+  /// a failure or a timeout is logged and never holds the link.
+  final Future<bool> Function()? _flushContactBackup;
   final DakStore _dakStore;
   final DeviceAuthorityEngine _engine;
 

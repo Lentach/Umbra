@@ -1343,7 +1343,7 @@ void main() {
     // F4 (release-1 drive): a device linked while the jittered upload was
     // still owed restored a backup without the newest friend. The primary
     // writes the owed upload at once before it stages the link.
-    test('flushOwedNow writes an owed upload at once, and only once', () async {
+    test('flushOwedNow writes an owed upload at once', () async {
       await seedRow(password: 'pw', contacts: [_friend(41)]);
       final svc = await readyService();
       addTearDown(svc.clear);
@@ -1355,13 +1355,29 @@ void main() {
 
       await expectLater(svc.flushOwedNow(), completion(isTrue));
       expect(backend.puts, hasLength(before + 1));
+    });
 
-      await Future<void>.delayed(jitter + const Duration(milliseconds: 150));
+    test('flushOwedNow waits out a PUT in flight, then writes', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = await readyService();
+      addTearDown(svc.clear);
+      final before = backend.puts.length;
+
+      final release = backend.holdNextPut = Completer<void>();
+      await store.update(42, (_) => _friend(42));
+      await backend.putHeld.future; // the due fired; its PUT is in flight
+      await store.update(43, (_) => _friend(43)); // the friend the link needs
       await pumpEventQueue();
+
+      final flushed = svc.flushOwedNow();
+      await pumpEventQueue();
+      release.complete();
+
+      await expectLater(flushed, completion(isTrue));
       expect(
         backend.puts,
-        hasLength(before + 1),
-        reason: 'the flush settled the due; its timer must not PUT again',
+        hasLength(before + 2),
+        reason: 'the PUT in flight predates 43; the flush must write after it',
       );
     });
 

@@ -91,18 +91,26 @@ extension LinkCeremonyPrimary on LinkCeremonyController {
     notifyListeners();
     final flush = _flushContactBackup;
     if (flush != null) {
-      final provisioningId = _primaryProvisioningId;
+      final eph = _ephP;
       try {
-        await flush().timeout(LinkCeremonyController._kBackupFlushBudget);
+        final ok = await flush().timeout(
+          LinkCeremonyController._kBackupFlushBudget,
+        );
+        if (!ok) {
+          E2ePersistentDiag.record('LINK_BACKUP_FLUSH_FAILED', {
+            'error': 'refused',
+          });
+        }
       } on Object catch (e) {
         E2ePersistentDiag.record('LINK_BACKUP_FLUSH_FAILED', {
           'error': e.runtimeType.toString(),
         });
       }
-      // A cancel, a restart or a dispose may land during the flush.
+      // A cancel, a dispose or a NEW ceremony may land during the flush; its
+      // ephemeral is this ceremony's identity.
       if (_disposed ||
           primaryStep != PrimaryLinkStep.staging ||
-          _primaryProvisioningId != provisioningId) {
+          !identical(_ephP, eph)) {
         return;
       }
     }

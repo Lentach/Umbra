@@ -77,11 +77,11 @@ void main() {
   late List<int> flushes;
 
   /// What the flush hook does; replaced per test.
-  late Future<void> Function() flush;
+  late Future<bool> Function() flush;
 
   setUp(() {
     flushes = [];
-    flush = () async {};
+    flush = () async => true;
     emitted = [];
     final identity = generateIdentityKeyPair();
     final engine = DeviceAuthorityEngine();
@@ -184,7 +184,7 @@ void main() {
 
   test('a contact-backup flush that hangs does not hold the link', () {
     fakeAsync((async) {
-      flush = () => Completer<void>().future;
+      flush = () => Completer<bool>().future;
       unawaited(reachSasWithoutList());
       async.flushMicrotasks();
       controller.onDeviceList({
@@ -203,8 +203,9 @@ void main() {
     });
   });
 
-  test('a cancel during the flush stages nothing', () async {
-    final hold = Completer<void>();
+  test('a flush that ends after a cancel and a new ceremony stages nothing '
+      'for the old one', () async {
+    final hold = Completer<bool>();
     flush = () => hold.future;
     await reachSasWithoutList();
     controller.onDeviceList({
@@ -214,14 +215,33 @@ void main() {
     await settle();
     emitted.clear();
 
-    final staging = controller.approvePrimary();
+    final firstApprove = controller.approvePrimary();
     await settle();
     controller.cancelPrimary();
-    hold.complete();
-    await staging;
+
+    // A second ceremony reaches staging while the first flush still hangs.
+    flush = () async => true;
+    await controller.startPrimaryFlow(
+      LinkOobCode(
+        provisioningId: '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+        ephPub: linkEphemeralPublicBytes(generateLinkEphemeral()),
+        platform: 'web',
+      ).encode(),
+    );
+    controller.onProvisioningHelloAck({'success': true, 'deviceId': 3});
+    await controller.approvePrimary();
+    await settle();
+    expect(count('provisionDevice'), 1, reason: 'the second ceremony staged');
+
+    hold.complete(true);
+    await firstApprove;
     await settle();
 
-    expect(count('provisionDevice'), 0);
+    expect(
+      count('provisionDevice'),
+      1,
+      reason: 'the first approve must not stage the second ceremony again',
+    );
   });
 
   test('a list that does not verify fails the ceremony, never hangs', () async {
