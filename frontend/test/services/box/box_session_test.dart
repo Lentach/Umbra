@@ -604,6 +604,13 @@ void main() {
           BoxSendOutcome.unknown,
           reason: 'emitted, then the socket dropped',
         );
+
+        expect(
+          await session.deliver(address, Uint8List(4)),
+          BoxSendOutcome.failed,
+          reason: 'no connection: nothing emitted, nothing can arrive',
+        );
+        expect(sends(), hasLength(2));
       },
     );
 

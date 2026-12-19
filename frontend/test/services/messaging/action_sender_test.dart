@@ -54,7 +54,7 @@ class _GatedBox extends ShellBox {
 /// true when any device took one, the devices that did not owed it, the
 /// newest send per type and target, and the failure stream. Each test is
 /// red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids
-/// A01-A08).
+/// A01-A08; F503, F505, F506 for a frame whose answer never came, F5).
 ///
 /// This device is device 1 of account 1, with one sibling, device 3. Bob
 /// (2) has devices 4 and 5, in chat 10.
