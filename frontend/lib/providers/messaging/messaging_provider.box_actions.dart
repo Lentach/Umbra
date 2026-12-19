@@ -51,62 +51,6 @@ _BoxActionTake? _parkedFrom(Map<String, dynamic> json) {
   );
 }
 
-/// One box action's retry key (E19l): per chat, type and target, so a
-/// later action of that type on that target supersedes what an earlier one
-/// still owes.
-String _boxActionKey(int conversationId, String type, WireKey target) =>
-    '$conversationId|$type|${target.senderId}:${target.wireId}';
-
-/// Waits between the retries of a box action some device did not take
-/// (E19l); the last repeats.
-const List<Duration> _boxActionRetryDelays = [
-  Duration(seconds: 30),
-  Duration(minutes: 2),
-  Duration(minutes: 10),
-  Duration(minutes: 30),
-];
-
-/// How long a box action is sent again: the box TTL, past which a device
-/// could no longer hold the target either.
-const Duration _boxActionRetryLife = Duration(days: 30);
-
-/// The frames of ONE box action — or box message (E93a) — some device took
-/// and some did not (E19l): its envelopes exactly as first sent — same
-/// `ts`, same payload, since every action is idempotent or last-writer-wins
-/// by `(s, w)` and `ts`, and a message's wire id drops a repeat — and the
-/// devices still owed them. A device whose queue was full is never owed:
-/// it is paused instead ([BoxDevicePause]).
-class _BoxActionRetry {
-  _BoxActionRetry({
-    required this.seq,
-    required this.owner,
-    required this.peer,
-    required this.message,
-    required this.json,
-    required this.copyJson,
-    required this.since,
-  });
-
-  /// The send it retries ([MessagingProvider._boxActionSendSeq]).
-  final int seq;
-  final int owner;
-  final int peer;
-
-  /// A box message's frames ([boxFrameMode]: its peer copies may wake),
-  /// not an action's.
-  final bool message;
-  final String json;
-  final String copyJson;
-  final DateTime since;
-  final Set<int> peerDevices = {};
-  final Set<int> siblings = {};
-  int attempts = 0;
-  Timer? timer;
-  bool running = false;
-
-  bool get owesNothing => peerDevices.isEmpty && siblings.isEmpty;
-}
-
 /// [reactions] with [reactor]'s one reaction set to [emoji], or taken off
 /// every emoji when [emoji] is null — one reaction per user (E19e).
 Map<String, List<int>> _reactorSet(
@@ -147,295 +91,6 @@ DateTime _wholeMsNow() => DateTime.fromMillisecondsSinceEpoch(
 /// and wire id, the one name every device shares for a box message — along
 /// the route a box message takes.
 extension MessagingBoxActions on MessagingProvider {
-  /// Sends one action on [target], a message of [conversationId], exactly
-  /// as a box message travels (E19a): a Signal message per live peer device
-  /// and a SENT COPY naming the peer per live sibling, all built before the
-  /// first goes out. True when at least ONE device took its frame (E19l):
-  /// the action then stands, and every device that refused or stayed silent
-  /// is owed the same envelopes by a retry. False — nothing was taken — for
-  /// a route that is gone or cannot be verified, a missing session, a seal
-  /// that threw, or a refusal or silence everywhere; nothing ever goes to
-  /// the server instead (decisions 19, 25, 46).
-  Future<bool> _sendBoxAction(
-    int conversationId,
-    String type,
-    WireKey target, {
-    required DateTime sentAt,
-    String? emoji,
-    bool? on,
-    String content = '',
-  }) async {
-    void failed(String why, [Object? error]) =>
-        e2eFlowLog('BOX_ACTION_FAILED', {
-          't': type,
-          'why': why,
-          if (error != null) 'error': error.runtimeType.toString(),
-        });
-    final send = ++_boxActionSendSeq;
-    final own = _account.userId;
-    final outbox = _boxLinks.outbox;
-    final conversation = _conversationsProvider?.getConversationById(
-      conversationId,
-    );
-    if (own == null || outbox == null || conversation == null) {
-      failed('no_box');
-      return false;
-    }
-    final peer = conv_helpers.getOtherUserId(conversation, own);
-    final addresses = outbox.addressesFor(peer);
-    if (addresses.isEmpty) {
-      failed('no_route');
-      return false;
-    }
-    final BoxRoute? route;
-    try {
-      route = await _frames.route(peer, outbox, addresses);
-    } on Object {
-      failed('unverified');
-      return false;
-    }
-    if (route == null) {
-      failed('no_route');
-      return false;
-    }
-    // Every peer device paused (E93a): nothing is sealed, as for a message.
-    if (route.targets.isEmpty) {
-      failed('peers_full');
-      return false;
-    }
-    String build({int? to}) => jsonEncode(
-      E2eEnvelope.buildAction(
-        type,
-        targetSender: target.senderId,
-        targetWire: target.wireId,
-        sentAt: sentAt,
-        emoji: emoji,
-        on: on,
-        content: content,
-        sentTo: to,
-        senderListInfo: route!.senderListInfo.toJson(),
-      ),
-    );
-    final json = build();
-    final copyJson = build(to: peer);
-    final List<(ContactOutbound, Uint8List)> frames;
-    final FriendPermit? permit;
-    try {
-      final sealed = await _frames.seal(
-        route,
-        peer: peer,
-        json: json,
-        copyJson: copyJson,
-      );
-      if (sealed.failure != null) {
-        failed(sealed.failure!.name);
-        return false;
-      }
-      frames = sealed.frames;
-      permit = sealed.permit;
-    } on Object catch (e) {
-      // An encrypt that threw: nothing went out, so the action is undone
-      // and reported like any other that no device took.
-      failed('seal_threw', e);
-      return false;
-    }
-    final answers = await _frames.deliver(
-      route.outbox,
-      peer,
-      frames,
-      peerFrames: route.targets.length,
-      message: false,
-      permit: permit,
-    );
-    e2eFlowLog('BOX_ACTION_SEND', {
-      't': type,
-      'frames': frames.length,
-      'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
-    });
-    if (!answers.contains(BoxSendOutcome.taken)) return false;
-    final key = _boxActionKey(conversationId, type, target);
-    // A newer action of this type on this target, taken already, owns
-    // every device's state: this one is owed to nobody any more.
-    if ((_boxActionSends[key] ?? 0) > send) return true;
-    _boxActionSends[key] = send;
-    _dropBoxActionRetry(key);
-    final owedPeers = <int>{};
-    final owedSiblings = <int>{};
-    for (var i = 0; i < answers.length; i++) {
-      if (answers[i] != BoxSendOutcome.failed) continue;
-      // `FrameSender.seal` builds the peer devices' frames first.
-      (i < route.targets.length ? owedPeers : owedSiblings).add(
-        frames[i].$1.peerDeviceId,
-      );
-    }
-    if (owedPeers.isNotEmpty || owedSiblings.isNotEmpty) {
-      _oweBoxFrames(
-        key,
-        seq: send,
-        peer: peer,
-        message: false,
-        json: json,
-        copyJson: copyJson,
-        peerDevices: owedPeers,
-        siblings: owedSiblings,
-      );
-    }
-    return true;
-  }
-
-  /// Sends [key]'s owed frames again, to the devices that have not taken
-  /// them — never to one taken already (E19l). Given up past 30 d, or when
-  /// another account signed in.
-  Future<void> _retryBoxAction(String key) async {
-    final retry = _boxActionRetries[key];
-    if (retry == null || retry.running) return;
-    retry.timer?.cancel();
-    retry.timer = null;
-    if (retry.owner != _account.userId ||
-        clock.now().difference(retry.since) >= _boxActionRetryLife) {
-      e2eFlowLog('BOX_ACTION_RETRY_EXPIRED', {'seq': retry.seq});
-      _dropBoxActionRetry(key);
-      return;
-    }
-    retry.running = true;
-    try {
-      await _resendBoxAction(retry);
-    } on Object catch (e) {
-      e2eFlowLog('BOX_ACTION_RETRY_FAILED', {'error': e.runtimeType});
-    } finally {
-      retry.running = false;
-    }
-    // Superseded, or every retry dropped, while it ran.
-    if (!identical(_boxActionRetries[key], retry)) return;
-    if (retry.owesNothing) {
-      _boxActionRetries.remove(key);
-      return;
-    }
-    retry.attempts++;
-    _scheduleBoxActionRetry(key, retry);
-  }
-
-  /// One pass of [retry]: this connect's route, narrowed to the devices
-  /// still owed and still live (a device gone from the list is owed nothing
-  /// more), sealed afresh from the SAME envelopes.
-  Future<void> _resendBoxAction(_BoxActionRetry retry) async {
-    final outbox = _boxLinks.outbox;
-    if (outbox == null) return;
-    final route = await _frames.route(
-      retry.peer,
-      outbox,
-      outbox.addressesFor(retry.peer),
-    );
-    if (route == null) return;
-    final targets = [
-      for (final t in route.targets)
-        if (retry.peerDevices.contains(t.peerDeviceId)) t,
-    ];
-    final siblings = [
-      for (final s in route.siblings)
-        if (retry.siblings.contains(s.peerDeviceId)) s,
-    ];
-    retry.peerDevices.retainAll({for (final t in targets) t.peerDeviceId});
-    retry.siblings.retainAll({for (final s in siblings) s.peerDeviceId});
-    if (retry.owesNothing) return;
-    final sealed = await _frames.seal(
-      (
-        outbox: route.outbox,
-        targets: targets,
-        siblings: siblings,
-        conversationId: route.conversationId,
-        senderListInfo: route.senderListInfo,
-        addressed: route.addressed,
-      ),
-      peer: retry.peer,
-      json: retry.json,
-      copyJson: retry.copyJson,
-    );
-    if (sealed.failure != null) return;
-    final answers = await _frames.deliver(
-      route.outbox,
-      retry.peer,
-      sealed.frames,
-      peerFrames: targets.length,
-      message: retry.message,
-      permit: sealed.permit,
-    );
-    for (var i = 0; i < answers.length; i++) {
-      // Taken, or full: a full queue is paused, never owed (E93a).
-      if (answers[i] == BoxSendOutcome.failed) continue;
-      final device = sealed.frames[i].$1.peerDeviceId;
-      (i < targets.length ? retry.peerDevices : retry.siblings).remove(device);
-    }
-    e2eFlowLog('BOX_ACTION_RETRY', {
-      'frames': sealed.frames.length,
-      'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
-    });
-  }
-
-  /// Owes [peerDevices] of [peer] and our [siblings] the frames of [json]
-  /// and [copyJson] under [key], resent from 30 s on (E19l; a box message's
-  /// too since E93a).
-  void _oweBoxFrames(
-    String key, {
-    required int seq,
-    required int peer,
-    required bool message,
-    required String json,
-    required String copyJson,
-    required Set<int> peerDevices,
-    required Set<int> siblings,
-  }) {
-    final own = _account.userId;
-    if (own == null) return;
-    final retry =
-        _BoxActionRetry(
-            seq: seq,
-            owner: own,
-            peer: peer,
-            message: message,
-            json: json,
-            copyJson: copyJson,
-            since: clock.now(),
-          )
-          ..peerDevices.addAll(peerDevices)
-          ..siblings.addAll(siblings);
-    _dropBoxActionRetry(key);
-    _boxActionRetries[key] = retry;
-    _scheduleBoxActionRetry(key, retry);
-  }
-
-  void _scheduleBoxActionRetry(String key, _BoxActionRetry retry) {
-    final wait =
-        _boxActionRetryDelays[retry.attempts < _boxActionRetryDelays.length
-            ? retry.attempts
-            : _boxActionRetryDelays.length - 1];
-    retry.timer?.cancel();
-    retry.timer = Timer(wait, () => _retryBoxAction(key).ignore());
-  }
-
-  /// Every owed box action, sent again now: the box is ready again.
-  void _retryBoxActionsNow() {
-    for (final key in _boxActionRetries.keys.toList()) {
-      _retryBoxAction(key).ignore();
-    }
-  }
-
-  void _dropBoxActionRetry(String key) =>
-      _boxActionRetries.remove(key)?.timer?.cancel();
-
-  /// Logout, dispose: nothing owed survives the session (decision 19).
-  void _dropBoxActionRetries() {
-    for (final retry in _boxActionRetries.values) {
-      retry.timer?.cancel();
-    }
-    _boxActionRetries.clear();
-    _boxActionSends.clear();
-  }
-
-  void _boxActionFailed(BoxActionFailure failure) {
-    if (!_boxActionFailures.isClosed) _boxActionFailures.add(failure);
-  }
-
   /// The box message [wire] names in [conversationId]: the open chat's row,
   /// an unsaved one, a cached one, else rebuilt from its record. Only a
   /// LOCAL id counts — an old-path row keeps its server events (decision
@@ -790,7 +445,7 @@ extension MessagingBoxActions on MessagingProvider {
     _showBoxRow(
       target.copyWith(reactions: _reactorSet(target.reactions, own, after)),
     );
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       target.conversationId,
       E2eEnvelope.typeReact,
       wire,
@@ -825,7 +480,7 @@ extension MessagingBoxActions on MessagingProvider {
     DateTime at,
   ) async {
     final wire = _wireKey(original.senderId, original.wireId)!;
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       original.conversationId,
       E2eEnvelope.typeEdit,
       wire,
@@ -850,7 +505,7 @@ extension MessagingBoxActions on MessagingProvider {
         _pendingEdits[original.id] = original;
         _revertPendingEdit(original.id);
       }
-      _boxActionFailed(BoxActionFailure.edit);
+      _actions.reportFailure(BoxActionFailure.edit);
       return;
     }
     if (ours) _pendingEdits.remove(original.id);
@@ -875,17 +530,17 @@ extension MessagingBoxActions on MessagingProvider {
         ? null
         : _wireKey(target.senderId, target.wireId);
     if (target == null || wire == null || target.senderId != _account.userId) {
-      _boxActionFailed(BoxActionFailure.delete);
+      _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       target.conversationId,
       E2eEnvelope.typeDelete,
       wire,
       sentAt: _wholeMsNow(),
     );
     if (!sent) {
-      _boxActionFailed(BoxActionFailure.delete);
+      _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
     // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
@@ -944,12 +599,12 @@ extension MessagingBoxActions on MessagingProvider {
         ? null
         : _wireKey(target.senderId, target.wireId);
     if (convs == null || target == null || wire == null) {
-      _boxActionFailed(BoxActionFailure.pin);
+      _actions.reportFailure(BoxActionFailure.pin);
       return;
     }
     final at = _wholeMsNow();
     convs.setPinnedPreviewOptimistic(conversationId, messageId, target);
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       wire,
@@ -963,7 +618,7 @@ extension MessagingBoxActions on MessagingProvider {
           shown: target,
         )) {
       convs.revertOptimisticPin(conversationId);
-      if (!sent) _boxActionFailed(BoxActionFailure.pin);
+      if (!sent) _actions.reportFailure(BoxActionFailure.pin);
     }
   }
 
@@ -973,7 +628,7 @@ extension MessagingBoxActions on MessagingProvider {
     final convs = _conversationsProvider!;
     final at = _wholeMsNow();
     convs.setUnpinnedOptimistic(conversationId);
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       pin.wire!,
@@ -982,7 +637,7 @@ extension MessagingBoxActions on MessagingProvider {
     );
     if (!sent || !_takeBoxPin(conversationId, BoxPin(at: at))) {
       convs.revertOptimisticPin(conversationId);
-      if (!sent) _boxActionFailed(BoxActionFailure.pin);
+      if (!sent) _actions.reportFailure(BoxActionFailure.pin);
     }
   }
 }

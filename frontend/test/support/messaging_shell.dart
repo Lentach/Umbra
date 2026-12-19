@@ -7,6 +7,7 @@ import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/box_action_failure.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -549,6 +550,10 @@ class MessagingShell {
   /// The person types in [chat], a box chat with friend [peer] (the
   /// composer's typing call).
   void typing(int peer, int chat) => _provider.sendTypingIndicator(peer, chat);
+
+  // PR 2.2-2
+  /// Each box action NO device took, as the chat screen hears of it.
+  Stream<BoxActionFailure> get actionFailures => _provider.boxActionFailures;
 
   // PR 2.0-4
   /// A journaled delivery from friend [from]'s [device] that decrypts to a
