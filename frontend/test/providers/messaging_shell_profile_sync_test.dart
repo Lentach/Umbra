@@ -9,8 +9,9 @@ import '../support/profile_sync_fakes.dart';
 /// The profile sync's reset cells as `MessagingProvider` calls them (PR
 /// 2.2-3 of the messaging refactor; plan §2 rule 3): a fresh connect and
 /// `clearAll` forget which friend devices took the own photo's frame, a
-/// reconnect keeps it. Each test is red under a recorded mutant
-/// (`scripts/messaging-mutants.mjs`, ids R-Q1 to R-Q3).
+/// reconnect keeps it; the photo and the messages share one pause. Each test
+/// is red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids R-Q1
+/// to R-Q4).
 ///
 /// Account 1 owes its new photo to friend 2's devices 4 and 5; device 4
 /// took the frame, device 5 refused it, so the debt stays and every pass
@@ -77,5 +78,26 @@ void main() {
     await shell.settle();
 
     expect(photoFramesTo(4), 1);
+  });
+
+  test('a friend device a message found full gets no photo frame: the '
+      'photo and the messages share one pause', () async {
+    shell.box
+      ..refuse.remove(5)
+      ..full.add(5);
+    await shell.openChat(10);
+    shell.messaging.sendMessage('hi');
+    await shell.settle();
+    expect(
+      shell.box.delivered.where((d) => d.$1.peerDeviceId == 5),
+      isNotEmpty,
+      reason: 'the message reached the full queue',
+    );
+    shell.box.delivered.clear();
+
+    await shell.syncOwnPhoto();
+    await shell.settle();
+
+    expect(photoFramesTo(5), 0);
   });
 }

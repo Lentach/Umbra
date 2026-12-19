@@ -1257,6 +1257,12 @@ const MUTANTS = [
     find: '    _profile.reset(ProfileReset.signOut);\n', replace: '', tests: SHELL_PROFILE,
   },
   { id: 'R-Q3', pr: '2.2-3', file: MP, what: 'a same-account reconnect resets the profile sync', find: RECONNECT_END, replace: inReconnect('_profile.reset(ProfileReset.freshConnect);'), tests: SHELL_PROFILE },
+  {
+    id: 'R-Q4', pr: '2.2-3', file: MP, what: 'the profile sync gets a frame sender of its own (a pause the messages set is not seen)',
+    find: '    box: _boxLinks,\n    frames: _frames,\n    sealOwn: encryptForOwnDevice,\n',
+    replace: '    box: _boxLinks,\n    frames: FrameSender(\n      account: _account,\n      signal: _signal,\n      chats: _chats,\n      holds: _calmHolds,\n      box: _boxLinks,\n      lists: _boxLists,\n    ),\n    sealOwn: encryptForOwnDevice,\n',
+    tests: SHELL_PROFILE,
+  },
 ];
 
 function git(...args) {
