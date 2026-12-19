@@ -521,10 +521,11 @@ extension MessagingBoxActions on MessagingProvider {
 
   /// Delete-for-everyone of our box message [messageId] (E19c): nothing is
   /// removed until a device took it — the delete is irreversible here, so a
-  /// failure has nothing to undo — and a failure is reported. Once ANY
-  /// device took it, or may have (its answer lost, F5), the delete
-  /// completes here, and the devices that did not are retried (E19l):
-  /// those that took it already applied it.
+  /// failure has nothing to undo — and a failure is reported. A delete whose
+  /// answers were all lost is such a failure (E19o): the message stays here
+  /// to be deleted again. Once ANY device took it, the delete completes
+  /// here, and the devices that did not are retried (E19l): those that took
+  /// it already applied it.
   Future<void> _deleteOverBox(int messageId) async {
     final target = messageById(messageId);
     final wire = target == null
@@ -545,8 +546,8 @@ extension MessagingBoxActions on MessagingProvider {
       return;
     }
     // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
-    // local delete never waits on the network. A delete no device of the
-    // friend took may never reach the friend (E19n): its file is left to
+    // local delete never waits on the network. A delete only our own
+    // devices took may never reach the friend (E19n): its file is left to
     // the box's 14-day expiry, so the friend never keeps a message without
     // its file.
     final removal = delivery == ActionDelivery.peerTook

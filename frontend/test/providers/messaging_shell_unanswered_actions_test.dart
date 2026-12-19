@@ -11,8 +11,11 @@ import '../support/messaging_shell.dart';
 /// reach the friend: a browser flushes a frame it held when the network
 /// returns. Such an action stands on the sender and is sent again to every
 /// device not known to hold it, instead of being undone and reported while
-/// the friend applies it. Seen only through the provider's fixed entry
-/// points.
+/// the friend applies it. A delete for everyone is the exception (E19o): no
+/// device's word, no delete — kept and reported, it leaves the sender a
+/// message to delete again, where a delete lost on its way would leave the
+/// friend one the sender can no longer delete. Seen only through the
+/// provider's fixed entry points.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -67,8 +70,8 @@ void main() {
     }
   });
 
-  test('a delete for everyone no device answered completes here, is not '
-      'reported, and goes again to every device', () async {
+  test('a delete for everyone no device answered is not done here, is '
+      'reported, and is not sent again (E19o)', () async {
     final shell = await MessagingShell.start();
     addTearDown(shell.dispose);
     final messaging = shell.messaging;
@@ -84,8 +87,8 @@ void main() {
     messaging.deleteMessage(sent.id, forEveryone: true);
     await shell.settle();
 
-    expect(messaging.messageById(sent.id), isNull);
-    expect(heard, isEmpty);
+    expect(messaging.messageById(sent.id)?.content, 'regret');
+    expect(heard, [BoxActionFailure.delete]);
 
     shell.box.unanswered.clear();
     shell.refreshDeviceLists();
@@ -93,8 +96,8 @@ void main() {
     for (final device in [1, 2]) {
       expect(
         toDevice(shell, device, E2eEnvelope.typeDelete),
-        hasLength(2),
-        reason: 'device $device',
+        hasLength(1),
+        reason: 'device $device: only the first, unanswered frame',
       );
     }
   });

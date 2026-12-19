@@ -15,14 +15,14 @@ import 'flow_log.dart';
 import 'frame_sender.dart';
 import 'owed_frames.dart';
 
-/// What [ActionSender.send] came to (E19l, E19m, E19n).
+/// What [ActionSender.send] came to (E19l, E19m, E19n, E19o).
 enum ActionDelivery {
   /// A device of the chat's peer took a frame.
   peerTook,
 
   /// No device of the peer took one, yet the action stands: one of our own
-  /// devices took its copy, or a frame went out and its answer never came
-  /// (F5) — the peer may still lack it.
+  /// devices took its copy, or — not for a delete, E19o — a frame went out
+  /// and its answer never came (F5). The peer may still lack it.
   unconfirmed,
 
   /// Nothing can have arrived: the caller undoes the action and reports it.
@@ -86,7 +86,11 @@ final class ActionSender {
   /// retry. [ActionDelivery.failed] — nothing can have arrived — for a
   /// route that is gone or cannot be verified, a missing session, a seal
   /// that threw, or a refusal or no connection everywhere; nothing ever
-  /// goes to the server instead (decisions 19, 25, 46).
+  /// goes to the server instead (decisions 19, 25, 46). A delete for
+  /// everyone no device took is [ActionDelivery.failed] too, its answers
+  /// lost or not (E19o): done here and lost on its way, it would leave the
+  /// friend a message the sender can no longer delete; kept here, a frame
+  /// flushed later leaves the sender one to delete again.
   Future<ActionDelivery> send(
     int conversationId,
     String type,
@@ -181,12 +185,14 @@ final class ActionSender {
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
       'unanswered': answers.where((a) => a == BoxSendOutcome.unknown).length,
     });
+    final unansweredStands =
+        type != E2eEnvelope.typeDelete &&
+        answers.contains(BoxSendOutcome.unknown);
     // `FrameSender.seal` builds the peer devices' frames first.
     final delivery =
         answers.take(route.targets.length).contains(BoxSendOutcome.taken)
         ? ActionDelivery.peerTook
-        : answers.contains(BoxSendOutcome.taken) ||
-              answers.contains(BoxSendOutcome.unknown)
+        : answers.contains(BoxSendOutcome.taken) || unansweredStands
         ? ActionDelivery.unconfirmed
         : ActionDelivery.failed;
     if (delivery == ActionDelivery.failed) return delivery;
@@ -221,7 +227,8 @@ final class ActionSender {
   }
 
   /// Each pin, edit or delete-for-everyone NO device took (nor may have,
-  /// F5), once its optimistic state is undone.
+  /// F5 — a delete only on a device's word, E19o), once its optimistic
+  /// state is undone.
   Stream<BoxActionFailure> get failures => _failures.stream;
 
   /// [failure] goes to [failures], unless the shell is gone.
