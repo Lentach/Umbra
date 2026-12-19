@@ -1425,6 +1425,25 @@ void main() {
     );
 
     test(
+      "a delete for everyone the friend's device did not answer completes "
+      "here but leaves the box file to the box's 14-day expiry, though our "
+      'sibling took its copy: it may never have reached the friend (E19n)',
+      () async {
+        bob([1]);
+        withSibling();
+        expect(await sendImage(), isTrue);
+        final row = rowOf(MessageType.image);
+        outbox.unanswered.add(1);
+
+        provider.deleteMessage(row.id, forEveryone: true);
+        await pump();
+
+        expect(provider.messages.where((m) => m.id == row.id), isEmpty);
+        expect(outbox.deletes, isEmpty);
+      },
+    );
+
+    test(
       'the delete secret is never part of the sent envelopes (plan D3)',
       () async {
         bob([1, 2]);

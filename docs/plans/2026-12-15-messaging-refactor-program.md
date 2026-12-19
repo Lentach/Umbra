@@ -107,6 +107,9 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 27. **F5's behaviour chosen** (2026-12-19, form, session start of the F5 fix).
     - "When the answer is lost, what should the app do?" → "Keep it and finish sending it (recommended)" (over "Undo it and send an undo"). Built as decision E19m (`metadata-privacy-decisions.md`): a frame that went out without an answer counts as possibly taken; the action stands, is not reported, and is sent again to every device not known to hold it. A real refusal or no connection still reverts and reports.
 
+28. **#366 merged; the F5 follow-up for its residuals** (2026-12-19, chat, after the lead listed three residuals).
+    - "what do you mean not fixed? are those preexisting issues?" then "what do you recommend with those bugs we cant just ignore them are we?" → the lead recommended fixing row 9 and the delete-file residual now, and leaving the RAM-only retry (decision 19) to phase 4. Owner: "ok merge 366 and go with the fix pr for bugs 1 and 3". #366 squash-merged as `84b945af`. Built as decision E19n.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
@@ -199,7 +202,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 50 (2.1-0: `_calmHolds` into `CalmHolds`; 2.1-1: the five timeline fields into `OpenChatTimeline`; 2.1-3: `_boxPaused` into `FrameSender`, `_isDisposed` into `AccountScope`; 2.2-1: twelve receipt, typing and indicator fields into `SignalSender`; 2.2-2: the retry ladder and the send counter into `OwedFrameLadder`, the newest sends and the failure stream into `ActionSender`) |
 | **W** wiring fields on the class | same | 20 | 9 (2.1-0: `_currentUserId` into `AccountScope`; 2.1-2: the seven box links into `BoxLinkHolder`; 2.1-3: the two providers into the ports `_signal`, `_chats`; 2.2-1: `receiptsAndTyping` into `SignalSender`) |
 | **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 10 (`_account`, `_calmHolds`, `_timeline`, `_boxLinks`; 2.1-3: `_frames` and its two ports `_signal`, `_chats`; 2.2-1: `_signalSender`; 2.2-2: `_owed`, `_actions`) |
-| **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 119 (2.1-2: the seven box fields gone, `boxLinks` added) |
+| **P** public members of the class and its extensions | same (definition in the script's header; `@override` members and constructors not counted) | 125 | 120 (2.1-2: the seven box fields gone, `boxLinks` added; F5 follow-up: `resendOwedFrames` added) |
 | Library variables that are not `const` (state outside the class) | same; held by `--check` so that S cannot fall by moving a field to top level | 1 (`_boxReadEpochKey`) | 1 |
 | Real `notifyListeners()` calls (comments and strings masked) | same | 63 | 61 (F1: +1; 2.2-1: the three of the peer's typing indicator became `SignalSender.indicatorsChanged`, which the shell's `notifyListeners` listens to) |
 | `MessagingProvider` lines, class + parts | `wc -l lib/providers/messaging_provider.dart lib/providers/messaging/*.dart` | 11,808 (1,227 + 10,581) | 10,700 (1,141 + 9,559) on the 2.2-2 branch |
@@ -211,7 +214,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 27 (2.2-2: `messaging_provider.box_actions.dart` 988 → 643) |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,458 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,847 (2.1-2: +5; 2.1-3: +31; F3: +1; F4: +6; 2.2-1: +26; 2.2-2: +29) |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,863 (2.1-2: +5; 2.1-3: +31; F3: +1; F4: +6; 2.2-1: +26; 2.2-2: +29; F5: +11; F5 follow-up: +5) |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -273,6 +276,11 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
   - F503-F506 on `ActionSender.send` (the action undone again, standing only when every frame went unanswered, an unanswered device not owed), killed by `action_sender_test.dart` and, for F504, the new shell test `messaging_shell_unanswered_actions_test.dart`.
   - F507-F512 on the other readers of a send's outcome, each kept treating `unknown` as `failed` (the ladder, message fan-out, sibling `alive`, catch-up answer and request, the pause), killed by `owed_frame_ladder_test.dart`, `messaging_provider_box_send_test.dart`, `_box_alive_test.dart`, `_box_sync_test.dart` and `frame_sender_test.dart`. L06 re-pointed at the ladder's `takenOrFull` check.
   - No existing test BODY changed beyond whitespace (`dart format` rewrapped three bodies in `box_session_test.dart` and two in `_box_sync_test.dart`; `sendAnswer` became nullable, a file-level helper), so this fix has no ledger row.
+- F5 follow-up (E19n, §2.1 item 28): 7 faults, all KILLED (record: `messaging-refactor-archive/f5b/drive.md`).
+  - F521 (the session does not report a ready again, `box_session_test.dart`), F522 (the ready not wired, `connection_provider_box_test.dart`), F523 (the re-send does nothing, `messaging_provider_box_actions_test.dart`).
+  - F525, F526 (the box file of a delete deleted when no friend device took it; kept when one did) and F528 (a frame only our sibling took read as the friend's), `messaging_provider_box_send_test.dart`; F527 (the same as F528), `action_sender_test.dart`.
+  - F503-F505, A01, A04 re-pointed at `ActionDelivery`. A "the re-send looks up no device list" fault was dropped with its assertion: `refreshBoxDeviceLists` looks up nothing a connect already verified, so no fixture could tell them apart.
+  - No existing test BODY was edited (the `pin()` helper of `action_sender_test.dart` now reads `.stands`; `_CountingMessaging` counts the re-send), so this fix has no ledger row.
 - PR 2.1-2 ledger rows: E01-E09 are the faults behind the rows below: commit 1 rewired how ten existing test BODIES hand the box to the provider (the old one-field writes became `boxLinks.wire(...)`, `test/support/box_links.dart`); setUp, builders and helpers are wiring and carry no row.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
@@ -306,7 +314,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 ## 10. Defect candidates found by the reading (not fixed, none driven on a device)
 
-The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed except row 8 (the F5 PR); each needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only.
+The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed except rows 8 and 9 (the F5 PR and its follow-up); each needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only.
 
 | # | Candidate | Where | Checked by |
 |---|---|---|---|
@@ -318,4 +326,4 @@ The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed excep
 | 6 | A frame whose record is already stored is finished at once, skipping the delivered receipt and the unread count | `frontend/lib/providers/messaging/messaging_provider.box.dart:140` | lead (the early return); the consequence: inference |
 | 7 | A same-user reconnect clears the duplicate-send latch while a send may still be running; a retry in that window could seal the message a second time (the receiver drops the repeat, but each seal moves the ratchet). No test notices if the line is removed (mutant M09) | `frontend/lib/providers/messaging_provider.dart:1103` | lead (the line). PR 2.0-5 pins it in a unit test: a send still before its box write, the chat left and opened again (the row comes back red), a reconnect, a Retry tap: TWO seals and two frames under one wire id; with the latch kept (M09) the Retry is refused. Not driven on a device |
 | 8 | F5 (driven 2026-12-19, PR 2.2-2 drive): a box ACTION reported failed while offline (revert + snackbar within the 15 s answer timeout) can still be delivered when the network returns, so sender and peer disagree (a pin shown on the peer, reverted on the sender). F1's mechanism (the browser flushes the held websocket frame); F1's repair covers messages only | the action wrappers in `messaging_provider.box_actions.dart`; the 15 s answer in `services/box` | driven on web: master `03e76b24` 1 of 2 runs, `pr222` 1 of 1 (`messaging-refactor-archive/pr-2.2-2/drive.md`); issue #365; owner: fix before release 2 goes live (§2.1 item 26). FIXED by the F5 PR (E19m, §2.1 item 27): mutants F501-F512, §7 |
-| 9 | Pre-existing E19l gap (found by the F5 spec review, 2026-12-19): owed action and message frames are re-sent at once only by `refreshBoxDeviceLists` (account `socketReady`, E2E ready, a late contact store), never when the BOX socket comes back on its own; then they wait for the ladder's next step (30 s, 2, 10, 30 min). F5 routes every all-unanswered action through this ladder | `OwedFrameLadder.retryNow` callers (`messaging_provider.dart` `refreshBoxDeviceLists`); `box_session_connection.dart` states listener | lead (the call sites). Not driven: the F5 drive converged on the 30 s step |
+| 9 | Pre-existing E19l gap (found by the F5 spec review, 2026-12-19): owed action and message frames are re-sent at once only by `refreshBoxDeviceLists` (account `socketReady`, E2E ready, a late contact store), never when the BOX socket comes back on its own; then they wait for the ladder's next step (30 s, 2, 10, 30 min). F5 routes every all-unanswered action through this ladder | `OwedFrameLadder.retryNow` callers (`messaging_provider.dart` `refreshBoxDeviceLists`); `box_session_connection.dart` states listener | lead (the call sites). FIXED by the F5 follow-up (E19n, §2.1 item 28): mutants F521-F523 |

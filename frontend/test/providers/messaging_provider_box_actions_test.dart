@@ -705,6 +705,25 @@ void main() {
     );
 
     test(
+      'the re-send a box ready asks for sends again what a device still '
+      'owes (E19n)',
+      () async {
+        final msg = await fromBob('hi', wire: 'wire-bob-0091');
+        outbox.refuse.add(2);
+        expect(await provider.addReaction(msg.id, '👍'), isTrue);
+        await pump();
+
+        outbox
+          ..delivered.clear()
+          ..refuse.clear();
+        provider.resendOwedFrames();
+        await pump();
+
+        expect(outbox.delivered.map((d) => d.$1.sid), ['sid-2']);
+      },
+    );
+
+    test(
       'an older reaction settling after a newer one was taken leaves no '
       'retry: the newer owns every device (E19l)',
       () async {

@@ -157,6 +157,7 @@ extension BoxSessionConnection on BoxSession {
           _registerPush();
           _friends.run();
           unawaited(_label());
+          onEachReady?.call();
         }),
       )
       ..add(_box.lostQueues.listen(_onLost));

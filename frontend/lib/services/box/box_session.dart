@@ -253,6 +253,11 @@ class BoxSession
   /// request queue was published. The composer notice (decision 48) reads it.
   void Function()? onBoxReady;
 
+  /// Called every time the box connection turns ready — the first connect
+  /// and each reconnect, once the account confirmed the session (#206):
+  /// what a device is still owed goes out again (E19n).
+  void Function()? onEachReady;
+
   /// Called when the journal was judged for the first time this session (the
   /// last clause of the friend write gate): what the gate refused may go now.
   void Function()? onJournalJudged;

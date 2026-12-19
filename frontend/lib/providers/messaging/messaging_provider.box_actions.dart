@@ -445,14 +445,14 @@ extension MessagingBoxActions on MessagingProvider {
     _showBoxRow(
       target.copyWith(reactions: _reactorSet(target.reactions, own, after)),
     );
-    final sent = await _actions.send(
+    final sent = (await _actions.send(
       target.conversationId,
       E2eEnvelope.typeReact,
       wire,
       sentAt: _wholeMsNow(),
       emoji: emoji,
       on: on,
-    );
+    )).stands;
     // The row as it is NOW: another reaction may have landed meanwhile.
     final current = await _heldBoxTarget(wire, target.conversationId);
     if (current != null) {
@@ -480,13 +480,13 @@ extension MessagingBoxActions on MessagingProvider {
     DateTime at,
   ) async {
     final wire = _wireKey(original.senderId, original.wireId)!;
-    final sent = await _actions.send(
+    final sent = (await _actions.send(
       original.conversationId,
       E2eEnvelope.typeEdit,
       wire,
       sentAt: at,
       content: content,
-    );
+    )).stands;
     // `onConnect` clears `_pendingEdits` while the frames are in flight: the
     // entry is then gone, but the row still shows THIS edit (same time and
     // text), so it is still ours to settle. A newer edit of the row changes
@@ -534,19 +534,24 @@ extension MessagingBoxActions on MessagingProvider {
       _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
-    final sent = await _actions.send(
+    final delivery = await _actions.send(
       target.conversationId,
       E2eEnvelope.typeDelete,
       wire,
       sentAt: _wholeMsNow(),
     );
-    if (!sent) {
+    if (!delivery.stands) {
       _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
     // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
-    // local delete never waits on the network.
-    final removal = await _boxMediaRemoval(target);
+    // local delete never waits on the network. A delete no device of the
+    // friend took may never reach the friend (E19n): its file is left to
+    // the box's 14-day expiry, so the friend never keeps a message without
+    // its file.
+    final removal = delivery == ActionDelivery.peerTook
+        ? await _boxMediaRemoval(target)
+        : null;
     await _applyBoxDelete(target.conversationId, wire);
     if (removal != null) unawaited(removal());
   }
@@ -605,13 +610,13 @@ extension MessagingBoxActions on MessagingProvider {
     }
     final at = _wholeMsNow();
     convs.setPinnedPreviewOptimistic(conversationId, messageId, target);
-    final sent = await _actions.send(
+    final sent = (await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       wire,
       sentAt: at,
       on: true,
-    );
+    )).stands;
     if (!sent ||
         !_takeBoxPin(
           conversationId,
@@ -629,13 +634,13 @@ extension MessagingBoxActions on MessagingProvider {
     final convs = _conversationsProvider!;
     final at = _wholeMsNow();
     convs.setUnpinnedOptimistic(conversationId);
-    final sent = await _actions.send(
+    final sent = (await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       pin.wire!,
       sentAt: at,
       on: false,
-    );
+    )).stands;
     if (!sent || !_takeBoxPin(conversationId, BoxPin(at: at))) {
       convs.revertOptimisticPin(conversationId);
       if (!sent) _actions.reportFailure(BoxActionFailure.pin);
