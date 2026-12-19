@@ -288,9 +288,9 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
   - F525, F526 (the box file of a delete deleted when no friend device took it; kept when one did) and F528 (a frame only our sibling took read as the friend's), `messaging_provider_box_send_test.dart`; F527 (the same as F528), `action_sender_test.dart`.
   - F503-F505, A01, A04 re-pointed at `ActionDelivery`. A "the re-send looks up no device list" fault was dropped with its assertion: `refreshBoxDeviceLists` looks up nothing a connect already verified, so no fixture could tell them apart.
   - No existing test BODY was edited (the `pin()` helper of `action_sender_test.dart` now reads `.stands`; `_CountingMessaging` counts the re-send), so this fix has no ledger row.
-- The delete-only undo (E19o, §2.1 item 30): 3 faults, all KILLED (record: `messaging-refactor-archive/f5c/drive.md`).
-  - F531 (a delete no device answered stands again, `action_sender_test.dart`), F532 (the same seen through the shell, `messaging_shell_unanswered_actions_test.dart`), F533 (a delete only our sibling took undone too, `action_sender_test.dart`).
-  - F503 and F504 re-pointed at `|| mayHaveArrived`, F505 at `mayHaveArrived`'s `answers.contains(unknown)`; F504 now kills through the edit case only.
+- The delete-only undo (E19o, §2.1 item 30): 4 faults, all KILLED (record: `messaging-refactor-archive/f5c/drive.md`).
+  - F531 (a delete no device answered stands again, `action_sender_test.dart`), F532 (the same seen through the shell, `messaging_shell_unanswered_actions_test.dart`), F533 (a delete only our sibling took undone too) and F534 (a failed delete still owes its frames), `action_sender_test.dart`.
+  - F503 and F504 re-pointed at `|| unansweredStands`, F505 at `unansweredStands`'s `answers.contains(unknown)`; F504 now kills through the edit case only.
   - One existing test BODY edited, by the owner's behaviour change, not a move: the shell test "a delete for everyone no device answered…" asserted E19m (delete done, not reported, re-sent) and now asserts E19o. Its row below: the old text could not go red under F532, which IS the old behaviour; the new text was red on master (`fe0023cc`).
 - PR 2.1-2 ledger rows: E01-E09 are the faults behind the rows below: commit 1 rewired how ten existing test BODIES hand the box to the provider (the old one-field writes became `boxLinks.wire(...)`, `test/support/box_links.dart`); setUp, builders and helpers are wiring and carry no row.
 

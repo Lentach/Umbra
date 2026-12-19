@@ -25,5 +25,6 @@ NOT driven: a delete only our sibling took (it still stands, E19l; unit-tested b
 
 - Red first: `fe0023cc` held two tests red against master for the right reason (assertions): `action_sender_test.dart` (Expected `failed`, Actual `unconfirmed`) and `messaging_shell_unanswered_actions_test.dart` (Expected `'regret'`, Actual `null`).
 - `node scripts/messaging-mutants.mjs --pr F5c` on `1a5d7ba4`: F531, F532, F533 KILLED.
-- Re-pointed: F503/F504 at `|| mayHaveArrived`, F505 at `mayHaveArrived`'s `answers.contains(unknown)`. `--pr F5` 12/12, `--pr F5b` 7/7 (F524 dropped earlier), `--pr 2.2-2` 23/23 KILLED on `1a5d7ba4`.
+- Re-pointed: F503/F504 at `|| mayHaveArrived` (renamed `unansweredStands` in review), F505 at its `answers.contains(unknown)`. `--pr F5` 12/12, `--pr F5b` 7/7 (F524 dropped earlier), `--pr 2.2-2` 23/23 KILLED on `1a5d7ba4`.
+- Review (two Opus `reviewer` agents, Standards + Spec, fixed point `f0ac2535`): spec met, no scope creep. Fixed: `mayHaveArrived` renamed `unansweredStands` (an unanswered delete MAY have arrived; the flag says whether it counts); the "nothing is owed" assertion had no fault behind it, so F534 (a failed delete still owes its frames) was added; F525's description and a mutants comment still described E19m; the E19o decision row moved after E19n. Kept: the per-type check sits in `ActionSender` (one site; the owe bookkeeping lives there).
 - One existing test body edited by the behaviour change (program §7 row 2026-12-19 F5c): the shell delete test asserted E19m and now asserts E19o.

@@ -185,14 +185,14 @@ final class ActionSender {
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
       'unanswered': answers.where((a) => a == BoxSendOutcome.unknown).length,
     });
-    final mayHaveArrived =
+    final unansweredStands =
         type != E2eEnvelope.typeDelete &&
         answers.contains(BoxSendOutcome.unknown);
     // `FrameSender.seal` builds the peer devices' frames first.
     final delivery =
         answers.take(route.targets.length).contains(BoxSendOutcome.taken)
         ? ActionDelivery.peerTook
-        : answers.contains(BoxSendOutcome.taken) || mayHaveArrived
+        : answers.contains(BoxSendOutcome.taken) || unansweredStands
         ? ActionDelivery.unconfirmed
         : ActionDelivery.failed;
     if (delivery == ActionDelivery.failed) return delivery;
