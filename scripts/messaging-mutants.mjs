@@ -1041,6 +1041,10 @@ const MUTANTS = [
     id: 'A09', pr: '2.2-2', file: MP, what: 'clearAll resets the action sender as a dispose (the chat screen hears no more failures)',
     find: '    _actions.reset(SendReset.signOut);\n', replace: '    _actions.reset(SendReset.dispose);\n', tests: SHELL_OWED,
   },
+  {
+    id: 'A10', pr: '2.2-2', file: MP, what: 'clearAll does not reset the action sender (an older action in flight across it owes nothing)',
+    find: '    _actions.reset(SendReset.signOut);\n', replace: '', tests: SHELL_OWED,
+  },
 ];
 
 function git(...args) {
