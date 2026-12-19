@@ -534,6 +534,13 @@ class MessagingProvider extends ChangeNotifier {
   /// target, and the failures the chat screen reports.
   late final ActionSender _actions = _ActionSenderAdapter(this);
 
+  /// PR 2.2-2, commit 2: the ladder and the action sender, for their module
+  /// tests; gone in commit 3, when the tests build the modules themselves.
+  @visibleForTesting
+  OwedFrames get owedFramesForTest => _owed;
+  @visibleForTesting
+  ActionSender get actionsForTest => _actions;
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
