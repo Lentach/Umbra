@@ -12,7 +12,7 @@
 | 4 | A → B | A edits it to "pr222 edited" | `_editOverBox` → `send` | B shows "pr222 edited · edytowano" |
 | 5 | A → B | A pins it | `_pinOverBox` → `send` | the pin banner on both |
 | 6 | A → B | A unpins (banner ✕) | `_unpinOverBox` → `send` | the banner gone on both |
-| 7 | A | A offline (`setOfflineMode`), pins | `send` false → revert → `reportFailure` → `failures` → `boxActionFailures` → chat screen | banner reverted, then "Nie udało się zmienić przypięcia. Spróbuj ponownie." (about 10 s) |
+| 7 | A | A offline (`setOfflineMode`), pins | `send` false → revert → `reportFailure` → `failures` → `boxActionFailures` → chat screen | banner reverted, then "Nie udało się zmienić przypięcia. Spróbuj ponownie." (seen about 10 s after the tap; the box's answer timeout is 15 s, `box_client.dart:193`) |
 | 8 | A → B | A back online | | **B shows the pin A reverted** (finding F5 below) |
 | 9 | A → B | A pins, then unpins, online | `send` | both in sync again |
 | 10 | A → B | A deletes "pr222 edited" for everyone | `_deleteOverBox` → `send` | gone on both |
@@ -23,7 +23,7 @@ NOT driven:
 
 ## Finding F5 (pre-existing, NOT caused by this PR): an action reported failed offline can still be delivered
 
-- What: A pins while offline. After 15 s the box send answers "no device took it", so A reverts the pin and shows the failure. When the network returns, the browser flushes the held websocket frame and B applies the pin. A and B now disagree, until A pins or unpins again.
+- What: A pins while offline. Within the box's 15 s answer timeout (the drive saw about 10 s) the send answers "no device took it", so A reverts the pin and shows the failure. When the network returns, the browser flushes the held websocket frame and B applies the pin. A and B now disagree, until A pins or unpins again.
 - Same mechanism as baseline finding F1 (`docs/architecture/messaging-baseline-0.2.128.md`): the browser holds the frame while the old box socket is not yet closed and sends it on reconnect. F1's fix (a peer's receipt promotes the kept message) covers messages only. Actions have no receipt and no repair.
 - Reproduced on master `03e76b24` (`GIT_COMMIT=master-03e76b24`, same origins and accounts): 1 of 2 runs leaked. On `pr222`: 1 of 1. Timing-dependent, as F1 was.
 - The send path is unchanged by this PR (both reviewers compared it line by line); the timeout and the socket are in `services/box`, untouched.
@@ -32,10 +32,12 @@ NOT driven:
 ## Mutant ledger
 
 - Commit 2 (`ff380e8c`, old code behind the adapter), in a detached worktree: `--pr 2.2-2` L01-L11, R-OW, A01-A09: 21 KILLED; U03 (re-pointed): KILLED.
-- Commit 3 (`938fc69f`): the whole ledger, see the PR.
+- Commit 3 (`938fc69f`): the whole ledger, 196 faults: 194 KILLED, R03 and O05 SURVIVED as recorded.
+- Review fix (`c40bd6e2`): A10 KILLED (new, named by the new shell test); L11, R-OW, A09 KILLED again on the edited shell test.
+- Merged as `2fb6dbda` (#364), tree equal to `c40bd6e2`.
 
 ## Recipes
 
-- Build: `.planning/build-web-2.2-2.ps1` (the 2.2-1 script, worktree and label changed); the master comparison build: `.planning/build-web-master-03e76b24.ps1`, served on the same ports so the same site data is used.
+- Build: the command of `drive-kit.md` §2, run in a detached worktree of the commit with `GIT_COMMIT=pr222` (the master comparison: a worktree of `03e76b24`, `GIT_COMMIT=master-03e76b24`), served with `python -m http.server <port> --bind 127.0.0.1` on `:8303`/`:8304` so the same site data is used. Local copies of the scripts: `.planning/build-web-2.2-2.ps1`, `.planning/build-web-master-03e76b24.ps1` (gitignored).
 - Swap the served build under a live tab: unregister the service worker and delete Cache Storage in the page, then `goto` the origin (site data stays).
 - Keep every drive cell under 30 s: a cell that times out resets the tab's viewport, and a backgrounded cell released both tabs; reopening without `headed: false` landed in a different (windowed) Chromium profile with no session.
