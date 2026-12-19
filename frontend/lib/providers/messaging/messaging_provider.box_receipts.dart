@@ -223,7 +223,7 @@ extension MessagingBoxReceipts on MessagingProvider {
       }
       // In flight or reported: a second show before it settles names it
       // no second time, and the drain's `rcpt d` leaves it out.
-      if (!on || _boxReadReported.add(_boxWireKey(peer, wire))) {
+      if (!on || _signals.markReadReported(peer, wire)) {
         wires.add(wire);
       }
     }
@@ -251,14 +251,14 @@ extension MessagingBoxReceipts on MessagingProvider {
     List<String> wires,
   ) async {
     for (final chunk in _receiptChunks(wires)) {
-      final taken = await _sendBoxSignal(
+      final taken = await _signals.send(
         peer,
         E2eEnvelope.buildReceipt(E2eReceiptKind.read, chunk),
         BoxSendMode.quiet,
       );
       if (!taken) {
         for (final wire in chunk) {
-          _boxReadReported.remove(_boxWireKey(peer, wire));
+          _signals.unmarkReadReported(peer, wire);
         }
         continue;
       }
@@ -455,7 +455,7 @@ extension MessagingBoxReceipts on MessagingProvider {
         dropped('unreadable');
         return true;
       }
-      _showBoxTyping(conversationId, typing);
+      _signals.showTyping(conversationId, typing);
       return true;
     }
     final receipt = E2eEnvelope.parseReceipt(plaintext);
@@ -527,7 +527,7 @@ extension MessagingBoxReceipts on MessagingProvider {
           _typingTimers[conversationId] = Timer(_boxTypingShown, () {
             _typingStatus[conversationId] = false;
             _typingTimers.remove(conversationId);
-            notifyListeners();
+            _signals.indicatorsChanged.raise();
           });
         }
       case E2eTypingKind.voice:
@@ -537,12 +537,12 @@ extension MessagingBoxReceipts on MessagingProvider {
           _boxVoiceTimers[conversationId] = Timer(_boxVoiceShown, () {
             _boxVoiceTimers.remove(conversationId);
             _partnerRecordingVoice.remove(conversationId);
-            notifyListeners();
+            _signals.indicatorsChanged.raise();
           });
         } else {
           _partnerRecordingVoice.remove(conversationId);
         }
     }
-    notifyListeners();
+    _signals.indicatorsChanged.raise();
   }
 }

@@ -46,7 +46,9 @@ import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/shell_notice.dart';
 import '../services/messaging/signal_port.dart';
+import '../services/messaging/signal_sender.dart';
 import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
@@ -98,6 +100,7 @@ part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
+part 'messaging/messaging_provider.signal_sender_adapter.dart';
 
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
@@ -381,7 +384,7 @@ class MessagingProvider extends ChangeNotifier {
       _reportShownBoxChatRead();
       unawaited(syncOwnPhoto());
       // A confirmation the box or the gate refused earlier may go now.
-      _attemptOwedBoxDelivered();
+      _signals.retryOwed();
       // The lists a send reads are verified: what waited for them may go.
       kickSendPumps();
     },
@@ -511,6 +514,12 @@ class MessagingProvider extends ChangeNotifier {
     box: _boxLinks,
     lists: _boxLists,
   );
+
+  /// Receipts and typing of the box chats: the arrival confirmations owed,
+  /// the read-report dedupe, our typing and voice frames, and the peer's
+  /// indicators, whose changes the shell notifies.
+  late final SignalSender _signals = _SignalSenderAdapter(this)
+    ..indicatorsChanged.listen(notifyListeners);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -859,10 +868,10 @@ class MessagingProvider extends ChangeNotifier {
   int get incomingSoundRequestsForTest => _incomingSound.requests;
 
   bool isPartnerTyping(int conversationId) =>
-      _typingStatus[conversationId] ?? false;
+      _signals.isPeerTyping(conversationId);
 
   bool isPartnerRecordingVoice(int conversationId) =>
-      _partnerRecordingVoice[conversationId] ?? false;
+      _signals.isPeerRecordingVoice(conversationId);
 
   /// Update recording state and notify listeners. Called from ChatInputBar widget.
   void setIsRecordingVoice(bool value) {
@@ -1009,13 +1018,7 @@ class MessagingProvider extends ChangeNotifier {
     if (!isReconnect) {
       // Fresh connect or switch user: clear ALL message state
       _timeline.reset(TimelineReset.freshConnect);
-      _typingStatus.clear();
-      for (final t in _typingTimers.values) {
-        t.cancel();
-      }
-      _typingTimers.clear();
-      _cancelBoxVoiceTimers();
-      _partnerRecordingVoice.clear();
+      _signals.reset(SignalReset.freshConnect);
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
@@ -1032,10 +1035,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
       _staleViewsAnswered.clear();
-      _cancelBoxOwedTimer();
-      _boxReadReported.clear();
       _boxSeenMarked.clear();
-      _boxTypingSentAt.clear();
       _identityResetRebuildNotified.clear();
       _rebuildRequestedPeers.clear();
       // Fresh connect / user switch: forget which pings already fired.
@@ -1055,13 +1055,7 @@ class MessagingProvider extends ChangeNotifier {
       // Clear typing/recording indicators (stale after reconnect).
       // NOTE: _rebuildRequestedPeers is deliberately KEPT on reconnect —
       // reconnect storms were exactly what re-fired the rebuild-request loop.
-      _typingStatus.clear();
-      for (final t in _typingTimers.values) {
-        t.cancel();
-      }
-      _typingTimers.clear();
-      _cancelBoxVoiceTimers();
-      _partnerRecordingVoice.clear();
+      _signals.reset(SignalReset.reconnect);
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
@@ -1082,23 +1076,13 @@ class MessagingProvider extends ChangeNotifier {
   /// Called on socket disconnect. Cancels timers.
   void onDisconnect() {
     _cancelDelayedRetryIfAny();
-    for (final t in _typingTimers.values) {
-      t.cancel();
-    }
-    _typingTimers.clear();
-    _cancelBoxVoiceTimers();
+    _signals.reset(SignalReset.disconnect);
   }
 
   /// Full reset — called on logout / account deletion.
   void clearAll() {
     _timeline.reset(TimelineReset.signOut);
-    _typingStatus.clear();
-    for (final t in _typingTimers.values) {
-      t.cancel();
-    }
-    _typingTimers.clear();
-    _cancelBoxVoiceTimers();
-    _partnerRecordingVoice.clear();
+    _signals.reset(SignalReset.signOut);
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
@@ -1127,10 +1111,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxMediaBodies.clear();
     _boxLists.reset();
     _staleViewsAnswered.clear();
-    _cancelBoxOwedTimer();
-    _boxReadReported.clear();
     _boxSeenMarked.clear();
-    _boxTypingSentAt.clear();
     _cancelDelayedRetryIfAny();
     _dropBoxActionRetries();
     _frames.reset(SendReset.signOut);
@@ -1173,7 +1154,7 @@ class MessagingProvider extends ChangeNotifier {
     // live-decrypt-retry timer would fire past super.dispose() and notify a
     // disposed ChangeNotifier.
     onDisconnect();
-    _cancelBoxOwedTimer();
+    _signals.reset(SignalReset.dispose);
     _boxLists.reset();
     _dropBoxActionRetries();
     _frames.reset(SendReset.dispose);

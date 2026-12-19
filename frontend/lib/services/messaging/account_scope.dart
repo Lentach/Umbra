@@ -5,6 +5,9 @@ abstract interface class AccountView {
   /// sign-out.
   int? get userId;
 
+  /// Whether the shell has been disposed: no work may start or write.
+  bool get disposed;
+
   /// Whether work started for account [own] may still write: [own] is still
   /// the signed-in account and the shell has not been disposed.
   bool isLive(int own);
@@ -25,6 +28,7 @@ final class AccountScope implements AccountView {
   int? userId;
 
   /// True once the shell was disposed ([dispose]); never false again.
+  @override
   bool get disposed => _disposed;
   bool _disposed = false;
 
