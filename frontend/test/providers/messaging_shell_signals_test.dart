@@ -6,11 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/messaging_shell.dart';
 
 /// Shell safety tests added by PR 2.2-1 of the messaging refactor (plan §2
-/// rule 3): the shell's resets as the signal sender sees them, through the
-/// typing throttle (typing goes at most once per 5 s per chat). A full
-/// reset and a fresh connect forget when typing last went; a same-account
-/// reconnect keeps it. Seen only through the provider's fixed entry points
-/// and the composer's typing call.
+/// rules 3 and 4): the shell's resets as the signal sender sees them,
+/// through the typing throttle (typing goes at most once per 5 s per chat):
+/// a full reset and a fresh connect forget when typing last went, a
+/// same-account reconnect keeps it; and the shell's notification when the
+/// peer's typing indicator changes. Seen only through the provider's fixed
+/// entry points and the composer's typing call.
 ///
 /// Same rule as the 2.0 shell tests: this file stays byte-identical while
 /// `MessagingProvider` is taken apart.
@@ -80,5 +81,25 @@ void main() {
 
       expect(typingFrames(shell), 2);
     });
+  });
+
+  test("a typing frame taken from the peer notifies the shell's listeners "
+      'once', () async {
+    final shell = await MessagingShell.start();
+    addTearDown(shell.dispose);
+    shell
+      ..receiptsAndTyping(on: true)
+      ..friend(bob, chat: chat);
+    await shell.openChat(chat);
+    var notified = 0;
+    shell.messaging.addListener(() => notified++);
+
+    final taken = await shell.offer(
+      shell.inboundTyping(E2eTypingKind.text, on: true, from: bob),
+    );
+    await shell.settle();
+
+    expect(taken, isTrue);
+    expect(notified, 1);
   });
 }

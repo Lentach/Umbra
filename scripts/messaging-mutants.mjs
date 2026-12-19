@@ -270,14 +270,14 @@ const MUTANTS = [
   },
   {
     id: 'N02', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message shown (own send settled, inbound, other chat) does not notify',
-    find: '    _signals.peerMessageArrived(msg.conversationId);\n    notifyListeners();\n',
-    replace: '    _signals.peerMessageArrived(msg.conversationId);\n',
+    find: '    _signals.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signals.messageShown(msg.conversationId);\n',
     tests: NOTIFY,
   },
   {
     id: 'N03', pr: '2.0-4', file: `${PART}history.dart`, what: 'a shown message: the cache is written BEFORE the notification instead of after',
-    find: '    _signals.peerMessageArrived(msg.conversationId);\n    notifyListeners();\n',
-    replace: '    _signals.peerMessageArrived(msg.conversationId);\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
+    find: '    _signals.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signals.messageShown(msg.conversationId);\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
     tests: NOTIFY,
   },
   {
@@ -927,7 +927,16 @@ const MUTANTS = [
   {
     id: 'I05', pr: '2.2-1', file: SIG, what: "the peer's message notifies a second time (the shell already does)",
     find: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n  }\n',
-    replace: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n    indicatorsChanged.raise();\n  }\n', tests: [...SIGNAL_TESTS, ...NOTIFY],
+    replace: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n    indicatorsChanged.raise();\n  }\n', tests: NOTIFY,
+  },
+  {
+    id: 'I08', pr: '2.2-1', file: SIG, what: "the peer's message raises the indicator notice (seen by the module test)",
+    find: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n  }\n',
+    replace: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n    indicatorsChanged.raise();\n  }\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G21', pr: '2.2-1', file: MP, what: "the shell does not listen to the signal sender's notice (the typing dots never redraw)",
+    find: '  )..indicatorsChanged.listen(notifyListeners);\n', replace: '  );\n', tests: SHELL_SIGNALS,
   },
   {
     id: 'I06', pr: '2.2-1', file: SIG, what: 'the typing expiry does not notify',

@@ -575,6 +575,31 @@ class MessagingShell {
     );
   }
 
+  // PR 2.2-1
+  /// A journaled delivery from friend [from]'s [device] that decrypts to a
+  /// `typ` of [kind], [on] or off.
+  BoxInboxEntry inboundTyping(
+    E2eTypingKind kind, {
+    required bool on,
+    required int from,
+    int device = 1,
+  }) {
+    final id = _nextLocal++;
+    encryption.plaintexts[id] = jsonEncode(
+      E2eEnvelope.buildTyping(kind, on: on),
+    );
+    return BoxInboxEntry(
+      rid: 'rid-$from',
+      id: 'm$id',
+      localId: id,
+      peerUserId: from,
+      senderDeviceId: device,
+      signal: '2:AQID',
+      receivedAt: receivedAt,
+      acked: true,
+    );
+  }
+
   /// Offers [entry] to the provider as the box inbox does, with the contact
   /// record of its sender as the account signed in holds it (none for a
   /// stranger). The answer is the inbox's "finished with it".

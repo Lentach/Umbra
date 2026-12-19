@@ -46,7 +46,8 @@ class _FixedRandom implements Random {
 /// design §2): the arrival confirmations this device owes and their delay,
 /// the read-report dedupe, our typing and voice frames, the peer's typing
 /// and voice indicator, and the resets. Each test is red under a recorded
-/// mutant (`scripts/messaging-mutants.mjs`, ids G01-G15 and I01-I05).
+/// mutant (`scripts/messaging-mutants.mjs`, ids G01-G15, G19, G20 and
+/// I01-I07).
 ///
 /// This device is device 1 of account 1. Bob (2) has devices 4 and 5, in
 /// chat 10; Dan (22) has device 6, in chat 11.
@@ -507,7 +508,7 @@ void main() {
           ..showTyping(10, voiceOn);
         onRaise(() => raised++);
 
-        signals.peerMessageArrived(10);
+        signals.messageShown(10);
         expect(signals.isPeerTyping(10), isFalse);
         expect(signals.isPeerRecordingVoice(10), isFalse);
 

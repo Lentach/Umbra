@@ -242,17 +242,17 @@ final class SignalSender {
             (wire, since),
         ]..sort((a, b) => a.$2.compareTo(b.$2));
         final read = <String>[];
-        final send = <String>[];
+        final toSend = <String>[];
         for (final (wire, _) in named) {
           if (_boxReadReported.contains(_boxWireKey(peer, wire))) {
             read.add(wire);
           } else if (!_boxOwedDue.containsKey(_boxWireKey(peer, wire))) {
-            send.add(wire);
+            toSend.add(wire);
           }
         }
         if (read.isNotEmpty) await _owed.dropOwedDelivered(own, peer, read);
-        for (final chunk in receiptChunks(send)) {
-          final taken = await this.send(
+        for (final chunk in receiptChunks(toSend)) {
+          final taken = await send(
             peer,
             E2eEnvelope.buildReceipt(E2eReceiptKind.delivered, chunk),
             BoxSendMode.quiet,
@@ -429,7 +429,7 @@ final class SignalSender {
   /// (E61e): text shows until [_boxTypingShown] after its last frame, voice
   /// from `on` to `off` or until [_boxVoiceShown] after its last `on` (an
   /// `off` is live and may be lost). The peer's next message clears both
-  /// ([peerMessageArrived]).
+  /// ([messageShown]).
   void showTyping(int conversationId, E2eTyping typing) {
     switch (typing.kind) {
       case E2eTypingKind.text:
@@ -460,7 +460,7 @@ final class SignalSender {
 
   /// A message in [conversationId] is shown: the peer's typing and voice
   /// indicator there end. Raises nothing: the shell notifies the arrival.
-  void peerMessageArrived(int conversationId) {
+  void messageShown(int conversationId) {
     if (_typingStatus[conversationId] == true) {
       _typingTimers[conversationId]?.cancel();
       _typingTimers.remove(conversationId);
