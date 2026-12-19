@@ -57,7 +57,7 @@ Order of writes for a text message [map; the marked lines lead]:
 
 Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer); a RAM-only timer ladder for frames some device did not take. A retry always seals again; nothing keeps a ciphertext. The receiver drops a repeat by `(sender, wire id)`.
 
-Guards on one send [map; `_boxInFlight` lead]: `_emittedSendTempIds` (cleared on every connect), `_boxInFlight` (never cleared by a reset; released by each send's `finally`), `_pumpOwned` and `_userDeletedTempIds` (cleared by `clearAll` only), and the row's own `failed` status inside `_messages`.
+Guards on one send [map; `_boxInFlight` lead]: `_emittedSendTempIds` (cleared on every connect), `_boxInFlight` (never cleared by a reset; released by each send's `finally`), `_pumpOwned` and `_userDeletedTempIds` (cleared by `clearAll` only), and the row's own `failed` status among the open chat's rows (`OpenChatTimeline` since PR 2.1-1).
 
 ## 4. Receiving
 
