@@ -522,8 +522,9 @@ extension MessagingBoxActions on MessagingProvider {
   /// Delete-for-everyone of our box message [messageId] (E19c): nothing is
   /// removed until a device took it — the delete is irreversible here, so a
   /// failure has nothing to undo — and a failure is reported. Once ANY
-  /// device took it the delete completes here, and the devices that did
-  /// not are retried (E19l): those that took it already applied it.
+  /// device took it, or may have (its answer lost, F5), the delete
+  /// completes here, and the devices that did not are retried (E19l):
+  /// those that took it already applied it.
   Future<void> _deleteOverBox(int messageId) async {
     final target = messageById(messageId);
     final wire = target == null

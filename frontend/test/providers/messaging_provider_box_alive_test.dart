@@ -312,6 +312,21 @@ void main() {
 
       expect(outbox.delivered, hasLength(2));
     });
+
+    test('one whose answer never came is owed again on the next pass '
+        '(F5)', () async {
+      outbox
+        ..siblings[2] = _address(2)
+        ..answer = BoxSendOutcome.unknown;
+      encryption.siblingSessions.add(2);
+
+      await connect();
+      outbox.answer = BoxSendOutcome.taken;
+      await connect();
+      await connect();
+
+      expect(outbox.delivered, hasLength(2));
+    });
   });
 
   group('heard', () {

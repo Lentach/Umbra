@@ -221,6 +221,17 @@ void main() {
       expect(namesTo(5), ['one', 'one']);
     });
 
+    test('a device whose answer never came stays owed (F5)', () async {
+      box.unanswered.add(5);
+      oweBob();
+      owed.retryNow();
+      await settle();
+      owed.retryNow();
+      await settle();
+
+      expect(namesTo(5), ['one', 'one']);
+    });
+
     test('a device that took it is owed nothing more', () async {
       oweBob();
       owed.retryNow();

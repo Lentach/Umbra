@@ -35,13 +35,14 @@ void main() {
 
   /// The app started again on the same device: a new provider over the
   /// same fakes and the same media store.
-  MessagingProvider newProvider() => h.provider = h.newProvider()
-    ..boxLinks.wire(
-      media: BoxMediaFetcher(
-        store: mediaStore,
-        download: (id) async => const BoxRefused(BoxCode.notFound),
-      ),
-    );
+  MessagingProvider newProvider() =>
+      h.provider = h.newProvider()
+        ..boxLinks.wire(
+          media: BoxMediaFetcher(
+            store: mediaStore,
+            download: (id) async => const BoxRefused(BoxCode.notFound),
+          ),
+        );
 
   Future<void> setUpWith({int? timer}) async {
     outbox = ScriptedSendOutbox();
@@ -285,6 +286,26 @@ void main() {
       expect(envelopeOf(outbox.delivered.single.$2)['msgId'], row.wireId);
       expect(provider.messages.last.deliveryStatus, MessageDeliveryStatus.sent);
       expect(await encryption.store.localMessageRecords(10), hasLength(1));
+    },
+  );
+
+  test(
+    'a friend device whose answer never came, while another took it, is '
+    'sent it again with the same wire id, like one that refused (F5)',
+    () async {
+      bob([1, 2]);
+      outbox.unanswered.add(2);
+      final row = await send('one of two');
+
+      expect(row.deliveryStatus, MessageDeliveryStatus.sent);
+      outbox
+        ..unanswered.clear()
+        ..delivered.clear();
+      provider.refreshBoxDeviceLists();
+      await pump();
+
+      expect(sentTo(), ['sid-2']);
+      expect(envelopeOf(outbox.delivered.single.$2)['msgId'], row.wireId);
     },
   );
 

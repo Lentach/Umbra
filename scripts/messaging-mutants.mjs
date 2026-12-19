@@ -78,6 +78,14 @@ const SHELL_OWED = [`${T}messaging_shell_owed_frames_test.dart`];
 const LADDER = 'frontend/lib/services/messaging/owed_frames.dart';
 const ACT = 'frontend/lib/services/messaging/action_sender.dart';
 const CHATS = 'frontend/lib/services/messaging/chat_directory.dart';
+// F5 (#365): a box frame whose answer never came (`BoxSendOutcome.unknown`).
+const SESSION = 'frontend/lib/services/box/box_session.dart';
+const SESSION_TESTS = ['test/services/box/box_session_test.dart'];
+const SHELL_UNANSWERED = [`${T}messaging_shell_unanswered_actions_test.dart`];
+const SEND_TESTS = [`${T}messaging_provider_box_send_test.dart`];
+const ALIVE_TESTS = [`${T}messaging_provider_box_alive_test.dart`];
+const SYNC_TESTS = [`${T}messaging_provider_box_sync_test.dart`];
+const ACT_STANDS = '    if (!answers.contains(BoxSendOutcome.taken) &&\n        !answers.contains(BoxSendOutcome.unknown)) {\n';
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -978,7 +986,7 @@ const MUTANTS = [
   },
   {
     id: 'L06', pr: '2.2-2', file: LADDER, what: 'a device that refuses a retry is owed nothing more',
-    find: '      if (answers[i] == BoxSendOutcome.failed) continue;\n', replace: '', tests: LADDER_TESTS,
+    find: '      if (!answers[i].answered) continue;\n', replace: '', tests: LADDER_TESTS,
   },
   {
     id: 'L07', pr: '2.2-2', file: LADDER, what: 'a retry runs beside one in flight',
@@ -1044,6 +1052,56 @@ const MUTANTS = [
   {
     id: 'A10', pr: '2.2-2', file: MP, what: 'clearAll does not reset the action sender (an older action in flight across it owes nothing)',
     find: '    _actions.reset(SendReset.signOut);\n', replace: '', tests: SHELL_OWED,
+  },
+  // F5 (#365): a frame that went out without an answer may be stored; a box
+  // action stands on it, and every other reader treats it as not taken.
+  {
+    id: 'F501', pr: 'F5', file: SESSION, what: 'a frame whose answer never came reads as refused',
+    find: '    BoxUnknown() => BoxSendOutcome.unknown,\n', replace: '    BoxUnknown() => BoxSendOutcome.failed,\n', tests: SESSION_TESTS,
+  },
+  {
+    id: 'F502', pr: 'F5', file: SESSION, what: 'a send with no connection (nothing emitted) reads as unanswered',
+    find: '    BoxUnknown(reason: BoxUnknownReason.offline) ||\n', replace: '', tests: SESSION_TESTS,
+  },
+  {
+    id: 'F503', pr: 'F5', file: ACT, what: 'an action no device answered is undone (F5 back)',
+    find: ACT_STANDS, replace: '    if (!answers.contains(BoxSendOutcome.taken)) {\n', tests: ACTION_TESTS,
+  },
+  {
+    id: 'F504', pr: 'F5', file: ACT, what: 'the same, seen through the shell: an edit reverted, a delete not done, both reported',
+    find: ACT_STANDS, replace: '    if (!answers.contains(BoxSendOutcome.taken)) {\n', tests: SHELL_UNANSWERED,
+  },
+  {
+    id: 'F505', pr: 'F5', file: ACT, what: 'an action stands only when EVERY frame went unanswered',
+    find: ACT_STANDS, replace: '    if (!answers.contains(BoxSendOutcome.taken) &&\n        !answers.every((a) => a == BoxSendOutcome.unknown)) {\n', tests: ACTION_TESTS,
+  },
+  {
+    id: 'F506', pr: 'F5', file: ACT, what: 'a device whose answer never came is not owed the action',
+    find: '      if (answers[i].answered) continue;\n      // `FrameSender.seal`', replace: '      if (answers[i] != BoxSendOutcome.failed) continue;\n      // `FrameSender.seal`', tests: ACTION_TESTS,
+  },
+  {
+    id: 'F507', pr: 'F5', file: LADDER, what: 'a retry whose answer never came stops owing that device',
+    find: '      if (!answers[i].answered) continue;\n', replace: '      if (answers[i] == BoxSendOutcome.failed) continue;\n', tests: LADDER_TESTS,
+  },
+  {
+    id: 'F508', pr: 'F5', file: `${PART}box_send.dart`, what: 'a message frame whose answer never came is not owed',
+    find: '        if (answers[i].answered) continue;\n', replace: '        if (answers[i] != BoxSendOutcome.failed) continue;\n', tests: SEND_TESTS,
+  },
+  {
+    id: 'F509', pr: 'F5', file: `${PART}box_alive.dart`, what: "a sibling's alive whose answer never came counts as sent",
+    find: '          if (outcome.answered) await alive.aliveSent(device);\n', replace: '          if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);\n', tests: ALIVE_TESTS,
+  },
+  {
+    id: 'F510', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up answer whose pointer went unanswered is not answered again',
+    find: '      if (!outcome.answered) boxCatchUp.forgetAnswer(device);\n', replace: '      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);\n', tests: SYNC_TESTS,
+  },
+  {
+    id: 'F511', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up request whose answer never came counts as asked',
+    find: '        case BoxSendOutcome.taken:\n          e2eFlowLog(\'BOX_SYNC_ASKED\'', replace: '        case BoxSendOutcome.unknown:\n        case BoxSendOutcome.taken:\n          e2eFlowLog(\'BOX_SYNC_ASKED\'', tests: SYNC_TESTS,
+  },
+  {
+    id: 'F512', pr: 'F5', file: FRAMES, what: 'an answer that never came ends a pause',
+    find: '    switch (answer) {\n      case BoxSendOutcome.taken:\n', replace: '    switch (answer) {\n      case BoxSendOutcome.unknown:\n      case BoxSendOutcome.taken:\n', tests: FRAMES_TESTS,
   },
 ];
 

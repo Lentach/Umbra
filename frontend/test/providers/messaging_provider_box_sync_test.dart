@@ -483,6 +483,23 @@ void main() {
       expect(outbox.delivered, hasLength(2));
       expect((await provider.boxCatchUp.load(1)).owed, isNull);
     });
+
+    test('stays owed after a request whose answer never came, and asks '
+        'again (F5)', () async {
+      await stampedAgo(const Duration(hours: 5));
+      outbox.answer = BoxSendOutcome.unknown;
+
+      await provider.catchUpTick();
+
+      expect(outbox.delivered, hasLength(1));
+      expect((await provider.boxCatchUp.load(1)).owed, isNotNull);
+
+      outbox.answer = BoxSendOutcome.taken;
+      await provider.catchUpTick();
+
+      expect(outbox.delivered, hasLength(2));
+      expect((await provider.boxCatchUp.load(1)).owed, isNull);
+    });
   });
 
   test('the responder sends only the box messages since `since`', () async {
@@ -600,35 +617,51 @@ void main() {
       expect(outbox.delivered, hasLength(2));
     });
 
-    // A queue the box just reported full would end the same: a repeat must
-    // not re-seal and re-upload a blob into it (the 10 min window applies).
-    test('is still dropped after a pointer the box answered queue-full',
-        () async {
+    test('is answered after a pointer whose answer never came (F5)', () async {
       await holdOne();
-      outbox.answer = BoxSendOutcome.full;
+      outbox.answer = BoxSendOutcome.unknown;
       await ask();
-      expect(outbox.uploads, hasLength(1));
       expect(outbox.delivered, hasLength(1));
 
       outbox.answer = BoxSendOutcome.taken;
       await ask();
 
-      expect(outbox.uploads, hasLength(1));
-      expect(outbox.delivered, hasLength(1));
+      expect(outbox.delivered, hasLength(2));
     });
 
-    test('is answered after a request that found no route to the sibling',
-        () async {
-      await holdOne();
-      outbox.siblings.clear();
-      await ask();
-      expect(outbox.uploads, isEmpty);
+    // A queue the box just reported full would end the same: a repeat must
+    // not re-seal and re-upload a blob into it (the 10 min window applies).
+    test(
+      'is still dropped after a pointer the box answered queue-full',
+      () async {
+        await holdOne();
+        outbox.answer = BoxSendOutcome.full;
+        await ask();
+        expect(outbox.uploads, hasLength(1));
+        expect(outbox.delivered, hasLength(1));
 
-      outbox.siblings[3] = _selfQueue3;
-      await ask();
+        outbox.answer = BoxSendOutcome.taken;
+        await ask();
 
-      expect(outbox.delivered, hasLength(1));
-    });
+        expect(outbox.uploads, hasLength(1));
+        expect(outbox.delivered, hasLength(1));
+      },
+    );
+
+    test(
+      'is answered after a request that found no route to the sibling',
+      () async {
+        await holdOne();
+        outbox.siblings.clear();
+        await ask();
+        expect(outbox.uploads, isEmpty);
+
+        outbox.siblings[3] = _selfQueue3;
+        await ask();
+
+        expect(outbox.delivered, hasLength(1));
+      },
+    );
 
     test('is still dropped after an answer the box took', () async {
       await holdOne();

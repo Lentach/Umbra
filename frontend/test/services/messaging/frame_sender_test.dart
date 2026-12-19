@@ -484,6 +484,17 @@ void main() {
       expect(frames.resume(bob, 5), isFalse);
     });
 
+    test('an answer that never came neither pauses a device nor ends its '
+        'pause (F5)', () {
+      frames.noteAnswer(bob, 5, BoxSendOutcome.unknown);
+      expect(frames.isPaused(bob, 5), isFalse);
+
+      frames
+        ..noteAnswer(bob, 5, BoxSendOutcome.full)
+        ..noteAnswer(bob, 5, BoxSendOutcome.unknown);
+      expect(frames.isPaused(bob, 5), isTrue);
+    });
+
     test('a frame heard from a paused device ends its pause', () {
       frames.noteAnswer(bob, 5, BoxSendOutcome.full);
 
