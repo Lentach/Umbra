@@ -135,7 +135,7 @@ Design gate done 2026-12-19 (owner's go: program §2.1 item 25). The chosen inte
 |---|---|---|---|
 | 2.2-1 | `SignalSender` (design §2), with `ShellNotice` and the `OwedReceiptStore` port on `EncryptionSignalPort`; no `MessageRows`. Built on branch `refactor/2.2-1-signal-sender` | the 8 receipt and typing fields, the peer's typing and voice indicator (4 fields), `receiptsAndTyping`: S 66 → 54, W 10 → 9, M 7 → 8, P 119, L 11,420 → 11,040 | nothing new (inherited: `_boxLists` through `FrameSender`, 2.4). Co-owned until 2.4: the read-report dedupe, which the shell's read scan writes through `markReadReported` / `unmarkReadReported` |
 | 2.2-2 | `OwedFrameLadder` (the retry ladder of actions and messages, and the one send counter) + `ActionSender` (design §3); `ChatDirectory.peerOf`. Merged as `2fb6dbda` (#364) | `_boxActionRetries`, `_boxActionSendSeq` (ladder), `_boxActionSends`, `_boxActionFailures` (ActionSender): S 54 → 50, W 9, M 8 → 10, P 119, L 11,040 → 10,700. `boxActionFailures` stays a forward: 0 screen lines. Tests +29 | nothing (inherited: `_boxLists` through `FrameSender`, 2.4). The five optimistic wrappers and their six failure reports stay in the shell until 2.4; the message send owes through the ladder until 2.3-1 |
-| 2.2-3 | `ProfileSync` with a `PeopleSink` port (over the friends and chat-list providers) | 7 fields | needs the signal of rule 4 (question 3) |
+| 2.2-3 | `ProfileSync` (design §4), the sending half only: `BoxProfileSync` over `AccountView`, `SignalPort` (gains `isE2EReady`), `BoxLinkSource`, `FrameSender` and the shell's three seals; no `PeopleSink`, no signal (every notification of the photo code is in the read half). Built on branch `refactor/2.2-3-profile-sync` | the seven profile fields: S 50 → 43, W 9, M 10 → 11, P 120, L 10,715 → 10,471 (release targets S ≤ 48, L ≤ 10,500 met). `setOwnProfilePhoto`, `removeOwnProfilePhoto`, `syncOwnPhoto` stay as forwards, `profilePhotoScaler` as a get/set pair: 0 screen lines. Tests +17 | the three seals as tear-offs, `encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend` (owner item 25), moved in 2.5 or 3.2; a private copy of `_deliverFriend` in the module (one rule in 2.5); inherited `_boxLists` (2.4) |
 
 ### Step 2.3: Release 3 (2 PRs). DESIGN GATE and the owner's go / no-go.
 
@@ -148,8 +148,8 @@ If the proof for 2.3-1 is not strong enough at its gate, phase 2 stops after rel
 
 ### Steps 2.4 and 2.5: Releases 4 and 5. DESIGN GATE each.
 
-- 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
-- 2.5 sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows.
+- 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the incoming profile frames (`_takeFriendProfile`, `_takeOwnProfile`, `_afterProfileChange`, left in `messaging_provider.profile.dart` by 2.2-3 with their two notifications), the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
+- 2.5 sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
 ### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 and on the per-account runtime BEFORE release 6.
 

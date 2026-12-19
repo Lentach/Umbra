@@ -49,7 +49,7 @@ enum _Change { user, refresh }
 /// far as the DEVICE keeps it: encrypt, upload once, keep the ciphertext,
 /// hold the reference in the contact store, fetch a friend's file and drop
 /// what a newer reference replaced. Sending a reference to anyone is the
-/// messaging side's (`MessagingProfile`); this knows no friend's queue.
+/// messaging side's (`ProfileSync`); this knows no friend's queue.
 ///
 /// * The file is a ≤256×256 JPEG ([ProfilePhotoCodec.scale]) sealed with a
 ///   fresh AES-256-GCM key, padded to a box media rung, and uploaded once —
