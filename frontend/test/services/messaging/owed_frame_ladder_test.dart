@@ -3,13 +3,18 @@ import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
 import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/owed_frames.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,20 +80,31 @@ void main() {
     final conversations = ConversationsProvider()..setCurrentUserId(own);
     seedConversations(conversations, [boxSendConversation()]);
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(conversations)
-      ..setEncryptionProvider(encryption)
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..onConnect(false)
-      ..setCurrentUserId(own)
-      ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
-    owed = provider.owedFramesForTest;
+    final account = AccountScope()..userId = own;
+    final links = BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: null);
+    final lists = BoxDeviceListRefresh(
+      users: () => [own, ...box.coveredPeers()],
+      fetch: (_) async {},
+    );
+    final ladder = OwedFrameLadder(
+      account: account,
+      box: links,
+      frames: FrameSender(
+        account: account,
+        signal: EncryptionSignalPort()..provider = encryption,
+        chats: ConversationsChatDirectory()..provider = conversations,
+        holds: CalmHolds(),
+        box: links,
+        lists: lists,
+      ),
+    );
+    owed = ladder;
     dispose = () {
-      if (!provider.isDisposed) provider.dispose();
+      account.dispose();
+      ladder.reset(SendReset.dispose);
     };
-    signInAs = provider.setCurrentUserId;
-    provider.refreshBoxDeviceLists();
+    signInAs = (user) => account.userId = user;
+    lists.refresh();
     await settle();
     box.delivered.clear();
     box.modes.clear();

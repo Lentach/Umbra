@@ -75,7 +75,6 @@ import 'conversation_helpers.dart' as conv_helpers;
 import 'conversations_provider.dart';
 import 'encryption_provider.dart';
 
-part 'messaging/messaging_provider.action_sender_adapter.dart';
 part 'messaging/messaging_provider.box.dart';
 part 'messaging/messaging_provider.box_alive.dart';
 part 'messaging/messaging_provider.box_actions.dart';
@@ -528,18 +527,21 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The frames some device took and some did not, resent until taken or
   /// 30 d (E19l), and the one send counter of actions and messages.
-  late final OwedFrames _owed = _OwedFramesAdapter(this);
+  late final OwedFrameLadder _owed = OwedFrameLadder(
+    account: _account,
+    box: _boxLinks,
+    frames: _frames,
+  );
 
   /// Box message actions on their way out: the newest send per type and
   /// target, and the failures the chat screen reports.
-  late final ActionSender _actions = _ActionSenderAdapter(this);
-
-  /// PR 2.2-2, commit 2: the ladder and the action sender, for their module
-  /// tests; gone in commit 3, when the tests build the modules themselves.
-  @visibleForTesting
-  OwedFrames get owedFramesForTest => _owed;
-  @visibleForTesting
-  ActionSender get actionsForTest => _actions;
+  late final ActionSender _actions = ActionSender(
+    account: _account,
+    box: _boxLinks,
+    chats: _chats,
+    frames: _frames,
+    owed: _owed,
+  );
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -592,21 +594,6 @@ class MessagingProvider extends ChangeNotifier {
   /// with a successful upload; a restart loses them, and the row stays
   /// failed for the user to send again.
   final Map<String, _BoxMediaBody> _boxMediaBodies = {};
-
-  /// Box message actions NO device took (item 4, E19h/E19l), for the chat
-  /// screen.
-  final StreamController<BoxActionFailure> _boxActionFailures =
-      StreamController<BoxActionFailure>.broadcast();
-
-  /// Box actions some device took and some did not (item 4, E19l), by
-  /// [_boxActionKey]: the frames still owed, sent again until taken or
-  /// 30 d. RAM only (decision 19: no persisted outbox).
-  final Map<String, _BoxActionRetry> _boxActionRetries = {};
-
-  /// The newest box action send some device took, per [_boxActionKey]: an
-  /// older send settling after it leaves no retry (E19l).
-  final Map<String, int> _boxActionSends = {};
-  int _boxActionSendSeq = 0;
 
   /// Each pin, edit or delete-for-everyone of a box message that NO device
   /// took; its optimistic state is already undone.

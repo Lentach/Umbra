@@ -75,8 +75,8 @@ const SIG = 'frontend/lib/services/messaging/signal_sender.dart';
 const LADDER_TESTS = ['test/services/messaging/owed_frame_ladder_test.dart'];
 const ACTION_TESTS = ['test/services/messaging/action_sender_test.dart'];
 const SHELL_OWED = [`${T}messaging_shell_owed_frames_test.dart`];
-const ACTS = `${PART}box_actions.dart`;
-const ADAPTER = `${PART}action_sender_adapter.dart`;
+const LADDER = 'frontend/lib/services/messaging/owed_frames.dart';
+const ACT = 'frontend/lib/services/messaging/action_sender.dart';
 const CHATS = 'frontend/lib/services/messaging/chat_directory.dart';
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
@@ -957,43 +957,43 @@ const MUTANTS = [
   },
   // PR 2.2-2: the retry ladder and the action sender.
   {
-    id: 'L01', pr: '2.2-2', file: ACTS, what: 'the first retry waits 60 s, not 30 s',
+    id: 'L01', pr: '2.2-2', file: LADDER, what: 'the first retry waits 60 s, not 30 s',
     find: '  Duration(seconds: 30),\n', replace: '  Duration(seconds: 60),\n', tests: LADDER_TESTS,
   },
   {
-    id: 'L02', pr: '2.2-2', file: ACTS, what: 'past the last step the wait starts again at 30 s',
-    find: '            : _boxActionRetryDelays.length - 1];', replace: '            : 0];', tests: LADDER_TESTS,
+    id: 'L02', pr: '2.2-2', file: LADDER, what: 'past the last step the wait starts again at 30 s',
+    find: '            : _retryDelays.length - 1];', replace: '            : 0];', tests: LADDER_TESTS,
   },
   {
-    id: 'L03', pr: '2.2-2', file: ACTS, what: 'owed frames are retried for 31 days',
-    find: 'Duration _boxActionRetryLife = Duration(days: 30);', replace: 'Duration _boxActionRetryLife = Duration(days: 31);', tests: LADDER_TESTS,
+    id: 'L03', pr: '2.2-2', file: LADDER, what: 'owed frames are retried for 31 days',
+    find: 'Duration _retryLife = Duration(days: 30);', replace: 'Duration _retryLife = Duration(days: 31);', tests: LADDER_TESTS,
   },
   {
-    id: 'L04', pr: '2.2-2', file: ACTS, what: 'owed frames survive another account signing in',
+    id: 'L04', pr: '2.2-2', file: LADDER, what: 'owed frames survive another account signing in',
     find: '    if (retry.owner != _account.userId ||\n        clock', replace: '    if (clock', tests: LADDER_TESTS,
   },
   {
-    id: 'L05', pr: '2.2-2', file: ACTS, what: 'a retry goes to every peer device, owed or not',
+    id: 'L05', pr: '2.2-2', file: LADDER, what: 'a retry goes to every peer device, owed or not',
     find: '        if (retry.peerDevices.contains(t.peerDeviceId)) t,\n', replace: '        t,\n', tests: LADDER_TESTS,
   },
   {
-    id: 'L06', pr: '2.2-2', file: ACTS, what: 'a device that refuses a retry is owed nothing more',
+    id: 'L06', pr: '2.2-2', file: LADDER, what: 'a device that refuses a retry is owed nothing more',
     find: '      if (answers[i] == BoxSendOutcome.failed) continue;\n', replace: '', tests: LADDER_TESTS,
   },
   {
-    id: 'L07', pr: '2.2-2', file: ACTS, what: 'a retry runs beside one in flight',
+    id: 'L07', pr: '2.2-2', file: LADDER, what: 'a retry runs beside one in flight',
     find: '    if (retry == null || retry.running) return;\n', replace: '    if (retry == null) return;\n', tests: LADDER_TESTS,
   },
   {
-    id: 'L08', pr: '2.2-2', file: ADAPTER, what: "a sign-out forgets the owed frames but not their timers (a stale timer fires on the next entry)",
-    find: '        for (final retry in _mp._boxActionRetries.values) {\n          retry.timer?.cancel();\n        }\n', replace: '', tests: LADDER_TESTS,
+    id: 'L08', pr: '2.2-2', file: LADDER, what: "a sign-out forgets the owed frames but not their timers (a stale timer fires on the next entry)",
+    find: '        for (final retry in _retries.values) {\n          retry.timer?.cancel();\n        }\n', replace: '', tests: LADDER_TESTS,
   },
   {
-    id: 'L09', pr: '2.2-2', file: ACTS, what: "a message's owed peer frame is retried quietly, as an action",
+    id: 'L09', pr: '2.2-2', file: LADDER, what: "a message's owed peer frame is retried quietly, as an action",
     find: '      message: retry.message,\n', replace: '      message: false,\n', tests: LADDER_TESTS,
   },
   {
-    id: 'L10', pr: '2.2-2', file: ADAPTER, what: 'a fresh connect forgets the owed frames',
+    id: 'L10', pr: '2.2-2', file: LADDER, what: 'a fresh connect forgets the owed frames',
     find: '      case SendReset.freshConnect:\n        break;\n      case SendReset.signOut:\n      case SendReset.dispose:\n        for (final retry',
     replace: '      case SendReset.freshConnect:\n      case SendReset.signOut:\n      case SendReset.dispose:\n        for (final retry', tests: LADDER_TESTS,
   },
@@ -1006,36 +1006,36 @@ const MUTANTS = [
     find: '    _owed.reset(SendReset.signOut);\n', replace: '', tests: SHELL_OWED,
   },
   {
-    id: 'A01', pr: '2.2-2', file: ACTS, what: 'an older send settling after a newer one is owed anyway',
-    find: '    if ((_boxActionSends[key] ?? 0) > send) return true;\n', replace: '', tests: ACTION_TESTS,
+    id: 'A01', pr: '2.2-2', file: ACT, what: 'an older send settling after a newer one is owed anyway',
+    find: '    if ((_newestTaken[key] ?? 0) > send) return true;\n', replace: '', tests: ACTION_TESTS,
   },
   {
-    id: 'A02', pr: '2.2-2', file: ACTS, what: 'the first sibling that refused is owed as a peer device',
+    id: 'A02', pr: '2.2-2', file: ACT, what: 'the first sibling that refused is owed as a peer device',
     find: '(i < route.targets.length ? owedPeers : owedSiblings)', replace: '(i <= route.targets.length ? owedPeers : owedSiblings)', tests: ACTION_TESTS,
   },
   {
-    id: 'A03', pr: '2.2-2', file: ACTS, what: "a sibling's copy does not name the peer",
+    id: 'A03', pr: '2.2-2', file: ACT, what: "a sibling's copy does not name the peer",
     find: '    final copyJson = build(to: peer);\n', replace: '    final copyJson = build();\n', tests: ACTION_TESTS,
   },
   {
-    id: 'A04', pr: '2.2-2', file: ACTS, what: "every peer device paused: the siblings' copies are sealed and sent anyway",
+    id: 'A04', pr: '2.2-2', file: ACT, what: "every peer device paused: the siblings' copies are sealed and sent anyway",
     find: "    if (route.targets.isEmpty) {\n      failed('peers_full');\n      return false;\n    }\n", replace: '', tests: ACTION_TESTS,
   },
   {
-    id: 'A05', pr: '2.2-2', file: ACTS, what: 'a failure reported after dispose throws',
-    find: '    if (!_boxActionFailures.isClosed) _boxActionFailures.add(failure);\n', replace: '    _boxActionFailures.add(failure);\n', tests: ACTION_TESTS,
+    id: 'A05', pr: '2.2-2', file: ACT, what: 'a failure reported after dispose throws',
+    find: '    if (!_failures.isClosed) _failures.add(failure);\n', replace: '    _failures.add(failure);\n', tests: ACTION_TESTS,
   },
   {
-    id: 'A06', pr: '2.2-2', file: ADAPTER, what: 'a sign-out ends the failure stream',
-    find: '      case SendReset.signOut:\n        _mp._boxActionSends.clear();\n      case SendReset.dispose:', replace: '      case SendReset.signOut:\n      case SendReset.dispose:', tests: ACTION_TESTS,
+    id: 'A06', pr: '2.2-2', file: ACT, what: 'a sign-out ends the failure stream',
+    find: '      case SendReset.signOut:\n        _newestTaken.clear();\n      case SendReset.dispose:', replace: '      case SendReset.signOut:\n      case SendReset.dispose:', tests: ACTION_TESTS,
   },
   {
     id: 'A07', pr: '2.2-2', file: CHATS, what: "a chat's peer is read as the own account",
     find: 'c == null ? null : conv_helpers.getOtherUserId(c, own);', replace: 'c == null ? null : own;', tests: ACTION_TESTS,
   },
   {
-    id: 'A08', pr: '2.2-2', file: ADAPTER, what: 'a sign-out keeps the newest sends (an older send in flight across it owes nothing)',
-    find: '      case SendReset.signOut:\n        _mp._boxActionSends.clear();\n', replace: '      case SendReset.signOut:\n        break;\n', tests: ACTION_TESTS,
+    id: 'A08', pr: '2.2-2', file: ACT, what: 'a sign-out keeps the newest sends (an older send in flight across it owes nothing)',
+    find: '      case SendReset.signOut:\n        _newestTaken.clear();\n', replace: '      case SendReset.signOut:\n        break;\n', tests: ACTION_TESTS,
   },
   {
     id: 'A09', pr: '2.2-2', file: MP, what: 'clearAll resets the action sender as a dispose (the chat screen hears no more failures)',

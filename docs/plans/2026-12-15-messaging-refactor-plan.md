@@ -134,7 +134,7 @@ Design gate done 2026-12-19 (owner's go: program §2.1 item 25). The chosen inte
 | PR | Module | Leaves the class | Still reaching the shell at merge |
 |---|---|---|---|
 | 2.2-1 | `SignalSender` (design §2), with `ShellNotice` and the `OwedReceiptStore` port on `EncryptionSignalPort`; no `MessageRows`. Built on branch `refactor/2.2-1-signal-sender` | the 8 receipt and typing fields, the peer's typing and voice indicator (4 fields), `receiptsAndTyping`: S 66 → 54, W 10 → 9, M 7 → 8, P 119, L 11,420 → 11,040 | nothing new (inherited: `_boxLists` through `FrameSender`, 2.4). Co-owned until 2.4: the read-report dedupe, which the shell's read scan writes through `markReadReported` / `unmarkReadReported` |
-| 2.2-2 | `ActionSender` (and the retry ladder, placement per the gate) | 4 fields; `boxActionFailures` moves, 1 screen line | optimistic row edits stay in the shell until 2.4 |
+| 2.2-2 | `OwedFrameLadder` (the retry ladder of actions and messages, and the one send counter) + `ActionSender` (design §3); `ChatDirectory.peerOf`. Built on branch `refactor/2.2-2-action-sender` | `_boxActionRetries`, `_boxActionSendSeq` (ladder), `_boxActionSends`, `_boxActionFailures` (ActionSender): S 54 → 50, W 9, M 8 → 10, P 119, L 11,040 → 10,700. `boxActionFailures` stays a forward: 0 screen lines | nothing (inherited: `_boxLists` through `FrameSender`, 2.4). The five optimistic wrappers and their six failure reports stay in the shell until 2.4; the message send owes through the ladder until 2.3-1 |
 | 2.2-3 | `ProfileSync` with a `PeopleSink` port (over the friends and chat-list providers) | 7 fields | needs the signal of rule 4 (question 3) |
 
 ### Step 2.3: Release 3 (2 PRs). DESIGN GATE and the owner's go / no-go.
