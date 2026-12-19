@@ -521,6 +521,11 @@ class MessagingProvider extends ChangeNotifier {
   late final SignalSender _signals = _SignalSenderAdapter(this)
     ..indicatorsChanged.listen(notifyListeners);
 
+  /// PR 2.2-1, commit 2: the signal sender, for its module tests; gone in
+  /// commit 3, when the tests build the module themselves.
+  @visibleForTesting
+  SignalSender get signalsForTest => _signals;
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};

@@ -545,6 +545,11 @@ class MessagingShell {
   void receiptsAndTyping({required bool on}) =>
       _provider.receiptsAndTyping = () => on;
 
+  // PR 2.2-1
+  /// The person types in [chat], a box chat with friend [peer] (the
+  /// composer's typing call).
+  void typing(int peer, int chat) => _provider.sendTypingIndicator(peer, chat);
+
   // PR 2.0-4
   /// A journaled delivery from friend [from]'s [device] that decrypts to a
   /// `rcpt` of [kind] naming [wires] (the wire ids of messages we sent).
