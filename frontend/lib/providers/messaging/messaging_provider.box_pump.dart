@@ -68,7 +68,7 @@ extension MessagingBoxPump on MessagingProvider {
       _markBoxResend(friend, {addressChangedDevice: _boxSendSeq});
     }
     // The gate may have opened for a confirmation owed to this friend too.
-    _attemptOwedBoxDelivered(peer: friend);
+    _signalSender.retryOwed(peer: friend);
     final key = (own, friend);
     if (!_pumping.add(key)) {
       _pumpAgain.add(key);
@@ -503,8 +503,7 @@ extension MessagingBoxPump on MessagingProvider {
     final enc = _encryptionProvider;
     if (own == null) return;
     _boxResendDue.remove(friend);
-    _boxOwedDue.removeWhere((k, _) => k.startsWith('$friend|'));
-    _armBoxOwedTimer();
+    _signalSender.forgetPeer(friend);
     if (enc != null) unawaited(enc.dropBoxOwedOfPeer(own, friend));
     final ids = <int>{
       ...conversationIds,

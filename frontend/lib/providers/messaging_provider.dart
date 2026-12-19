@@ -47,6 +47,7 @@ import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/signal_port.dart';
+import '../services/messaging/signal_sender.dart';
 import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
@@ -381,7 +382,7 @@ class MessagingProvider extends ChangeNotifier {
       _reportShownBoxChatRead();
       unawaited(syncOwnPhoto());
       // A confirmation the box or the gate refused earlier may go now.
-      _attemptOwedBoxDelivered();
+      _signalSender.retryOwed();
       // The lists a send reads are verified: what waited for them may go.
       kickSendPumps();
     },
@@ -512,6 +513,16 @@ class MessagingProvider extends ChangeNotifier {
     lists: _boxLists,
   );
 
+  /// Receipts and typing of the box chats: the arrival confirmations owed,
+  /// the read-report dedupe, our typing and voice frames, and the peer's
+  /// indicators, whose changes the shell notifies.
+  late final SignalSender _signalSender = SignalSender(
+    account: _account,
+    frames: _frames,
+    box: _boxLinks,
+    owed: _signal,
+  )..indicatorsChanged.listen(notifyListeners);
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
@@ -588,50 +599,20 @@ class MessagingProvider extends ChangeNotifier {
   /// The device-local switch (E61c), read live: `ConversationsScreen` wires
   /// `SettingsProvider.receiptsAndTyping`. OFF: no `rcpt r` and no `typ` is
   /// sent and every one received is ignored. `rcpt d` (arrived) does not
-  /// depend on it.
-  bool Function() receiptsAndTyping = () => false;
+  /// depend on it. Held by the signal sender.
+  bool Function() get receiptsAndTyping => _signalSender.receiptsAndTyping;
+  set receiptsAndTyping(bool Function() on) =>
+      _signalSender.receiptsAndTyping = on;
 
   /// Picks the wait before a drain's arrival confirmations go out
-  /// (2 to 45 s); replaced in tests.
+  /// (2 to 45 s); replaced in tests. Held by the signal sender.
   @visibleForTesting
-  Random boxOwedRandom = Random.secure();
-
-  /// The one timer of that wait: set for the earliest moment an entry is
-  /// due; null when none runs.
-  Timer? _boxOwedTimer;
-
-  /// `peer|wire` of every confirmation owed this process whose wait has not
-  /// ended, with the moment it ends: null until the drain it was taken in
-  /// ends, which gives the whole batch ONE moment. The attempts of a box
-  /// ready or a pump kick leave them alone.
-  final Map<String, DateTime?> _boxOwedDue = {};
-
-  /// Peers whose owed confirmations are being sent now: a second try waits.
-  final Set<int> _boxOwedFlushing = {};
-
-  /// Peers asked for while their flush was running: flushed once more when
-  /// it ends.
-  final Set<int> _boxOwedRerun = {};
-
-  /// `peer|wire` of every peer box message named in a `rcpt r` this
-  /// process, in flight or taken: never named twice at once, and left out
-  /// of the drain's `rcpt d` (E61d). One no device took leaves the set; one
-  /// taken is `read` in its record for every later launch.
-  final Set<String> _boxReadReported = {};
+  Random get boxOwedRandom => _signalSender.random;
+  set boxOwedRandom(Random random) => _signalSender.random = random;
 
   /// Per chat, the seen mark this session last wrote (decision 73, E73a):
   /// a show that moves nothing writes nothing.
   final Map<int, int> _boxSeenMarked = {};
-
-  /// When this device last sent typing `on` into each chat (E61e).
-  final Map<int, DateTime> _boxTypingSentAt = {};
-
-  /// Per chat, while this device records a voice note: `typ v on` again
-  /// every 5 s (E61e).
-  final Map<int, Timer> _boxVoiceResends = {};
-
-  /// Per chat, when the peer's voice indicator expires without an `off`.
-  final Map<int, Timer> _boxVoiceTimers = {};
 
   /// Set in [dispose]; lets the overlay's dispose-scheduled onComplete
   /// microtask no-op instead of notifying a disposed ChangeNotifier.
@@ -650,11 +631,6 @@ class MessagingProvider extends ChangeNotifier {
   BoxCatchUp boxCatchUp = BoxCatchUp();
 
   // ---------- Typing / Recording Indicators ----------
-
-  final Map<int, bool> _typingStatus = {};
-  final Map<int, Timer> _typingTimers = {};
-  final Map<int, bool> _partnerRecordingVoice =
-      {}; // conversationId -> isRecording
 
   /// Ticks every second for countdown display. Bubbles use ValueListenableBuilder
   /// so only they rebuild, not the whole screen. Prevents recording timer freeze.
@@ -859,10 +835,10 @@ class MessagingProvider extends ChangeNotifier {
   int get incomingSoundRequestsForTest => _incomingSound.requests;
 
   bool isPartnerTyping(int conversationId) =>
-      _typingStatus[conversationId] ?? false;
+      _signalSender.isPeerTyping(conversationId);
 
   bool isPartnerRecordingVoice(int conversationId) =>
-      _partnerRecordingVoice[conversationId] ?? false;
+      _signalSender.isPeerRecordingVoice(conversationId);
 
   /// Update recording state and notify listeners. Called from ChatInputBar widget.
   void setIsRecordingVoice(bool value) {
@@ -1009,13 +985,7 @@ class MessagingProvider extends ChangeNotifier {
     if (!isReconnect) {
       // Fresh connect or switch user: clear ALL message state
       _timeline.reset(TimelineReset.freshConnect);
-      _typingStatus.clear();
-      for (final t in _typingTimers.values) {
-        t.cancel();
-      }
-      _typingTimers.clear();
-      _cancelBoxVoiceTimers();
-      _partnerRecordingVoice.clear();
+      _signalSender.reset(SignalReset.freshConnect);
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
@@ -1032,10 +1002,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
       _staleViewsAnswered.clear();
-      _cancelBoxOwedTimer();
-      _boxReadReported.clear();
       _boxSeenMarked.clear();
-      _boxTypingSentAt.clear();
       _identityResetRebuildNotified.clear();
       _rebuildRequestedPeers.clear();
       // Fresh connect / user switch: forget which pings already fired.
@@ -1055,13 +1022,7 @@ class MessagingProvider extends ChangeNotifier {
       // Clear typing/recording indicators (stale after reconnect).
       // NOTE: _rebuildRequestedPeers is deliberately KEPT on reconnect —
       // reconnect storms were exactly what re-fired the rebuild-request loop.
-      _typingStatus.clear();
-      for (final t in _typingTimers.values) {
-        t.cancel();
-      }
-      _typingTimers.clear();
-      _cancelBoxVoiceTimers();
-      _partnerRecordingVoice.clear();
+      _signalSender.reset(SignalReset.reconnect);
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
@@ -1082,23 +1043,13 @@ class MessagingProvider extends ChangeNotifier {
   /// Called on socket disconnect. Cancels timers.
   void onDisconnect() {
     _cancelDelayedRetryIfAny();
-    for (final t in _typingTimers.values) {
-      t.cancel();
-    }
-    _typingTimers.clear();
-    _cancelBoxVoiceTimers();
+    _signalSender.reset(SignalReset.disconnect);
   }
 
   /// Full reset — called on logout / account deletion.
   void clearAll() {
     _timeline.reset(TimelineReset.signOut);
-    _typingStatus.clear();
-    for (final t in _typingTimers.values) {
-      t.cancel();
-    }
-    _typingTimers.clear();
-    _cancelBoxVoiceTimers();
-    _partnerRecordingVoice.clear();
+    _signalSender.reset(SignalReset.signOut);
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
@@ -1127,10 +1078,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxMediaBodies.clear();
     _boxLists.reset();
     _staleViewsAnswered.clear();
-    _cancelBoxOwedTimer();
-    _boxReadReported.clear();
     _boxSeenMarked.clear();
-    _boxTypingSentAt.clear();
     _cancelDelayedRetryIfAny();
     _dropBoxActionRetries();
     _frames.reset(SendReset.signOut);
@@ -1173,7 +1121,7 @@ class MessagingProvider extends ChangeNotifier {
     // live-decrypt-retry timer would fire past super.dispose() and notify a
     // disposed ChangeNotifier.
     onDisconnect();
-    _cancelBoxOwedTimer();
+    _signalSender.reset(SignalReset.dispose);
     _boxLists.reset();
     _dropBoxActionRetries();
     _frames.reset(SendReset.dispose);

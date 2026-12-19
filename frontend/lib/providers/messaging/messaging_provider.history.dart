@@ -114,13 +114,7 @@ extension MessagingHistory on MessagingProvider {
       }
     }
     // Clear typing and recording indicators when message arrives
-    if (_typingStatus[msg.conversationId] == true) {
-      _typingTimers[msg.conversationId]?.cancel();
-      _typingTimers.remove(msg.conversationId);
-      _typingStatus[msg.conversationId] = false;
-    }
-    _partnerRecordingVoice.remove(msg.conversationId);
-    _boxVoiceTimers.remove(msg.conversationId)?.cancel();
+    _signalSender.messageShown(msg.conversationId);
     notifyListeners();
   }
 }

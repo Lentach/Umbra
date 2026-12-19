@@ -258,7 +258,7 @@ extension MessagingBoxStore on MessagingProvider {
         // A copy this device destroyed DID arrive: its sender is still owed
         // the confirmation, or it would show "sent" for ever and be re-sent
         // at every new address. A message deleted for everyone owes nothing.
-        if (tombstone == BoxTombstone.local) _owedBoxDelivered(decrypted);
+        if (tombstone == BoxTombstone.local) _signalSender.owe(decrypted);
         return true;
       }
       final held = await enc.wireHeldByOther(wire, decrypted.id);
@@ -268,7 +268,7 @@ extension MessagingBoxStore on MessagingProvider {
         // The sender may never have got our first confirmation (lost or
         // refused): a peer's copy owes it again. A sibling's sent copy owes
         // nothing, nor does a message deleted for everyone (above).
-        _owedBoxDelivered(decrypted);
+        _signalSender.owe(decrypted);
         return true;
       }
     }
@@ -335,7 +335,7 @@ extension MessagingBoxStore on MessagingProvider {
     }
     if (stored) {
       _timeline.releaseUnsaved(msg.id);
-      _owedBoxDelivered(msg);
+      _signalSender.owe(msg);
       _prefetchBoxMedia(msg, receivedAt);
       try {
         await _applyParkedBoxActions(msg);

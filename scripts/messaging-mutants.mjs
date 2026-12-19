@@ -65,6 +65,11 @@ const SHELL_FRAMES = [`${T}messaging_shell_frame_sender_test.dart`];
 const DISPOSE = [`${T}messaging_provider_dispose_test.dart`];
 const FRAMES = 'frontend/lib/services/messaging/frame_sender.dart';
 const ACCOUNT = 'frontend/lib/services/messaging/account_scope.dart';
+// The signal sender (PR 2.2-1): its module test and the shell test of its
+// resets.
+const SIGNAL_TESTS = ['test/services/messaging/signal_sender_test.dart'];
+const SHELL_SIGNALS = [`${T}messaging_shell_signals_test.dart`];
+const SIG = 'frontend/lib/services/messaging/signal_sender.dart';
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -265,14 +270,14 @@ const MUTANTS = [
   },
   {
     id: 'N02', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message shown (own send settled, inbound, other chat) does not notify',
-    find: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    notifyListeners();\n',
-    replace: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n',
+    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signalSender.messageShown(msg.conversationId);\n',
     tests: NOTIFY,
   },
   {
     id: 'N03', pr: '2.0-4', file: `${PART}history.dart`, what: 'a shown message: the cache is written BEFORE the notification instead of after',
-    find: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    notifyListeners();\n',
-    replace: '    _boxVoiceTimers.remove(msg.conversationId)?.cancel();\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
+    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signalSender.messageShown(msg.conversationId);\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
     tests: NOTIFY,
   },
   {
@@ -817,6 +822,130 @@ const MUTANTS = [
   {
     id: 'S31', pr: '2.1-3', file: FRAMES, what: 'this device says it relays before its device id is confirmed',
     find: '    if (!_signal.ownDeviceIdConfirmed) return false;\n', replace: '', tests: FRAMES_TESTS,
+  },
+  // PR 2.2-1: the signal sender.
+  {
+    id: 'G01', pr: '2.2-1', file: SIG, what: "a drain's confirmations may leave at once (no 2 s floor)",
+    find: '      _boxOwedDelayMin + Duration(milliseconds: random.nextInt(span + 1)),\n',
+    replace: '      Duration(milliseconds: random.nextInt(span + 1)),\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G02', pr: '2.2-1', file: SIG, what: 'the owed timer waits for the LATEST batch, not the earliest',
+    find: '(next == null || due.isBefore(next))', replace: '(next == null || due.isAfter(next))', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G03', pr: '2.2-1', file: SIG, what: 'a second flush of a peer runs beside the first',
+    find: '      if (!_boxOwedFlushing.add(peer)) {\n', replace: '      if (!_boxOwedFlushing.add(peer) && false) {\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G04', pr: '2.2-1', file: SIG, what: 'a flush asked for during a running one is not run again after it',
+    find: '        _boxOwedRerun.add(peer);\n', replace: '', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G05', pr: '2.2-1', file: SIG, what: 'a confirmation reported read still goes as rcpt d',
+    find: 'if (_boxReadReported.contains(_boxWireKey(peer, wire))) {', replace: 'if (false && _boxReadReported.contains(_boxWireKey(peer, wire))) {', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G06', pr: '2.2-1', file: SIG, what: 'an own message does not take the waiting confirmations along',
+    find: "      _boxOwedDue.removeWhere((k, _) => k.startsWith('$onlyPeer|'));\n", replace: '', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G07', pr: '2.2-1', file: SIG, what: 'typing has no 5 s throttle',
+    find: '    if (last != null && now.difference(last) < _boxTypingEvery) return;\n', replace: '', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G08', pr: '2.2-1', file: SIG, what: 'typing goes with the switch off',
+    find: '  void typing(int peer, int conversationId) {\n    if (!receiptsAndTyping()) return;\n',
+    replace: '  void typing(int peer, int conversationId) {\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G09', pr: '2.2-1', file: SIG, what: 'voice on keeps going after the switch is turned off mid-recording',
+    find: '      if (!receiptsAndTyping()) {\n        t.cancel();\n', replace: '      if (false) {\n        t.cancel();\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G10', pr: '2.2-1', file: SIG, what: "a live frame's answer moves the pause (a full answer to typing pauses the device)",
+    find: '      if (mode != BoxSendMode.live) {\n', replace: '      if (true) {\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G11', pr: '2.2-1', file: SIG, what: "a sibling's sent copy owes a confirmation",
+    find: '    if (wire == null || own == null || peer == own) return;\n', replace: '    if (wire == null || own == null) return;\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G12', pr: '2.2-1', file: SIG, what: 'a sign-out keeps the read-report marks',
+    find: '        _cancelBoxOwedTimer();\n        _boxReadReported.clear();\n', replace: '        _cancelBoxOwedTimer();\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G13', pr: '2.2-1', file: SIG, what: "a reconnect drops the owed batch's moment",
+    find: '      case SignalReset.reconnect:\n        _typingStatus.clear();\n',
+    replace: '      case SignalReset.reconnect:\n        _cancelBoxOwedTimer();\n        _typingStatus.clear();\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G14', pr: '2.2-1', file: SIG, what: 'the owed timer is armed after dispose',
+    find: '    if (_account.disposed) return;\n    DateTime? next;\n', replace: '    DateTime? next;\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G15', pr: '2.2-1', file: SIG, what: "forgetting friend 2 also forgets friend 22's waiting entries",
+    find: "k.startsWith('$friend|')", replace: "k.startsWith('$friend')", tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G16', pr: '2.2-1', file: MP, what: 'clearAll resets the signal sender as a reconnect (the typing throttle survives)',
+    find: '    _signalSender.reset(SignalReset.signOut);\n', replace: '    _signalSender.reset(SignalReset.reconnect);\n', tests: SHELL_SIGNALS,
+  },
+  {
+    id: 'G17', pr: '2.2-1', file: MP, what: 'a fresh connect resets the signal sender as a reconnect',
+    find: '      _signalSender.reset(SignalReset.freshConnect);\n', replace: '      _signalSender.reset(SignalReset.reconnect);\n', tests: SHELL_SIGNALS,
+  },
+  {
+    id: 'G18', pr: '2.2-1', file: MP, what: 'a same-account reconnect resets the signal sender as a fresh connect',
+    find: '      _signalSender.reset(SignalReset.reconnect);\n', replace: '      _signalSender.reset(SignalReset.freshConnect);\n', tests: SHELL_SIGNALS,
+  },
+  {
+    id: 'G19', pr: '2.2-1', file: SIG, what: "a sign-out keeps the owed batch's moment",
+    find: '        _partnerRecordingVoice.clear();\n        _cancelBoxOwedTimer();\n',
+    replace: '        _partnerRecordingVoice.clear();\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G20', pr: '2.2-1', file: SIG, what: 'a read report no device took stays marked (never sent again)',
+    find: '      _boxReadReported.remove(_boxWireKey(peer, wire));\n', replace: '      _boxReadReported.contains(_boxWireKey(peer, wire));\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'I01', pr: '2.2-1', file: SIG, what: "a typing frame taken does not notify",
+    find: '    }\n    indicatorsChanged.raise();\n  }\n', replace: '    }\n  }\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'I02', pr: '2.2-1', file: SIG, what: "a disconnect clears the peer's typing (the dots stay until a connect today)",
+    find: '        // they always did: only the timers stop.\n', replace: '        // they always did: only the timers stop.\n        _typingStatus.clear();\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'I03', pr: '2.2-1', file: SIG, what: "the peer's message leaves the typing dots on",
+    find: '      _typingStatus[conversationId] = false;\n    }\n', replace: '    }\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'I04', pr: '2.2-1', file: SIG, what: "voice off leaves the peer's voice expiry running",
+    find: '        _boxVoiceTimers.remove(conversationId)?.cancel();\n        if (typing.on) {\n', replace: '        if (typing.on) {\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'I05', pr: '2.2-1', file: SIG, what: "the peer's message notifies a second time (the shell already does)",
+    find: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n  }\n',
+    replace: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n    indicatorsChanged.raise();\n  }\n', tests: NOTIFY,
+  },
+  {
+    id: 'I08', pr: '2.2-1', file: SIG, what: "the peer's message raises the indicator notice (seen by the module test)",
+    find: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n  }\n',
+    replace: '    _boxVoiceTimers.remove(conversationId)?.cancel();\n    indicatorsChanged.raise();\n  }\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'G21', pr: '2.2-1', file: MP, what: "the shell does not listen to the signal sender's notice (the typing dots never redraw)",
+    find: '  )..indicatorsChanged.listen(notifyListeners);\n', replace: '  );\n', tests: SHELL_SIGNALS,
+  },
+  {
+    id: 'I06', pr: '2.2-1', file: SIG, what: 'the typing expiry does not notify',
+    find: '            _typingTimers.remove(conversationId);\n            indicatorsChanged.raise();\n',
+    replace: '            _typingTimers.remove(conversationId);\n', tests: SIGNAL_TESTS,
+  },
+  {
+    id: 'I07', pr: '2.2-1', file: SIG, what: "a reconnect keeps the peer's typing dots",
+    find: '      case SignalReset.reconnect:\n        _typingStatus.clear();\n', replace: '      case SignalReset.reconnect:\n', tests: SIGNAL_TESTS,
   },
 ];
 

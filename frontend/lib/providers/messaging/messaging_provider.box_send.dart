@@ -234,7 +234,7 @@ extension MessagingBoxSend on MessagingProvider {
       // The confirmations owed to this friend ride in the same moment
       // (honest ticks): one burst from this device to him, not two.
       unawaited(
-        _flushOwedBoxDelivered(onlyPeer: recipientId, includeWaiting: true),
+        _signalSender.flushOwed(onlyPeer: recipientId, includeWaiting: true),
       );
       if (owedPeers.isNotEmpty || owedSiblings.isNotEmpty) {
         _oweBoxFrames(
