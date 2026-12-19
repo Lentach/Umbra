@@ -436,7 +436,7 @@ const MUTANTS = [
   },
   {
     id: 'U03', pr: '2.0-5', file: MP, what: 'sign-out does not cancel the 4 s retry',
-    find: '    _cancelDelayedRetryIfAny();\n    _dropBoxActionRetries();\n', replace: '    _dropBoxActionRetries();\n', tests: UNRUN,
+    find: '    _cancelDelayedRetryIfAny();\n    _owed.reset(SendReset.signOut);\n', replace: '    _owed.reset(SendReset.signOut);\n', tests: UNRUN,
   },
   {
     id: 'U04', pr: '2.0-5', file: MP, what: 'a fresh connect does not cancel the 4 s retry',

@@ -174,14 +174,11 @@ extension MessagingBoxActions on MessagingProvider {
     final send = ++_boxActionSendSeq;
     final own = _account.userId;
     final outbox = _boxLinks.outbox;
-    final conversation = _conversationsProvider?.getConversationById(
-      conversationId,
-    );
-    if (own == null || outbox == null || conversation == null) {
+    final peer = own == null ? null : _chats.peerOf(conversationId, own: own);
+    if (outbox == null || peer == null) {
       failed('no_box');
       return false;
     }
-    final peer = conv_helpers.getOtherUserId(conversation, own);
     final addresses = outbox.addressesFor(peer);
     if (addresses.isEmpty) {
       failed('no_route');
@@ -422,15 +419,6 @@ extension MessagingBoxActions on MessagingProvider {
 
   void _dropBoxActionRetry(String key) =>
       _boxActionRetries.remove(key)?.timer?.cancel();
-
-  /// Logout, dispose: nothing owed survives the session (decision 19).
-  void _dropBoxActionRetries() {
-    for (final retry in _boxActionRetries.values) {
-      retry.timer?.cancel();
-    }
-    _boxActionRetries.clear();
-    _boxActionSends.clear();
-  }
 
   void _boxActionFailed(BoxActionFailure failure) {
     if (!_boxActionFailures.isClosed) _boxActionFailures.add(failure);
@@ -790,7 +778,7 @@ extension MessagingBoxActions on MessagingProvider {
     _showBoxRow(
       target.copyWith(reactions: _reactorSet(target.reactions, own, after)),
     );
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       target.conversationId,
       E2eEnvelope.typeReact,
       wire,
@@ -825,7 +813,7 @@ extension MessagingBoxActions on MessagingProvider {
     DateTime at,
   ) async {
     final wire = _wireKey(original.senderId, original.wireId)!;
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       original.conversationId,
       E2eEnvelope.typeEdit,
       wire,
@@ -850,7 +838,7 @@ extension MessagingBoxActions on MessagingProvider {
         _pendingEdits[original.id] = original;
         _revertPendingEdit(original.id);
       }
-      _boxActionFailed(BoxActionFailure.edit);
+      _actions.reportFailure(BoxActionFailure.edit);
       return;
     }
     if (ours) _pendingEdits.remove(original.id);
@@ -875,17 +863,17 @@ extension MessagingBoxActions on MessagingProvider {
         ? null
         : _wireKey(target.senderId, target.wireId);
     if (target == null || wire == null || target.senderId != _account.userId) {
-      _boxActionFailed(BoxActionFailure.delete);
+      _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       target.conversationId,
       E2eEnvelope.typeDelete,
       wire,
       sentAt: _wholeMsNow(),
     );
     if (!sent) {
-      _boxActionFailed(BoxActionFailure.delete);
+      _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
     // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
@@ -944,12 +932,12 @@ extension MessagingBoxActions on MessagingProvider {
         ? null
         : _wireKey(target.senderId, target.wireId);
     if (convs == null || target == null || wire == null) {
-      _boxActionFailed(BoxActionFailure.pin);
+      _actions.reportFailure(BoxActionFailure.pin);
       return;
     }
     final at = _wholeMsNow();
     convs.setPinnedPreviewOptimistic(conversationId, messageId, target);
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       wire,
@@ -963,7 +951,7 @@ extension MessagingBoxActions on MessagingProvider {
           shown: target,
         )) {
       convs.revertOptimisticPin(conversationId);
-      if (!sent) _boxActionFailed(BoxActionFailure.pin);
+      if (!sent) _actions.reportFailure(BoxActionFailure.pin);
     }
   }
 
@@ -973,7 +961,7 @@ extension MessagingBoxActions on MessagingProvider {
     final convs = _conversationsProvider!;
     final at = _wholeMsNow();
     convs.setUnpinnedOptimistic(conversationId);
-    final sent = await _sendBoxAction(
+    final sent = await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       pin.wire!,
@@ -982,7 +970,7 @@ extension MessagingBoxActions on MessagingProvider {
     );
     if (!sent || !_takeBoxPin(conversationId, BoxPin(at: at))) {
       convs.revertOptimisticPin(conversationId);
-      if (!sent) _boxActionFailed(BoxActionFailure.pin);
+      if (!sent) _actions.reportFailure(BoxActionFailure.pin);
     }
   }
 }

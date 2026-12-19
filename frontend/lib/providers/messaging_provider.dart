@@ -37,6 +37,7 @@ import '../services/device_list/device_list_cache.dart';
 import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
+import '../services/messaging/action_sender.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
@@ -45,6 +46,7 @@ import '../services/messaging/chat_directory.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
+import '../services/messaging/owed_frames.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
@@ -73,6 +75,7 @@ import 'conversation_helpers.dart' as conv_helpers;
 import 'conversations_provider.dart';
 import 'encryption_provider.dart';
 
+part 'messaging/messaging_provider.action_sender_adapter.dart';
 part 'messaging/messaging_provider.box.dart';
 part 'messaging/messaging_provider.box_alive.dart';
 part 'messaging/messaging_provider.box_actions.dart';
@@ -408,7 +411,7 @@ class MessagingProvider extends ChangeNotifier {
   /// sent again now (E19l).
   void refreshBoxDeviceLists() {
     _boxLists.refresh();
-    _retryBoxActionsNow();
+    _owed.retryNow();
     // Decision 103: the daily `alive` to each live sibling.
     unawaited(_siblingAlivePass());
     // Decision 102: an absence that just ended asks a sibling to catch up.
@@ -523,6 +526,14 @@ class MessagingProvider extends ChangeNotifier {
     owed: _signal,
   )..indicatorsChanged.listen(notifyListeners);
 
+  /// The frames some device took and some did not, resent until taken or
+  /// 30 d (E19l), and the one send counter of actions and messages.
+  late final OwedFrames _owed = _OwedFramesAdapter(this);
+
+  /// Box message actions on their way out: the newest send per type and
+  /// target, and the failures the chat screen reports.
+  late final ActionSender _actions = _ActionSenderAdapter(this);
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
@@ -592,7 +603,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Each pin, edit or delete-for-everyone of a box message that NO device
   /// took; its optimistic state is already undone.
-  Stream<BoxActionFailure> get boxActionFailures => _boxActionFailures.stream;
+  Stream<BoxActionFailure> get boxActionFailures => _actions.failures;
 
   // ---------- Box receipts and typing (slice (g), decisions 61–62) ----------
 
@@ -1001,6 +1012,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxMediaBodies.clear();
       _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
+      _owed.reset(SendReset.freshConnect);
       _staleViewsAnswered.clear();
       _boxSeenMarked.clear();
       _identityResetRebuildNotified.clear();
@@ -1080,7 +1092,8 @@ class MessagingProvider extends ChangeNotifier {
     _staleViewsAnswered.clear();
     _boxSeenMarked.clear();
     _cancelDelayedRetryIfAny();
-    _dropBoxActionRetries();
+    _owed.reset(SendReset.signOut);
+    _actions.reset(SendReset.signOut);
     _frames.reset(SendReset.signOut);
     boxCatchUp.reset();
     _account.userId = null;
@@ -1123,12 +1136,12 @@ class MessagingProvider extends ChangeNotifier {
     onDisconnect();
     _signalSender.reset(SignalReset.dispose);
     _boxLists.reset();
-    _dropBoxActionRetries();
+    _owed.reset(SendReset.dispose);
     _frames.reset(SendReset.dispose);
     boxCatchUp.reset();
     _incomingSound.dispose();
     countdownTickNotifier.dispose();
-    _boxActionFailures.close().ignore();
+    _actions.reset(SendReset.dispose);
     super.dispose();
   }
 }

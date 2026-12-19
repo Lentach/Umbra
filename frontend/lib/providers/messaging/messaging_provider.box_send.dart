@@ -88,7 +88,7 @@ extension MessagingBoxSend on MessagingProvider {
   /// copies never decide it, and neither does a friend device that refused
   /// while another took it. A device whose answer was no answer or another
   /// transient refusal is owed the same frames by the in-RAM retry (E19l's,
-  /// [_oweBoxFrames]); a device whose queue is full is paused instead
+  /// [OwedFrames.owe]); a device whose queue is full is paused instead
   /// ([BoxDevicePause]) and misses this one. No peer device taking it fails
   /// the row for a retry (decision 19), which re-seals under the same wire
   /// id, so a device that already holds the message drops the copy
@@ -237,9 +237,9 @@ extension MessagingBoxSend on MessagingProvider {
         _signalSender.flushOwed(onlyPeer: recipientId, includeWaiting: true),
       );
       if (owedPeers.isNotEmpty || owedSiblings.isNotEmpty) {
-        _oweBoxFrames(
+        _owed.owe(
           'msg|${route.conversationId}|$sendToken',
-          seq: ++_boxActionSendSeq,
+          seq: _owed.nextSeq(),
           peer: recipientId,
           message: true,
           json: envelope.json,

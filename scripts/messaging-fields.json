@@ -11,6 +11,8 @@
       "_signal",
       "_chats",
       "_signalSender",
+      "_owed",
+      "_actions",
       "_calmHolds",
       "_timeline"
     ],
