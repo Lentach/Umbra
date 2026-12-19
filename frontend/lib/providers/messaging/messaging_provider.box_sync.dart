@@ -100,6 +100,7 @@ extension MessagingBoxSync on MessagingProvider {
         case BoxSendOutcome.full:
           anyFull = true;
         case BoxSendOutcome.failed:
+        case BoxSendOutcome.unknown:
           return false;
       }
     }
@@ -242,7 +243,7 @@ extension MessagingBoxSync on MessagingProvider {
       final outcome = await _sendCatchUpFrame(device, to, json);
       _frames.noteAnswer(user, device, outcome);
       // `full` keeps the record: the queue would answer a repeat the same.
-      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);
+      if (!outcome.takenOrFull) boxCatchUp.forgetAnswer(device);
       e2eFlowLog('BOX_SYNC_ANSWERED', {
         'device': device,
         'count': records.length,
@@ -388,7 +389,9 @@ extension MessagingBoxSync on MessagingProvider {
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
     }
-    if (stored.isNotEmpty && !_account.disposed && convs == _conversationsProvider) {
+    if (stored.isNotEmpty &&
+        !_account.disposed &&
+        convs == _conversationsProvider) {
       await _showCatchUp(user, convs, stored);
     }
     return stored.length;

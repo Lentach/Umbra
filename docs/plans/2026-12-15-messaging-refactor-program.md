@@ -104,6 +104,9 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
     - "Merge PR #364?" → "review if not reviewed if everything checks merge and umbra session end". The one unreviewed commit (`c40bd6e2`, the review fix) got an Opus delta review: ready to merge, two P3 doc notes fixed after. Squash-merged as `2fb6dbda`. Not deployed.
     - F5 (an action reported failed offline still reaches the peer; pre-existing, §10 row 8, issue #365) → "Fix it before release 2 goes live (a separate bug-fix PR, test first)". A behavioural PR under the lock (§5): failing test first, device drive.
 
+27. **F5's behaviour chosen** (2026-12-19, form, session start of the F5 fix).
+    - "When the answer is lost, what should the app do?" → "Keep it and finish sending it (recommended)" (over "Undo it and send an undo"). Built as decision E19m (`metadata-privacy-decisions.md`): a frame that went out without an answer counts as possibly taken; the action stands, is not reported, and is sent again to every device not known to hold it. A real refusal or no connection still reverts and reports.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
@@ -265,6 +268,11 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
   - Killed by the new `frontend/test/services/messaging/owed_frame_ladder_test.dart`, `action_sender_test.dart` and `messaging_shell_owed_frames_test.dart`: the first 21 on the commit-2 tree (old code behind the adapter), all 22 on the head. U03 was re-pointed at `clearAll`'s ladder reset.
   - A08 is the review's correction of the design: "the newest sends not cleared on sign-out" is NOT equivalent (an older send in flight across `clearAll` would owe nothing), so it has its test.
   - No existing test BODY was edited (`MessagingShell.actionFailures` is a helper), so this PR has no ledger row.
+- F5 bug fix (#365, 2026-12-19, E19m): 12 faults, all KILLED (record: `messaging-refactor-archive/f5/drive.md`).
+  - F501, F502 on `BoxSession.deliverFriend` (an unanswered frame read as refused; no connection read as unanswered), killed by `test/services/box/box_session_test.dart`.
+  - F503-F506 on `ActionSender.send` (the action undone again, standing only when every frame went unanswered, an unanswered device not owed), killed by `action_sender_test.dart` and, for F504, the new shell test `messaging_shell_unanswered_actions_test.dart`.
+  - F507-F512 on the other readers of a send's outcome, each kept treating `unknown` as `failed` (the ladder, message fan-out, sibling `alive`, catch-up answer and request, the pause), killed by `owed_frame_ladder_test.dart`, `messaging_provider_box_send_test.dart`, `_box_alive_test.dart`, `_box_sync_test.dart` and `frame_sender_test.dart`. L06 re-pointed at the ladder's `takenOrFull` check.
+  - No existing test BODY changed beyond whitespace (`dart format` rewrapped three bodies in `box_session_test.dart` and two in `_box_sync_test.dart`; `sendAnswer` became nullable, a file-level helper), so this fix has no ledger row.
 - PR 2.1-2 ledger rows: E01-E09 are the faults behind the rows below: commit 1 rewired how ten existing test BODIES hand the box to the provider (the old one-field writes became `boxLinks.wire(...)`, `test/support/box_links.dart`); setUp, builders and helpers are wiring and carry no row.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
@@ -298,7 +306,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 ## 10. Defect candidates found by the reading (not fixed, none driven on a device)
 
-The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed; each needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only.
+The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed except row 8 (the F5 PR); each needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only.
 
 | # | Candidate | Where | Checked by |
 |---|---|---|---|
@@ -309,4 +317,5 @@ The lock (§5) allows bug fixes as behavioural PRs. None of these is fixed; each
 | 5 | "Delete for everyone" acked by the box, app killed before the local tombstone: the friend deleted it, this device keeps it | outbound flow map | map |
 | 6 | A frame whose record is already stored is finished at once, skipping the delivered receipt and the unread count | `frontend/lib/providers/messaging/messaging_provider.box.dart:140` | lead (the early return); the consequence: inference |
 | 7 | A same-user reconnect clears the duplicate-send latch while a send may still be running; a retry in that window could seal the message a second time (the receiver drops the repeat, but each seal moves the ratchet). No test notices if the line is removed (mutant M09) | `frontend/lib/providers/messaging_provider.dart:1103` | lead (the line). PR 2.0-5 pins it in a unit test: a send still before its box write, the chat left and opened again (the row comes back red), a reconnect, a Retry tap: TWO seals and two frames under one wire id; with the latch kept (M09) the Retry is refused. Not driven on a device |
-| 8 | F5 (driven 2026-12-19, PR 2.2-2 drive): a box ACTION reported failed while offline (revert + snackbar within the 15 s answer timeout) can still be delivered when the network returns, so sender and peer disagree (a pin shown on the peer, reverted on the sender). F1's mechanism (the browser flushes the held websocket frame); F1's repair covers messages only | the action wrappers in `messaging_provider.box_actions.dart`; the 15 s answer in `services/box` | driven on web: master `03e76b24` 1 of 2 runs, `pr222` 1 of 1 (`messaging-refactor-archive/pr-2.2-2/drive.md`); issue #365; owner: fix before release 2 goes live (§2.1 item 26) |
+| 8 | F5 (driven 2026-12-19, PR 2.2-2 drive): a box ACTION reported failed while offline (revert + snackbar within the 15 s answer timeout) can still be delivered when the network returns, so sender and peer disagree (a pin shown on the peer, reverted on the sender). F1's mechanism (the browser flushes the held websocket frame); F1's repair covers messages only | the action wrappers in `messaging_provider.box_actions.dart`; the 15 s answer in `services/box` | driven on web: master `03e76b24` 1 of 2 runs, `pr222` 1 of 1 (`messaging-refactor-archive/pr-2.2-2/drive.md`); issue #365; owner: fix before release 2 goes live (§2.1 item 26). FIXED by the F5 PR (E19m, §2.1 item 27): mutants F501-F512, §7 |
+| 9 | Pre-existing E19l gap (found by the F5 spec review, 2026-12-19): owed action and message frames are re-sent at once only by `refreshBoxDeviceLists` (account `socketReady`, E2E ready, a late contact store), never when the BOX socket comes back on its own; then they wait for the ladder's next step (30 s, 2, 10, 30 min). F5 routes every all-unanswered action through this ladder | `OwedFrameLadder.retryNow` callers (`messaging_provider.dart` `refreshBoxDeviceLists`); `box_session_connection.dart` states listener | lead (the call sites). Not driven: the F5 drive converged on the 30 s step |

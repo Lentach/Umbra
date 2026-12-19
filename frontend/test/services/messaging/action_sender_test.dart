@@ -54,7 +54,7 @@ class _GatedBox extends ShellBox {
 /// true when any device took one, the devices that did not owed it, the
 /// newest send per type and target, and the failure stream. Each test is
 /// red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids
-/// A01-A08).
+/// A01-A08; F503, F505, F506 for a frame whose answer never came, F5).
 ///
 /// This device is device 1 of account 1, with one sibling, device 3. Bob
 /// (2) has devices 4 and 5, in chat 10.
@@ -198,6 +198,42 @@ void main() {
       owed.retryNow();
       await settle();
       expect(box.delivered, isEmpty);
+    });
+
+    test(
+      'no device answered, but the frames went out: true — the action may '
+      'have arrived, so it stands — and every device is owed it (F5)',
+      () async {
+        box.unanswered.addAll({4, 5, sibling});
+        expect(await pin(on: true), isTrue);
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+
+        owed.retryNow();
+        await settle();
+        expect(framesTo(4).single['on'], isTrue);
+        expect(framesTo(5).single['on'], isTrue);
+        expect(framesTo(sibling).single['to'], bob);
+      },
+    );
+
+    test('every other device refused and one frame went unanswered: true, '
+        'and the refusing devices are owed it too (F5)', () async {
+      box
+        ..refuse.addAll({4, sibling})
+        ..unanswered.add(5);
+      expect(await pin(on: true), isTrue);
+      box
+        ..refuse.clear()
+        ..unanswered.clear()
+        ..delivered.clear();
+
+      owed.retryNow();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+      expect(framesTo(5), hasLength(1));
+      expect(framesTo(sibling), hasLength(1));
     });
 
     test('every peer device paused: false, and nothing is sealed, not even '

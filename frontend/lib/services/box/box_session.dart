@@ -488,7 +488,12 @@ class BoxSession
   }) async => switch (await _sealAndSend(to, body, mode, permit: permit)) {
     BoxOk() => BoxSendOutcome.taken,
     BoxRefused(code: BoxCode.queueFull) => BoxSendOutcome.full,
-    BoxRefused() || BoxUnknown() || null => BoxSendOutcome.failed,
+    BoxRefused() ||
+    BoxUnknown(reason: BoxUnknownReason.offline) ||
+    null => BoxSendOutcome.failed,
+    // Emitted, then no answer (F5). `BoxClient.send` builds its frame
+    // without an await, so its `disconnected` always follows the emit.
+    BoxUnknown() => BoxSendOutcome.unknown,
   };
 
   @override
@@ -842,10 +847,7 @@ class BoxSession
       return current.copyWith(
         outbound: [
           for (final o in current.outbound)
-            if (o.peerDeviceId != deviceId)
-              o
-            else
-              o.copyWith(relays: relays),
+            if (o.peerDeviceId != deviceId) o else o.copyWith(relays: relays),
         ],
       );
     });

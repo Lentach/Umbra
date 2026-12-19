@@ -51,19 +51,22 @@ final class ActionSender {
   final StreamController<BoxActionFailure> _failures =
       StreamController<BoxActionFailure>.broadcast();
 
-  /// The newest action send some device took, per [_actionKey]: an older
-  /// send settling after it leaves no retry (E19l).
+  /// The newest action send some device took — or may have, its answer
+  /// lost (F5) — per [_actionKey]: an older send settling after it leaves
+  /// no retry (E19l).
   final Map<String, int> _newestTaken = {};
 
   /// Sends one action on [target], a message of [conversationId], exactly
   /// as a box message travels (E19a): a Signal message per live peer device
   /// and a SENT COPY naming the peer per live sibling, all built before the
-  /// first goes out. True when at least ONE device took its frame (E19l):
-  /// the action then stands, and every device that refused or stayed silent
-  /// is owed the same envelopes by a retry. False — nothing was taken — for
+  /// first goes out. True when at least ONE device took its frame (E19l),
+  /// or a frame went out and its answer never came (F5): that device may
+  /// hold it — a browser flushes a frame it held when the network returns —
+  /// so the action stands, and every device not known to hold it is owed
+  /// the same envelopes by a retry. False — nothing can have arrived — for
   /// a route that is gone or cannot be verified, a missing session, a seal
-  /// that threw, or a refusal or silence everywhere; nothing ever goes to
-  /// the server instead (decisions 19, 25, 46).
+  /// that threw, or a refusal or no connection everywhere; nothing ever
+  /// goes to the server instead (decisions 19, 25, 46).
   Future<bool> send(
     int conversationId,
     String type,
@@ -156,8 +159,12 @@ final class ActionSender {
       't': type,
       'frames': frames.length,
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
+      'unanswered': answers.where((a) => a == BoxSendOutcome.unknown).length,
     });
-    if (!answers.contains(BoxSendOutcome.taken)) return false;
+    if (!answers.contains(BoxSendOutcome.taken) &&
+        !answers.contains(BoxSendOutcome.unknown)) {
+      return false;
+    }
     final key = _actionKey(conversationId, type, target);
     // A newer action of this type on this target, taken already, owns
     // every device's state: this one is owed to nobody any more.
@@ -167,7 +174,7 @@ final class ActionSender {
     final owedPeers = <int>{};
     final owedSiblings = <int>{};
     for (var i = 0; i < answers.length; i++) {
-      if (answers[i] != BoxSendOutcome.failed) continue;
+      if (answers[i].takenOrFull) continue;
       // `FrameSender.seal` builds the peer devices' frames first.
       (i < route.targets.length ? owedPeers : owedSiblings).add(
         frames[i].$1.peerDeviceId,
@@ -188,8 +195,8 @@ final class ActionSender {
     return true;
   }
 
-  /// Each pin, edit or delete-for-everyone NO device took, once its
-  /// optimistic state is undone.
+  /// Each pin, edit or delete-for-everyone NO device took (nor may have,
+  /// F5), once its optimistic state is undone.
   Stream<BoxActionFailure> get failures => _failures.stream;
 
   /// [failure] goes to [failures], unless the shell is gone.

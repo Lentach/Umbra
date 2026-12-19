@@ -47,8 +47,8 @@ void main() {
   /// [gone] rids are refused on subscribe, as a reaped queue is.
   final gone = <String>{};
 
-  /// What the box answers a `send`.
-  var sendAnswer = <String, Object?>{'ok': true};
+  /// What the box answers a `send`; null leaves it unanswered.
+  Map<String, Object?>? sendAnswer = {'ok': true};
 
   /// What the box's media route answers.
   var media = (http.Request req) async => http.Response('', 500);
@@ -581,6 +581,39 @@ void main() {
       },
     );
 
+    test(
+      'a frame that went out without an answer is told apart from a '
+      'refusal: the box may have stored it (F5)',
+      () async {
+        await boxUp('S1');
+        await asSiblingAddress();
+        sendAnswer = {'ok': 'stored?'};
+        expect(
+          await session.deliver(address, Uint8List(4)),
+          BoxSendOutcome.unknown,
+          reason: 'an answer this client cannot read',
+        );
+
+        sendAnswer = null;
+        final dropped = session.deliver(address, Uint8List(4));
+        await pumpEventQueue();
+        expect(sends(), hasLength(2));
+        sockets.last.serverDrop();
+        expect(
+          await dropped,
+          BoxSendOutcome.unknown,
+          reason: 'emitted, then the socket dropped',
+        );
+
+        expect(
+          await session.deliver(address, Uint8List(4)),
+          BoxSendOutcome.failed,
+          reason: 'no connection: nothing emitted, nothing can arrive',
+        );
+        expect(sends(), hasLength(2));
+      },
+    );
+
     test('a box that is not connected fails, and nothing is emitted', () async {
       expect(
         await session.deliver(address, Uint8List(4)),
@@ -682,8 +715,11 @@ void main() {
       );
       expect(
         result,
-        isA<BoxRefused<BoxMediaRef>>()
-            .having((r) => r.code, 'code', BoxCode.quotaExceeded),
+        isA<BoxRefused<BoxMediaRef>>().having(
+          (r) => r.code,
+          'code',
+          BoxCode.quotaExceeded,
+        ),
       );
     });
 
@@ -703,8 +739,11 @@ void main() {
         );
         expect(
           await session.uploadMedia(address, Uint8List(5000)),
-          isA<BoxRefused<BoxMediaRef>>()
-              .having((r) => r.code, 'code', BoxCode.badSize),
+          isA<BoxRefused<BoxMediaRef>>().having(
+            (r) => r.code,
+            'code',
+            BoxCode.badSize,
+          ),
         );
         expect(
           await session.downloadMedia(Uint8List(31)),
@@ -731,8 +770,11 @@ void main() {
         media = (_) async => http.Response('', 404);
         expect(
           await session.downloadMedia(id),
-          isA<BoxRefused<Uint8List>>()
-              .having((r) => r.code, 'code', BoxCode.notFound),
+          isA<BoxRefused<Uint8List>>().having(
+            (r) => r.code,
+            'code',
+            BoxCode.notFound,
+          ),
         );
       },
     );

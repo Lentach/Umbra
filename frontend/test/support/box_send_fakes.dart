@@ -232,6 +232,10 @@ class SendOutbox implements BoxOutbox {
   /// Peer devices whose `send` the box refuses.
   final Set<int> refuse = {};
 
+  /// Devices whose frame went out but whose answer never came: the box's
+  /// timeout, or a socket that dropped meanwhile (F5).
+  final Set<int> unanswered = {};
+
   /// A slow box: awaited before a frame is taken, with the number of the
   /// call (0 first).
   Future<void> Function(int call)? beforeDeliver;
@@ -267,9 +271,15 @@ class SendOutbox implements BoxOutbox {
     final wait = beforeDeliver;
     if (wait != null) await wait(_deliverCalls++);
     delivered.add((to, BoxFrame.decode(body)!));
-    return refuse.contains(to.peerDeviceId)
-        ? BoxSendOutcome.failed
-        : BoxSendOutcome.taken;
+    return _answer(to.peerDeviceId);
+  }
+
+  /// What the box answers a frame to [device]: a refusal, no answer, or
+  /// taken.
+  BoxSendOutcome _answer(int device) {
+    if (refuse.contains(device)) return BoxSendOutcome.failed;
+    if (unanswered.contains(device)) return BoxSendOutcome.unknown;
+    return BoxSendOutcome.taken;
   }
 
   @override
@@ -336,9 +346,7 @@ class ScriptedSendOutbox extends SendOutbox {
     modes.add((to.sid, mode));
     await hold?.future;
     if (full.contains(to.peerDeviceId)) return BoxSendOutcome.full;
-    return refuse.contains(to.peerDeviceId)
-        ? BoxSendOutcome.failed
-        : BoxSendOutcome.taken;
+    return _answer(to.peerDeviceId);
   }
 
   @override

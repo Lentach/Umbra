@@ -177,7 +177,7 @@ extension MessagingBoxRelay on MessagingProvider {
           'device': device,
           'outcome': answers[i].name,
         });
-        if (answers[i] == BoxSendOutcome.failed) failed(device, 'deliver');
+        if (!answers[i].takenOrFull) failed(device, 'deliver');
       }
     } on Object catch (e) {
       e2eFlowLog('BOX_RELAY_FAILED', {
