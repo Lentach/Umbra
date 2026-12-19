@@ -162,6 +162,14 @@ void main() {
   Future<bool> pin({required bool on, int inChat = chat}) async =>
       (await deliver(on: on, inChat: inChat)).stands;
 
+  /// A delete for everyone of [target]: what it came to.
+  Future<ActionDelivery> delete() => actions.send(
+    chat,
+    E2eEnvelope.typeDelete,
+    target,
+    sentAt: DateTime.utc(2026, 12, 19, 12),
+  );
+
   /// The envelopes handed to [device] so far, in order.
   List<Map<String, dynamic>> framesTo(int device) => [
     for (final (to, frame) in box.delivered)
@@ -220,6 +228,26 @@ void main() {
         expect(framesTo(4).single['on'], isTrue);
         expect(framesTo(5).single['on'], isTrue);
         expect(framesTo(sibling).single['to'], bob);
+      },
+    );
+
+    test(
+      'a delete for everyone no device answered: failed — it stands only '
+      'on a device that took it — and nothing is owed; one our sibling '
+      'took stands (E19o)',
+      () async {
+        box.unanswered.addAll({4, 5, sibling});
+        expect(await delete(), ActionDelivery.failed);
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+
+        owed.retryNow();
+        await settle();
+        expect(box.delivered, isEmpty);
+
+        box.unanswered.addAll({4, 5});
+        expect(await delete(), ActionDelivery.unconfirmed);
       },
     );
 
