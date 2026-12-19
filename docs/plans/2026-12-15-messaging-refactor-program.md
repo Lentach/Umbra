@@ -96,6 +96,10 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 24. **#361 (F3) merged, then the release** (2026-12-17, form): "Merge it and then release 0.2.129 to the live web app?" → "Yes: merge, then release"; squash-merged as `1c8dba69`.
 
+25. **Release 2 design gate** (2026-12-19, form, with `2026-12-19-messaging-refactor-release2-design.md`: S 66 → 43, L 11,420 → about 10,455 against ≤ 10,500).
+    - "The photo part still asks the old code to lock each photo message (3 calls) until release 5. Accept?" → "if that is a problem you could delete current user avatars they dont matter that much everyone knows we are testing this app they will add them after the changes, if thats a plan accepting leftover go for it if not explain me more". Read as: the leftover is accepted. Deleting the photos would not remove it: the 3 calls are sealing code shared with friend requests and linked devices, not stored data. No photo is deleted.
+    - "Start release 2?" → "Yes, start step 2.2-1 (receipts and typing)".
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
@@ -184,7 +188,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 
 | Metric | How it is measured | Baseline | Now |
 |---|---|---|---|
-| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,411 (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126; 2.1-2 −25; 2.1-3 −355, measured on `525638a5`) |
+| **L** lines of the library | `node scripts/messaging-metrics.mjs` (from the repo root; PR 2.0-1) | 11,808 | 11,420 on `777188e7` (11,955 after F1/F2; 2.1-0 −38; 2.1-1 −126; 2.1-2 −25; 2.1-3 −355, 11,411 on `525638a5`; F3 +9) |
 | **S** state fields on the class | same; the list `scripts/messaging-fields.json` decides state, wiring or module | 74 | 66 (2.1-0: `_calmHolds` into `CalmHolds`; 2.1-1: the five timeline fields into `OpenChatTimeline`; 2.1-3: `_boxPaused` into `FrameSender`, `_isDisposed` into `AccountScope`) |
 | **W** wiring fields on the class | same | 20 | 10 (2.1-0: `_currentUserId` into `AccountScope`; 2.1-2: the seven box links into `BoxLinkHolder`; 2.1-3: the two providers into the ports `_signal`, `_chats`) |
 | **M** module references on the class (PR 2.1-0) | same; a `final` field whose type is a class of `frontend/lib/services/messaging/` (the script checks both); in neither S nor W, as plan §4 counts them | 0 | 7 (`_account`, `_calmHolds`, `_timeline`, `_boxLinks`; 2.1-3: `_frames` and its two ports `_signal`, `_chats`) |

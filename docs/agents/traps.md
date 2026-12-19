@@ -261,6 +261,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A web "reinstall" drive restores no contacts unless the friend's backup was uploaded** — the upload is jittered up to 6 h; set `localStorage['flutter.contact_backup_due_<uid>'] = '1'` and reload first (`docs/plans/messaging-refactor-archive/pr-2.1-0/drive.md`).
 - **A test can stay green under the very fault it was written for** — 2.1-3's "kick after dispose" passed with the dispose fault on, because a disposed `ChangeNotifier` throws in debug and the pump swallowed it; read each mutant's killed-by list (`2026-12-17-release1-pr-2.1-3.md`).
 - **A module test takes its fakes from `test/support/box_send_fakes.dart`, never `box_send_harness.dart` or `messaging_shell.dart`** — those import `MessagingProvider`, so a test built on them is not built without it (program §3.1) (`2026-12-17-release1-pr-2.1-3.md`).
+- **A `clearAll` shell test that goes through `MessagingShell.signIn` cannot see `clearAll`'s reset cells** — `signIn` runs a fresh connect right after it and clears the same state, so removing the `clearAll` line survives; use `clearAll(); shell..reconnect()..refreshDeviceLists()` (`2026-12-19-release2-design-gate.md`).
 - **Staging CORS allows only `:8301`-`:8304`, `:8311` and `:8312` as web origins** — a release bundle served on another port answers "Brak połączenia" at login; serve on an allowed port (`.env.staging` `ALLOWED_ORIGINS`) (`2026-12-17-release1-review-0.2.129.md`).
 
 ## E2E / multi-device / recovery
@@ -736,6 +737,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **The in-app diag ring keeps 200 events; a 128-message burst pushes everything else out** — copy it right after each step, or read the websocket frames over CDP (keep the payload tail: `mode` sits after the blob) (`2026-12-17-release1-untested-surfaces.md`).
 - **`flutter` run from the bash tool dies at once with `line 5: $'\r': command not found`** — the SDK's bash shim has CRLF endings; run it as `powershell -NoProfile -Command "flutter …"` (`2026-12-19-f4-link-backup-flush.md`).
 - **The eval JS kernel forgets `playwright-core` when it restarts** — `%bun add playwright-core` again (lifecycle scripts skipped is fine: `connectOverCDP` to a headed `chrome.exe --remote-debugging-port` needs no bundled browser) (`2026-12-19-f4-link-backup-flush.md`).
+- **Five of six `task` designers finished on sonnet-low although `task:high` was written at spawn AND again mid-run** — only the result header's `model=` is the truth; `reviewer` agents ran Opus high as configured, so put read-only design work on `reviewer` or have Opus reviewers re-open every claim (`2026-12-19-release2-design-gate.md`).
 - **`browser.close({name})` only RELEASES the tab; the page keeps running and its offline emulation can drop** — held frames then flush (F1 path); close with `page.close()` inside `tab.run` while still offline (`2026-12-17-release1-review-0.2.129.md`).
 
 ## Handoff / LATEST budget history

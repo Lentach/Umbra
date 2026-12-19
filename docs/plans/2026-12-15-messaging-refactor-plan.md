@@ -129,6 +129,8 @@ Mutants the step-2 tests of release 1 must be red under:
 
 ### Step 2.2: Release 2 (3 PRs). DESIGN GATE.
 
+Design gate done 2026-12-19 (owner's go: program §2.1 item 25). The chosen interfaces, reset tables, mutants and the restated rows below are in `2026-12-19-messaging-refactor-release2-design.md`; each PR rewrites its row here when it merges. In short: 2.2-1 also takes the peer's typing indicator and keeps the read-report scan for 2.4; 2.2-2 is two modules (`OwedFrameLadder` + `ActionSender`), which settles the ladder question of §2.1 B; 2.2-3 moves only the sending half, with no `PeopleSink` and no signal.
+
 | PR | Module | Leaves the class | Still reaching the shell at merge |
 |---|---|---|---|
 | 2.2-1 | `SignalSender` with `MessageRows` | 8 receipt and typing fields, `receiptsAndTyping` | the reader calls it (shell → module: allowed) |
