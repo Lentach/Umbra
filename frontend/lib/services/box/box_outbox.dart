@@ -14,9 +14,19 @@ enum BoxSendOutcome {
   /// every frame sealed to it moves its Signal chain further ahead.
   full,
 
-  /// Anything else: another refusal, no answer, a seal that failed. A retry
-  /// may still get through.
+  /// Not taken: a refusal, no connection (nothing emitted), a seal that
+  /// failed. A retry may still get through.
   failed,
+
+  /// The frame went out but its answer never came: the box's timeout, a
+  /// socket that dropped meanwhile, an answer this client cannot read. The
+  /// box may have stored it — a browser flushes a frame it held when the
+  /// network returns (F5) — so it is neither taken nor refused. Owed like
+  /// [failed]; a box action stands on it (E19l).
+  unknown;
+
+  /// The box answered this frame: [taken] or [full].
+  bool get answered => this == taken || this == full;
 }
 
 /// The send side of the box (metadata-privacy PR3.1 slice (c)): what the

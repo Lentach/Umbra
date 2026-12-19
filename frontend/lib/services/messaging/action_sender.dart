@@ -167,7 +167,7 @@ final class ActionSender {
     final owedPeers = <int>{};
     final owedSiblings = <int>{};
     for (var i = 0; i < answers.length; i++) {
-      if (answers[i] != BoxSendOutcome.failed) continue;
+      if (answers[i].answered) continue;
       // `FrameSender.seal` builds the peer devices' frames first.
       (i < route.targets.length ? owedPeers : owedSiblings).add(
         frames[i].$1.peerDeviceId,

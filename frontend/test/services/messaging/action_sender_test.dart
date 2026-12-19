@@ -200,6 +200,42 @@ void main() {
       expect(box.delivered, isEmpty);
     });
 
+    test(
+      'no device answered, but the frames went out: true — the action may '
+      'have arrived, so it stands — and every device is owed it (F5)',
+      () async {
+        box.unanswered.addAll({4, 5, sibling});
+        expect(await pin(on: true), isTrue);
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+
+        owed.retryNow();
+        await settle();
+        expect(framesTo(4).single['on'], isTrue);
+        expect(framesTo(5).single['on'], isTrue);
+        expect(framesTo(sibling).single['to'], bob);
+      },
+    );
+
+    test('every other device refused and one frame went unanswered: true, '
+        'and the refusing devices are owed it too (F5)', () async {
+      box
+        ..refuse.addAll({4, sibling})
+        ..unanswered.add(5);
+      expect(await pin(on: true), isTrue);
+      box
+        ..refuse.clear()
+        ..unanswered.clear()
+        ..delivered.clear();
+
+      owed.retryNow();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+      expect(framesTo(5), hasLength(1));
+      expect(framesTo(sibling), hasLength(1));
+    });
+
     test('every peer device paused: false, and nothing is sealed, not even '
         "a sibling's copy", () async {
       box.full.addAll({4, 5});

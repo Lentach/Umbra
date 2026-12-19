@@ -250,7 +250,7 @@ final class OwedFrameLadder implements OwedFrames {
     );
     for (var i = 0; i < answers.length; i++) {
       // Taken, or full: a full queue is paused, never owed (E93a).
-      if (answers[i] == BoxSendOutcome.failed) continue;
+      if (!answers[i].answered) continue;
       final device = sealed.frames[i].$1.peerDeviceId;
       (i < targets.length ? retry.peerDevices : retry.siblings).remove(device);
     }

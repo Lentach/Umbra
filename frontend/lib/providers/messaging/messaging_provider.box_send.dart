@@ -212,7 +212,7 @@ extension MessagingBoxSend on MessagingProvider {
       for (var i = 0; i < answers.length; i++) {
         final peerFrame = i < peerFrames;
         if (answers[i] == BoxSendOutcome.taken && peerFrame) peerTaken++;
-        if (answers[i] != BoxSendOutcome.failed) continue;
+        if (answers[i].answered) continue;
         (peerFrame ? owedPeers : owedSiblings).add(frames[i].$1.peerDeviceId);
       }
       e2eFlowLog('BOX_SEND', {

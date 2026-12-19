@@ -119,7 +119,7 @@ extension MessagingBoxAlive on MessagingProvider {
           _frames.noteAnswer(own, device, outcome);
           // A full queue is owed nothing more today: the pause is RAM only,
           // and a retry at every connect would seal one step each time.
-          if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);
+          if (outcome.answered) await alive.aliveSent(device);
         } on Object catch (e) {
           e2eFlowLog('BOX_SIBLING_ALIVE_FAILED', {
             'device': device,
