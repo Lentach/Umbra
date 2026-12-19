@@ -148,14 +148,19 @@ void main() {
 
   tearDown(() => dispose());
 
-  /// A pin ([on]) or unpin of [target] in [inChat].
-  Future<bool> pin({required bool on, int inChat = chat}) => actions.send(
-    inChat,
-    E2eEnvelope.typePin,
-    target,
-    sentAt: DateTime.utc(2026, 12, 19, 12),
-    on: on,
-  );
+  /// A pin ([on]) or unpin of [target] in [inChat]: what it came to.
+  Future<ActionDelivery> deliver({required bool on, int inChat = chat}) =>
+      actions.send(
+        inChat,
+        E2eEnvelope.typePin,
+        target,
+        sentAt: DateTime.utc(2026, 12, 19, 12),
+        on: on,
+      );
+
+  /// The same: whether the action stands.
+  Future<bool> pin({required bool on, int inChat = chat}) async =>
+      (await deliver(on: on, inChat: inChat)).stands;
 
   /// The envelopes handed to [device] so far, in order.
   List<Map<String, dynamic>> framesTo(int device) => [
@@ -217,6 +222,25 @@ void main() {
         expect(framesTo(sibling).single['to'], bob);
       },
     );
+
+    test('what a send came to: taken when any device took a frame, '
+        'unanswered when none did but one went out without an answer, '
+        'failed when nothing can have arrived (E19n)', () async {
+      box.unanswered.addAll({4, 5});
+      expect(
+        await deliver(on: true),
+        ActionDelivery.taken,
+        reason: 'the sibling took it',
+      );
+
+      box.unanswered.add(sibling);
+      expect(await deliver(on: false), ActionDelivery.unanswered);
+
+      box
+        ..unanswered.clear()
+        ..refuse.addAll({4, 5, sibling});
+      expect(await deliver(on: true), ActionDelivery.failed);
+    });
 
     test('every other device refused and one frame went unanswered: true, '
         'and the refusing devices are owed it too (F5)', () async {

@@ -614,6 +614,22 @@ void main() {
       },
     );
 
+    test(
+      'every time the box connection turns ready, the session says so: the '
+      'first connect and each reconnect (E19n)',
+      () async {
+        var ready = 0;
+        session.onConnectionReady = () => ready++;
+        await boxUp('S1');
+        expect(ready, 1);
+
+        sockets.last.serverDrop();
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        await boxUp('S2');
+        expect(ready, 2);
+      },
+    );
+
     test('a box that is not connected fails, and nothing is emitted', () async {
       expect(
         await session.deliver(address, Uint8List(4)),

@@ -406,8 +406,8 @@ class MessagingProvider extends ChangeNotifier {
   /// (decision 21). A lookup before E2E is ready fails locally, emits
   /// nothing, and is looked up again when E2E-ready calls this.
   ///
-  /// Box ready or reconnected: every box action a device still owes is
-  /// sent again now (E19l).
+  /// The account is ready again: every box frame a device still owes is
+  /// sent again now (E19l), as at [resendOwedFrames].
   void refreshBoxDeviceLists() {
     _boxLists.refresh();
     _owed.retryNow();
@@ -416,6 +416,12 @@ class MessagingProvider extends ChangeNotifier {
     // Decision 102: an absence that just ended asks a sibling to catch up.
     unawaited(catchUpTick());
   }
+
+  /// The box connection turned ready (its first connect or a reconnect of
+  /// its own): every box frame a device still owes — actions and messages —
+  /// is sent again now, with no device-list lookup (E19n, program §10 row
+  /// 9).
+  void resendOwedFrames() => _owed.retryNow();
 
   /// The E2E layer dropped [userId]'s verified list (a rebuild request, an
   /// identity change, the own account's `deviceListChanged`): a box send

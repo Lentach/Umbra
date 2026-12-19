@@ -112,8 +112,14 @@ Set<Object?> _deletedOn(FakeBoxSocket socket) => {
 class _CountingMessaging extends MessagingProvider {
   int refreshes = 0;
 
+  /// How often the owed box frames were sent again.
+  int resends = 0;
+
   @override
   void refreshBoxDeviceLists() => refreshes++;
+
+  @override
+  void resendOwedFrames() => resends++;
 }
 
 void main() {
@@ -1121,6 +1127,25 @@ void main() {
       });
       await pumpEventQueue();
       expect(_ridsSubscribedOn([back]), followed);
+    });
+
+    test('a box connection that came back on its own, once the server '
+        'confirmed the session, sends again what a device is still owed '
+        '(E19n)', () async {
+      final first = await firstSession();
+      final before = counting.resends;
+      final refreshed = counting.refreshes;
+
+      final back = await boxCameBack(first);
+      expect(counting.resends, before, reason: 'not confirmed yet');
+
+      account.serve('serverTime', {
+        'serverTime': DateTime.now().toUtc().toIso8601String(),
+      });
+      await pumpEventQueue();
+      expect(_ridsSubscribedOn([back]), isNotEmpty);
+      expect(counting.resends, before + 1);
+      expect(counting.refreshes, refreshed, reason: 'no list lookup');
     });
 
     test('a device revoked while its box connection was down and its account '

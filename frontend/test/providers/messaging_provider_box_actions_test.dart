@@ -90,13 +90,19 @@ class _Encryption extends EncryptionProvider {
     return records;
   }
 
+  /// Device-list lookups asked for so far.
+  int lookups = 0;
+
   @override
   Future<VerifiedDeviceList> getVerifiedDeviceList(
     int userId, {
     bool forceRefresh = false,
     bool batched = false,
     Duration timeout = const Duration(seconds: 10),
-  }) async => lists[userId] ?? const VerifiedDeviceList.notEnrolled();
+  }) async {
+    lookups++;
+    return lists[userId] ?? const VerifiedDeviceList.notEnrolled();
+  }
 
   @override
   Future<bool> hasSessionWith(int peerUserId, {int deviceId = 1}) async =>
@@ -701,6 +707,27 @@ void main() {
         provider.refreshBoxDeviceLists();
         await pump();
         expect(outbox.delivered, isEmpty, reason: 'the old 👍 is not re-sent');
+      },
+    );
+
+    test(
+      'a box connection that turned ready again re-sends what a device '
+      'still owes, and looks up no device list (E19n)',
+      () async {
+        final msg = await fromBob('hi', wire: 'wire-bob-0091');
+        outbox.refuse.add(2);
+        expect(await provider.addReaction(msg.id, '👍'), isTrue);
+        await pump();
+
+        outbox
+          ..delivered.clear()
+          ..refuse.clear();
+        final asked = encryption.lookups;
+        provider.resendOwedFrames();
+        await pump();
+
+        expect(outbox.delivered.map((d) => d.$1.sid), ['sid-2']);
+        expect(encryption.lookups, asked);
       },
     );
 

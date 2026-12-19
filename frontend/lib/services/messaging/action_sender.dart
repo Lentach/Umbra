@@ -15,6 +15,23 @@ import 'flow_log.dart';
 import 'frame_sender.dart';
 import 'owed_frames.dart';
 
+/// What [ActionSender.send] came to (E19l, E19m).
+enum ActionDelivery {
+  /// At least one device took a frame.
+  taken,
+
+  /// No device took one, but a frame went out and its answer never came
+  /// (F5): it may have arrived.
+  unanswered,
+
+  /// Nothing can have arrived: the caller undoes the action and reports it.
+  failed;
+
+  /// The action stands on the sender, and what a device did not take is
+  /// owed by a retry.
+  bool get stands => this != failed;
+}
+
 /// One box action's retry key (E19l): per chat, type and target, so a
 /// later action of that type on that target supersedes what an earlier one
 /// still owes.
@@ -59,15 +76,17 @@ final class ActionSender {
   /// Sends one action on [target], a message of [conversationId], exactly
   /// as a box message travels (E19a): a Signal message per live peer device
   /// and a SENT COPY naming the peer per live sibling, all built before the
-  /// first goes out. True when at least ONE device took its frame (E19l),
-  /// or a frame went out and its answer never came (F5): that device may
-  /// hold it — a browser flushes a frame it held when the network returns —
-  /// so the action stands, and every device not known to hold it is owed
-  /// the same envelopes by a retry. False — nothing can have arrived — for
-  /// a route that is gone or cannot be verified, a missing session, a seal
-  /// that threw, or a refusal or no connection everywhere; nothing ever
-  /// goes to the server instead (decisions 19, 25, 46).
-  Future<bool> send(
+  /// first goes out. [ActionDelivery.taken] when at least ONE device took
+  /// its frame (E19l); [ActionDelivery.unanswered] when none did but a
+  /// frame went out and its answer never came (F5): that device may hold it
+  /// — a browser flushes a frame it held when the network returns. Either
+  /// way the action stands, and every device not known to hold it is owed
+  /// the same envelopes by a retry. [ActionDelivery.failed] — nothing can
+  /// have arrived — for a route that is gone or cannot be verified, a
+  /// missing session, a seal that threw, or a refusal or no connection
+  /// everywhere; nothing ever goes to the server instead (decisions 19, 25,
+  /// 46).
+  Future<ActionDelivery> send(
     int conversationId,
     String type,
     WireKey target, {
@@ -88,28 +107,28 @@ final class ActionSender {
     final peer = own == null ? null : _chats.peerOf(conversationId, own: own);
     if (outbox == null || peer == null) {
       failed('no_box');
-      return false;
+      return ActionDelivery.failed;
     }
     final addresses = outbox.addressesFor(peer);
     if (addresses.isEmpty) {
       failed('no_route');
-      return false;
+      return ActionDelivery.failed;
     }
     final BoxRoute? route;
     try {
       route = await _frames.route(peer, outbox, addresses);
     } on Object {
       failed('unverified');
-      return false;
+      return ActionDelivery.failed;
     }
     if (route == null) {
       failed('no_route');
-      return false;
+      return ActionDelivery.failed;
     }
     // Every peer device paused (E93a): nothing is sealed, as for a message.
     if (route.targets.isEmpty) {
       failed('peers_full');
-      return false;
+      return ActionDelivery.failed;
     }
     String build({int? to}) => jsonEncode(
       E2eEnvelope.buildAction(
@@ -137,7 +156,7 @@ final class ActionSender {
       );
       if (sealed.failure != null) {
         failed(sealed.failure!.name);
-        return false;
+        return ActionDelivery.failed;
       }
       frames = sealed.frames;
       permit = sealed.permit;
@@ -145,7 +164,7 @@ final class ActionSender {
       // An encrypt that threw: nothing went out, so the action is undone
       // and reported like any other that no device took.
       failed('seal_threw', e);
-      return false;
+      return ActionDelivery.failed;
     }
     final answers = await _frames.deliver(
       route.outbox,
@@ -161,14 +180,16 @@ final class ActionSender {
       'accepted': answers.where((a) => a == BoxSendOutcome.taken).length,
       'unanswered': answers.where((a) => a == BoxSendOutcome.unknown).length,
     });
-    if (!answers.contains(BoxSendOutcome.taken) &&
-        !answers.contains(BoxSendOutcome.unknown)) {
-      return false;
-    }
+    final delivery = answers.contains(BoxSendOutcome.taken)
+        ? ActionDelivery.taken
+        : answers.contains(BoxSendOutcome.unknown)
+        ? ActionDelivery.unanswered
+        : ActionDelivery.failed;
+    if (delivery == ActionDelivery.failed) return delivery;
     final key = _actionKey(conversationId, type, target);
     // A newer action of this type on this target, taken already, owns
     // every device's state: this one is owed to nobody any more.
-    if ((_newestTaken[key] ?? 0) > send) return true;
+    if ((_newestTaken[key] ?? 0) > send) return delivery;
     _newestTaken[key] = send;
     _owed.drop(key);
     final owedPeers = <int>{};
@@ -192,7 +213,7 @@ final class ActionSender {
         siblings: owedSiblings,
       );
     }
-    return true;
+    return delivery;
   }
 
   /// Each pin, edit or delete-for-everyone NO device took (nor may have,
