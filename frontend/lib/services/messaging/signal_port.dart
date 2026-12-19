@@ -15,6 +15,10 @@ abstract interface class SignalPort {
   /// Whether [ownDeviceId] is the one the server confirmed for this session.
   bool get ownDeviceIdConfirmed;
 
+  /// Whether the encryption layer can seal now: false while it is not
+  /// wired, too.
+  bool get isE2EReady;
+
   /// [user]'s verified device list as held now; null when none is.
   VerifiedDeviceList? cachedDeviceList(int user);
 
@@ -68,6 +72,9 @@ final class EncryptionSignalPort implements SignalPort, OwedReceiptStore {
 
   @override
   bool get ownDeviceIdConfirmed => provider!.ownDeviceIdConfirmed;
+
+  @override
+  bool get isE2EReady => provider?.isE2EReady ?? false;
 
   @override
   VerifiedDeviceList? cachedDeviceList(int user) =>

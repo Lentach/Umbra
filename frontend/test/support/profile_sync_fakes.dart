@@ -10,6 +10,9 @@ import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/profile/profile_photo_cache.dart';
 import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -94,6 +97,73 @@ class CountingPhotos extends ProfilePhotos {
     final error = refreshError;
     if (error != null) return Future.error(error);
     return super.refreshIfDue();
+  }
+}
+
+/// The shell's three seals as the profile sync is handed them
+/// (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), over the same
+/// account, Signal port and frame sender: a sibling's frame only to a live
+/// own device that is not this one, a friend's only under a permit and to a
+/// device its verified list names live.
+class ProfileSeals {
+  ProfileSeals({
+    required this.account,
+    required this.signal,
+    required this.frames,
+  });
+
+  final AccountView account;
+  final SignalPort signal;
+  final FrameSender frames;
+
+  /// `encryptForOwnDevice`.
+  Future<BoxFrame?> own(int device, String json, {bool fresh = false}) async {
+    final self = account.userId;
+    if (self == null || !signal.isE2EReady) return null;
+    final list = signal.cachedDeviceList(self);
+    if (device == signal.ownDeviceId ||
+        list == null ||
+        !list.isLiveDevice(device)) {
+      return null;
+    }
+    return BoxFrame.fromSignalCiphertext(
+      await signal.encrypt(self, json, deviceId: device),
+      senderDeviceId: signal.ownDeviceId,
+    );
+  }
+
+  /// `ownLiveDevices`.
+  Future<({int self, Set<int> live})?> ownDevices() async {
+    final self = account.userId;
+    if (self == null || !signal.isE2EReady || !signal.ownDeviceIdConfirmed) {
+      return null;
+    }
+    final list = signal.cachedDeviceList(self);
+    if (list == null) return null;
+    return (self: signal.ownDeviceId, live: list.liveDeviceIds.toSet());
+  }
+
+  /// `_sealFriend`.
+  Future<({BoxFrame? frame, FriendPermit? permit})> friend(
+    int user,
+    int device,
+    ContactOutbound to,
+    String json,
+  ) async {
+    final permit = frames.permitFor(user, to: [to]);
+    if (permit == null) return (frame: null, permit: null);
+    if (!(signal.cachedDeviceList(user)?.isLiveDevice(device) ?? false)) {
+      return (frame: null, permit: permit);
+    }
+    final frame = BoxFrame.fromSignalCiphertext(
+      await signal.encrypt(
+        user,
+        E2eEnvelope.toFriend(json, relays: frames.vouchesRelay),
+        deviceId: device,
+      ),
+      senderDeviceId: signal.ownDeviceId,
+    );
+    return (frame: frame, permit: permit);
   }
 }
 

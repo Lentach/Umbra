@@ -1,12 +1,18 @@
 import 'dart:async';
 
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/profile_sync.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,21 +95,37 @@ void main() {
       now: () => DateTime.now().add(photoClock),
     );
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(ConversationsProvider()..setCurrentUserId(own))
-      ..setEncryptionProvider(encryption)
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..onConnect(false)
-      ..setCurrentUserId(own)
-      ..setToken('tok')
-      ..boxLinks.attach(
-        BoxLinks(outbox: box, profilePhotos: photos),
-        alive: null,
-      );
-    profile = provider.profileSyncForTest;
-    dispose = () {
-      if (!provider.isDisposed) provider.dispose();
-    };
+    final account = AccountScope()..userId = own;
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, profilePhotos: photos), alive: null);
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: ConversationsChatDirectory()
+        ..provider = (ConversationsProvider()..setCurrentUserId(own)),
+      holds: CalmHolds(),
+      box: links,
+      lists: BoxDeviceListRefresh(
+        users: () => [own, ...box.coveredPeers()],
+        fetch: (_) async {},
+      ),
+    );
+    final seals = ProfileSeals(
+      account: account,
+      signal: signal,
+      frames: frames,
+    );
+    profile = BoxProfileSync(
+      account: account,
+      signal: signal,
+      box: links,
+      frames: frames,
+      sealOwn: seals.own,
+      ownDevices: seals.ownDevices,
+      sealFriend: seals.friend,
+    );
+    dispose = account.dispose;
     profile.scale = (picked) async => picked;
   });
 
