@@ -1,0 +1,81 @@
+import 'package:fireplace/services/contacts/contact_record.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/contact_seed.dart';
+import '../support/messaging_shell.dart';
+import '../support/profile_photo_fakes.dart';
+import '../support/profile_sync_fakes.dart';
+
+/// The profile sync's reset cells as `MessagingProvider` calls them (PR
+/// 2.2-3 of the messaging refactor; plan §2 rule 3): a fresh connect and
+/// `clearAll` forget which friend devices took the own photo's frame, a
+/// reconnect keeps it. Each test is red under a recorded mutant
+/// (`scripts/messaging-mutants.mjs`, ids R-Q1 to R-Q3).
+///
+/// Account 1 owes its new photo to friend 2's devices 4 and 5; device 4
+/// took the frame, device 5 refused it, so the debt stays and every pass
+/// tries again.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late MessagingShell shell;
+
+  /// The photo frames device [device] was handed.
+  int photoFramesTo(int device) => shell.box.delivered
+      .where((d) => d.$1.peerDeviceId == device && profileRefOf(d.$2) != null)
+      .length;
+
+  setUp(() async {
+    shell = await MessagingShell.start()
+      ..friend(2, chat: 10, devices: [4, 5]);
+    shell.encryption.sessions.addAll({(2, 4), (2, 5)});
+    final store = await openContactStore([
+      contactRecord(2, 'user2', ContactState.friend),
+    ], resetPrefs: false);
+    final photos = await profilePhotosOver(store, shell.box);
+    shell.profilePhotos(photos);
+    await photos.setOwn(fakeJpeg(1));
+    shell.box.refuse.add(5);
+    await shell.syncOwnPhoto();
+    await shell.settle();
+    expect(photoFramesTo(4), 1);
+    expect(photoFramesTo(5), 1);
+    shell.box.delivered.clear();
+  });
+
+  tearDown(() => shell.dispose());
+
+  test('a reconnect keeps what a friend device took: only the device still '
+      'owed is sent the photo', () async {
+    shell.reconnect();
+    await shell.syncOwnPhoto();
+    await shell.settle();
+
+    expect(photoFramesTo(4), 0);
+    expect(photoFramesTo(5), 1);
+  });
+
+  test(
+    'a fresh connect forgets it: the device is sent the photo again',
+    () async {
+      shell.messaging
+        ..onConnect(false)
+        ..setCurrentUserId(1);
+      await shell.syncOwnPhoto();
+      await shell.settle();
+
+      expect(photoFramesTo(4), 1);
+    },
+  );
+
+  test('clearAll forgets it too', () async {
+    shell.messaging.clearAll();
+    shell
+      ..reconnect()
+      ..refreshDeviceLists();
+    await shell.syncOwnPhoto();
+    await shell.settle();
+
+    expect(photoFramesTo(4), 1);
+  });
+}

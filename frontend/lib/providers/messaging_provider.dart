@@ -554,6 +554,11 @@ class MessagingProvider extends ChangeNotifier {
   /// the weekly upload and the `profile` frames still owed.
   late final ProfileSync _profile = _ProfileSyncAdapter(this);
 
+  /// PR 2.2-3, commit 2: the profile sync, for its module tests; gone in
+  /// commit 3, when the tests build the module themselves.
+  @visibleForTesting
+  ProfileSync get profileSyncForTest => _profile;
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};

@@ -96,6 +96,12 @@ const CP_BOX_TESTS = [`${T}connection_provider_box_test.dart`];
 const ACTIONS_TESTS = [`${T}messaging_provider_box_actions_test.dart`];
 const DELETE_FILE = '    final removal = delivery == ActionDelivery.peerTook\n';
 const PEER_TOOK = '        answers.take(route.targets.length).contains(BoxSendOutcome.taken)\n';
+// The profile sync (PR 2.2-3): its module test and the shell test of its
+// resets.
+const PROFILE_TESTS = ['test/services/messaging/profile_sync_test.dart'];
+const SHELL_PROFILE = [`${T}messaging_shell_profile_sync_test.dart`];
+const PROF = `${PART}profile.dart`;
+const PROF_ADAPTER = `${PART}profile_sync_adapter.dart`;
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -1159,6 +1165,100 @@ const MUTANTS = [
     id: 'F534', pr: 'F5c', file: ACT, what: 'a failed delete still owes its frames to the devices that did not answer',
     find: '    if (delivery == ActionDelivery.failed) return delivery;\n', replace: '    if (delivery == ActionDelivery.failed && type != E2eEnvelope.typeDelete) {\n      return delivery;\n    }\n', tests: ACTION_TESTS,
   },
+  // PR 2.2-3: the profile sync (release-2 design §4).
+  {
+    id: 'Q01', pr: '2.2-3', file: PROF, what: 'a device that took the photo frame is sent it again on the next pass',
+    find: '    if (_profileSent.contains(key)) return true;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q02', pr: '2.2-3', file: PROF, what: 'a photo frame the box refused is marked sent (never owed again)',
+    find: '      if (outcome != BoxSendOutcome.taken) return false;\n      _profileSent.add(key);\n',
+    replace: '      _profileSent.add(key);\n      if (outcome != BoxSendOutcome.taken) return false;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q03', pr: '2.2-3', file: PROF, what: 'a paused device is sealed a photo frame',
+    find: "      if (_frames.isPaused(user, device)) {\n        skipped('paused');\n        return false;\n      }\n", replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q04', pr: '2.2-3', file: PROF, what: "a photo frame's answer is not noted (a full queue pauses nothing)",
+    find: '      _frames.noteAnswer(user, device, outcome);\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q05', pr: '2.2-3', file: PROF, what: 'the 14-day give-up reversed: an old reference is sent, a new one let go',
+    find: 'DateTime.now().difference(made) > _profileOwedFor', replace: 'DateTime.now().difference(made) < _profileOwedFor', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q06', pr: '2.2-3', file: PROF, what: 'a change landing during an announce asks for no second pass',
+    find: '      _profileAnnounceAgain = true;\n      return;\n', replace: '      return;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q07', pr: '2.2-3', file: PROF, what: 'a sync asked during a sync asks for no second pass',
+    find: '      _profileSyncAgain = true;\n      return;\n', replace: '      return;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q08', pr: '2.2-3', file: PROF, what: 'the missing files are looked for on every pass',
+    find: '      _profileFilesChecked = true;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q09', pr: '2.2-3', file: PROF_ADAPTER, what: 'the reset keeps which devices took the photo frame',
+    find: '        _p._profileSent.clear();\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q10', pr: '2.2-3', file: PROF, what: 'this device itself is counted as a sibling to tell (the debt never clears)',
+    find: '        if (device == mine.self) continue;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q11', pr: '2.2-3', file: PROF, what: 'a photo frame is stored loud, not quiet',
+    find: '        mode: BoxSendMode.quiet,\n', replace: '        mode: null,\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q12', pr: '2.2-3', file: PROF, what: "a sibling's photo frame is sealed as a friend's (under a permit), a friend's as a sibling's",
+    find: '          ? (frame: await encryptForOwnDevice(device, json), permit: null)\n          : await _sealFriend(user, device, to, json);\n',
+    replace: '          ? await _sealFriend(user, device, to, json)\n          : (frame: await encryptForOwnDevice(device, json), permit: null);\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q13', pr: '2.2-3', file: PROF, what: 'a photo set announces only when it failed',
+    find: '    final outcome = await photos.setOwn(jpeg);\n    if (outcome == ProfilePhotoOutcome.done)',
+    replace: '    final outcome = await photos.setOwn(jpeg);\n    if (outcome != ProfilePhotoOutcome.done)', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q14', pr: '2.2-3', file: PROF, what: "a refresh before a request fails its caller when the refresh throws",
+    find: '    try {\n      if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {\n        unawaited(_announceOwnPhoto());\n      }\n    } on Object {\n      // The old reference rides.\n    }\n',
+    replace: '    if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {\n      unawaited(_announceOwnPhoto());\n    }\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q15', pr: '2.2-3', file: PROF_ADAPTER, what: 'the reset keeps the missing files looked for',
+    find: '        _p._profileFilesChecked = false;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q16', pr: '2.2-3', file: PROF, what: 'a photo made again before a request is not announced',
+    find: '      if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {\n        unawaited(_announceOwnPhoto());\n      }\n',
+    replace: '      await photos.refreshIfDue();\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q17', pr: '2.2-3', file: PROF, what: 'a removal of the photo is announced to nobody',
+    find: '    final outcome = await photos.clearOwn();\n    if (outcome == ProfilePhotoOutcome.done) unawaited(_announceOwnPhoto());\n',
+    replace: '    final outcome = await photos.clearOwn();\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q18', pr: '2.2-3', file: PROF, what: 'a sync runs while E2E is not ready (the weekly upload included)',
+    find: '    if (photos == null || enc == null || !enc.isE2EReady || _account.disposed) return;\n',
+    replace: '    if (photos == null || enc == null || _account.disposed) return;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q19', pr: '2.2-3', file: PROF, what: 'a sync runs after the shell is gone',
+    find: '    if (photos == null || enc == null || !enc.isE2EReady || _account.disposed) return;\n',
+    replace: '    if (photos == null || enc == null || !enc.isE2EReady) return;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'R-Q1', pr: '2.2-3', file: MP, what: 'a fresh connect does not reset the profile sync',
+    find: '      _profile.reset(ProfileReset.freshConnect);\n', replace: '', tests: SHELL_PROFILE,
+  },
+  {
+    id: 'R-Q2', pr: '2.2-3', file: MP, what: 'clearAll does not reset the profile sync',
+    find: '    _profile.reset(ProfileReset.signOut);\n', replace: '', tests: SHELL_PROFILE,
+  },
+  { id: 'R-Q3', pr: '2.2-3', file: MP, what: 'a same-account reconnect resets the profile sync', find: RECONNECT_END, replace: inReconnect('_profile.reset(ProfileReset.freshConnect);'), tests: SHELL_PROFILE },
 ];
 
 function git(...args) {
