@@ -162,7 +162,7 @@ If a phase spends its PR budget and its target metric has not moved, stop and re
 ### 3.5 Compatibility
 
 - A change to a persisted format must be readable by release N-1. If it cannot be, the owner decides before the merge and the release is marked non-rollbackable.
-- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (0.2.120 on 2026-12-15), the oldest web bundle still cached, and a linked sibling device on N-1.
+- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (0.2.131 since 2026-12-20; 0.2.120 before), the oldest web bundle still cached, and a linked sibling device on N-1.
 
 ### 3.6 Devices, upgrades, rollback
 
@@ -328,7 +328,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 | Version | Date | Sub-phase | PRs | Driven on | Rollback |
 |---|---|---|---|---|---|
 | 0.2.129 (web only; owner GO, items 23-24) | 2026-12-17 | Release 1 (step 2.1) | #356, #357, #359, #360, plus the bug fixes #355 (F1/F2) and #361 (F3) (all after prod `39e4116c`) | Staging: web (headless Chromium), Samsung debug, `umbra_drive` debug; upgrade drive from 0.2.128 on web and the emulator. Record: `messaging-refactor-archive/release-1/drive.md` | Redeploy web 0.2.128 from `39e4116c` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change. A row the F1 fix promoted is an ordinary sent record and stays readable; a send F3 kept uses the existing `boxunsent` key, which 0.2.128 reads. F1, F2 and F3 come back |
-| 0.2.131 (web only; owner GO, item 32) | 2026-12-20 | Release 2 (step 2.2) | #363, #364, #370, plus the bug fixes #366 (F5, E19m), #367 (E19n), #369 (E19o) (all after prod `74eb874a`) | Staging: web (headless Chromium; a second web origin as B, the Samsung skipped by the owner), `umbra_drive` debug; upgrade drive from 0.2.130 on web and the emulator. Record: `messaging-refactor-archive/release-2/drive.md` | Redeploy web 0.2.130 from `74eb874a` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change (`BoxSendOutcome.unknown` and `ActionDelivery` live in memory only). F5 and its residuals come back |
+| 0.2.131 (web; owner GO, item 32. APK 20131 published the same day after the Xiaomi smoke, item 9) | 2026-12-20 | Release 2 (step 2.2) | #363, #364, #370, plus the bug fixes #366 (F5, E19m), #367 (E19n), #369 (E19o) (all after prod `74eb874a`) | Staging: web (headless Chromium; a second web origin as B), `umbra_drive` debug; upgrade drive from 0.2.130 on web and the emulator; the Samsung after the release. Prod: the APK on the Xiaomi over 0.2.120. Record: `messaging-refactor-archive/release-2/drive.md` | Redeploy web 0.2.130 from `74eb874a` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change (`BoxSendOutcome.unknown` and `ActionDelivery` live in memory only). F5 and its residuals come back. APK: put back `~/fireplace/.env.bak.pre-apk-0.2.131` and `./deploy-backend.sh` (stops the update prompt; a phone on 0.2.131 keeps it) |
 
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
