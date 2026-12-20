@@ -139,7 +139,7 @@ class _LogBox extends ShellBox {
 /// a time, a withdrawn row never sealed, the order of a send's writes, the
 /// notifications, the kept copy of a send still running, a receipt for a
 /// kept send. Each test is red under a recorded mutant
-/// (`scripts/messaging-mutants.mjs`, ids LR01-LR33, K, D and O05).
+/// (`scripts/messaging-mutants.mjs`, ids LR01-LR33, K, D, R01-R03 and O05).
 ///
 /// This device is device 1 of account 5, with no sibling. Bob (2) has
 /// device 4, in chat 10.
