@@ -20,8 +20,28 @@
 | 11 | A2 | app started on the new build (it was off during 2-9) | the reader stores the queued frames and our own sent copies | d1 (edited), image, voice, d3 and d4 (sibling copies, ✓, 54m) |
 | 12 | A2 | force-stop and relaunch | Android record store → `rowsOf` | list: "d4 disappearing from A"; rows once, edit, reaction, image, voice; countdown 53m |
 
-NOT driven:
-- the Samsung and the Xiaomi (phones: the owner's OK first), the iPhone;
+### The Samsung (owner, program §2.1 item 38: "Test on the Samsung first, then merge")
+
+The same debug APK (20136) installed over the release-2 debug (20135) on the Samsung `R8YW3175YJY` (blb1216, "B" of the baseline), `adb reverse tcp:3100`; web A (bla1216) on `:8301`.
+
+| # | Surface | Step | Result |
+|---|---|---|---|
+| S1 | Samsung | first start on the new build (upgrade) | chat list and the chat with bla1216 as before |
+| S2 | Samsung → A | text, then edit | A shows "s1 edited on Samsung", "edytowano" |
+| S3 | Samsung → A | 👍 on A's message, a text deleted for everyone | A shows 👍 1; the deleted text gone on both |
+| S4 | Samsung → A | voice note (the phone's microphone) | A shows a 0:11 voice note |
+| S5 | A → Samsung | photo, then a message with a 1-hour timer | the Samsung shows both; countdown 59m |
+| S6 | Samsung | force-stop and relaunch | list: "a5 disappearing to Samsung"; rows once, edit, 👍, voice, photo, ticks; the deleted one absent; countdown 58m |
+
+### After merging master (#373, the emoji PR) into the branch
+
+- Head `18f22c9e`: analyze 0 errors/warnings, Dart ratchet 2,457 (master's floor 2,458), full `flutter test` +4894 ~14 (4,907 with CI's native webcrypto), metrics and direction checks OK, every `find` applies once (261/261).
+- #373 animates a reaction chip only when a reaction APPEARS on a mounted row, so it relies on a restored row carrying its reactions in its first frame (`restore`). Web A on a release build of `18f22c9e` (footer `r231-18f22c9e`), page reloaded, chat opened, scrolled up 110 px at a time with frames at 30, 150 and 450 ms after each step: the stored ❤️ chip had the same pixels in all three frames of the step it came into view (no entrance). Caveat: the list builds rows ahead of the viewport, so the row's first build may have come a step earlier, off screen. The record's reactions in the restored row are also pinned by the round-trip test.
+- Countdown across restarts on web A: d4 (1 hour from 06:07) showed 26m at about 06:41.
+
+### NOT driven
+
+- the Xiaomi, the iPhone;
 - a received quote (reply) and a link preview with its thumbnail (stored only off web); pinned by C10 and the existing inbound suites;
 - a received unread disappearing message's 1-day stamp (C09 pins it).
 
