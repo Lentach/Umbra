@@ -483,6 +483,11 @@ class MessagingProvider extends ChangeNotifier {
   /// as its record, a record read back as its row.
   late final StoredRecords _records = _StoredRecordsAdapter(this);
 
+  /// PR 2.3-1, commit 2: the stored records, for their module tests; gone in
+  /// commit 3, when the tests build the module themselves.
+  @visibleForTesting
+  StoredRecords get storedRecordsForTest => _records;
+
   /// Routes, seals and hands over the frames of every box send, and keeps
   /// the pause of the devices whose queue is full (E93a). It waits on this
   /// connect's device-list lookups ([_boxLists]), which the shell still
