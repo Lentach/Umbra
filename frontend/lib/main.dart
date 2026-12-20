@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -40,6 +40,7 @@ import 'services/wake_up_mute.dart';
 import 'theme/app_scroll_behavior.dart';
 import 'utils/storage_persist.dart';
 import 'utils/e2e_persistent_diag.dart';
+import 'utils/emoji_font.dart';
 import 'utils/plaintext_temp_sweep_stub.dart'
     if (dart.library.io) 'utils/plaintext_temp_sweep_io.dart'
     as plaintext_temp;
@@ -105,6 +106,10 @@ Future<void> main() async {
   stripLinkFragment();
   // Load the durable E2E failure log (survives restarts) before the UI mounts.
   await E2ePersistentDiag.init();
+  // Web: register the bundled emoji font while the rest of boot and session
+  // restore run; `AuthGate` holds the signed-in app until it is in. After the
+  // diag init so a failure it records is not wiped by that init.
+  unawaited(EmojiFont.app.load());
   // Measure WebCrypto-backed secure-store durability without delaying first paint.
   ContentKeyCanary().checkAndArm().ignore();
   // Ask the browser for persistent (eviction-proof) storage at every boot —
@@ -178,10 +183,9 @@ class _FireplaceAppState extends State<FireplaceApp> {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(
-          create: (_) =>
-              SettingsProvider(
-                initialThemePreference: widget.initialThemePreference,
-              ),
+          create: (_) => SettingsProvider(
+            initialThemePreference: widget.initialThemePreference,
+          ),
         ),
         ChangeNotifierProvider(create: (_) => EncryptionProvider()),
         ChangeNotifierProvider(create: (_) => FriendsProvider()),
@@ -247,7 +251,10 @@ class _FireplaceAppState extends State<FireplaceApp> {
 }
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, this.emojiFontReady});
+
+  /// Readiness of the emoji font; null means [EmojiFont.app]'s.
+  final ValueListenable<bool>? emojiFontReady;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -255,6 +262,33 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   bool _previousLoggedInState = false;
+
+  ValueListenable<bool> get _emojiFontReady =>
+      widget.emojiFontReady ?? EmojiFont.app.ready;
+
+  @override
+  void initState() {
+    super.initState();
+    _emojiFontReady.addListener(_onEmojiFontReady);
+  }
+
+  @override
+  void didUpdateWidget(AuthGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.emojiFontReady ?? EmojiFont.app.ready;
+    if (old != _emojiFontReady) {
+      old.removeListener(_onEmojiFontReady);
+      _emojiFontReady.addListener(_onEmojiFontReady);
+    }
+  }
+
+  @override
+  void dispose() {
+    _emojiFontReady.removeListener(_onEmojiFontReady);
+    super.dispose();
+  }
+
+  void _onEmojiFontReady() => setState(() {});
 
   /// A deleted account's teardown is still running ([tearDownGoneAccount]):
   /// the sign-in screen waits for it. A sign-in inside that window would be
@@ -370,7 +404,11 @@ class _AuthGateState extends State<AuthGate> {
 
     _previousLoggedInState = auth.isLoggedIn;
 
-    if (auth.isRestoringSession) {
+    // Web: the signed-in app is chat text, and text shaped before the bundled
+    // emoji font registers fetches Google's instead (`EmojiFont`). Not even
+    // offstage: an offstage `MainShell` still lays its text out.
+    if (auth.isRestoringSession ||
+        (auth.isLoggedIn && !_emojiFontReady.value)) {
       return const Scaffold(body: Center(child: BootHoneycomb()));
     }
 

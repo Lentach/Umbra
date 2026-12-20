@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../utils/jumbo_emoji.dart';
 import 'glass_theme.dart';
 import 'cosmic_theme.dart';
 
@@ -381,12 +382,23 @@ class RpgTheme {
     Color color = textColor,
     FontWeight fontWeight = FontWeight.normal,
   }) {
-    return GoogleFonts.inter(
-      fontSize: fontSize,
-      color: color,
-      fontWeight: fontWeight,
+    return _withEmojiFallback(
+      GoogleFonts.inter(
+        fontSize: fontSize,
+        color: color,
+        fontWeight: fontWeight,
+      ),
     );
   }
+
+  /// Inter has no emoji: an emoji in Inter text resolves to the color-emoji
+  /// font named here. On web that is the font the app ships (`EmojiFont`);
+  /// without it in the stack the engine fetches Noto Color Emoji from Google.
+  /// Appended, so a glyph Inter HAS (the monochrome ❤ U+2764) still wins —
+  /// emoji that must be color use `withEmojiFont`.
+  static TextStyle _withEmojiFallback(TextStyle style) => style.copyWith(
+    fontFamilyFallback: [...?style.fontFamilyFallback, kEmojiFontFamily],
+  );
 
   /// White or black — whichever is WCAG-readable on [bg]. White wins only when
   /// it clears 4.5:1; bright accents (#2AABEE, #5C9EAD, #0D9488) get black.
@@ -534,29 +546,43 @@ class RpgTheme {
       ),
       dividerTheme: DividerThemeData(color: fc.convItemBorder, thickness: 1),
       textTheme: TextTheme(
-        bodyLarge: GoogleFonts.inter(color: s.onSurface, fontSize: 16),
-        bodyMedium: GoogleFonts.inter(color: s.onSurface, fontSize: 14),
-        bodySmall: GoogleFonts.inter(color: fc.mutedText, fontSize: 12),
-        titleLarge: GoogleFonts.inter(
-          color: s.primary,
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.25,
+        bodyLarge: _withEmojiFallback(
+          GoogleFonts.inter(color: s.onSurface, fontSize: 16),
         ),
-        titleMedium: GoogleFonts.inter(
-          color: s.onSurface,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+        bodyMedium: _withEmojiFallback(
+          GoogleFonts.inter(color: s.onSurface, fontSize: 14),
         ),
-        titleSmall: GoogleFonts.inter(
-          color: s.onSurface,
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
+        bodySmall: _withEmojiFallback(
+          GoogleFonts.inter(color: fc.mutedText, fontSize: 12),
         ),
-        labelLarge: GoogleFonts.inter(
-          color: s.onSurface,
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
+        titleLarge: _withEmojiFallback(
+          GoogleFonts.inter(
+            color: s.primary,
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.25,
+          ),
+        ),
+        titleMedium: _withEmojiFallback(
+          GoogleFonts.inter(
+            color: s.onSurface,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        titleSmall: _withEmojiFallback(
+          GoogleFonts.inter(
+            color: s.onSurface,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        labelLarge: _withEmojiFallback(
+          GoogleFonts.inter(
+            color: s.onSurface,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
       extensions: [fc, s.glass, if (s.backdrop != null) s.backdrop!],

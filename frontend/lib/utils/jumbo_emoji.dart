@@ -81,8 +81,12 @@ bool isEmojiGrapheme(String grapheme) => _emojiGrapheme.hasMatch(grapheme);
 /// renders as a white outline while SMP emoji (👍🔥) fall through to the color
 /// emoji font. Setting an emoji family as PRIMARY forces the color glyph.
 /// Proven visually via tool/heart_preview.dart: fallback-only stays white; an
-/// emoji primary family renders red. Fallbacks cover platforms without Noto
-/// Color Emoji (iOS → Apple Color Emoji).
+/// emoji primary family renders red.
+///
+/// Web: this family is the font the app ships and registers (`EmojiFont`,
+/// lib/utils/emoji_font.dart) — Noto Color Emoji, pinned in
+/// tool/emoji_font/. Android: the system's Noto Color Emoji. The fallbacks
+/// cover native platforms without it (iOS → Apple Color Emoji).
 const String kEmojiFontFamily = 'Noto Color Emoji';
 const List<String> kEmojiFontFamilyFallback = <String>[
   'Apple Color Emoji',

@@ -41,7 +41,8 @@ _ContextMenuPopEntry? _contextMenuPopEntry;
 ModalRoute<Object?>? _contextMenuPopRoute;
 VoidCallback? _removeGoneWatch;
 
-const _kReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+/// The context menu's quick reactions.
+const kQuickReactionEmoji = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
 /// Estimated height of [MessageActionPanel] (4 base rows × ~46dp; the Copy row
 /// adds [kMessageActionPanelRowHeightEstimate]); used for overlay layout.
@@ -664,7 +665,7 @@ class _ContextMenuReactionEmojiBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                ..._kReactionEmojis.map((emoji) {
+                ...kQuickReactionEmoji.map((emoji) {
                   final alreadyReacted =
                       currentUserId != null &&
                       (message.reactions[emoji]?.contains(currentUserId) ??
