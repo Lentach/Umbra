@@ -191,7 +191,7 @@ The targets below assume this classification, committed by PR 2.0-1 as `scripts/
 | 2.3 | 2 | S ≤ 30, L ≤ 8,200; the four send guards in one module |
 | 2.4 | 5 | L ≤ 5,000; the stale-session guard owned by one module |
 | 2.5 | 5 | L ≤ 2,000; S = UI and composer state only, listed by name (about 15 fields) |
-| 3.1 + 3.2 | 5 | 0 public callback fields on `BoxSession` (17 today); 0 imports from `services/box` into `providers/` |
+| 3.1 + 3.2 | 5 | 0 public callback fields on `BoxSession` (17 at plan time, 18 since #367 added `onEachReady`); 0 imports from `services/box` into `providers/` |
 
 A step that spends its budget without reaching its target stops, and the lead reports to the owner.
 
