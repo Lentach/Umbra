@@ -13,7 +13,7 @@ abstract interface class ChatDirectory {
   /// The chat on screen as the chat list names it; null when none is.
   int? get activeConversationId;
 
-  /// Every chat this device holds, as the chat list orders them.
+  /// Every chat this device holds, as the chat list holds them (unsorted).
   List<ConversationModel> get all;
 
   /// [message] is the last message of chat [conversationId] in the list.

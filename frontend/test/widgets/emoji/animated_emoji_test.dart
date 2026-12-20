@@ -80,7 +80,7 @@ Widget _jumbo(MessageModel message, {bool reduceMotion = false}) => _app(
 /// An own send as the chat list shows it: first the optimistic row (a
 /// negative id, a temp id, no wire id: `messaging_provider.send.dart`), then
 /// the stored row (a new local id, the wire id, the same temp id:
-/// `box_send.dart`).
+/// `services/messaging/message_outbox.dart`).
 MessageModel _ownSend({required bool stored}) => MessageModel(
   id: stored ? 42 : -7,
   content: '🔥',

@@ -8,7 +8,8 @@ import '../encryption_service.dart' show WireKey;
 /// device. Nothing here builds a session or looks a list up.
 abstract interface class SignalPort {
   /// Whether the encryption layer is wired yet; until it is, nothing is
-  /// routed and every other member fails.
+  /// routed and every other member fails, except [isE2EReady] (false) and
+  /// [clearPendingPreKeyFetch] (nothing).
   bool get isWired;
 
   /// This device's id in its account's list.
