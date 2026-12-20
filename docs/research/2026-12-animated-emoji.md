@@ -31,7 +31,7 @@ The web engine draws emoji with Noto Color Emoji split into **12 subset fonts**,
 | Reaction wire | `frontend/lib/utils/e2e_envelope.dart:264,786-792` | `react` box envelope; `emoji` is ANY non-empty string ≤ 64 UTF-8 bytes |
 | Reaction chip | `frontend/lib/widgets/message/reaction_chips_row.dart` | the string drawn as text with the emoji font |
 | Lock | `docs/plans/2026-12-15-messaging-refactor-program.md` §5 | providers/messaging, services/box, services/messaging, connection, `backend/src/box`; the render layer above is outside it |
-| Composer | root generic rules, `frontend/docs/composer-media.md` | a picker change is a composer change: green repro + owner OK |
+| Composer | `.omp/RULES.md:4`, `.omp/WATCHDOG.md:9` vs `frontend/docs/composer-media.md:3` | a picker change is a composer change: a green repro always; the owner's explicit OK per `.omp/RULES.md`, lifted on 2026-09-19 per `composer-media.md` — the two disagree, ask the owner |
 | Web caching | `frontend/web/web-push-sw.js` | no `fetch` handler, so assets rely on the HTTP cache only (B §4) |
 | Toolchain | local SDK | Flutter 3.44.6, Dart 3.12.2 (`lottie` 3.7.0 needs Dart ≥ 3.11; `pub get` not run) |
 
