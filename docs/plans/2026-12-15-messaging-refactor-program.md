@@ -126,6 +126,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
     - "Android app (APK) after release 2" → "Yes, as planned: publish one APK after release 2, gated by your smoke test on the Xiaomi" (item 9 stands).
     - Then, in chat: "both phones are cureently busy ask for them": the Samsung and the Xiaomi are not touched until the owner frees them; the APK's Xiaomi smoke waits for his word.
 
+33. **#371 triaged: after phase 3** (2026-12-20, chat, after the lead's "fix it once, in the rebuilt `BoxSession`" recommendation): "ok do it" → `ready-for-agent`, scheduled after phase 3. The fix sits in the box-ready wiring (`BoxSession.onEachReady`, `connection_provider.dart:592`, `MessagingProvider.onReady`) that phase 3 rebuilds; fixing it under the lock now would be written twice. No phase, PR or §10 row changes.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
