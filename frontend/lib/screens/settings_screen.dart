@@ -108,6 +108,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ).ignore();
   }
 
+  /// The animated emoji are CC BY 4.0: the credit names the licence and links
+  /// to it. The font's OFL text ships next to it (assets/emoji/).
+  static final Uri _emojiLicenceUri = Uri.parse(
+    'https://creativecommons.org/licenses/by/4.0/',
+  );
+
+  void _openEmojiLicence() {
+    launchUrl(_emojiLicenceUri, mode: LaunchMode.externalApplication).ignore();
+  }
+
   Future<void> _showResetPasswordDialog() async {
     final result = await showDialog<Map<String, String>>(
       context: context,
@@ -265,11 +275,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _ => l10n.appearanceThemeBlue,
     };
     final backgroundName = switch (settings.chatBackground) {
-      ChatBackgroundPreference.themeDefault => switch (settings.themePreference) {
-        'cosmic' => l10n.appearanceBackgroundStarfield,
-        'honey' => l10n.appearanceBackgroundHoneycomb,
-        _ => l10n.appearanceBackgroundPlain,
-      },
+      ChatBackgroundPreference.themeDefault =>
+        switch (settings.themePreference) {
+          'cosmic' => l10n.appearanceBackgroundStarfield,
+          'honey' => l10n.appearanceBackgroundHoneycomb,
+          _ => l10n.appearanceBackgroundPlain,
+        },
       ChatBackgroundPreference.plain => l10n.appearanceBackgroundPlain,
       ChatBackgroundPreference.glyphs => l10n.appearanceBackgroundGlyphs,
     };
@@ -648,8 +659,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           key: const Key('settings-recovery-legacy-dismiss'),
                           icon: const Icon(Icons.close, size: 18),
                           tooltip: l10n.recoveryKeyLegacyDismiss,
-                          onPressed: () =>
-                              prefs.dismissRecoveryLegacyPrompt(userId).ignore(),
+                          onPressed: () => prefs
+                              .dismissRecoveryLegacyPrompt(userId)
+                              .ignore(),
                         ),
                       );
                     },
@@ -762,6 +774,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ],
+
+                  const SizedBox(height: 10),
+                  Align(
+                    child: InkWell(
+                      key: const Key('settings-emoji-credit'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: _openEmojiLicence,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          l10n.settingsEmojiCredit,
+                          textAlign: TextAlign.center,
+                          style: RpgTheme.bodyFont(
+                            fontSize: 11,
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
                   // The uninstall/clear-data key-loss warning used to sit here,
                   // under the version line. Moved to Privacy & Safety

@@ -626,6 +626,12 @@ abstract class AppLocalizations {
   /// **'O projekcie'**
   String get settingsAboutFireplace;
 
+  /// No description provided for @settingsEmojiCredit.
+  ///
+  /// In pl, this message translates to:
+  /// **'Emoji: Noto Emoji od Google · czcionka OFL 1.1 · animacje CC BY 4.0'**
+  String get settingsEmojiCredit;
+
   /// No description provided for @settingsSectionPreferences.
   ///
   /// In pl, this message translates to:

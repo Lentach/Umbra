@@ -47,6 +47,7 @@ import 'utils/plaintext_temp_sweep_stub.dart'
 import 'utils/web_document_background.dart';
 import 'utils/device_link_route_guard.dart';
 import 'widgets/boot_honeycomb.dart';
+import 'widgets/emoji/emoji_animations.dart';
 import 'widgets/portrait_lock_shell.dart';
 import 'widgets/passcode_gate.dart';
 
@@ -108,8 +109,11 @@ Future<void> main() async {
   await E2ePersistentDiag.init();
   // Web: register the bundled emoji font while the rest of boot and session
   // restore run; `AuthGate` holds the signed-in app until it is in. After the
-  // diag init so a failure it records is not wiped by that init.
-  unawaited(EmojiFont.app.load());
+  // diag init so a failure it records is not wiped by that init. The animated
+  // emoji pack follows the font, so the two never share the first download.
+  unawaited(
+    EmojiFont.app.load().then((_) => EmojiAnimations.app.load()),
+  );
   // Measure WebCrypto-backed secure-store durability without delaying first paint.
   ContentKeyCanary().checkAndArm().ignore();
   // Ask the browser for persistent (eviction-proof) storage at every boot —

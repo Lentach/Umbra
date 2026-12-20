@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import '../../constants/app_constants.dart';
 import '../../l10n/app_localizations.dart';
@@ -11,7 +12,12 @@ import '../../utils/anti_quantum_note_link.dart';
 import '../../utils/jumbo_emoji.dart';
 import '../../utils/linkify.dart';
 import '../../utils/message_display_text.dart';
+import '../emoji/animated_emoji.dart';
 import 'anti_quantum_note_card.dart';
+
+/// A lone jumbo emoji younger than this plays its animation when first shown:
+/// the one just sent or just received, not history scrolled back into view.
+const Duration kJumboEmojiFreshFor = Duration(seconds: 15);
 
 /// Content widget for TEXT message type, including link detection, link preview
 /// card, and Telegram-parity "Read more" collapse for long messages so one
@@ -188,7 +194,9 @@ class _TextMessageContentState extends State<TextMessageContent> {
         : Colors.black.withValues(alpha: 0.04);
     final urlColor = widget.isMine
         ? widget.textColor
-        : (widget.isDark ? RpgTheme.timeColorDark : RpgTheme.textSecondaryLight);
+        : (widget.isDark
+              ? RpgTheme.timeColorDark
+              : RpgTheme.textSecondaryLight);
 
     return Padding(
       padding: const EdgeInsets.only(top: 8),
@@ -274,18 +282,37 @@ class _TextMessageContentState extends State<TextMessageContent> {
     final jumboSize = jumboEmojiFontSize(message.content);
     final Widget body;
     if (jumboSize != null) {
+      final glyphs = RichText(
+        textAlign: TextAlign.left,
+        textWidthBasis: TextWidthBasis.longestLine,
+        text: TextSpan(
+          style: withEmojiFont(
+            RpgTheme.bodyFont(fontSize: jumboSize, color: widget.textColor),
+          ),
+          children: [TextSpan(text: message.content)],
+        ),
+      );
       body = ConstrainedBox(
         constraints: BoxConstraints(maxWidth: widget.maxWidth),
-        child: RichText(
-          textAlign: TextAlign.left,
-          textWidthBasis: TextWidthBasis.longestLine,
-          text: TextSpan(
-            style: withEmojiFont(
-              RpgTheme.bodyFont(fontSize: jumboSize, color: widget.textColor),
-            ),
-            children: [TextSpan(text: message.content)],
-          ),
-        ),
+        // A lone emoji animates (Telegram parity): once when fresh, again on
+        // a tap. Keyed by the wire id, which a send carries from the start,
+        // so the ack's re-key does not play it twice.
+        child: emojiOnlyCount(message.content) == 1
+            ? AnimatedEmoji(
+                emoji: message.content.trim(),
+                fontSize: jumboSize,
+                playOnMount:
+                    clock.now().difference(message.createdAt).abs() <
+                    kJumboEmojiFreshFor,
+                playOnceKey: message.wireId != null
+                    ? 'wire:${message.wireId}'
+                    : message.tempId != null
+                    ? 'temp:${message.tempId}'
+                    : 'id:${message.id}',
+                replayOnTap: true,
+                child: glyphs,
+              )
+            : glyphs,
       );
     } else {
       body = _buildCollapsibleText(context);

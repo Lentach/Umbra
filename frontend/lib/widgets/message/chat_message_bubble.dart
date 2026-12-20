@@ -461,24 +461,26 @@ class ChatMessageBubble extends StatelessWidget {
                 },
               ),
             ),
-            if (message.reactions.isNotEmpty)
-              Positioned(
-                top: 0,
-                left: isMine ? null : 8,
-                right: isMine ? 8 : null,
-                child: ReactionChipsRow(
-                  reactions: message.reactions,
-                  currentUserId: currentUserId ?? -1,
-                  onTap: (emoji, isMyReaction) {
-                    toggleReaction(
-                      context,
-                      message.id,
-                      emoji,
-                      alreadyReacted: isMyReaction,
-                    ).ignore();
-                  },
-                ),
+            // Mounted with no reactions too: the row animates a reaction that
+            // arrives while it is on screen, and the FIRST one would otherwise
+            // arrive as its first build, which plays nothing.
+            Positioned(
+              top: 0,
+              left: isMine ? null : 8,
+              right: isMine ? 8 : null,
+              child: ReactionChipsRow(
+                reactions: message.reactions,
+                currentUserId: currentUserId ?? -1,
+                onTap: (emoji, isMyReaction) {
+                  toggleReaction(
+                    context,
+                    message.id,
+                    emoji,
+                    alreadyReacted: isMyReaction,
+                  ).ignore();
+                },
               ),
+            ),
           ],
         ),
       ),

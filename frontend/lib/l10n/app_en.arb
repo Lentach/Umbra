@@ -103,6 +103,7 @@
   "linkAbortReasonBadBlob": "Verification failed. Every key was removed from this device.",
   "settingsAppVersion": "App version",
   "settingsAboutFireplace": "About",
+  "settingsEmojiCredit": "Emoji: Noto Emoji by Google · font OFL 1.1 · animations CC BY 4.0",
   "settingsSectionPreferences": "PREFERENCES",
   "settingsSectionSecurity": "SECURITY",
   "settingsSectionSession": "SESSION",

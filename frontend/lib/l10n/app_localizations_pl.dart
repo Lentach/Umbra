@@ -312,6 +312,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get settingsAboutFireplace => 'O projekcie';
 
   @override
+  String get settingsEmojiCredit =>
+      'Emoji: Noto Emoji od Google · czcionka OFL 1.1 · animacje CC BY 4.0';
+
+  @override
   String get settingsSectionPreferences => 'PREFERENCJE';
 
   @override

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
+import '../emoji/animated_emoji.dart';
 import '../emoji/fireplace_emoji_picker.dart';
 import '../../models/message_model.dart';
 import '../../utils/jumbo_emoji.dart';
@@ -697,12 +698,18 @@ class _ContextMenuReactionEmojiBar extends StatelessWidget {
                               : Colors.transparent,
                           shape: BoxShape.circle,
                         ),
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontFamily: kEmojiFontFamily,
-                            fontFamilyFallback: kEmojiFontFamilyFallback,
+                        // The six play as the menu opens (Telegram parity).
+                        child: AnimatedEmoji(
+                          emoji: emoji,
+                          fontSize: 22,
+                          playOnMount: true,
+                          child: Text(
+                            emoji,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontFamily: kEmojiFontFamily,
+                              fontFamilyFallback: kEmojiFontFamilyFallback,
+                            ),
                           ),
                         ),
                       ),

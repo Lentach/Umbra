@@ -100,6 +100,7 @@
   "linkAbortReasonBadBlob": "Weryfikacja danych nie powiodła się. Klucze zostały usunięte z tego urządzenia.",
   "settingsAppVersion": "Wersja aplikacji",
   "settingsAboutFireplace": "O projekcie",
+  "settingsEmojiCredit": "Emoji: Noto Emoji od Google · czcionka OFL 1.1 · animacje CC BY 4.0",
   "settingsSectionPreferences": "PREFERENCJE",
   "settingsSectionSecurity": "BEZPIECZEŃSTWO",
   "settingsSectionSession": "SESJA",

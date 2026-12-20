@@ -12,6 +12,7 @@ Run from the repo root:
 
 Outputs (all committed; `check.py` verifies them in CI):
     frontend/assets/emoji/NotoColorEmoji.woff2   the font
+    frontend/assets/emoji/NotoColorEmoji-OFL.txt its licence, shipped with it as OFL 1.1 asks
     frontend/tool/emoji_font/font_cmap.txt        every code point the font maps
     frontend/tool/emoji_font/required_codepoints.txt  every code point of every RGI emoji
     frontend/tool/emoji_font/font.lock.json       sources, hashes, sizes
@@ -31,6 +32,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph
 HERE = pathlib.Path(__file__).resolve().parent
 FRONTEND = HERE.parent.parent
 OUT_FONT = FRONTEND / "assets" / "emoji" / "NotoColorEmoji.woff2"
+OUT_LICENCE = FRONTEND / "assets" / "emoji" / "NotoColorEmoji-OFL.txt"
 LOCK = HERE / "font.lock.json"
 CMAP_LIST = HERE / "font_cmap.txt"
 REQUIRED_LIST = HERE / "required_codepoints.txt"
@@ -41,6 +43,11 @@ SOURCE_URL = (
     "1ffdd21391dd1f25c081fa93a9dea0c7c029442b/2D/fonts/Noto-COLRv1.ttf"
 )
 SOURCE_SHA256 = "b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c"
+LICENCE_URL = (
+    "https://raw.githubusercontent.com/googlefonts/noto-emoji/"
+    "1ffdd21391dd1f25c081fa93a9dea0c7c029442b/2D/fonts/LICENSE"
+)
+LICENCE_SHA256 = "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
 EMOJI_TEST_URL = "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt"
 EMOJI_TEST_SHA256 = "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a"
 
@@ -100,6 +107,8 @@ def add_empty_glyphs(font: TTFont, codepoints: tuple[int, ...]) -> list[int]:
 
 def main() -> None:
     source = fetch(SOURCE_URL, SOURCE_SHA256)
+    OUT_LICENCE.parent.mkdir(parents=True, exist_ok=True)
+    OUT_LICENCE.write_bytes(fetch(LICENCE_URL, LICENCE_SHA256))
     emoji_test = fetch(EMOJI_TEST_URL, EMOJI_TEST_SHA256).decode("utf-8")
 
     # recalcTimestamp=False keeps head.modified from the source: same input, same bytes.
