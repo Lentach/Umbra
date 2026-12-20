@@ -151,13 +151,18 @@ Probe: a throwaway Flutter 3.44.6 release app loading an emoji font from a plain
 | Style (source) | woff2, COLR only (MiB; §10 used MB) | Sample coverage | Look |
 |---|---|---|---|
 | Noto 2.057 (`googlefonts/noto-emoji`, OFL) | 1.90 MB | complete, 0 fallback requests | Google/Android; families as grey silhouettes |
-| Twemoji 14 (Mozilla build 0.7.0, CC BY 4.0) | 0.47 MB | complete for this sample, 0 fallback requests | flat X/Discord; compact; set frozen at 2021 (no 🫩 🩷 🪿) |
+| Twemoji 14 (Mozilla build 0.7.0, CC BY 4.0) | 0.47 MB | complete for this sample, 0 fallback requests; misses all newer emoji | flat X/Discord; compact; set frozen at 2021 (no 🫩 🩷 🪿) |
+| **Twemoji 17, built here** (`jdecked/twemoji` v17.0.3 SVGs → `nanoemoji` 0.16.0, COLRv1) | **0.62 MB** | complete, incl. 🫩 🩷 🪿 🙂‍↕️ 🫨; 0 fallback requests | same art, current set; families drawn as a blue silhouette tile |
 | Fluent Color (`tetunori/fluent-emoji-webfont` 0.8.5, MIT) | 2.83 MB | **🇵🇱 = two empty boxes (no country flags); 👨‍👩‍👧 = three separate people** | Windows 11 gradient |
 | Fluent Flat (same repo) | 0.51 MB | same gaps as Fluent Color | Windows 11 flat |
 
 - Fluent has no regional-indicator flags at all, so every country flag breaks; a Fluent pick means borrowing flags from another set.
 - **Font-prep trap found here:** aliasing U+FE0F to the ZWJ glyph (a first attempt) made GSUB read VS16 as ZWJ, and Fluent turned `❤️🔥` into ❤️‍🔥 (heart on fire). The gap glyph must be its own empty, zero-advance glyph.
 - Sizes are what each style would cost once, through `FontLoader`, under §12's ordering rule.
+
+**Coverage of Emoji 17.0 (all 3,944 fully-qualified sequences of `https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt`), shaped with HarfBuzz (`uharfbuzz` 0.57; covered = no `.notdef` and exactly one advancing glyph):** Noto 2.057 3,944/3,944; Twemoji 17 build 3,944/3,944; Twemoji 14 (Mozilla) 3,624/3,944 (misses: 31 from Emoji 15.0, 118 from 15.1, 8 from 16.0, 163 from 17.0). HarfBuzz hides a missing U+FE0F, CanvasKit does not (§12), so this counts art, not the FE0F gap: the `nanoemoji` build maps FE0F, ZWJ and space itself; Noto's full font still needs the FE0F glyph added.
+
+**Twemoji 17 build recipe** (what layer 1's script would pin): `pip install nanoemoji` (0.16.0 on Python 3.14, Windows; `ninja` must be on `PATH`), a `config.toml` with `color_format = "glyf_colr_1"`, one `[axis.wght]` and one master whose `srcs` glob is `assets/svg/*.svg` of the pinned tag (4,009 SVGs, file names are the code points); 593 s on the dev PC; 1,463,720 B TTF → 646,208 B woff2. The build output and the coverage script are under `.planning/emoji-style/` on the dev PC (gitignored).
 
 ---
 
