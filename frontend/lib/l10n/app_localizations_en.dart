@@ -310,6 +310,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAboutFireplace => 'About';
 
   @override
+  String get settingsEmojiCredit =>
+      'Emoji: Noto Color Emoji (OFL 1.1) · Animated Noto Emoji by Google (CC BY 4.0)';
+
+  @override
   String get settingsSectionPreferences => 'PREFERENCES';
 
   @override

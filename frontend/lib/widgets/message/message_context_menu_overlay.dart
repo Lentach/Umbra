@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
+import '../emoji/animated_emoji.dart';
 import '../emoji/fireplace_emoji_picker.dart';
 import '../../models/message_model.dart';
 import '../../utils/jumbo_emoji.dart';
@@ -41,7 +42,8 @@ _ContextMenuPopEntry? _contextMenuPopEntry;
 ModalRoute<Object?>? _contextMenuPopRoute;
 VoidCallback? _removeGoneWatch;
 
-const _kReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+/// The context menu's quick reactions.
+const kQuickReactionEmoji = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
 /// Estimated height of [MessageActionPanel] (4 base rows × ~46dp; the Copy row
 /// adds [kMessageActionPanelRowHeightEstimate]); used for overlay layout.
@@ -664,7 +666,7 @@ class _ContextMenuReactionEmojiBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                ..._kReactionEmojis.map((emoji) {
+                ...kQuickReactionEmoji.map((emoji) {
                   final alreadyReacted =
                       currentUserId != null &&
                       (message.reactions[emoji]?.contains(currentUserId) ??
@@ -696,12 +698,18 @@ class _ContextMenuReactionEmojiBar extends StatelessWidget {
                               : Colors.transparent,
                           shape: BoxShape.circle,
                         ),
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontFamily: kEmojiFontFamily,
-                            fontFamilyFallback: kEmojiFontFamilyFallback,
+                        // The six play as the menu opens (Telegram parity).
+                        child: AnimatedEmoji(
+                          emoji: emoji,
+                          fontSize: 22,
+                          playOnMount: true,
+                          child: Text(
+                            emoji,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontFamily: kEmojiFontFamily,
+                              fontFamilyFallback: kEmojiFontFamilyFallback,
+                            ),
                           ),
                         ),
                       ),

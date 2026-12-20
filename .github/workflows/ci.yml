@@ -181,6 +181,20 @@ jobs:
         working-directory: .
         run: node scripts/dart-lint-ratchet.mjs
 
+      # The web emoji font (frontend/tool/emoji_font/build.py): the committed woff2 matches
+      # its lock, maps every code point of every RGI emoji, and carries its own FE0E/FE0F
+      # glyphs. A gap makes the web engine fetch Noto Color Emoji from Google again.
+      - name: Set up Python (emoji font check)
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Verify the web emoji font
+        working-directory: .
+        run: |
+          pip install -r frontend/tool/emoji_font/requirements.txt
+          python frontend/tool/emoji_font/check.py
+
       # Messaging refactor program (docs/plans/2026-12-15-messaging-refactor-program.md).
       # Direction: no module under lib/services/messaging/ reaches MessagingProvider, and
       # lib/services/box imports nothing from lib/providers beyond the exceptions the script lists.
