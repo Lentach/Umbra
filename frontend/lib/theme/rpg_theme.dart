@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../utils/jumbo_emoji.dart';
 import 'glass_theme.dart';
 import 'cosmic_theme.dart';
 
@@ -365,7 +366,7 @@ class RpgTheme {
     double fontSize = 18,
     FontWeight fontWeight = FontWeight.w600,
   }) {
-    return GoogleFonts.inter(
+    return _inter(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -381,10 +382,29 @@ class RpgTheme {
     Color color = textColor,
     FontWeight fontWeight = FontWeight.normal,
   }) {
-    return GoogleFonts.inter(
+    return _inter(fontSize: fontSize, color: color, fontWeight: fontWeight);
+  }
+
+  /// Every Inter style the theme hands out comes from here. Inter has no
+  /// emoji: an emoji in Inter text resolves to the color-emoji font named in
+  /// the fallback. On web that is the font the app ships (`EmojiFont`);
+  /// without it in the stack the engine fetches Noto Color Emoji from Google.
+  /// Appended, so a glyph Inter HAS (the monochrome ❤ U+2764) still wins —
+  /// emoji that must be color use `withEmojiFont`.
+  static TextStyle _inter({
+    double? fontSize,
+    FontWeight? fontWeight,
+    Color? color,
+    double? letterSpacing,
+  }) {
+    final style = GoogleFonts.inter(
       fontSize: fontSize,
-      color: color,
       fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+    );
+    return style.copyWith(
+      fontFamilyFallback: [...?style.fontFamilyFallback, kEmojiFontFamily],
     );
   }
 
@@ -467,7 +487,7 @@ class RpgTheme {
         backgroundColor: s.surface,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: _inter(
           fontSize: 18,
           fontWeight: FontWeight.w600,
           color: s.primary,
@@ -498,8 +518,8 @@ class RpgTheme {
           borderSide: BorderSide(color: errorC, width: 1.5),
           borderRadius: BorderRadius.circular(8),
         ),
-        hintStyle: GoogleFonts.inter(color: s.hint, fontSize: 14),
-        labelStyle: GoogleFonts.inter(color: s.label, fontSize: 14),
+        hintStyle: _inter(color: s.hint, fontSize: 14),
+        labelStyle: _inter(color: s.label, fontSize: 14),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -510,16 +530,13 @@ class RpgTheme {
             borderRadius: BorderRadius.circular(8),
             side: BorderSide(color: s.buttonSide, width: 2),
           ),
-          textStyle: GoogleFonts.inter(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
+          textStyle: _inter(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: s.primary,
-          textStyle: GoogleFonts.inter(fontSize: 14),
+          textStyle: _inter(fontSize: 14),
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -534,26 +551,26 @@ class RpgTheme {
       ),
       dividerTheme: DividerThemeData(color: fc.convItemBorder, thickness: 1),
       textTheme: TextTheme(
-        bodyLarge: GoogleFonts.inter(color: s.onSurface, fontSize: 16),
-        bodyMedium: GoogleFonts.inter(color: s.onSurface, fontSize: 14),
-        bodySmall: GoogleFonts.inter(color: fc.mutedText, fontSize: 12),
-        titleLarge: GoogleFonts.inter(
+        bodyLarge: _inter(color: s.onSurface, fontSize: 16),
+        bodyMedium: _inter(color: s.onSurface, fontSize: 14),
+        bodySmall: _inter(color: fc.mutedText, fontSize: 12),
+        titleLarge: _inter(
           color: s.primary,
           fontSize: 20,
           fontWeight: FontWeight.w600,
           letterSpacing: -0.25,
         ),
-        titleMedium: GoogleFonts.inter(
+        titleMedium: _inter(
           color: s.onSurface,
           fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
-        titleSmall: GoogleFonts.inter(
+        titleSmall: _inter(
           color: s.onSurface,
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),
-        labelLarge: GoogleFonts.inter(
+        labelLarge: _inter(
           color: s.onSurface,
           fontSize: 14,
           fontWeight: FontWeight.w500,

@@ -57,19 +57,19 @@ user"). Reduce-motion still short-circuits to an instant open. Do not "fix" this
 
 - **Composer / keyboard-adjacent blocks** — no `SizeTransition`/entrance. A ~300px block animating through the keyboard show/hide window = iOS counter-pan flash, Android stale-region void. Panels mount/unmount INSTANTLY by design.
 - **Chat-entry route** — `utils/instant_opaque_route.dart` is deliberately zero-duration to avoid iOS/Web split-screen lag. Do not add a page transition there.
-- **Emoji / message content** — no animated emoji, ever (copyright + E2E metadata leak, §6).
+- **Emoji / message content** — no motion except `AnimatedEmoji` (one-shot Noto animations from the shipped pack; `frontend/CLAUDE.md` §6).
 
 Motion belongs on: **list entrances, cards/profile (e.g. the User Card), buttons, loading states, hero avatars** — not the messaging hot paths.
 
 ## 3. Animation & polish toolkit
 
-Installed (`pubspec.yaml`): `skeletonizer` (loading skeletons). Everything else below is a Flutter built-in or an OPTIONAL package you would add to `pubspec.yaml` first.
+Installed (`pubspec.yaml`): `skeletonizer` (loading skeletons) and `lottie` 3.7.0 (animated emoji ONLY, `AnimatedEmoji`). Everything else below is a Flutter built-in or an OPTIONAL package you would add to `pubspec.yaml` first.
 
 - **Built-ins first** (no dependency, cover most cases): `AnimatedContainer`, `AnimatedOpacity`, `AnimatedSwitcher`, `AnimatedAlign`, `TweenAnimationBuilder`, `Hero` (shared-element), `PageRouteBuilder` (custom route transitions), `HapticFeedback.lightImpact()`.
 - **`skeletonizer`** (installed) — skeleton loaders instead of spinners. Gate on a REAL fetch signal (e.g. `ConversationsProvider.hasLoadedConversationsOnce`), never a timer — a timer lies about state (an empty account is not "loading"). Use `SolidColorEffect` under reduce-motion.
-- **Optional (NOT installed — add the dep first, only if it earns its place):** `flutter_animate` (declarative `.animate().fadeIn().slideY()` entrances), `animations` (Material shared-axis / container-transform / fade-through), `lottie` / `rive` (vector micro-animations). Adding a dependency is a real cost in this repo (pinned deps, bleeding-edge SDK) — prefer the built-ins above.
+- **Optional (NOT installed — add the dep first, only if it earns its place):** `flutter_animate` (declarative `.animate().fadeIn().slideY()` entrances), `animations` (Material shared-axis / container-transform / fade-through), `rive` (vector micro-animations). Adding a dependency is a real cost in this repo (pinned deps, bleeding-edge SDK) — prefer the built-ins above.
 
-**Reference implementation:** `frontend/lib/widgets/conversation_list_skeleton.dart` wired into `conversations_screen.dart` (`_buildConversationList`) — a fetch-gated shimmer skeleton that swaps to a static fill under reduce-motion. `skeletonizer` is the only added UI dependency; use Flutter built-ins (`AnimatedContainer`/`AnimatedSwitcher`/`Hero`) for entrance/transition motion. Copy this shape.
+**Reference implementation:** `frontend/lib/widgets/conversation_list_skeleton.dart` wired into `conversations_screen.dart` (`_buildConversationList`) — a fetch-gated shimmer skeleton that swaps to a static fill under reduce-motion. `skeletonizer` is the only added UI dependency for general motion (`lottie` serves animated emoji alone); use Flutter built-ins (`AnimatedContainer`/`AnimatedSwitcher`/`Hero`) for entrance/transition motion. Copy this shape.
 
 ## 4. Reference-driven prompts (for whoever delegates UI work)
 

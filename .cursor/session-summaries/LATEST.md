@@ -11,13 +11,7 @@ Newest first, **max 5 entries, each ≤ 900 chars** (`.githooks/pre-commit` enfo
 
 **Date:** 2026-12-20 — **APK 0.2.131 published after the Xiaomi prod smoke passed; release 2's Samsung part driven after the release: the driven steps match; one unsent row lost on the upgrade from the pre-F3 build.** Signed APK over 0.2.120: text, killed-app push, voice, photo, delete, timer both ways; throwaway prod accounts deleted. VM env 20131 + `deploy-backend.sh` (code unchanged): `/version` 0.2.131 / `1ffa2f5b`, smoke PASSED, log watch 0 lines. Samsung debug 20135: steps 1, 3-6, 8 (rerun), 9, 12, 16, 17, 19 match; the upgrade (18) lost an unsent 20132 row (cause [INFERENCE]: F3, absent from 20132; 20135 keeps it). #372 merged (`409e7174`); #329 got Signal-session rollback evidence. #371: after phase 3; #329: phase 4, design study first. Next: step 2.3 + the #329 study (docs only). ➡ `2026-12-20-apk-0.2.131-samsung.md`.
 
+**Date:** 2026-12-20 — **Web ships its own Noto Color Emoji and the lone jumbo emoji + reactions animate (Noto Animated Emoji); PR #373 merged to master on the owner's OK, nothing deployed.** Owner lifted the July ban ("okay do simplest plan"). Font: pinned 2.057 woff2 (2 MB, web-only), FE0E/FE0F glyphs, CI `check.py`, `AuthGate` waits for it; drive: zero `notocoloremoji` requests, ☀️ in colour. Animation: one 1.1 MB pack of 119 Lottie files, `lottie` 3.7.0, `AnimatedEmoji` (fresh jumbo + tap, chips on arrive/rise, the six on open; reduce motion static); driven on web and a fresh Android AVD. Open: the release (bump + `deploy-web.ps1`); composer ☀/❤ monochrome and the jumbo replica overflow (both pre-existing). ➡ `2026-12-20-emoji-noto-animated.md`.
+
 **Date:** 2026-12-20 — **Messaging refactor release 2 live as web 0.2.131 (`9d34ea19`), with the F5 fixes; APK 0.2.131 signed, not published.** Review: no drift (three Opus reviewers), script + upgrade drive match the baseline on web + emulator; the owner skipped the Samsung. Smoke PASSED, log watch 0 lines, backup offsite 3/3. #370 merged; #371 filed (box-ready gap, outside the phases). Tests-only PR #372 (the review's P2, X01-X06 killed) open. Next: the owner's Xiaomi smoke of the APK when he frees the phone, then publish; merge #372. ➡ `2026-12-20-release2-review.md`.
-
-**Date:** 2026-12-20 — **Animated emoji and own emotes researched; the 2026-07-02 ban stands until the owner answers three decisions.** `docs/research/2026-12-animated-emoji.md`: animated standard emoji are feasible client-only (Noto Animated Emoji, CC BY 4.0, + `lottie` 3.7.0, one bundled pack, no wire change, no locked path); own emotes = artwork + an encoding choice; user-made packs need server + wire work (locked). Docs only; gitleaks + CodeQL green on `e331fc3c`. Not run: `lottie` 3.7.0 resolve, the Unicode-tag encoding. **New owner rule: no hotfixes, fix the cause (`CLAUDE.md` §1).** Side track: the refactor's next action is unchanged. ➡ `2026-12-20-animated-emoji-research.md`.
-
-
-
-
-
-
 

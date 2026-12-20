@@ -116,6 +116,14 @@ dependencies:
   mobile_scanner: ^7.4.0
   light_compressor_v2: ^1.9.1
   pointer_interceptor: ^0.10.1+2
+  # Animated emoji (Noto Animated Emoji, CC BY 4.0; lib/widgets/emoji/
+  # animated_emoji.dart). PINNED: 3.8.x needs Flutter >=3.47 and the SDK is
+  # pinned to 3.44.6 above; move both together.
+  lottie: 3.7.0
+  # The animation pack is ONE zip (assets/emoji/animated.zip): read entry by
+  # entry. Already resolved in the lock through lottie, so this is promotion,
+  # not a new pin.
+  archive: ^4.0.0
 
 dependency_overrides:
   # libsignal_protocol_dart 0.8.2 (the latest release) trial-decrypts on a
@@ -170,6 +178,17 @@ flutter:
     # the platform font: add its file AND its weight to
     # test/flutter_test_config.dart before using a new weight or family.
     - assets/google_fonts/
+    # The web emoji font (lib/utils/emoji_font.dart; built and pinned by
+    # tool/emoji_font/build.py, checked in CI by check.py). Web only: native
+    # draws emoji with the system font. A plain asset, never a `fonts:` entry —
+    # those download before the engine starts, and this one is 2 MB.
+    - path: assets/emoji/NotoColorEmoji.woff2
+      platforms: [web]
+    - path: assets/emoji/NotoColorEmoji-OFL.txt
+      platforms: [web]
+    # Noto Animated Emoji (CC BY 4.0), ONE pack read whole on every platform
+    # (tool/emoji_font/build_animated.py): never a file per emoji.
+    - assets/emoji/animated.zip
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

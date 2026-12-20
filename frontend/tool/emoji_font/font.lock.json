@@ -1,0 +1,16 @@
+{
+  "source_url": "https://raw.githubusercontent.com/googlefonts/noto-emoji/1ffdd21391dd1f25c081fa93a9dea0c7c029442b/2D/fonts/Noto-COLRv1.ttf",
+  "source_sha256": "b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c",
+  "source_version": "Version 2.057;GOOG;noto-emoji:20260911:fc4ca365e7c20e78278ae702aa20434bfe704c8f",
+  "emoji_test_url": "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt",
+  "emoji_test_sha256": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
+  "added_empty_glyphs": [
+    "FE0E",
+    "FE0F"
+  ],
+  "output": "assets/emoji/NotoColorEmoji.woff2",
+  "output_bytes": 1996568,
+  "output_sha256": "206d9319d84b1c11905e3c974f9803919c9844e3fdd2c2d599b2c2f5129bd513",
+  "cmap_size": 1510,
+  "required_size": 1460
+}

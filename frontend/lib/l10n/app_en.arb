@@ -103,6 +103,7 @@
   "linkAbortReasonBadBlob": "Verification failed. Every key was removed from this device.",
   "settingsAppVersion": "App version",
   "settingsAboutFireplace": "About",
+  "settingsEmojiCredit": "Emoji: Noto Color Emoji (OFL 1.1) · Animated Noto Emoji by Google (CC BY 4.0)",
   "settingsSectionPreferences": "PREFERENCES",
   "settingsSectionSecurity": "SECURITY",
   "settingsSectionSession": "SESSION",
