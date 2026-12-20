@@ -114,6 +114,70 @@ const SR_FILE = 'frontend/lib/services/messaging/stored_records.dart';
 // PR 2.3-2: the outbox (release-3 design §3). Until its commit 3 the reset
 // arms and the send fields live in the adapter part, over the shell's fields.
 const OBX = `${PART}outbox_adapter.dart`;
+const MO = ['test/services/messaging/message_outbox_test.dart'];
+const SO = [`${T}messaging_shell_outbox_test.dart`];
+// `reset`'s switch in OBX (commit 3: the module): one arm's `case` line, and
+// each of its statements. Commit 3 re-points every reset-table mutant (LR,
+// R01-R03, O06) by editing LR_FILE and LR_P (and the store line).
+const LR_FILE = OBX;
+const LR_P = '        _mp.';
+const ARM = (kind) => `      case OutboxReset.${kind}:\n`;
+/** The four arms as LR_FILE writes them: a string is a cell's statement, `{ text }` is not a cell. */
+const LR_ARMS = {
+  freshConnect: [
+    `${LR_P}_emittedSendTempIds.clear();\n`,
+    `${LR_P}_identityRefusedSendTempIds.clear();\n`,
+    { text: '        // The rows and the held attachment bytes are gone with this clear; a\n        // pump running for the same account goes on (it reads the records).\n' },
+    `${LR_P}_ramWaiting.clear();\n`,
+    `${LR_P}_sendNeverGoes.clear();\n`,
+    `${LR_P}_sendTokenByTempId.clear();\n`,
+    `${LR_P}_boxTempIds.clear();\n`,
+    `${LR_P}_boxUnsentTempIds.clear();\n`,
+    `${LR_P}_boxMediaBodies.clear();\n`,
+    `${LR_P}_cancelDelayedRetryIfAny();\n`,
+  ],
+  reconnect: [
+    `${LR_P}_emittedSendTempIds.clear();\n`,
+    `${LR_P}_identityRefusedSendTempIds.clear();\n`,
+    { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
+    `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !_mp._boxTempIds.contains(tempId),\n        );\n`,
+    `${LR_P}_cancelDelayedRetryIfAny();\n`,
+  ],
+  disconnect: [`${LR_P}_cancelDelayedRetryIfAny();\n`],
+  signOut: [
+    `${LR_P}_emittedSendTempIds.clear();\n`,
+    `${LR_P}_identityRefusedSendTempIds.clear();\n`,
+    `${LR_P}_pumping.clear();\n`,
+    `${LR_P}_pumpAgain.clear();\n`,
+    `${LR_P}_pumpOwned.clear();\n`,
+    `${LR_P}_ramWaiting.clear();\n`,
+    `${LR_P}_sendNeverGoes.clear();\n`,
+    `${LR_P}_userDeletedTempIds.clear();\n`,
+    `${LR_P}_timerOwed.clear();\n`,
+    `${LR_P}_boxResendDue.clear();\n`,
+    `${LR_P}_boxSentSeq.clear();\n`,
+    `${LR_P}_sendTokenByTempId.clear();\n`,
+    `${LR_P}_boxTempIds.clear();\n`,
+    `${LR_P}_boxUnsentTempIds.clear();\n`,
+    { text: '        // A message nobody sent must not wait on this device for the next\n        // sign-in (decision 104).\n        final signedOut = _mp._account.userId;\n        if (signedOut != null) {\n' },
+    '          _mp._encryptionProvider?.clearBoxUnsent(signedOut).ignore();\n',
+    { text: '        }\n' },
+    `${LR_P}_boxMediaBodies.clear();\n`,
+    `${LR_P}_cancelDelayedRetryIfAny();\n`,
+  ],
+};
+/** LR01-LR31: each deletes one cell's statement; the find runs from its arm's `case` line, so it is unique. */
+const RESET_CELLS = Object.entries(LR_ARMS).flatMap(([kind, parts]) =>
+  parts.flatMap((part, i) => {
+    if (typeof part !== 'string') return [];
+    const before = ARM(kind) + parts.slice(0, i).map((p) => (typeof p === 'string' ? p : p.text)).join('');
+    return [{ kind, find: before + part, replace: before, line: part.trim().split('\n')[0] }];
+  }),
+).map((c, i) => ({
+  id: `LR${String(i + 1).padStart(2, '0')}`, pr: '2.3-2', file: LR_FILE,
+  what: `the ${c.kind} reset keeps what it clears: ${c.line}`,
+  find: c.find, replace: c.replace, tests: MO,
+}));
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -257,14 +321,19 @@ const MUTANTS = [
   },
 
   // ---- PR 2.0-2: what each reset leaves behind ----
-  { id: 'R01', pr: '2.0-2', file: MP, what: 'a same-account reconnect clears the in-flight set', find: RECONNECT_END, replace: inReconnect('_boxInFlight.clear();'), tests: RESETS },
-  { id: 'R02', pr: '2.0-2', file: MP, what: 'a fresh connect clears the in-flight set', find: FRESH, replace: `${FRESH}      _boxInFlight.clear();\n`, tests: RESETS },
+  // PR 2.3-2: the in-flight set is the outbox's; only one of its reset arms could clear it.
   {
-    id: 'R03', pr: '2.0-2', file: MP, what: 'sign-out clears the in-flight set', find: CLEAR_ALL, replace: `${CLEAR_ALL}    _boxInFlight.clear();\n`, tests: RESETS,
-    survives:
-      'nothing left reads the set for a signed-out session: its readers go by tempId through the rows and the kept ' +
-      'copies, which sign-out destroys, and a tempId is never minted twice in one process. Today no reset clears it; ' +
-      'on a reconnect (R01) and a fresh connect (R02) that is load-bearing, at sign-out it is not observable.',
+    id: 'R01', pr: '2.0-2', file: LR_FILE, what: 'a same-account reconnect clears the in-flight set',
+    find: ARM('reconnect'), replace: `${ARM('reconnect')}${LR_P}_boxInFlight.clear();\n`, tests: [...RESETS, ...MO],
+  },
+  {
+    id: 'R02', pr: '2.0-2', file: LR_FILE, what: 'a fresh connect clears the in-flight set',
+    find: ARM('freshConnect'), replace: `${ARM('freshConnect')}${LR_P}_boxInFlight.clear();\n`, tests: [...RESETS, ...MO],
+  },
+  // PR 2.3-2: the survives note went with the reset table's sign-out row (MO).
+  {
+    id: 'R03', pr: '2.0-2', file: LR_FILE, what: 'sign-out clears the in-flight set',
+    find: ARM('signOut'), replace: `${ARM('signOut')}${LR_P}_boxInFlight.clear();\n`, tests: [...RESETS, ...MO],
   },
   { id: 'R04', pr: '2.0-2', file: MP, what: 'a same-account reconnect starts a new read epoch', find: RECONNECT_END, replace: inReconnect('_boxSessionEpoch++;'), tests: RESETS },
   {
@@ -449,19 +518,16 @@ const MUTANTS = [
     replace: '      _pumpAgain.remove(key);\n    }\n  }',
     tests: ORDER,
   },
+  // PR 2.3-2: no longer a survivor; the module test holds a pass at its read and kicks again.
   {
     id: 'O05', pr: '2.0-3', file: `${PART}box_pump.dart`, what: 'a kick while the pump runs starts a second pump',
     find: '    if (!_pumping.add(key)) {\n      _pumpAgain.add(key);',
     replace: '    if (!_pumping.add(key) && false) {\n      _pumpAgain.add(key);',
-    tests: ORDER,
-    survives:
-      'a second pump is not observable through the fixed entry points: every send it could take is claimed in one ' +
-      'synchronous step (_claimWaiter: _boxInFlight / _pumpOwned), and it picks the same oldest waiter as the running ' +
-      'pump, which is in flight, so it stands aside and ends. The guard against a double write is the claim, not the latch.',
+    tests: MO,
   },
   {
-    id: 'O06', pr: '2.0-3', file: MP, what: 'a same-account reconnect forgets which box sends are in flight',
-    find: RECONNECT_END, replace: inReconnect('_boxInFlight.clear();'),
+    id: 'O06', pr: '2.0-3', file: LR_FILE, what: 'a same-account reconnect forgets which box sends are in flight',
+    find: ARM('reconnect'), replace: `${ARM('reconnect')}${LR_P}_boxInFlight.clear();\n`,
     tests: ORDER,
   },
   {
@@ -1396,6 +1462,148 @@ const MUTANTS = [
     id: 'C15', pr: '2.3-1b', file: SR_FILE, what: 'a stored 5-second timer is dropped on read (lower bound exclusive)',
     find: '            storedTtl >= kDisappearingMinSeconds &&\n',
     replace: '            storedTtl > kDisappearingMinSeconds &&\n', tests: SR,
+  },
+
+  // ---- PR 2.3-2: the outbox (release-3 design §3, pr-2.3-2/brief.md) ----
+  ...RESET_CELLS,
+  {
+    id: 'LR32', pr: '2.3-2', file: LR_FILE, what: 'a disconnect clears the in-flight set',
+    find: ARM('disconnect'), replace: `${ARM('disconnect')}${LR_P}_boxInFlight.clear();\n`, tests: MO,
+  },
+  {
+    id: 'LR33', pr: '2.3-2', file: LR_FILE, what: 'sign-out starts the send numbers again',
+    find: ARM('signOut'), replace: `${ARM('signOut')}${LR_P}_boxSendSeq = 0;\n`, tests: MO,
+  },
+  {
+    id: 'K02', pr: '2.3-2', file: `${PART}send.dart`, what: 'the 4 s retry notifies only when its row is still shown',
+    find: '      if (tid != null) _retrySendInPlace(tid);\n      _outbox.changed.raise();\n',
+    replace: '      if (tid != null) _retrySendInPlace(tid);\n      if (_timeline.rowWhere((m) => m.tempId == tid) != null) {\n        _outbox.changed.raise();\n      }\n',
+    tests: MO,
+  },
+  {
+    id: 'K10', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'the pump claims a row the person withdrew after it read its record',
+    find: '  bool _claimWaiter(String tempId) {\n    if (_userDeletedTempIds.contains(tempId) ||\n',
+    replace: '  bool _claimWaiter(String tempId) {\n    if (\n', tests: MO,
+  },
+  {
+    id: 'K11', pr: '2.3-2', file: `${PART}actions.dart`, what: 'withdrawing an unsent row does not mark it deleted (a pump that read it seals it)',
+    find: '      _userDeletedTempIds.add(unsent.tempId!);\n', replace: '', tests: MO,
+  },
+  {
+    id: 'K12', pr: '2.3-2', file: `${PART}send.dart`, what: 'a failed send notifies only when its row is shown',
+    find: '    _timeline.replaceFirst(\n      (m) => m.tempId == tempId,\n      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    _outbox.changed.raise();\n',
+    replace: '    if (_timeline.replaceFirst(\n      (m) => m.tempId == tempId,\n      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    )) {\n      _outbox.changed.raise();\n    }\n',
+    tests: MO,
+  },
+  {
+    id: 'K13', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'the waiting flip of a row not shown notifies',
+    find: '      (m) => m.copyWith(deliveryStatus: status, waitingToSend: waiting),\n    )) {\n      return;\n    }\n',
+    replace: '      (m) => m.copyWith(deliveryStatus: status, waitingToSend: waiting),\n    )) {}\n',
+    tests: MO,
+  },
+  {
+    id: 'K16', pr: '2.3-2', file: `${PART}box_media_send.dart`, what: 'the encrypted attachment is not held for its retry (a Retry cannot upload it)',
+    find: '    return _boxMediaBodies[tempId] = (\n', replace: '    return (\n', tests: MO,
+  },
+  {
+    id: 'K19', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'an ended friendship keeps its re-send mark',
+    find: '    if (own == null) return;\n    _boxResendDue.remove(friend);\n', replace: '    if (own == null) return;\n', tests: MO,
+  },
+  {
+    id: 'K20', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'an owed chat timer is never paid off (sent at every pass)',
+    find: '    if (!_timerOwed.remove((own, friend))) return;\n',
+    replace: '    if (!_timerOwed.contains((own, friend))) return;\n', tests: MO,
+  },
+  {
+    id: 'K23', pr: '2.3-2', file: `${PART}box_local_rows.dart`, what: 'a chat opened while its send runs shows the send failed',
+    find: '        status: _boxInFlight.contains(tempId)\n            ? MessageDeliveryStatus.sending\n            : MessageDeliveryStatus.failed,\n',
+    replace: '        status: MessageDeliveryStatus.failed,\n', tests: MO,
+  },
+  {
+    id: 'K24', pr: '2.3-2', file: `${PART}box_local_rows.dart`, what: "a chat opened drops a running send's kept copy",
+    find: '      if (heldTempIds.contains(tempId) ||\n          _boxInFlight.contains(tempId) ||\n',
+    replace: '      if (heldTempIds.contains(tempId) ||\n', tests: MO,
+  },
+  {
+    id: 'K25', pr: '2.3-2', file: 'frontend/lib/services/messaging/chat_directory.dart', what: 'the chat on screen ignores the one a test names',
+    find: '      activeConversationIdOverride ?? provider?.activeConversationId;\n',
+    replace: '      provider?.activeConversationId;\n', tests: MO,
+  },
+  {
+    id: 'K26', pr: '2.3-2', file: TIMELINE, what: 'every row shown before its local id gets the same id',
+    find: '  int nextRowId() => -++_rowIds;\n', replace: '  int nextRowId() => -(_rowIds + 1);\n', tests: SO,
+  },
+  {
+    id: 'D02', pr: '2.3-2', file: `${PART}send.dart`, what: 'a blocked duplicate send leaves no SEND_DUPLICATE_BLOCKED in the diagnostics',
+    find: "      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {\n", replace: "      e2eFlowLog('SEND_DUPLICATE', {\n", tests: MO,
+  },
+  {
+    id: 'D03', pr: '2.3-2', file: `${PART}box_send.dart`, what: "a pump's send stays in flight until the pump's own end (the in-flight window closed)",
+    find: '    } finally {\n      _boxInFlight.remove(tempId);\n    }\n  }\n\n  /// Whether [route] names no device',
+    replace: '    } finally {\n      if (!_pumpOwned.contains(tempId)) _boxInFlight.remove(tempId);\n    }\n  }\n\n  /// Whether [route] names no device',
+    tests: MO,
+  },
+  {
+    id: 'D09', pr: '2.3-2', file: `${PART}box_send.dart`, what: 'a sent row is shown before its record is stored',
+    find: '      enc.cacheDecryption(localId, sent);\n      await _records.persist(\n        sent,\n        writtenHere: true,\n        sealedFor: sealedFor,\n',
+    replace: '      enc.cacheDecryption(localId, sent);\n      _addMessageToState(sent);\n      await _records.persist(\n        sent,\n        writtenHere: true,\n        sealedFor: sealedFor,\n',
+    tests: MO,
+  },
+  // The shell's calls into the outbox, one per reset site (delete and swap).
+  { id: 'KR1', pr: '2.3-2', file: MP, what: 'a fresh connect does not reset the outbox', find: '      _outbox.reset(OutboxReset.freshConnect);\n', replace: '', tests: UNRUN },
+  {
+    id: 'KR2', pr: '2.3-2', file: MP, what: 'a fresh connect resets the outbox as a sign-out',
+    find: '      _outbox.reset(OutboxReset.freshConnect);\n', replace: '      _outbox.reset(OutboxReset.signOut);\n', tests: RESETS,
+  },
+  {
+    id: 'KR12', pr: '2.3-2', file: MP, what: 'a fresh connect resets the outbox as a reconnect',
+    find: '      _outbox.reset(OutboxReset.freshConnect);\n', replace: '      _outbox.reset(OutboxReset.reconnect);\n', tests: SO,
+  },
+  {
+    id: 'KR3', pr: '2.3-2', file: MP, what: 'a same-account reconnect does not reset the outbox',
+    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...DEFECTS],
+  },
+  {
+    id: 'KR4', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a fresh connect',
+    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.freshConnect'), tests: SEND_TESTS,
+  },
+  {
+    id: 'KR13', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a disconnect',
+    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: DEFECTS,
+  },
+  {
+    id: 'KR5', pr: '2.3-2', file: MP, what: 'a disconnect does not reset the outbox',
+    find: '  void onDisconnect() {\n    _outbox.reset(OutboxReset.disconnect);\n', replace: '  void onDisconnect() {\n', tests: UNRUN,
+  },
+  {
+    id: 'KR6', pr: '2.3-2', file: MP, what: 'a disconnect resets the outbox as a reconnect',
+    find: '  void onDisconnect() {\n    _outbox.reset(OutboxReset.disconnect);\n',
+    replace: '  void onDisconnect() {\n    _outbox.reset(OutboxReset.reconnect);\n', tests: SO,
+  },
+  {
+    id: 'KR7', pr: '2.3-2', file: MP, what: 'sign-out does not reset the outbox',
+    find: '    _outbox.reset(OutboxReset.signOut);\n    _owed.reset(SendReset.signOut);\n',
+    replace: '    _owed.reset(SendReset.signOut);\n', tests: [...UNRUN, ...RESETS],
+  },
+  {
+    id: 'KR8', pr: '2.3-2', file: MP, what: 'sign-out resets the outbox as a fresh connect',
+    find: '    _outbox.reset(OutboxReset.signOut);\n    _owed.reset(SendReset.signOut);\n',
+    replace: '    _outbox.reset(OutboxReset.freshConnect);\n    _owed.reset(SendReset.signOut);\n', tests: RESETS,
+  },
+  {
+    id: 'KR9', pr: '2.3-2', file: MP, what: 'sign-out resets the outbox after the account is forgotten (its kept copies stay)',
+    find: '    _outbox.reset(OutboxReset.signOut);\n    _owed.reset(SendReset.signOut);\n    _actions.reset(SendReset.signOut);\n    _frames.reset(SendReset.signOut);\n    boxCatchUp.reset();\n    _account.userId = null;\n',
+    replace: '    _owed.reset(SendReset.signOut);\n    _actions.reset(SendReset.signOut);\n    _frames.reset(SendReset.signOut);\n    boxCatchUp.reset();\n    _account.userId = null;\n    _outbox.reset(OutboxReset.signOut);\n',
+    tests: RESETS,
+  },
+  {
+    id: 'KR10', pr: '2.3-2', file: MP, what: 'dispose does not reset the outbox (its 4 s retry outlives the shell)',
+    find: '    onDisconnect();\n    _signalSender.reset(SignalReset.dispose);\n', replace: '    _signalSender.reset(SignalReset.dispose);\n', tests: SO,
+  },
+  {
+    id: 'KR11', pr: '2.3-2', file: MP, what: "the shell does not listen to the outbox's notice",
+    find: '  late final MessageOutbox _outbox = _OutboxAdapter(this)\n    ..changed.listen(notifyListeners);\n',
+    replace: '  late final MessageOutbox _outbox = _OutboxAdapter(this);\n', tests: NOTIFY,
   },
 ];
 

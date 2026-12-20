@@ -527,6 +527,11 @@ class MessagingProvider extends ChangeNotifier {
   late final MessageOutbox _outbox = _OutboxAdapter(this)
     ..changed.listen(notifyListeners);
 
+  /// PR 2.3-2, commit 2: the outbox, for its module test; gone in commit 3,
+  /// when the test builds the module itself.
+  @visibleForTesting
+  MessageOutbox get outboxForTest => _outbox;
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
