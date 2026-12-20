@@ -26,7 +26,7 @@ Standards:
 - P3 duplication: the liveness check in `SignalSender` beside `AccountView.isLive`; "peer of a chat" in `box_pump.dart` / `box_receipts.dart` beside `ChatDirectory.peerOf`; the owed-peers / owed-siblings split loop three times; the `_deliver` copy in `ProfileSync` (accepted until release 5).
 - P3 speculative: the `ProfileSync` interface unused as a type; unused `random:` / `scale:` parameters; `SendReset` now shared by three modules. The release-1 judgement list all still stands.
 
-No finding changes behaviour, so no code was changed for the release. Doc drift fixed in the same commit as this record (architecture doc callback count and moved fields, plan §4 baseline). The P2 test gap and the P3 comment/smell items are for the owner's decision (a test-only PR is not a release, program §2.1 item 5).
+No finding changes behaviour, so no code was changed for the release. Doc drift fixed in the same commit as this record (architecture doc callback count and moved fields, plan §4 baseline). The P2 test gap: tests-only PR #372 (owner, item 32; mutants X01-X06 killed). The P3 comment/smell items stay candidates for the PRs that touch those files.
 
 ## Setup
 
@@ -84,7 +84,7 @@ On the previous build: u0 both ways; A sent `u2` with its box sends swallowed (r
 
 ## Not covered
 
-- **The Samsung (B in the script): owed.** The owner has it busy; this run used a second web origin as B. The Samsung part is steps 1-17 with B on Android, run when the owner frees it (debug APK `rel2-94ba4468`, build number 20135, kept in `../fireplace-rel2-new`; next one must be above 20135).
+- **The Samsung (B in the script): skipped for this release by the owner** (program §2.1 item 32: "Release now; skip the Samsung for this release"); this run used a second web origin as B. A later Samsung drive can use the debug APK `rel2-94ba4468` (build number 20135, `../fireplace-rel2-new`).
 - Web Push on web (headless), iPhone, the Xiaomi (published 0.2.120; its staging WebAPK was not used).
 - A linked sibling for the profile photo, the sign-out reset's effect on a device, the refresh before a friend request (the NOT-driven list of `../pr-2.2-3/drive.md`).
 - #371 (the box-ready gap) and #368 (RAM-only action retry) are known, filed, and not part of this release.
