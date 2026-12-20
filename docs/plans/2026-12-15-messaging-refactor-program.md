@@ -126,7 +126,9 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
     - "Android app (APK) after release 2" → "Yes, as planned: publish one APK after release 2, gated by your smoke test on the Xiaomi" (item 9 stands).
     - Then, in chat: "both phones are cureently busy ask for them": the Samsung and the Xiaomi are not touched until the owner frees them; the APK's Xiaomi smoke waits for his word.
 
-33. **#371 triaged: after phase 3** (2026-12-20, chat, after the lead's "fix it once, in the rebuilt `BoxSession`" recommendation): "ok do it" → `ready-for-agent`, scheduled after phase 3. The fix sits in the box-ready wiring (`BoxSession.onEachReady`, `connection_provider.dart:592`, `MessagingProvider.onReady`) that phase 3 rebuilds; fixing it under the lock now would be written twice. No phase, PR or §10 row changes.
+33. **#371 triaged: after phase 3** (2026-12-20, chat, after the lead's "fix it once, in the rebuilt `BoxSession`" recommendation): "ok do it" → `ready-for-agent`, scheduled after phase 3. The fix sits in the box-ready wiring (`BoxSession.onEachReady`, `connection_provider.dart:592`, `MessagingProvider.onReady`) that phase 3 rebuilds. A patch now would add a fourth hand-made ready list, which the no-hotfix rule forbids (`CLAUDE.md` §1); the proper fix, one box-ready signal, is phase 3's wiring. No phase, PR or §10 row changes.
+
+34. **#329 placed in phase 4, its design study now** (2026-12-20, chat). The owner asked "are you sure its wise to add those fixes into phase 3 and 4?". The lead's answer: yes, under the owner's no-hotfix rule (`CLAUDE.md` §1). #329's proper fix changes web storage in the frozen encryption layer (§2), so it needs a design and an owner decision. The lead recommended starting a design study now, docs only. "umbra session end fresh agent will handle it": the next session runs the study beside step 2.3. Recorded as §10 row 11.
 
 ## 3. Hard rules
 
