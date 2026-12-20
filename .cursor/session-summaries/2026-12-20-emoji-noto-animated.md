@@ -1,6 +1,6 @@
 # Web ships its own Noto Color Emoji; lone jumbo emoji and reactions animate (Noto Animated Emoji)
 
-**Date:** 2026-12-20 · **Version:** unchanged (0.2.131; bump at release) · **Tiers deployed:** none
+**Date:** 2026-12-20 · **Version:** 0.2.132 (`b902ad52`) · **Tiers deployed:** web
 
 ## What was done
 - Owner: "okay do simplest plan" (research `docs/research/2026-12-animated-emoji.md`) — the July animated-emoji ban is lifted. Branch `feat/emoji-noto-animated`, PR #373 (squash-merged to master on the owner's OK, not deployed), two feature commits: `992896be` (font), `74b1929b` (animation).
@@ -33,13 +33,13 @@
 - Review round: re-key test red first; 5 more mutants killed; web drive: own lone 🔥 plays through the re-key (`c6-a-own-strip.png`).
 - Refactor collision check: 0 of 19 code files locked or in 2.3-1; master merged as `4d8f2001` (docs only); chat open does not replay old chips (driven).
 - Size: APK +2.13 MB (55,975,439 B), web `main.dart.js` +0.24 MB; prod assets are `no-cache` with a per-deploy ETag.
-- `4d8f2001`: every check success incl. the release APK (the `ee2eaa60` APK failure was the runner's NDK download); PR MERGEABLE / CLEAN.
-- Merge safety during the refactor: trial tree master + #373 + #374 (local, never pushed): only conflict `CLAUDE.md` §3; full suite 4894 + 14 skipped = the 4907 / 1 that tree documents (verifier "not drift"), analyze 0 errors, messaging metrics + direction OK.
+- Merge: PR head green 13/13 + APK; trial tree master + #373 + #374: only `CLAUDE.md` §3 conflicts, full suite green; squash `d669bf51`.
+- Release: `b902ad52` (bump only on top of `d669bf51`); its CI was cancelled when #374 merged, rerun after #374's run: 13/13. `deploy-web.ps1` from the detached worktree: PUBLISHED_OK, smoke PASSED (8/8, bundle carries `b902ad52`). Fresh-context prod load: own woff2 1,996,568 B + `animated.zip` 1,098,009 B from our origin, external = Roboto + Noto Sans Symbols only. 2.3-1 (`0e81055d`) not shipped.
 - Detail of these lines: `.planning/emoji-noto/findings.md` (gitignored).
 - NOT verified: iOS, iPhone PWA, a real Android phone, low-end performance. No chat title can hold an emoji today (`register.dto.ts:12`: ASCII letters, digits, `_`), so the theme fix is proven by the test, not by a drive.
 
 ## Notes for next session
-- Next action: release when the owner says so: bump PATCH, `deploy-web.ps1`, post-deploy smoke (the next web deploy from master ships this either way). #374 merging after this sets `CLAUDE.md` §3 to 4907 / 1 (master 4887 + 11 + 9).
+- Next action: none owed. Android gets the pack with the next APK; users must fully close and reopen the PWA (never clear site data).
 - Owner-owed: (1) composer draws ☀/❤ monochrome (Inter has U+2600/U+2764; fixing touches the composer, which needs his OK); (2) chip animation is subtle at 12 px — bigger overflow play?; (3) Roboto/Noto Sans Symbols still from Google (layer 3).
 - Open decisions from the review: a lone emoji arriving > 15 s after it was sent never plays; font failure is fail-open; 119 animations without a phone measurement; no `RenderCache.raster`.
 - Refactor coupling: chips play only if a restored row lacks its reactions in its first frame; 2.3-1 moves `_restoreFromPersistedPayload` + `_recordReactions`, so its drive checks a chat open. Second to merge: 1-line conflicts in `CLAUDE.md` §3 and LATEST.
