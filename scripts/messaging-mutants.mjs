@@ -1289,7 +1289,7 @@ const MUTANTS = [
     find: '    _signalSender.reset(SignalReset.dispose);\n', replace: '', tests: SHELL_RESET_CALLS,
   },
   {
-    id: 'X03', pr: 'reset-tests', file: MP, what: 'a dispose does not clear the retry ladder (owed frames are sent again after it)',
+    id: 'X03', pr: 'reset-tests', file: MP, what: 'a dispose does not clear the retry ladder (its retry timers stay pending)',
     find: '    _owed.reset(SendReset.dispose);\n', replace: '', tests: SHELL_RESET_CALLS,
   },
   {
