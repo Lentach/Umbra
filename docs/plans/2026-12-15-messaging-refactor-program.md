@@ -117,6 +117,9 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 30. **The delete-only undo** (2026-12-19, chat, after "what do you mean by that" on the lead's delete case).
     - "yes do the delete only undo pr" → a bug-fix PR under the lock: a delete for everyone stands only on a device that took it; one whose answers were all lost is failed (kept, reported, owed to nobody). Pin, edit and reaction keep E19m. Built as decision E19o; §10 row 10's delete case closed for that path.
 
+31. **#370 merged; the box-ready gap filed outside the phases** (2026-12-20, chat). The previous lead had proposed a program §10 row, a phase-3 "one box-ready event" line and a phase-4 fix for the lost own-photo frame and owed receipts at a box-only reconnect. The lead's check: a delay, not a loss (the photo debt is persisted), so not phase 4's delivery work; one event changes when retries fire, so not a structural phase-3 PR.
+    - "we finded a photo bug ... im not sure its fittin as part of it, check that please we could just add issue for later" → "yes file the issue and merge 370 then go with release 2 review". Filed as #371 (needs-triage; revisit after phase 3 reshapes `BoxSession`); no §10 row, no plan line. #370 squash-merged as `293e806f`.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
