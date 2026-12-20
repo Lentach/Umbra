@@ -10,3 +10,9 @@ Four files, one question each, **primary sources only** (vendor docs, repo APIs,
 | `2026-09-flutter-nest-agent-tooling.md` | Stack-specific tooling worth adding? | **CI/local SDK split exists** (CI floats to Dart 3.13, box is 3.12). Flutter 3.47 = Widget Previewer stable. `patrol` covers web+Android. `artillery` speaks Socket.IO, k6 never will. Renovate fixes the recorded Dependabot pub-grouping bug. NestJS Observe MCP: paid tier + egress → reject. |
 
 Recommended adds are sequenced in `docs/agents/workflow-2.0.md` §7 "Batch 8".
+
+## Product research
+
+| File | Question | Headline |
+|---|---|---|
+| `2026-12-animated-emoji.md` | Telegram-style animated emoji and our own emotes? | **Client-only animated emoji is feasible**: Noto Animated Emoji (CC BY 4.0) + `lottie` 3.7.0, shipped as one bundled pack (no per-emoji fetch). Own emotes: art is the cost; encoding is the decision. User-made packs need server + wire work (locked). |
