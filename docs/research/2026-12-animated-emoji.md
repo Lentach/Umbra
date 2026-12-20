@@ -12,7 +12,7 @@ Primary sources only; every external claim carries its URL here or in the append
 ## 2. The July ban, and why both of its reasons are now solvable
 
 - On 2026-07-02 the owner discarded animated emoji: "copyright + E2E metadata leak; a CDN fetch per emoji would reveal message content to the network" (`.cursor/session-summaries/2026-07-02-session-jumbo-emoji.md`). It is recorded as "no animated emoji, ever" in `frontend/CLAUDE.md:76`, `frontend/docs/client-reference.md:23` and `docs/design/flutter-ui-playbook.md:60`.
-- **Copyright** — that holds for Telegram, Apple and the animated Fluent set (appendix A §3, B §1.2, §1.5, §1.6). It does not hold for Noto Animated Emoji: CC BY 4.0, attribution only, no share-alike (B §1.1).
+- **Copyright** — that holds for Telegram and Apple (appendix A §3, B §1.5, §1.6). It does not hold for Noto Animated Emoji (CC BY 4.0, attribution only, no share-alike, B §1.1) nor for Microsoft's official animated Fluent set (MIT, §6 correction).
 - **Metadata leak** — that holds for hot-linking `fonts.gstatic.com` (where Noto's assets live) or any CDN. Bundling removes the third party. One more step is needed: lazy **per-emoji files from our own origin would tell our server which emoji a user rendered**, and the server is inside the E2E threat model. So on web the animations ship as **one pack blob** fetched whole; on Android they are APK assets (§7).
 - **The third, unstated cost** — the playbook bans motion on the messaging hot paths for performance (`docs/design/flutter-ui-playbook.md:54-62`). Mitigation: play once on arrival and on tap (Telegram's own rule), 30 fps, raster render cache, static `rest` frame under reduce-motion.
 - If the owner lifts the ban, the three doc lines above change in the same commit as the feature.
@@ -54,10 +54,12 @@ The web engine draws emoji with Noto Color Emoji split into **12 subset fonts**,
 | Set | License | Animated? | Usable |
 |---|---|---|---|
 | Noto Animated Emoji (Google) | CC BY 4.0 | yes, 881 (Lottie, 512 px WebP/GIF/AVIF) | **yes**, credit in About |
-| Fluent Emoji (Microsoft) | MIT for the static repo | animated versions exist but are explicitly unlicensed (issue #51) | static only |
+| Fluent Emoji (Microsoft) | MIT (static repo and `microsoft/fluentui-emoji-animated`) | yes, 746 emoji (2,241 files with skin tones), APNG 256 px | **yes**, but heavy: 1.2–1.8 MB per APNG (measured: 👍 ❤️ 😂 🔥), so a re-encode is mandatory; the static set has no country flags (§13) |
 | Twemoji (jdecked fork) | CC BY 4.0 graphics | no | static only |
 | OpenMoji | CC BY-SA 4.0 | no | share-alike would bind our derivatives |
 | Telegram, Apple | no grant / SLA forbids | — | **no** |
+
+**Correction (2026-12-20, after the appendices were written):** appendix B §1.2 and §5 call the animated Fluent set unlicensed, citing a 2023 maintainer comment (issue #51). That is outdated: Microsoft published `github.com/microsoft/fluentui-emoji-animated` (organization `microsoft`, created 2024-10-07, `LICENSE` = MIT, "Animated PNGs, size 256x256px … Not all emoji are animated"). Third-party scrapes (`Tarikul-Islam-Anik/Animated-Fluent-Emojis`, `…/Telegram-Animated-Emojis`, licence NOASSERTION) stay off-limits: a repo without a licence grants nothing.
 
 Measured Noto Lottie: 8–68 KB raw, 2–12 KB gzipped per emoji; 512 px WebP 0.16–0.62 MB (unusable). A curated 50–100 subset as gzipped JSON ≈ 0.7–1.5 MB.
 
