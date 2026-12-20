@@ -13,7 +13,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// the single synchronous install it is on a warm entry.
   Future<void> _mergeLocalBoxRows(int conversationId) async {
     final rows = await _records.rowsOf(conversationId);
-    final unsent = await _unsentBoxRows(conversationId);
+    final unsent = await _outbox.unsentRows(conversationId);
     if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;
     final viewing =
         _effectiveActiveConversationId ?? _timeline.openConversationId;
@@ -28,22 +28,11 @@ extension MessagingBoxLocalRows on MessagingProvider {
       for (final row in rows)
         if (row.senderId == user) ?row.wireId,
     };
-    final stillUnsent = <MessageModel>[];
-    for (final row in unsent) {
-      final tempId = row.tempId!;
-      if (heldTempIds.contains(tempId) ||
-          _boxInFlight.contains(tempId) ||
-          !sentWires.contains(_sendTokenByTempId[tempId])) {
-        stillUnsent.add(row);
-        continue;
-      }
-      _boxUnsentTempIds.remove(tempId);
-      _boxTempIds.remove(tempId);
-      _sendTokenByTempId.remove(tempId);
-      if (user != null) {
-        _encryptionProvider?.dropBoxUnsent(user, tempId).ignore();
-      }
-    }
+    final stillUnsent = _outbox.settleUnsent(
+      unsent,
+      sentWires: sentWires,
+      heldTempIds: heldTempIds,
+    );
     final now = DateTime.now();
     final live = [
       for (final row in rows)
@@ -80,6 +69,34 @@ extension MessagingBoxLocalRows on MessagingProvider {
     _startBoxCountdowns(conversationId);
     // The chat's E2E pin names one of these (item 4, E19f).
     await _resolveBoxPin(conversationId);
+  }
+
+  /// The rows of [unsent] still unsent once the chat's stored records are
+  /// read: a send whose sent record is stored ([sentWires]) loses its kept
+  /// copy, unless the chat holds its row ([heldTempIds]) or it is running.
+  List<MessageModel> _settleUnsent(
+    List<MessageModel> unsent, {
+    required Set<String> sentWires,
+    required Set<String> heldTempIds,
+  }) {
+    final user = _account.userId;
+    final stillUnsent = <MessageModel>[];
+    for (final row in unsent) {
+      final tempId = row.tempId!;
+      if (heldTempIds.contains(tempId) ||
+          _boxInFlight.contains(tempId) ||
+          !sentWires.contains(_sendTokenByTempId[tempId])) {
+        stillUnsent.add(row);
+        continue;
+      }
+      _boxUnsentTempIds.remove(tempId);
+      _boxTempIds.remove(tempId);
+      _sendTokenByTempId.remove(tempId);
+      if (user != null) {
+        _encryptionProvider?.dropBoxUnsent(user, tempId).ignore();
+      }
+    }
+    return stillUnsent;
   }
 
   /// Keeps box send [tempId] of account [owner] on the device until it goes
@@ -183,7 +200,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
         conversationId,
         tempId,
         e,
-        id: -++MessagingProvider._tempIdSeq,
+        id: _timeline.nextRowId(),
         status: _boxInFlight.contains(tempId)
             ? MessageDeliveryStatus.sending
             : MessageDeliveryStatus.failed,
@@ -336,7 +353,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   void _showPromoted(String tempId, MessageModel sent) {
     _timeline.promote(tempId, sent);
     _conversationsProvider?.updateLastMessage(sent.conversationId, sent);
-    notifyListeners();
+    _outbox.changed.raise();
   }
 
   /// Hands the chat list what no `conversationsList` can name (decision

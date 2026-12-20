@@ -1,8 +1,5 @@
 part of '../messaging_provider.dart';
 
-// Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-
 /// One message waiting to be sent: its record (null for an attachment whose
 /// bytes live only in RAM) and its place in the friend's order.
 typedef _Waiter = ({
@@ -61,7 +58,10 @@ extension MessagingBoxPump on MessagingProvider {
   /// friend had an address stored again under his UNCHANGED pinned identity
   /// (a handoff stored): the pump then also re-sends to that device what it
   /// never confirmed, once ([_resendUnconfirmed]); no other kick does.
-  void kickSendPump(int friend, {int? addressChangedDevice}) {
+  void kickSendPump(int friend, {int? addressChangedDevice}) =>
+      _outbox.kick(friend, addressChangedDevice: addressChangedDevice);
+
+  void _kickSendPump(int friend, {int? addressChangedDevice}) {
     final own = _account.userId;
     if (own == null || _account.disposed) return;
     if (addressChangedDevice != null) {
@@ -80,7 +80,7 @@ extension MessagingBoxPump on MessagingProvider {
   /// A state change that concerns every friend (E2E ready, the journal
   /// judged, conversations loaded, a finished list refresh): kicks each
   /// friend that has a waiting message or an owed timer.
-  void kickSendPumps() => unawaited(_kickAllPumps());
+  void kickSendPumps() => _outbox.kickAll();
 
   Future<void> _kickAllPumps() async {
     final own = _account.userId;
@@ -369,7 +369,7 @@ extension MessagingBoxPump on MessagingProvider {
     _sendTokenByTempId.remove(tempId);
     if (_timeline.removeWhere((m) => m.tempId == tempId && m.id < 0) > 0) {
       _updateCacheIfWarm(w.conversationId);
-      notifyListeners();
+      _outbox.changed.raise();
     }
   }
 
@@ -475,7 +475,7 @@ extension MessagingBoxPump on MessagingProvider {
     )) {
       return;
     }
-    notifyListeners();
+    _outbox.changed.raise();
   }
 
   /// [tempId] stops waiting and stays an ordinary failed row.

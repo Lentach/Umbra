@@ -53,7 +53,10 @@ abstract interface class TimelineRead {
 
   /// The first row [where] names among the open rows, then the unsaved rows,
   /// then the warm cache of [conversationId].
-  MessageModel? heldWhere(int conversationId, bool Function(MessageModel) where);
+  MessageModel? heldWhere(
+    int conversationId,
+    bool Function(MessageModel) where,
+  );
 }
 
 /// The RAM rows of the chat on screen, the warm per-chat caches, the ids
@@ -61,6 +64,11 @@ abstract interface class TimelineRead {
 /// write follows. It never notifies and never awaits: the shell notifies
 /// after a write, exactly where it did before.
 abstract interface class Timeline implements TimelineRead {
+  /// A new id for a row shown before it has a local id (an optimistic send,
+  /// a kept send restored): negative, never the same twice in this timeline,
+  /// whatever reset ran.
+  int nextRowId();
+
   /// Opens [conversationId] with [rows]: a NEW list of those of that chat that
   /// are neither deleted here nor expired at [now], by time then id.
   void openChat(

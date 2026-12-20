@@ -48,7 +48,7 @@ extension MessagingSend on MessagingProvider {
 
     // Create optimistic message with SENDING status
     final tempMessage = MessageModel(
-      id: -(++MessagingProvider._tempIdSeq), // Monotonic temporary negative ID
+      id: _timeline.nextRowId(), // Monotonic temporary negative ID
       content: content,
       senderId: _account.userId!,
       senderUsername: '', // Will be replaced when server confirms
@@ -69,7 +69,7 @@ extension MessagingSend on MessagingProvider {
     notifyListeners();
 
     // Encrypt and send asynchronously
-    _encryptAndSend(
+    _outbox.send(
       recipientId: recipientId,
       content: content,
       tempId: tempId,
@@ -87,7 +87,7 @@ extension MessagingSend on MessagingProvider {
     final tempId = _newTempId();
 
     final tempMessage = MessageModel(
-      id: -(++MessagingProvider._tempIdSeq),
+      id: _timeline.nextRowId(),
       content: '',
       senderId: _account.userId!,
       senderUsername: '',
@@ -104,7 +104,7 @@ extension MessagingSend on MessagingProvider {
     _showPingEffect = true;
     notifyListeners();
 
-    _encryptAndSend(
+    _outbox.send(
       recipientId: recipientId,
       content: '',
       tempId: tempId,
@@ -143,7 +143,7 @@ extension MessagingSend on MessagingProvider {
     try {
       final rawBytes = await imageFile.readAsBytes();
       if (rawBytes.length > MediaCryptoService.maxBytes) {
-        _markMessageFailed(tempId, 'Image too large (max 20 MB)');
+        _outbox.fail(tempId, 'Image too large (max 20 MB)');
         return false;
       }
       // Camera metadata (GPS, time, device, thumbnail) never leaves the
@@ -157,7 +157,7 @@ extension MessagingSend on MessagingProvider {
       if (preview != null) {
         _applyMediaPreview(tempId, preview);
       }
-      return await _sendMediaOverBox(
+      return await _outbox.sendMedia(
         recipientId: recipientId,
         tempId: tempId,
         messageType: 'IMAGE',
@@ -170,7 +170,7 @@ extension MessagingSend on MessagingProvider {
       );
     } catch (e) {
       debugPrint('[MessagingProvider] Image send failed: $e');
-      _markMessageFailed(tempId, 'Image send failed: ${e.toString()}');
+      _outbox.fail(tempId, 'Image send failed: ${e.toString()}');
       return false;
     }
   }
@@ -253,7 +253,7 @@ extension MessagingSend on MessagingProvider {
         throw Exception('Voice file too large');
       }
 
-      await _sendMediaOverBox(
+      await _outbox.sendMedia(
         recipientId: recipientId,
         tempId: tempId,
         messageType: 'VOICE',
@@ -265,7 +265,7 @@ extension MessagingSend on MessagingProvider {
       );
     } catch (e) {
       debugPrint('[MessagingProvider] Voice send failed: $e');
-      _markMessageFailed(tempId, 'Failed to send voice message');
+      _outbox.fail(tempId, 'Failed to send voice message');
     }
   }
 
@@ -317,7 +317,7 @@ extension MessagingSend on MessagingProvider {
 
     try {
       if (videoBytes.length > MediaCryptoService.maxBytes) {
-        _markMessageFailed(tempId, 'Video too large (max 20 MB)');
+        _outbox.fail(tempId, 'Video too large (max 20 MB)');
         return false;
       }
       // Client policy: MediaCryptoService.maxVideoDurationSeconds. The
@@ -325,7 +325,7 @@ extension MessagingSend on MessagingProvider {
       // this is the defensive backstop for programmatic callers.
       if (duration != null &&
           duration > MediaCryptoService.maxVideoDurationSeconds) {
-        _markMessageFailed(
+        _outbox.fail(
           tempId,
           'Video too long (max '
           '${MediaCryptoService.maxVideoDurationSeconds} seconds)',
@@ -338,7 +338,7 @@ extension MessagingSend on MessagingProvider {
         'type': 'VIDEO',
         'bytes': scrubVideoMetadataInPlace(video),
       });
-      return await _sendMediaOverBox(
+      return await _outbox.sendMedia(
         recipientId: recipientId,
         tempId: tempId,
         messageType: 'VIDEO',
@@ -352,7 +352,7 @@ extension MessagingSend on MessagingProvider {
       );
     } catch (e, st) {
       debugPrint('[MessagingProvider] Video send failed: $e\n$st');
-      _markMessageFailed(tempId, 'Video send failed: ${e.toString()}');
+      _outbox.fail(tempId, 'Video send failed: ${e.toString()}');
       return false;
     }
   }
@@ -403,7 +403,7 @@ extension MessagingSend on MessagingProvider {
         _applyMediaPreview(tempId, preview);
       }
 
-      await _sendMediaOverBox(
+      await _outbox.sendMedia(
         recipientId: recipientId,
         tempId: tempId,
         messageType: 'GIF',
@@ -416,7 +416,7 @@ extension MessagingSend on MessagingProvider {
       );
     } catch (e) {
       debugPrint('[MessagingProvider] GIF send failed: $e');
-      _markMessageFailed(tempId, 'GIF send failed: ${e.toString()}');
+      _outbox.fail(tempId, 'GIF send failed: ${e.toString()}');
     }
   }
 
@@ -451,11 +451,11 @@ extension MessagingSend on MessagingProvider {
 
     try {
       if (fileBytes.length > MediaCryptoService.maxBytes) {
-        _markMessageFailed(tempId, 'File too large (max 20 MB)');
+        _outbox.fail(tempId, 'File too large (max 20 MB)');
         return false;
       }
 
-      return await _sendMediaOverBox(
+      return await _outbox.sendMedia(
         recipientId: recipientId,
         tempId: tempId,
         messageType: 'FILE',
@@ -466,7 +466,7 @@ extension MessagingSend on MessagingProvider {
       );
     } catch (e) {
       debugPrint('[MessagingProvider] File send failed: $e');
-      _markMessageFailed(tempId, 'File send failed: ${e.toString()}');
+      _outbox.fail(tempId, 'File send failed: ${e.toString()}');
       return false;
     }
   }
@@ -482,7 +482,7 @@ extension MessagingSend on MessagingProvider {
     required int expiresInSeconds,
     required int conversationId,
   }) async {
-    final token = _tokenForReconnect;
+    final token = _account.token;
     if (token == null) return;
 
     // AES-256-GCM client-side encryption via WebCrypto / BoringSSL
@@ -561,7 +561,9 @@ extension MessagingSend on MessagingProvider {
   /// Retry sending a failed message (any type). A waiting row only kicks the
   /// pump; an ordinary failed row joins the end of the line while the gate is
   /// closed for its friend or a line exists; otherwise it is sent now.
-  Future<void> retryFailedMessage(String tempId) async {
+  Future<void> retryFailedMessage(String tempId) => _outbox.retry(tempId);
+
+  Future<void> _retryFailed(String tempId) async {
     _cancelDelayedRetry(tempId);
     final message = _timeline.rowWhere((m) => m.tempId == tempId);
     if (message == null) return;
@@ -609,7 +611,7 @@ extension MessagingSend on MessagingProvider {
           waitingToSend: false,
         ),
       );
-      notifyListeners();
+      _outbox.changed.raise();
       return _sendMediaOverBox(
         recipientId: recipientId,
         tempId: tempId,
@@ -632,7 +634,7 @@ extension MessagingSend on MessagingProvider {
           waitingToSend: false,
         ),
       );
-      notifyListeners();
+      _outbox.changed.raise();
       return _encryptAndSend(
         recipientId: recipientId,
         content: '',
@@ -656,7 +658,7 @@ extension MessagingSend on MessagingProvider {
             waitingToSend: false,
           ),
         );
-        notifyListeners();
+        _outbox.changed.raise();
         return _encryptAndSend(
           recipientId: recipientId,
           content: message.content,
@@ -686,7 +688,7 @@ extension MessagingSend on MessagingProvider {
             waitingToSend: false,
           ),
         );
-        notifyListeners();
+        _outbox.changed.raise();
         // The SAME row goes again: its tempId, quote and timer as it was
         // sent, never the composer's current reply, and never a second row.
         try {
@@ -724,7 +726,7 @@ extension MessagingSend on MessagingProvider {
         waitingToSend: false,
       ),
     );
-    notifyListeners();
+    _outbox.changed.raise();
     return _encryptAndSend(
       recipientId: recipientId,
       content: content,
@@ -886,13 +888,13 @@ extension MessagingSend on MessagingProvider {
           : null;
       if (firstUrl != null && !isAntiQuantumNoteUrl(firstUrl)) {
         try {
-          if (kIsWeb && _tokenForReconnect != null) {
+          if (kIsWeb && _account.token != null) {
             // Web goes through the backend proxy (CORS). E2E hygiene: send it
             // ONLY the fragment-stripped first URL, never the message text —
             // plaintext must not reach the server, and URL fragments can hold
             // secrets (Anti-Quantum Note keys ride in `#<key>`).
             linkPreview = await _api.fetchLinkPreview(
-              _tokenForReconnect!,
+              _account.token!,
               LinkPreviewService.stripFragment(firstUrl),
             );
             // Preview is for the link as written: restore the full URL so
@@ -1006,7 +1008,7 @@ extension MessagingSend on MessagingProvider {
     int? mediaDuration,
     String? mediaKey,
     String? mediaIv,
-  }) => _encryptAndSend(
+  }) => _outbox.send(
     recipientId: recipientId,
     content: content,
     tempId: tempId,
@@ -1026,7 +1028,7 @@ extension MessagingSend on MessagingProvider {
       (m) => m.tempId == tempId,
       (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),
     );
-    notifyListeners();
+    _outbox.changed.raise();
   }
 
   bool _isTimeoutError(Object e) {
@@ -1058,12 +1060,13 @@ extension MessagingSend on MessagingProvider {
       final tid = _delayedRetryTempId;
       _delayedRetryTempId = null;
       if (tid != null) _retrySendInPlace(tid);
-      notifyListeners();
+      _outbox.changed.raise();
     });
   }
 
   @visibleForTesting
-  void retrySendInPlaceForTest(String tempId) => _retrySendInPlace(tempId);
+  void retrySendInPlaceForTest(String tempId) =>
+      _outbox.retryInPlaceForTest(tempId);
 
   void _retrySendInPlace(String tempId) {
     final message = _timeline.rowWhere((m) => m.tempId == tempId);
@@ -1108,7 +1111,7 @@ extension MessagingSend on MessagingProvider {
         deliveryStatus: MessageDeliveryStatus.sending,
       ),
     );
-    notifyListeners();
+    _outbox.changed.raise();
     _encryptAndSend(
       recipientId: recipientId,
       content: message.content,

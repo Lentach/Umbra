@@ -31,7 +31,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
       // when the gate opens.
       if (sealed.permit == null) {
         final own = _account.userId;
-        if (own != null) _timerOwed.add((own, peerUserId));
+        if (own != null) _outbox.oweTimer(own, peerUserId);
       }
       if (sealed.frame == null ||
           await _deliverFriend(

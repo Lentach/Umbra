@@ -616,7 +616,7 @@ extension MessagingBox on MessagingProvider {
   /// its frames held go with it.
   void _clearCalmHold(int peerId) {
     if (_calmHolds.remove(peerId) != null) {
-      unawaited(_endWaitingOfFriend(peerId, const []));
+      unawaited(_outbox.endFriend(peerId, const []));
       _encryptionProvider?.releaseCalm(peerId);
       notifyListeners();
     }
@@ -630,7 +630,7 @@ extension MessagingBox on MessagingProvider {
     Iterable<int> conversationIds = const [],
   }) {
     _clearCalmHold(peerId);
-    unawaited(_endWaitingOfFriend(peerId, conversationIds));
+    unawaited(_outbox.endFriend(peerId, conversationIds));
   }
 
   /// Once per held frame per run (the caller's `_boxHeld` mark): peer and

@@ -3,9 +3,12 @@ import '../../providers/conversation_helpers.dart' as conv_helpers;
 import '../../providers/conversations_provider.dart';
 
 /// The chat list as a messaging module reads it: which chat this device
-/// holds with a person, with whom a chat is, and the chat itself. A port: the
-/// module never reaches the provider behind it.
+/// holds with a person, with whom a chat is, the chat itself and the chat on
+/// screen. A port: the module never reaches the provider behind it.
 abstract interface class ChatDirectory {
+  /// The chat on screen as the chat list names it; null when none is.
+  int? get activeConversationId;
+
   /// Chat [conversationId] as this device holds it; null when it holds none.
   ConversationModel? chat(int conversationId);
 
@@ -24,6 +27,14 @@ abstract interface class ChatDirectory {
 final class ConversationsChatDirectory implements ChatDirectory {
   /// The chat list; null until the shell is wired.
   ConversationsProvider? provider;
+
+  /// Stands for the chat list's active chat when set: only tests set it
+  /// (`MessagingProvider.setActiveConversationIdForTest`).
+  int? activeConversationIdOverride;
+
+  @override
+  int? get activeConversationId =>
+      activeConversationIdOverride ?? provider?.activeConversationId;
 
   @override
   ConversationModel? chat(int conversationId) =>

@@ -45,11 +45,13 @@ import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
+import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/shell_notice.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
@@ -102,6 +104,7 @@ part 'messaging/messaging_provider.first_contact_end.dart';
 part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
+part 'messaging/messaging_provider.outbox_adapter.dart';
 part 'messaging/messaging_provider.profile.dart';
 
 // ---------- Library-private top-level helpers ----------
@@ -136,7 +139,7 @@ class MessagingProvider extends ChangeNotifier {
 
   @visibleForTesting
   void setMediaCryptoForTest(MediaCryptoService crypto) {
-    _mediaCrypto = crypto;
+    _outbox.mediaCrypto = crypto;
   }
 
   /// Callback to emit socket events. Set by the wiring layer.
@@ -147,19 +150,12 @@ class MessagingProvider extends ChangeNotifier {
   EncryptionProvider? get _encryptionProvider => _signal.provider;
   ConversationsProvider? get _conversationsProvider => _chats.provider;
 
-  /// Auth token for REST calls (media upload, link preview).
-  String? _tokenForReconnect;
-
-  /// The signed-in account: set by [setCurrentUserId], nulled by [clearAll].
+  /// The signed-in account and its auth token: set by [setCurrentUserId] and
+  /// [setToken], nulled by [clearAll].
   final AccountScope _account = AccountScope();
 
   /// Active conversation ID — uses test override if set, otherwise reads from ConversationsProvider.
-  int? get _effectiveActiveConversationId =>
-      _activeConversationIdOverrideForTest ??
-      _conversationsProvider?.activeConversationId;
-
-  /// Test-only override for activeConversationId.
-  int? _activeConversationIdOverrideForTest;
+  int? get _effectiveActiveConversationId => _chats.activeConversationId;
 
   // ---------- E2E Encryption ----------
 
@@ -197,7 +193,7 @@ class MessagingProvider extends ChangeNotifier {
   /// True when [tempId]'s last send attempt was refused by the account-anchor
   /// gate. Read by the failed bubble to decide whether it may name the cause.
   bool sendRefusedForIdentity(String? tempId) =>
-      tempId != null && _identityRefusedSendTempIds.contains(tempId);
+      _outbox.refusedForIdentity(tempId);
 
   /// Test-only: record the same per-row verdict the send path writes when
   /// `ensureSession` throws `AccountIdentityMismatch` (`_encryptAndSend`'s
@@ -210,7 +206,7 @@ class MessagingProvider extends ChangeNotifier {
   /// `AccountIdentityMismatch` branch is removed.
   @visibleForTesting
   void markSendRefusedForIdentityForTest(String tempId) =>
-      _identityRefusedSendTempIds.add(tempId);
+      _outbox.markRefusedForIdentityForTest(tempId);
 
   /// Whether a calm hold is pending for friend [peerId]: the friend write
   /// gate closes on it (the red key-change bar never does).
@@ -261,18 +257,6 @@ class MessagingProvider extends ChangeNotifier {
   /// the re-send leaves it alone.
   int _boxSendSeq = 0;
   final Map<String, int> _boxSentSeq = {};
-
-  void _clearPumpState() {
-    _pumping.clear();
-    _pumpAgain.clear();
-    _pumpOwned.clear();
-    _ramWaiting.clear();
-    _sendNeverGoes.clear();
-    _userDeletedTempIds.clear();
-    _timerOwed.clear();
-    _boxResendDue.clear();
-    _boxSentSeq.clear();
-  }
 
   /// The `sendToken` minted per tempId: the message's wire id (spec §5.4).
   ///
@@ -403,10 +387,6 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Serializes box reads per sender so Signal ratchet order is preserved.
   final Map<int, Future<void>> _decryptChainBySender = {};
-
-  // Monotonic counter for temporary negative message IDs — prevents collision
-  // if two messages are sent within the same millisecond.
-  static int _tempIdSeq = 0;
 
   // Per-process counter in every tempId: `temp_<millis>_<userId>` alone was
   // shared by two sends started in the same millisecond, and the second was
@@ -539,6 +519,13 @@ class MessagingProvider extends ChangeNotifier {
     ownDevices: ownLiveDevices,
     sealFriend: _sealFriend,
   );
+
+  /// Every message this device sends, from its first attempt to the box
+  /// answer: the send, the upload, the failed row and its retries, the line
+  /// of waiting messages and its pump, the kept copies of what did not go
+  /// out (decision 104), whose row changes the shell notifies.
+  late final MessageOutbox _outbox = _OutboxAdapter(this)
+    ..changed.listen(notifyListeners);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -749,7 +736,7 @@ class MessagingProvider extends ChangeNotifier {
     String? mediaThumbHash,
   }) {
     return MessageModel(
-      id: -(++MessagingProvider._tempIdSeq),
+      id: _timeline.nextRowId(),
       content: content,
       senderId: _account.userId!,
       senderUsername: '',
@@ -808,7 +795,7 @@ class MessagingProvider extends ChangeNotifier {
   /// Test-only: set the active conversation ID (replaces ConversationsProvider wiring).
   @visibleForTesting
   void setActiveConversationIdForTest(int? id) {
-    _activeConversationIdOverrideForTest = id;
+    _chats.activeConversationIdOverride = id;
   }
 
   @visibleForTesting
@@ -882,7 +869,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Set auth token for REST calls (media upload, link preview proxy).
   void setToken(String? token) {
-    _tokenForReconnect = token;
+    _account.token = token;
   }
 
   // ---------- Reply-To ----------
@@ -950,16 +937,6 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _emittedSendTempIds.clear();
-      _identityRefusedSendTempIds.clear();
-      // The rows and the held attachment bytes are gone with this clear; a
-      // pump running for the same account goes on (it reads the records).
-      _ramWaiting.clear();
-      _sendNeverGoes.clear();
-      _sendTokenByTempId.clear();
-      _boxTempIds.clear();
-      _boxUnsentTempIds.clear();
-      _boxMediaBodies.clear();
       _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
@@ -977,7 +954,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxHeld.clear();
       _calmHolds.clear();
       _profile.reset(ProfileReset.freshConnect);
-      _cancelDelayedRetryIfAny();
+      _outbox.reset(OutboxReset.freshConnect);
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
       // Clear typing/recording indicators (stale after reconnect).
@@ -987,15 +964,8 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _emittedSendTempIds.clear();
-      _identityRefusedSendTempIds.clear();
-      // A box send's retry must reuse its wire id, or a device the failed
-      // attempt reached shows the message twice.
-      _sendTokenByTempId.removeWhere(
-        (tempId, _) => !_boxTempIds.contains(tempId),
-      );
       _boxLists.reset();
-      _cancelDelayedRetryIfAny();
+      _outbox.reset(OutboxReset.reconnect);
     }
 
     notifyListeners();
@@ -1003,7 +973,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Called on socket disconnect. Cancels timers.
   void onDisconnect() {
-    _cancelDelayedRetryIfAny();
+    _outbox.reset(OutboxReset.disconnect);
     _signalSender.reset(SignalReset.disconnect);
   }
 
@@ -1023,29 +993,18 @@ class MessagingProvider extends ChangeNotifier {
     _boxHeld.clear();
     _calmHolds.clear();
     _profile.reset(ProfileReset.signOut);
-    _emittedSendTempIds.clear();
-    _identityRefusedSendTempIds.clear();
-    _clearPumpState();
-    _sendTokenByTempId.clear();
-    _boxTempIds.clear();
-    _boxUnsentTempIds.clear();
-    // A message nobody sent must not wait on this device for the next
-    // sign-in (decision 104).
-    final signedOut = _account.userId;
-    if (signedOut != null) {
-      _encryptionProvider?.clearBoxUnsent(signedOut).ignore();
-    }
-    _boxMediaBodies.clear();
     _boxLists.reset();
     _staleViewsAnswered.clear();
     _boxSeenMarked.clear();
-    _cancelDelayedRetryIfAny();
+    // Before the user id is nulled: the signed-out account's kept copies are
+    // named by it (decision 104).
+    _outbox.reset(OutboxReset.signOut);
     _owed.reset(SendReset.signOut);
     _actions.reset(SendReset.signOut);
     _frames.reset(SendReset.signOut);
     boxCatchUp.reset();
     _account.userId = null;
-    _tokenForReconnect = null;
+    _account.token = null;
     notifyListeners();
   }
 

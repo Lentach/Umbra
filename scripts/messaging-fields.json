@@ -16,12 +16,12 @@
       "_actions",
       "_profile",
       "_calmHolds",
-      "_timeline"
+      "_timeline",
+      "_outbox"
     ],
     "wiring": [
       "_api",
       "_emit",
-      "_tokenForReconnect",
       "lookupHandle",
       "onBoxContactsChanged",
       "onBoxFriendshipMade",
@@ -31,7 +31,6 @@
     ],
     "state": [
       "_mediaCrypto",
-      "_activeConversationIdOverrideForTest",
       "_delayedRetryTimer",
       "_delayedRetryTempId",
       "_identityResetRebuildNotified",
@@ -56,7 +55,6 @@
       "_staleViewsAnswered",
       "_boxLists",
       "_decryptChainBySender",
-      "_tempIdSeq",
       "_tempIdMint",
       "_replyingToMessage",
       "_editingMessage",

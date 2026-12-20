@@ -1,8 +1,5 @@
 part of '../messaging_provider.dart';
 
-// Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-
 /// A box attachment encrypted but not yet uploaded (item 3 / media wiring,
 /// E17b), with the plaintext `recording` a voice note was read from: the
 /// upload that succeeds deletes it, whichever attempt that is.
@@ -247,7 +244,7 @@ extension MessagingBoxMediaSend on MessagingProvider {
         mediaThumbHash: mediaThumbHash,
       ),
     )) {
-      notifyListeners();
+      _outbox.changed.raise();
     }
     final recording = body.recording;
     if (!kIsWeb && recording != null) {

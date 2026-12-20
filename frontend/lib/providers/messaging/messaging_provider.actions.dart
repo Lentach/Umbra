@@ -36,8 +36,23 @@ extension MessagingActions on MessagingProvider {
       _clearChatLocally(conversationId);
 
   void deleteMessage(int messageId, {required bool forEveryone}) {
-    // A box message that did not go out (decision 104) has no record:
-    // deleting it drops this device's kept copy, nothing else.
+    if (_outbox.withdraw(messageId)) return;
+    if (!isLocalMessageId(messageId)) return;
+    // "For me" is this device's copy, "for everyone" goes over the box
+    // (item 4).
+    if (forEveryone) {
+      _deleteOverBox(messageId).ignore();
+      return;
+    }
+    final conversationId = messageById(messageId)?.conversationId;
+    if (conversationId == null) return;
+    _deleteMessageLocally(messageId, conversationId);
+  }
+
+  /// A box message that did not go out (decision 104) has no record:
+  /// deleting it drops this device's kept copy, nothing else. True when
+  /// [messageId] was such a row.
+  bool _withdrawUnsent(int messageId) {
     final unsent = _timeline.rowWhere(
       (m) => m.id == messageId && m.tempId != null,
     );
@@ -51,19 +66,10 @@ extension MessagingActions on MessagingProvider {
       _timeline.removeRow(unsent);
       _encryptionProvider?.dropBoxUnsent(owner, unsent.tempId!).ignore();
       _updateCacheIfWarm(unsent.conversationId);
-      notifyListeners();
-      return;
+      _outbox.changed.raise();
+      return true;
     }
-    if (!isLocalMessageId(messageId)) return;
-    // "For me" is this device's copy, "for everyone" goes over the box
-    // (item 4).
-    if (forEveryone) {
-      _deleteOverBox(messageId).ignore();
-      return;
-    }
-    final conversationId = messageById(messageId)?.conversationId;
-    if (conversationId == null) return;
-    _deleteMessageLocally(messageId, conversationId);
+    return false;
   }
 
   /// Optimistically apply a TEXT edit to a sent message, then send it over

@@ -111,15 +111,18 @@ const PROF_REFRESH = '      if (await photos.refreshIfDue() == ProfilePhotoOutco
 // PR 2.3-1: the stored records (release-3 design §2).
 const SR = ['test/services/messaging/stored_records_test.dart'];
 const SR_FILE = 'frontend/lib/services/messaging/stored_records.dart';
+// PR 2.3-2: the outbox (release-3 design §3). Until its commit 3 the reset
+// arms and the send fields live in the adapter part, over the shell's fields.
+const OBX = `${PART}outbox_adapter.dart`;
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
-const RECONNECT_END = '      _boxLists.reset();\n      _cancelDelayedRetryIfAny();\n    }\n\n    notifyListeners();\n';
+const RECONNECT_END = '      _boxLists.reset();\n      _outbox.reset(OutboxReset.reconnect);\n    }\n\n    notifyListeners();\n';
 const CLEAR_ALL = '  void clearAll() {\n    _timeline.reset(TimelineReset.signOut);\n';
 // The timeline's rules (PR 2.1-1): the reset table and the row, cache and unsaved writes.
 const TIMELINE = 'frontend/lib/services/messaging/open_chat_timeline.dart';
 const ROWS = (scope) => `      case TimelineReset.${scope}:\n        _rows = [];\n`;
-const inReconnect = (line) => RECONNECT_END.replace('      _cancelDelayedRetryIfAny();', `      ${line}\n      _cancelDelayedRetryIfAny();`);
+const inReconnect = (line) => RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);', `      ${line}\n      _outbox.reset(OutboxReset.reconnect);`);
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
@@ -173,24 +176,24 @@ const MUTANTS = [
     tests: [`${T}messaging_provider_box_test.dart`],
   },
   {
-    id: 'M08', pr: '2.0-2', file: MP,
+    id: 'M08', pr: '2.0-2', file: OBX,
     what: 'sign-out no longer destroys the kept unsent copies (decision 104)',
-    find: '      _encryptionProvider?.clearBoxUnsent(signedOut).ignore();\n',
+    find: '          _mp._encryptionProvider?.clearBoxUnsent(signedOut).ignore();\n',
     replace: '',
     tests: [...RESETS, `${T}messaging_provider_box_send_test.dart`],
   },
   {
-    id: 'M09', pr: '2.0-5', file: MP,
+    id: 'M09', pr: '2.0-5', file: OBX,
     what: 'a same-account reconnect keeps the duplicate-send latch',
-    find: '      _pendingEdits.clear();\n      _emittedSendTempIds.clear();\n      _identityRefusedSendTempIds.clear();\n      // A box send\'s retry must reuse its wire id',
-    replace: '      _pendingEdits.clear();\n      _identityRefusedSendTempIds.clear();\n      // A box send\'s retry must reuse its wire id',
+    find: '      case OutboxReset.reconnect:\n        _mp._emittedSendTempIds.clear();\n',
+    replace: '      case OutboxReset.reconnect:\n',
     tests: DEFECTS,
   },
   {
-    id: 'M10', pr: 'phase 0', file: MP,
+    id: 'M10', pr: 'phase 0', file: OBX,
     what: 'a same-account reconnect drops every send token (a retry gets a new wire id)',
-    find: '      _sendTokenByTempId.removeWhere(\n        (tempId, _) => !_boxTempIds.contains(tempId),\n      );',
-    replace: '      _sendTokenByTempId.clear();',
+    find: '        _mp._sendTokenByTempId.removeWhere(\n          (tempId, _) => !_mp._boxTempIds.contains(tempId),\n        );',
+    replace: '        _mp._sendTokenByTempId.clear();',
     tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
@@ -236,10 +239,13 @@ const MUTANTS = [
     tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
-    id: 'M17', pr: '2.0-2', file: MP,
+    id: 'M17', pr: '2.0-2', file: OBX,
     what: 'sign-out does not clear the pump state',
-    find: '\n    _clearPumpState();\n    _sendTokenByTempId.clear();',
-    replace: '\n    _sendTokenByTempId.clear();',
+    find:
+      '        _mp._pumping.clear();\n        _mp._pumpAgain.clear();\n        _mp._pumpOwned.clear();\n' +
+      '        _mp._ramWaiting.clear();\n        _mp._sendNeverGoes.clear();\n        _mp._userDeletedTempIds.clear();\n' +
+      '        _mp._timerOwed.clear();\n        _mp._boxResendDue.clear();\n        _mp._boxSentSeq.clear();\n',
+    replace: '',
     tests: RESETS,
   },
   {
@@ -285,9 +291,9 @@ const MUTANTS = [
     tests: RESETS,
   },
   {
-    id: 'R11', pr: '2.0-2', file: MP, what: 'sign-out forgets the account BEFORE it destroys the kept unsent copies',
-    find: '    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
-    replace: '    _account.userId = null;\n    final signedOut = _account.userId;\n    if (signedOut != null) {\n',
+    id: 'R11', pr: '2.0-2', file: OBX, what: 'sign-out forgets the account BEFORE it destroys the kept unsent copies',
+    find: '        final signedOut = _mp._account.userId;\n        if (signedOut != null) {\n',
+    replace: '        _mp._account.userId = null;\n        final signedOut = _mp._account.userId;\n        if (signedOut != null) {\n',
     tests: RESETS,
   },
   {
@@ -329,7 +335,7 @@ const MUTANTS = [
   },
   {
     id: 'N05', pr: '2.0-4', file: `${PART}send.dart`, what: 'a failed send does not notify',
-    find: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    notifyListeners();\n  }\n\n  bool _isTimeoutError',
+    find: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    _outbox.changed.raise();\n  }\n\n  bool _isTimeoutError',
     replace: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n  }\n\n  bool _isTimeoutError',
     tests: NOTIFY,
   },
@@ -341,7 +347,7 @@ const MUTANTS = [
   },
   {
     id: 'N07', pr: '2.0-4', file: `${PART}box_media_send.dart`, what: 'a media upload done (row gets its box url) does not notify',
-    find: '      notifyListeners();\n',
+    find: '      _outbox.changed.raise();\n',
     replace: '',
     tests: NOTIFY,
   },
@@ -395,8 +401,8 @@ const MUTANTS = [
   },
   {
     id: 'N16', pr: '2.0-4', file: `${PART}actions.dart`, what: 'deleting a failed unsent row does not notify',
-    find: '      _updateCacheIfWarm(unsent.conversationId);\n      notifyListeners();\n      return;',
-    replace: '      _updateCacheIfWarm(unsent.conversationId);\n      return;',
+    find: '      _updateCacheIfWarm(unsent.conversationId);\n      _outbox.changed.raise();\n      return true;',
+    replace: '      _updateCacheIfWarm(unsent.conversationId);\n      return true;',
     tests: NOTIFY,
   },
   {
@@ -426,9 +432,9 @@ const MUTANTS = [
     tests: ORDER,
   },
   {
-    id: 'O02', pr: '2.0-3', file: MP, what: 'a same-account reconnect keeps the send tokens of the wrong sends (drops the box ones a retry needs)',
-    find: '        (tempId, _) => !_boxTempIds.contains(tempId),\n',
-    replace: '        (tempId, _) => _boxTempIds.contains(tempId),\n',
+    id: 'O02', pr: '2.0-3', file: OBX, what: 'a same-account reconnect keeps the send tokens of the wrong sends (drops the box ones a retry needs)',
+    find: '          (tempId, _) => !_mp._boxTempIds.contains(tempId),\n',
+    replace: '          (tempId, _) => _mp._boxTempIds.contains(tempId),\n',
     tests: ORDER,
   },
   {
@@ -476,23 +482,29 @@ const MUTANTS = [
     replace: '  void _scheduleDelayedRetry(String tempId) {\n', tests: UNRUN,
   },
   {
-    id: 'U03', pr: '2.0-5', file: MP, what: 'sign-out does not cancel the 4 s retry',
-    find: '    _cancelDelayedRetryIfAny();\n    _owed.reset(SendReset.signOut);\n', replace: '    _owed.reset(SendReset.signOut);\n', tests: UNRUN,
+    id: 'U03', pr: '2.0-5', file: OBX, what: 'sign-out does not cancel the 4 s retry',
+    find: '        _mp._boxMediaBodies.clear();\n        _mp._cancelDelayedRetryIfAny();\n    }\n',
+    replace: '        _mp._boxMediaBodies.clear();\n    }\n', tests: UNRUN,
   },
   {
-    id: 'U04', pr: '2.0-5', file: MP, what: 'a fresh connect does not cancel the 4 s retry',
-    find: '      _profile.reset(ProfileReset.freshConnect);\n      _cancelDelayedRetryIfAny();\n    } else {',
-    replace: '      _profile.reset(ProfileReset.freshConnect);\n    } else {', tests: UNRUN,
+    id: 'U04', pr: '2.0-5', file: OBX, what: 'a fresh connect does not cancel the 4 s retry',
+    find: '        _mp._boxMediaBodies.clear();\n        _mp._cancelDelayedRetryIfAny();\n      case OutboxReset.reconnect:\n',
+    replace: '        _mp._boxMediaBodies.clear();\n      case OutboxReset.reconnect:\n', tests: UNRUN,
   },
-  { id: 'U05', pr: '2.0-5', file: MP, what: 'a same-account reconnect does not cancel the 4 s retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _cancelDelayedRetryIfAny();\n', ''), tests: UNRUN },
   {
-    id: 'U06', pr: '2.0-5', file: MP, what: 'a disconnect does not cancel the 4 s retry',
-    find: '  void onDisconnect() {\n    _cancelDelayedRetryIfAny();\n', replace: '  void onDisconnect() {\n', tests: UNRUN,
+    id: 'U05', pr: '2.0-5', file: OBX, what: 'a same-account reconnect does not cancel the 4 s retry',
+    find: '        );\n        _mp._cancelDelayedRetryIfAny();\n      case OutboxReset.disconnect:\n',
+    replace: '        );\n      case OutboxReset.disconnect:\n', tests: UNRUN,
+  },
+  {
+    id: 'U06', pr: '2.0-5', file: OBX, what: 'a disconnect does not cancel the 4 s retry',
+    find: '      case OutboxReset.disconnect:\n        _mp._cancelDelayedRetryIfAny();\n',
+    replace: '      case OutboxReset.disconnect:\n        break;\n', tests: UNRUN,
   },
   {
     id: 'U07', pr: '2.0-5', file: `${PART}send.dart`, what: 'a Retry tap leaves the 4 s retry armed',
-    find: '  Future<void> retryFailedMessage(String tempId) async {\n    _cancelDelayedRetry(tempId);\n',
-    replace: '  Future<void> retryFailedMessage(String tempId) async {\n', tests: UNRUN,
+    find: '  Future<void> _retryFailed(String tempId) async {\n    _cancelDelayedRetry(tempId);\n',
+    replace: '  Future<void> _retryFailed(String tempId) async {\n', tests: UNRUN,
   },
   {
     id: 'U08', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'the device-list lookup of a read is ignored (every device live)',
@@ -522,7 +534,7 @@ const MUTANTS = [
   // (decision 104) promotes it (`_promoteConfirmedUnsent`).
   {
     id: 'F101', pr: 'F1', file: `${PART}box_receipts.dart`, what: 'a receipt for a send kept red is dropped as before (no promotion)',
-    find: '        await _promoteConfirmedUnsent(\n', replace: '        if (false) await _promoteConfirmedUnsent(\n', tests: RECEIPTS,
+    find: '        await _outbox.promoteConfirmed(\n', replace: '        if (false) await _outbox.promoteConfirmed(\n', tests: RECEIPTS,
   },
   {
     id: 'F102', pr: 'F1', file: `${PART}box_local_rows.dart`, what: 'a send waiting in line is promoted by a receipt too',

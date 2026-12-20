@@ -206,7 +206,7 @@ extension MessagingBoxReceipts on MessagingProvider {
         kept ??=
             await _encryptionProvider?.boxUnsent(own, conversationId) ??
             const {};
-        await _promoteConfirmedUnsent(
+        await _outbox.promoteConfirmed(
           conversationId,
           own,
           wireId,
