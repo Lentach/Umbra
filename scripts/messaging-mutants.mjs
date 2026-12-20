@@ -1358,6 +1358,33 @@ const MUTANTS = [
     find: "      if (decrypted.replyTo != null) 'replyTo': decrypted.replyTo!.toJson(),\n",
     replace: '', tests: SR,
   },
+  // The second two-axis review of 2.3-1: proof gaps on merged code, closed
+  // by tests only (no app code changed).
+  {
+    id: 'C11', pr: '2.3-1b', file: SR_FILE, what: 'a message sent from here names the ACCOUNT as its writer, not this device',
+    find: '        PlaintextRecordCodec.writtenHereKey: _signal.ownDeviceId,\n',
+    replace: '        PlaintextRecordCodec.writtenHereKey: _account.userId,\n', tests: SR,
+  },
+  {
+    id: 'C12', pr: '2.3-1b', file: SR_FILE, what: "a stored message loses its link preview's address",
+    find: "      if (decrypted.linkPreviewUrl != null)\n        'linkPreviewUrl': decrypted.linkPreviewUrl!,\n",
+    replace: '', tests: SR,
+  },
+  {
+    id: 'C13', pr: '2.3-1b', file: SR_FILE, what: 'the thumbnail is stored on web and dropped off web (the platform check inverted)',
+    find: '    final thumb = kIsWeb\n        ? null\n        : LinkPreviewThumb.validated(decrypted.linkPreviewImage);\n',
+    replace: '    final thumb = kIsWeb\n        ? LinkPreviewThumb.validated(decrypted.linkPreviewImage)\n        : null;\n', tests: SR,
+  },
+  {
+    id: 'C14', pr: '2.3-1b', file: SR_FILE, what: 'a stored 30-day timer is dropped on read (upper bound exclusive)',
+    find: '            storedTtl <= kDisappearingMaxSeconds\n',
+    replace: '            storedTtl < kDisappearingMaxSeconds\n', tests: SR,
+  },
+  {
+    id: 'C15', pr: '2.3-1b', file: SR_FILE, what: 'a stored 5-second timer is dropped on read (lower bound exclusive)',
+    find: '            storedTtl >= kDisappearingMinSeconds &&\n',
+    replace: '            storedTtl > kDisappearingMinSeconds &&\n', tests: SR,
+  },
 ];
 
 function git(...args) {

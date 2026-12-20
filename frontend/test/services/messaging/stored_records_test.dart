@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:fireplace/models/message_labels.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
@@ -15,18 +17,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/box_send_fakes.dart';
 import '../../support/chat_seed.dart';
+import '../../support/profile_photo_fakes.dart';
 
 /// The stored records' rules (PR 2.3-1 of the messaging refactor, release-3
 /// design §2): a box message written as its record (decision 14: the record
 /// is the only copy), and a record read back as the row it stands for. Each
 /// test is red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids
-/// C01 to C10).
+/// C01 to C15).
 ///
-/// This device is device 1 of account 1; Bob (2) is a friend, chat 7.
+/// This device is device 1 of account 5 (the two ids differ on purpose: a
+/// record that named the account as its writer must fail); Bob (2) is a
+/// friend, chat 7.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const own = 1;
+  const own = 5;
+  const ownDevice = 1; // SendEncryption.ownDeviceId
   const bob = 2;
   const chat = 7;
 
@@ -109,7 +115,7 @@ void main() {
         expect(
           await store.getDecryptedContent(local(1)),
           allOf(
-            containsPair(PlaintextRecordCodec.writtenHereKey, 1),
+            containsPair(PlaintextRecordCodec.writtenHereKey, ownDevice),
             containsPair(PlaintextRecordCodec.sealedForKey, 'idk-bob'),
           ),
         );
@@ -315,6 +321,69 @@ void main() {
         );
 
         expect((await rows()).keys, [local(41)]);
+      },
+    );
+
+    test(
+      'a link preview comes back with its address, title and, off web, its '
+      'thumbnail',
+      () async {
+        final thumb = base64Encode(jpegHeader(320, 168));
+        await records.persist(
+          MessageModel(
+            id: local(32),
+            content: 'see https://example.com/a',
+            senderId: bob,
+            senderUsername: '',
+            conversationId: chat,
+            createdAt: sentAt,
+            wireId: 'w32',
+            linkPreviewUrl: 'https://example.com/a',
+            linkPreviewTitle: 'Example A',
+            linkPreviewImage: thumb,
+          ),
+        );
+
+        expect(
+          (await rows())[local(32)],
+          isA<MessageModel>()
+              .having(
+                (m) => m.linkPreviewUrl,
+                'address',
+                'https://example.com/a',
+              )
+              .having((m) => m.linkPreviewTitle, 'title', 'Example A')
+              .having((m) => m.linkPreviewImage, 'thumbnail', thumb),
+        );
+      },
+    );
+
+    test(
+      'a timer at either end of the allowed range comes back with its row; '
+      'one past the range comes back with none',
+      () async {
+        for (final (n, ttl) in [
+          (60, kDisappearingMinSeconds),
+          (61, kDisappearingMaxSeconds),
+          (62, kDisappearingMaxSeconds + 1),
+        ]) {
+          await store.saveDecryptedContent(
+            local(n),
+            {'content': 'timer $ttl', 'senderId': bob},
+            conversationId: chat,
+            createdAt: sentAt,
+            disappearAfterSeconds: ttl,
+          );
+        }
+
+        expect(
+          (await rows()).map((id, r) => MapEntry(id, r.disappearAfterSeconds)),
+          {
+            local(60): kDisappearingMinSeconds,
+            local(61): kDisappearingMaxSeconds,
+            local(62): null,
+          },
+        );
       },
     );
   });

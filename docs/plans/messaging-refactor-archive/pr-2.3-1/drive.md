@@ -42,8 +42,19 @@ The same debug APK (20136) installed over the release-2 debug (20135) on the Sam
 ### NOT driven
 
 - the Xiaomi, the iPhone;
-- a received quote (reply) and a link preview with its thumbnail (stored only off web); pinned by C10 and the existing inbound suites;
+- a received quote (reply), pinned by C10; a link preview, pinned since the follow-up PR by C12 (its address) and C13 (the thumbnail kept out of web storage), never driven;
 - a received unread disappearing message's 1-day stamp (C09 pins it).
+
+### Second two-axis review (owner's request, after the merge)
+
+Two Opus `reviewer` agents (Standards, Spec) on `0e81055d`: no behaviour bug; every moved body matches the old one apart from the planned port reads. Proof gaps found and closed by a tests-only follow-up PR (branch `test/2.3-1-record-proof`, no app code):
+- the test's account id equalled the device id (1), so a record naming the ACCOUNT as its writer passed, and `box_resend.dart:69` would then skip every unconfirmed send: account 5, device 1 now; C11;
+- no test stored and read back a link preview: C12 (address dropped), C13 (the web check inverted: thumbnails into localStorage, none off web);
+- `rowOf`'s timer range had no bound test: C14 (a 30-day timer dropped), C15 (a 5-second one);
+- design §5's "a sent text whose record is stored" had been driven only with the peer's chat open (✓✓). Driven 2026-12-20 on master `d3d11702` (web `r231b-d3d11702` on `:8301`, bla1216): the Samsung app force-stopped, A sent "b1 sent while Samsung off" (no timer) → ✓; 70 s later the page reloaded: the chat list's last message is b1, the row is there once at ✓;
+- 31 shell sites renamed, not 32 (`messageTypeOfWire` has 6 shell callers; the seventh sits in `restore`).
+- Left for 2.3-2 (judgement calls, not bugs): `ChatDirectory.chat` repeats `ConversationsProvider.getConversationById`'s body; `rowOf`'s `conversation` argument is always the chat of its `conversationId`, which the module could look up itself. `encryption_service.dart:4301` still says the labels live in `messaging_provider.dart` (frozen layer, not edited). No test covers the second label of the guard (`kEncryptionNotInitializedLabel`): nothing writes that label into a row today.
+- Ledger on the follow-up branch: C01-C15 15/15 KILLED.
 
 ## Mutant ledger
 

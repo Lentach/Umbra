@@ -244,7 +244,7 @@ Baseline measured on master `20abf630` (0.2.128), 2026-12-15. Commands run from 
 | `@visibleForTesting` hooks in the library | same, with `@visibleForTesting` | 18 | 18 |
 | `frontend/lib` files over 800 lines | `fd -e dart . lib -x wc -l \| awk '$1>800'` | 28 (6 in the messaging library and `services/box`; 4 in the encryption layer; 3 generated `l10n`) | 27 (2.2-2: `messaging_provider.box_actions.dart` 988 → 643) |
 | Dart analyzer ratchet floor | `scripts/dart-lint-baseline.json` | 2,460 infos | 2,458 |
-| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,907 (2.1-2: +5; 2.1-3: +31; F3: +1; F4: +6; 2.2-1: +26; 2.2-2: +29; F5: +11; F5 follow-up: +5; delete undo: +1; 2.2-3: +18; reset-call tests #372: +5; 2.3-1: +9; emoji #373, not this program: +11) |
+| Flutter tests | root `CLAUDE.md` §3; CI job "Verify CLAUDE.md frontend test counts" passed on the head of #357 (`dd7d60f8`, 4,749) | 4,658 (1 skipped) | 4,909 (2.1-2: +5; 2.1-3: +31; F3: +1; F4: +6; 2.2-1: +26; 2.2-2: +29; F5: +11; F5 follow-up: +5; delete undo: +1; 2.2-3: +18; reset-call tests #372: +5; 2.3-1: +9; emoji #373, not this program: +11; 2.3-1 record proof: +2) |
 | Backend unit tests | root `CLAUDE.md` §3 | 939 in 57 suites | 939 |
 
 **Measured by the Phase 0 maps (session 1).** These come from read-only helper agents; "lead" marks what the lead re-opened in the code. The maps themselves are working files (gitignored `.planning/messaging-refactor/`); the research doc carries the verified subset. A number becomes a tracked metric with a command only at plan approval.
@@ -323,6 +323,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 - PR 2.3-1 (release 3, `StoredRecords`): 10 faults, C01-C10 (record: `messaging-refactor-archive/pr-2.3-1/drive.md`).
   - C01-C06 the design's (the writer key, the sealed-for key, a peer's delivered tick, unusable rows, the label guard, a null wire); C07-C10 added (a sibling's copy names no writer, the countdown start, the 1-day stamp, the quote).
   - Killed by the new `frontend/test/services/messaging/stored_records_test.dart`: 10/10 on the commit-2 tree (old code behind the adapter) and 10/10 re-pointed at the module; M04, M05 and M07 re-run on the renamed sites, killed both times. No existing test BODY edited (4 files changed imports only).
+  - Follow-up after the second two-axis review (tests only, branch `test/2.3-1-record-proof`): C11 (the account named as the writer; the test's account id now differs from the device id), C12-C13 (the link preview's address and the web thumbnail check), C14-C15 (the timer range's bounds): C01-C15 15/15 KILLED. No app code changed; two new tests; the existing writer test's ids changed in its own new file.
 - PR 2.1-2 ledger rows: E01-E09 are the faults behind the rows below: commit 1 rewired how ten existing test BODIES hand the box to the provider (the old one-field writes became `boxLinks.wire(...)`, `test/support/box_links.dart`); setUp, builders and helpers are wiring and carry no row.
 
 | Date | PR | Test or fake | Mutant (`file:line`, the change) | Red before the edit | Red after the edit |
