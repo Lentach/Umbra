@@ -70,6 +70,7 @@ Builds used: profile and release builds of `38294122`, re-signed so `install -r`
 
 ## Notes for next session
 
-- Owner-owed: whether and where the crypto moves off the UI isolate (refactor program, after 2.3-2), and whether to change how heavy animations are rendered.
+- Crypto off the UI isolate: issue #376. Owner decision (2026-12-20): fix it AFTER the messaging refactor program, as its own behavioural PR, never inside a structural PR. The refactor lead (2.3-2 session) was told: a 30-70 ms stall in its drives is this pre-existing issue, not a regression.
+- Owner-owed: whether to change how heavy animations are rendered.
 - The local stack shows no mid-play receipt stalls (no network latency), so reproduce on prod or on staging with latency.
 - Another session (`Desktop\d-safety-android-card`, not in `agent://peers`) ran an Android Studio Run or `installDebug` that installed and launched d-safety on every connected phone during this work. Check `mResumedActivity` before each adb tap.
