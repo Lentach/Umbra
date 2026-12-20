@@ -49,11 +49,11 @@ Every outbound frame (message, edit, delete, reaction, receipt, typing, re-send)
 
 Order of writes for a text message [map; the marked lines lead]:
 1. Row appears in the open chat (RAM).
-2. For a text WITH A LINK only: link-preview network calls (`M/send.dart:827-838`) [lead].
-3. Kept copy written (`boxunsent_v1_<tempId>`, `M/send.dart:879`) [lead]. From here the text survives a kill.
-4. Duplicate latch (`_emittedSendTempIds`, `M/send.dart:786`) [lead]; friend-gate permit; route.
+2. For a text WITH A LINK only: link-preview network calls (`M/send.dart:827-838`; since PR 2.3-2 `BoxMessageOutbox._encryptAndSend` in `services/messaging/message_outbox.dart`) [lead].
+3. Kept copy written (`boxunsent_v1_<tempId>`, `M/send.dart:879`; since PR 2.3-2 `keep()` in the same function) [lead]. From here the text survives a kill.
+4. Duplicate latch (`_emittedSendTempIds`, `M/send.dart:786`; since PR 2.3-2 the same function) [lead]; friend-gate permit; route.
 5. Seal for every target device (each seal moves that device's ratchet), wire `send`.
-6. On "taken": plaintext record written, read back as proof, only then the kept copy is dropped (`M/box_send.dart:465-474`) [lead].
+6. On "taken": plaintext record written, read back as proof, only then the kept copy is dropped (`M/box_send.dart:465-474`; since PR 2.3-2 `BoxMessageOutbox._sendOverBox`) [lead].
 
 Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer); a RAM-only timer ladder for frames some device did not take. A retry always seals again; nothing keeps a ciphertext. The receiver drops a repeat by `(sender, wire id)`.
 

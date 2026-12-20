@@ -769,8 +769,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     _sendNeverGoes.add(tempId);
     _timerOwed.add((own, friend));
     _userDeletedTempIds.add(tempId);
-    // Friend device 4, never this device's id (1): a read of one where the
-    // other belongs must not pass.
+    // Friend device 4, never this device's id (1): the two ids must differ
+    // (traps.md, the equal-ids trap).
     _boxResendDue[friend] = {4: 0};
     _boxSendSeq = 7;
     _boxSentSeq['wire-$tempId'] = 7;
