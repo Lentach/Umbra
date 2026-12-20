@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -101,40 +100,39 @@ void main() {
       });
     });
 
-    test('sends no owed frame again afterwards: a message a device of the '
-        'friend did not take is not retried once the shell is gone', () {
+    test('leaves no retry timer pending: a message a device of the friend '
+        'did not take is not owed to it by a shell that is gone', () {
       inFakeTime(devices: [1, 2], (clock, shell) {
+        final before = clock.nonPeriodicTimerCount;
         shell.box.refuse.add(2);
         shell.messaging.sendMessage('one');
         turns(clock);
-        shell.box.refuse.clear();
-        List<String> toDevice2() => [
-          for (final (to, frame) in shell.box.delivered)
-            if (to.sid == 'sid-$bob-2')
-              if (E2eEnvelope.parse(utf8.decode(frame.signal)) case final f
-                  when f.type == E2eEnvelope.typeMessage)
-                f.content,
-        ];
-        expect(toDevice2(), ['one'], reason: 'refused once, owed');
+        expect(
+          clock.nonPeriodicTimerCount,
+          before + 1,
+          reason: 'refused once: the retry waits for its moment',
+        );
 
         shell.dispose();
-        clock.elapse(const Duration(hours: 1));
 
-        expect(toDevice2(), ['one']);
+        expect(clock.nonPeriodicTimerCount, before);
       });
     });
   });
 
-  test('a dispose ends the failure stream the chat screen listens to', () async {
-    final shell = await MessagingShell.start();
-    var ended = false;
-    shell.actionFailures.listen((_) {}, onDone: () => ended = true);
-    await shell.settle();
-    expect(ended, isFalse);
+  test(
+    'a dispose ends the failure stream the chat screen listens to',
+    () async {
+      final shell = await MessagingShell.start();
+      var ended = false;
+      shell.actionFailures.listen((_) {}, onDone: () => ended = true);
+      await shell.settle();
+      expect(ended, isFalse);
 
-    shell.dispose();
-    await shell.settle();
+      shell.dispose();
+      await shell.settle();
 
-    expect(ended, isTrue);
-  });
+      expect(ended, isTrue);
+    },
+  );
 }
