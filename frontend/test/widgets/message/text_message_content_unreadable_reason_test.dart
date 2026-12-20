@@ -5,12 +5,12 @@
 // that renders fine is worse than no reason at all.
 
 import 'package:fireplace/l10n/app_localizations.dart';
-import 'package:fireplace/models/message_model.dart';
-import 'package:fireplace/providers/messaging_provider.dart'
+import 'package:fireplace/models/message_labels.dart'
     show
         kDecryptionFailedLabel,
         kEncryptedPlaceholderLabel,
         kRetiredMessageLabel;
+import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/widgets/message/text_message_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -115,7 +115,7 @@ extension MessagingBoxActions on MessagingProvider {
         record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
       return null;
     }
-    return _boxRowFrom(
+    return _records.rowOf(
       id,
       conversationId,
       record,
@@ -141,7 +141,7 @@ extension MessagingBoxActions on MessagingProvider {
     // record of a deleted message, so the removal wins.
     if (_timeline.isDeleted(updated.id)) return;
     _showBoxRow(updated);
-    await _persistDecryptedContent(updated);
+    await _records.persist(updated);
   }
 
   /// One received action (E19b). [actor] is the AUTHENTICATED sender — the
@@ -302,7 +302,7 @@ extension MessagingBoxActions on MessagingProvider {
   /// oldest `ts` first, then drops it (E19k).
   Future<void> _applyParkedBoxActions(MessageModel msg) async {
     final enc = _encryptionProvider;
-    final wire = _wireKey(msg.senderId, msg.wireId);
+    final wire = _records.wireKeyOf(msg.senderId, msg.wireId);
     if (enc == null || wire == null || !isLocalMessageId(msg.id)) return;
     final conversationId = msg.conversationId;
     final parked = await enc.parkedBoxActions(conversationId, wire);
@@ -416,9 +416,9 @@ extension MessagingBoxActions on MessagingProvider {
       // a deleted message. Checked here, with no await before the write.
       if (_timeline.isDeleted(id)) continue;
       final row =
-          shown[id] ?? _boxRowFrom(id, conversationId, record, conversation);
+          shown[id] ?? _records.rowOf(id, conversationId, record, conversation);
       if (row == null || row.replyTo == null) continue;
-      await _persistDecryptedContent(
+      await _records.persist(
         quotes(row.replyTo) ? cleared(row) : row,
       );
     }
@@ -437,7 +437,7 @@ extension MessagingBoxActions on MessagingProvider {
     final target = messageById(messageId);
     final wire = target == null
         ? null
-        : _wireKey(target.senderId, target.wireId);
+        : _records.wireKeyOf(target.senderId, target.wireId);
     if (own == null || target == null || wire == null) return false;
     final before = _reactionOf(target.reactions, own);
     final after = on ? emoji : (before == emoji ? null : before);
@@ -479,7 +479,7 @@ extension MessagingBoxActions on MessagingProvider {
     String content,
     DateTime at,
   ) async {
-    final wire = _wireKey(original.senderId, original.wireId)!;
+    final wire = _records.wireKeyOf(original.senderId, original.wireId)!;
     final sent = (await _actions.send(
       original.conversationId,
       E2eEnvelope.typeEdit,
@@ -530,7 +530,7 @@ extension MessagingBoxActions on MessagingProvider {
     final target = messageById(messageId);
     final wire = target == null
         ? null
-        : _wireKey(target.senderId, target.wireId);
+        : _records.wireKeyOf(target.senderId, target.wireId);
     if (target == null || wire == null || target.senderId != _account.userId) {
       _actions.reportFailure(BoxActionFailure.delete);
       return;
@@ -604,7 +604,7 @@ extension MessagingBoxActions on MessagingProvider {
     final target = messageById(messageId);
     final wire = target == null
         ? null
-        : _wireKey(target.senderId, target.wireId);
+        : _records.wireKeyOf(target.senderId, target.wireId);
     if (convs == null || target == null || wire == null) {
       _actions.reportFailure(BoxActionFailure.pin);
       return;

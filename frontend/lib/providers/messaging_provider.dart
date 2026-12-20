@@ -12,6 +12,7 @@ import '../utils/file_utils_stub.dart'
 
 import '../config/app_config.dart';
 import '../models/conversation_model.dart';
+import '../models/message_labels.dart';
 import '../models/message_model.dart';
 import '../models/profile_photo.dart';
 import '../services/api_service.dart';
@@ -45,12 +46,14 @@ import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
+import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
+import '../services/messaging/stored_records.dart';
 import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
@@ -101,6 +104,7 @@ part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
+part 'messaging/messaging_provider.stored_records_adapter.dart';
 
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
@@ -119,38 +123,6 @@ int _deliveryStatusRank(MessageDeliveryStatus status) {
       return 3;
   }
 }
-
-const String kDecryptionFailedLabel = '[Decryption failed]';
-const String kEncryptedPlaceholderLabel = '[encrypted]';
-const String kRetiredMessageLabel = '[Message no longer stored on this device]';
-
-/// Written when a send is attempted with no E2E stack ready. A sentinel like
-/// the three above, so it gets a named constant like them — matching it by
-/// hand is what let it reach a bubble raw (live QA 2026-08-31).
-const String kEncryptionNotInitializedLabel = '[Encryption not initialized]';
-
-/// A row the server marked `none_for_device` (spec §5.3 + §12 amendment
-/// (viii)): it predates this device's link, so no envelope exists for it and
-/// nothing can be decrypted. Distinct from `[Decryption failed]` on purpose —
-/// nothing failed here.
-const String kNotLinkedYetMessageLabel = '[Sent before this device was linked]';
-
-/// A peer's text is data, but the app also marks rows it could not read with
-/// the literal labels above, and every display and save rule keys on the exact
-/// string. A friend who types one would get the fake "your keys are gone" row
-/// and a message that is never saved (A3-UTL-03). Text equal to a label gets
-/// one trailing zero-width space: invisible, and no longer a label. The
-/// labels are never written to the wire, so no real row is touched.
-String neutralizeSentinelText(String content) =>
-    const {
-      kDecryptionFailedLabel,
-      kEncryptedPlaceholderLabel,
-      kRetiredMessageLabel,
-      kEncryptionNotInitializedLabel,
-      kNotLinkedYetMessageLabel,
-    }.contains(content)
-    ? '$content\u200B'
-    : content;
 
 /// Zone key under which a box read carries the session epoch it was queued in.
 final Object _boxReadEpochKey = Object();
@@ -506,6 +478,10 @@ class MessagingProvider extends ChangeNotifier {
   /// The chat list as the modules read it, and its one holder
   /// ([setConversationsProvider]).
   final ConversationsChatDirectory _chats = ConversationsChatDirectory();
+
+  /// The records of the box messages this device stores: a message written
+  /// as its record, a record read back as its row.
+  late final StoredRecords _records = _StoredRecordsAdapter(this);
 
   /// Routes, seals and hands over the frames of every box send, and keeps
   /// the pause of the devices whose queue is full (E93a). It waits on this
@@ -957,30 +933,6 @@ class MessagingProvider extends ChangeNotifier {
     if (_pingEffectConsumerDisposed) return;
     _showPingEffect = false;
     notifyListeners();
-  }
-
-  // ---------- Internal Helpers ----------
-
-  /// Parse a message type string from envelope/persisted data into MessageType enum.
-  MessageType? _parseMessageTypeString(String? type) {
-    switch (type) {
-      case 'TEXT':
-        return MessageType.text;
-      case 'PING':
-        return MessageType.ping;
-      case 'VOICE':
-        return MessageType.voice;
-      case 'IMAGE':
-        return MessageType.image;
-      case 'GIF':
-        return MessageType.gif;
-      case 'FILE':
-        return MessageType.file;
-      case 'VIDEO':
-        return MessageType.video;
-      default:
-        return null;
-    }
   }
 
   // ---------- Lifecycle ----------

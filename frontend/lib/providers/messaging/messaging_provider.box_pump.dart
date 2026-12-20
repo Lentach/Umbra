@@ -355,7 +355,7 @@ extension MessagingBoxPump on MessagingProvider {
   }
 
   Future<bool> _ownCopyStored(int own, int conversationId, String wire) async {
-    final rows = await _localBoxRows(conversationId);
+    final rows = await _records.rowsOf(conversationId);
     return rows.any((r) => r.senderId == own && r.wireId == wire);
   }
 

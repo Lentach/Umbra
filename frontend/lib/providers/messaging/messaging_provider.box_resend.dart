@@ -51,7 +51,7 @@ typedef _ResendRow = ({int id, Map<String, dynamic> record, Set<int> devices});
   for (final r in records.values) {
     final created = createdOf(r);
     if (created == null || r['senderId'] != own) continue;
-    final tick = r[_boxTickKey];
+    final tick = r[kBoxTickKey];
     if (tick != 'delivered' && tick != 'read') continue;
     if (confirmed == null || created > confirmed) confirmed = created;
   }
@@ -65,7 +65,7 @@ typedef _ResendRow = ({int id, Map<String, dynamic> record, Set<int> devices});
     if (r[PlaintextRecordCodec.sealedForKey] != sealedFor) continue;
     final wire = r[PlaintextRecordCodec.wireIdKey];
     if (r['senderId'] != own ||
-        r[_boxTickKey] != null ||
+        r[kBoxTickKey] != null ||
         r[PlaintextRecordCodec.writtenHereKey] != deviceId ||
         r[PlaintextRecordCodec.disappearAfterKey] != null ||
         wire is! String ||

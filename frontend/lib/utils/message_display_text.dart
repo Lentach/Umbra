@@ -1,14 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/message_labels.dart';
 import '../models/message_model.dart';
-import '../providers/messaging_provider.dart'
-    show
-        kDecryptionFailedLabel,
-        kEncryptedPlaceholderLabel,
-        kEncryptionNotInitializedLabel,
-        kNotLinkedYetMessageLabel,
-        kRetiredMessageLabel;
 import 'anti_quantum_note_link.dart';
 
 /// The localized sentence for a row whose CONTENT is an internal sentinel, or

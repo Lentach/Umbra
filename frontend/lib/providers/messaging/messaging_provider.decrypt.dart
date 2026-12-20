@@ -216,7 +216,7 @@ extension MessagingDecrypt on MessagingProvider {
     );
     return msg.copyWith(
       content: neutralizeSentinelText(parsed.content),
-      messageType: _parseMessageTypeString(parsed.messageType),
+      messageType: messageTypeOfWire(parsed.messageType),
       mediaUrl: _boxMediaUrlOf(parsed),
       mediaDuration: parsed.mediaDuration,
       mediaKey: parsed.mediaKey,
@@ -240,7 +240,7 @@ extension MessagingDecrypt on MessagingProvider {
     if (id == null || parsed.mediaKey == null || parsed.mediaIv == null) {
       return null;
     }
-    final type = _parseMessageTypeString(parsed.messageType);
+    final type = messageTypeOfWire(parsed.messageType);
     if (type == null || type == MessageType.text || type == MessageType.ping) {
       return null;
     }
@@ -291,7 +291,7 @@ extension MessagingDecrypt on MessagingProvider {
       if (decrypted.deliveryStatus == MessageDeliveryStatus.read ||
           (decrypted.senderId == _account.userId &&
               decrypted.deliveryStatus == MessageDeliveryStatus.delivered))
-        _boxTickKey: decrypted.deliveryStatus.name,
+        kBoxTickKey: decrypted.deliveryStatus.name,
       if (decrypted.editedAt != null)
         'editedAt': decrypted.editedAt!.toIso8601String(),
       if (decrypted.messageType != MessageType.text)
@@ -426,7 +426,7 @@ extension MessagingDecrypt on MessagingProvider {
     Map<String, dynamic> payload,
   ) {
     final content = payload['content'] as String? ?? '';
-    final restoredType = _parseMessageTypeString(
+    final restoredType = messageTypeOfWire(
       payload['messageType'] as String?,
     );
     final quote = payload['replyTo'];

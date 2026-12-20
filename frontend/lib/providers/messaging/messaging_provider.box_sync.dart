@@ -329,7 +329,7 @@ extension MessagingBoxSync on MessagingProvider {
   /// device does not hold by its wire id, has not deleted for everyone
   /// (E19g), and whose plaintext is usable and not expired, under a FRESH
   /// local id from the box's allocator (one block, E64f) — through the
-  /// store path a box message takes (`_persistDecryptedContent`, proven by
+  /// store path a box message takes (`StoredRecords.persist`, proven by
   /// read-back), then its attachment prefetch and parked actions (E19k).
   /// History, so nothing rings: no card, no sound, no delivered receipt;
   /// the chat list takes each chat's newest and the badge what this device
@@ -376,7 +376,7 @@ extension MessagingBoxSync on MessagingProvider {
         replyTo: await _catchUpQuote(rebuilt.replyTo, moved),
       );
       enc.cacheDecryption(id, row);
-      await _persistDecryptedContent(row);
+      await _records.persist(row);
       if (await enc.recordExists(id) != true) {
         E2ePersistentDiag.record('BOX_SYNC_STORE_UNPROVEN', {'msgId': id});
         continue;
@@ -469,7 +469,7 @@ extension MessagingBoxSync on MessagingProvider {
   ) {
     final chat = record[PlaintextRecordCodec.conversationIdKey];
     if (chat is! int || _catchUpDead(record, now)) return null;
-    final row = _boxRowFrom(
+    final row = _records.rowOf(
       id,
       chat,
       record,

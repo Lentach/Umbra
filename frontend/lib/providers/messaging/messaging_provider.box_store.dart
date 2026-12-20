@@ -55,7 +55,7 @@ extension MessagingBoxStore on MessagingProvider {
         id: 0,
         content: quote.snippet,
         senderUsername: sender?.username ?? '',
-        messageType: _parseMessageTypeString(quote.type) ?? MessageType.text,
+        messageType: messageTypeOfWire(quote.type) ?? MessageType.text,
         wireId: quote.wireId,
         senderId: quote.senderId,
       );
@@ -116,7 +116,7 @@ extension MessagingBoxStore on MessagingProvider {
     final createdAtMs = record[PlaintextRecordCodec.createdAtKey];
     final ttl = record[PlaintextRecordCodec.disappearAfterKey];
     final expiresAtMs = record[PlaintextRecordCodec.expiresAtKey];
-    return _restoreFromPersistedPayload(
+    return _records.restore(
       MessageModel(
         id: id,
         content: '',
@@ -183,7 +183,7 @@ extension MessagingBoxStore on MessagingProvider {
       _encryptionProvider?.cacheDecryption(shown.id, shown);
       // An unsaved row's next store must not undo the start.
       _timeline.patchUnsaved(shown);
-      unawaited(_persistDecryptedContent(shown));
+      unawaited(_records.persist(shown));
     }
     if (!started) return;
     _updateCacheIfWarm(conversationId);
@@ -244,7 +244,7 @@ extension MessagingBoxStore on MessagingProvider {
     void Function()? relay,
   }) async {
     final enc = _encryptionProvider!;
-    final wire = _wireKey(decrypted.senderId, decrypted.wireId);
+    final wire = _records.wireKeyOf(decrypted.senderId, decrypted.wireId);
     if (wire != null) {
       // Destroyed here before this copy came: deleted for everyone (item 4,
       // E19c/E19g), or by this device alone (deleted for me, a cleared chat,
@@ -311,7 +311,7 @@ extension MessagingBoxStore on MessagingProvider {
   }) async {
     if (_boxReadStale) return false;
     final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);
-    await _persistDecryptedContent(msg);
+    await _records.persist(msg);
     final stored = await enc.recordExists(msg.id) == true;
     // Signed out (or another account signed in) while it was stored: shown
     // nowhere, and not finished, so the old account's next offer re-reads it.

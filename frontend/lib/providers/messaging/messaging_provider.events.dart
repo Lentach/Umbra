@@ -97,7 +97,9 @@ extension MessagingEvents on MessagingProvider {
     // Replies quoting this message must not keep its words (F10): the same
     // local effect as delete-for-everyone, on this device only.
     final held = messageById(messageId);
-    final wire = held == null ? null : _wireKey(held.senderId, held.wireId);
+    final wire = held == null
+        ? null
+        : _records.wireKeyOf(held.senderId, held.wireId);
     if (wire != null) {
       _firePurge(_clearBoxQuotes(conversationId, wire));
     }
