@@ -144,6 +144,21 @@ Probe: a throwaway Flutter 3.44.6 release app loading an emoji font from a plain
 4. **A privacy assertion in the post-deploy smoke**: render an emoji-heavy screen, fail on any request to a third-party font host.
 5. Only then animated emoji, from the same art family, through the same single emoji renderer.
 
+## 13. Style comparison in our bubbles (rendered 2026-12-20)
+
+**Recipe.** A throwaway `tool/preview/emoji_style_preview.dart` in a detached worktree renders the REAL provider-free bubble replica (`MessageContextMenuBubbleHighlight`) and `ReactionChipsRow` under `RpgTheme` light and dark, with the candidate font registered through `FontLoader` under the family the app already asks for (`kEmojiFontFamily`). Release web build, `fontFallbackBaseUrl` pointed at a local mirror holding only Roboto + Noto Sans Symbols, so any glyph the candidate lacks shows as a gap instead of Google's Noto; Playwright screenshots at 2×. The harness and the grid stay under `.planning/emoji-style/` (gitignored).
+
+| Style (source) | woff2, COLR only (MiB; §10 used MB) | Sample coverage | Look |
+|---|---|---|---|
+| Noto 2.057 (`googlefonts/noto-emoji`, OFL) | 1.90 MB | complete, 0 fallback requests | Google/Android; families as grey silhouettes |
+| Twemoji 14 (Mozilla build 0.7.0, CC BY 4.0) | 0.47 MB | complete for this sample, 0 fallback requests | flat X/Discord; compact; set frozen at 2021 (no 🫩 🩷 🪿) |
+| Fluent Color (`tetunori/fluent-emoji-webfont` 0.8.5, MIT) | 2.83 MB | **🇵🇱 = two empty boxes (no country flags); 👨‍👩‍👧 = three separate people** | Windows 11 gradient |
+| Fluent Flat (same repo) | 0.51 MB | same gaps as Fluent Color | Windows 11 flat |
+
+- Fluent has no regional-indicator flags at all, so every country flag breaks; a Fluent pick means borrowing flags from another set.
+- **Font-prep trap found here:** aliasing U+FE0F to the ZWJ glyph (a first attempt) made GSUB read VS16 as ZWJ, and Fluent turned `❤️🔥` into ❤️‍🔥 (heart on fire). The gap glyph must be its own empty, zero-advance glyph.
+- Sizes are what each style would cost once, through `FontLoader`, under §12's ordering rule.
+
 ---
 
 ## Appendix A — Telegram and E2E peers (full report)
