@@ -1,3 +1,4 @@
+import '../../models/message_model.dart';
 import '../../providers/encryption_provider.dart';
 import '../device_list/device_list_cache.dart';
 import '../encryption_service.dart' show WireKey;
@@ -25,6 +26,14 @@ abstract interface class SignalPort {
 
   /// Whether the session with [deviceId] of [user] waits for a rebuild.
   bool needsSessionRebuild(int user, {required int deviceId});
+
+  /// The account identity pinned for [user] as held now; null when none is.
+  String? accountAnchorSync(int user);
+
+  /// A send to [user] failed: the pre-key fetches still pending for any of
+  /// its devices are dropped, so a retry fetches again. Nothing while the
+  /// encryption layer is not wired.
+  void clearPendingPreKeyFetch(int user);
 
   /// Whether a session with [deviceId] of [user] is held.
   Future<bool> hasSessionWith(int user, {required int deviceId});
@@ -77,6 +86,53 @@ abstract interface class MessageRows {
   Future<Map<int, Map<String, dynamic>>>? localMessageRecords(
     int conversationId,
   );
+
+  /// Whether the encryption layer is wired yet; until it is, every other
+  /// member does nothing and answers null.
+  bool get isWired;
+
+  /// Whether message [messageId]'s record is stored; null when that cannot
+  /// be told.
+  Future<bool?>? recordExists(int messageId);
+
+  /// [msg] is message [messageId] as shown, held so a reply can quote it
+  /// before its record is read back.
+  void cacheDecryption(int messageId, MessageModel msg);
+
+  /// Keeps send [tempId] of account [own] that did not go out (decision
+  /// 104) as [entry].
+  Future<void>? saveBoxUnsent(
+    int own,
+    String tempId,
+    Map<String, Object?> entry,
+  );
+
+  /// The kept sends of account [own] in [conversationId], tempId → entry.
+  Future<Map<String, Map<String, dynamic>>>? boxUnsent(
+    int own,
+    int conversationId,
+  );
+
+  /// Every kept send of account [own] waiting in line, tempId → entry.
+  Future<Map<String, Map<String, dynamic>>>? boxUnsentWaiting(int own);
+
+  /// Kept send [tempId] of account [own] waits in line, or no longer does;
+  /// [queuedAt] gives it a new place at the end of the line.
+  Future<void>? setBoxUnsentWaiting(
+    int own,
+    String tempId, {
+    required bool waiting,
+    int? queuedAt,
+  });
+
+  /// Kept send [tempId] of account [own] goes.
+  Future<void>? dropBoxUnsent(int own, String tempId);
+
+  /// Every kept send of account [own] goes.
+  Future<void>? clearBoxUnsent(int own);
+
+  /// Account [own] owes [peer] no arrival confirmation any more.
+  Future<void>? dropBoxOwedOfPeer(int own, int peer);
 }
 
 /// [SignalPort], [OwedReceiptStore] and [MessageRows] over the app's
@@ -108,6 +164,13 @@ final class EncryptionSignalPort
   @override
   bool needsSessionRebuild(int user, {required int deviceId}) =>
       provider!.needsSessionRebuild(user, deviceId: deviceId);
+
+  @override
+  String? accountAnchorSync(int user) => provider!.accountAnchorSync(user);
+
+  @override
+  void clearPendingPreKeyFetch(int user) =>
+      provider?.clearPendingPreKeyFetch(user);
 
   @override
   Future<bool> hasSessionWith(int user, {required int deviceId}) =>
@@ -156,4 +219,53 @@ final class EncryptionSignalPort
   Future<Map<int, Map<String, dynamic>>>? localMessageRecords(
     int conversationId,
   ) => provider?.localMessageRecords(conversationId);
+
+  @override
+  Future<bool?>? recordExists(int messageId) =>
+      provider?.recordExists(messageId);
+
+  @override
+  void cacheDecryption(int messageId, MessageModel msg) =>
+      provider?.cacheDecryption(messageId, msg);
+
+  @override
+  Future<void>? saveBoxUnsent(
+    int own,
+    String tempId,
+    Map<String, Object?> entry,
+  ) => provider?.saveBoxUnsent(own, tempId, entry);
+
+  @override
+  Future<Map<String, Map<String, dynamic>>>? boxUnsent(
+    int own,
+    int conversationId,
+  ) => provider?.boxUnsent(own, conversationId);
+
+  @override
+  Future<Map<String, Map<String, dynamic>>>? boxUnsentWaiting(int own) =>
+      provider?.boxUnsentWaiting(own);
+
+  @override
+  Future<void>? setBoxUnsentWaiting(
+    int own,
+    String tempId, {
+    required bool waiting,
+    int? queuedAt,
+  }) => provider?.setBoxUnsentWaiting(
+    own,
+    tempId,
+    waiting: waiting,
+    queuedAt: queuedAt,
+  );
+
+  @override
+  Future<void>? dropBoxUnsent(int own, String tempId) =>
+      provider?.dropBoxUnsent(own, tempId);
+
+  @override
+  Future<void>? clearBoxUnsent(int own) => provider?.clearBoxUnsent(own);
+
+  @override
+  Future<void>? dropBoxOwedOfPeer(int own, int peer) =>
+      provider?.dropBoxOwedOfPeer(own, peer);
 }

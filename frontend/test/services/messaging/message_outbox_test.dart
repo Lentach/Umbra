@@ -4,11 +4,22 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/api_service.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/message_outbox.dart';
+import 'package:fireplace/services/messaging/open_chat_timeline.dart';
+import 'package:fireplace/services/messaging/owed_frames.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/services/messaging/signal_sender.dart';
+import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -212,28 +223,76 @@ void main() {
       },
     ]);
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(conversations)
-      ..setEncryptionProvider(encryption)
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..setMediaCryptoForTest(crypto)
-      ..onConnect(false)
-      ..setCurrentUserId(own)
-      ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
-    outbox = provider.outboxForTest;
-    provider.addListener(() {
+    final account = AccountScope()
+      ..userId = own
+      ..token = 'tok';
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final links = BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: null);
+    final chats = ConversationsChatDirectory()..provider = conversations;
+    final timeline = OpenChatTimeline();
+    final lists = BoxDeviceListRefresh(
+      users: () => [own, ...box.coveredPeers()],
+      fetch: (user) =>
+          encryption.getVerifiedDeviceList(user, forceRefresh: true),
+    );
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: chats,
+      holds: CalmHolds(),
+      box: links,
+      lists: lists,
+    );
+    final signals = SignalSender(
+      account: account,
+      frames: frames,
+      box: links,
+      owed: signal,
+    );
+    final owed = OwedFrameLadder(account: account, box: links, frames: frames);
+    outbox = BoxMessageOutbox(
+      account: account,
+      signal: signal,
+      rows: signal,
+      box: links,
+      chats: chats,
+      timeline: timeline,
+      frames: frames,
+      owed: owed,
+      signals: signals,
+      api: ApiService(baseUrl: 'http://localhost:3000'),
+      records: BoxStoredRecords(
+        account: account,
+        signal: signal,
+        rows: signal,
+        chats: chats,
+      ),
+      sendTimer: (peer, seconds, at) async {},
+      mediaCrypto: crypto,
+    );
+    outbox.changed.listen(() {
       raises++;
       onRaise?.call();
     });
-    rows = () => provider.messages;
-    showChat = (shown, {at = chat}) => provider.seedMessagesForTest(at, shown);
-    cached = (id) => provider.cacheMessageForTest(chat, id);
-    view = provider.setActiveConversationIdForTest;
-    dispose = () {
-      if (!provider.isDisposed) provider.dispose();
+    rows = () => timeline.rows;
+    showChat = (shown, {at = chat}) {
+      final now = DateTime.now();
+      timeline
+        ..openChat(at, shown, now)
+        ..cacheChat(at, now);
     };
-    provider.refreshBoxDeviceLists();
+    cached = (id) => timeline.cached(chat).where((m) => m.id == id).firstOrNull;
+    view = (c) => chats.activeConversationIdOverride = c;
+    dispose = () {
+      if (account.disposed) return;
+      account.dispose();
+      outbox.reset(OutboxReset.disconnect);
+      signals.reset(SignalReset.dispose);
+      lists.reset();
+      owed.reset(SendReset.dispose);
+      frames.reset(SendReset.dispose);
+    };
+    lists.refresh();
     await settle();
     box.delivered.clear();
     log.clear();

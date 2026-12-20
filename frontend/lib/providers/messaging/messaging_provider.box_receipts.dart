@@ -185,7 +185,7 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// forward only — sent, delivered, read — kept in its record so a restart
   /// keeps it (E61f). One held only as a kept send that did not go out
   /// (decision 104) went out after all: it is promoted
-  /// ([_promoteConfirmedUnsent]). Anything else not held here is dropped,
+  /// ([MessageOutbox.promoteConfirmed]). Anything else not held here is dropped,
   /// never parked.
   Future<void> _takeBoxReceipt(
     int conversationId,

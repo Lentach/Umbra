@@ -49,29 +49,6 @@ extension MessagingActions on MessagingProvider {
     _deleteMessageLocally(messageId, conversationId);
   }
 
-  /// A box message that did not go out (decision 104) has no record:
-  /// deleting it drops this device's kept copy, nothing else. True when
-  /// [messageId] was such a row.
-  bool _withdrawUnsent(int messageId) {
-    final unsent = _timeline.rowWhere(
-      (m) => m.id == messageId && m.tempId != null,
-    );
-    final owner = _account.userId;
-    if (unsent != null &&
-        owner != null &&
-        unsent.deliveryStatus == MessageDeliveryStatus.failed &&
-        (_boxUnsentTempIds.remove(unsent.tempId) |
-            (_ramWaiting.remove(unsent.tempId) != null))) {
-      _userDeletedTempIds.add(unsent.tempId!);
-      _timeline.removeRow(unsent);
-      _encryptionProvider?.dropBoxUnsent(owner, unsent.tempId!).ignore();
-      _updateCacheIfWarm(unsent.conversationId);
-      _outbox.changed.raise();
-      return true;
-    }
-    return false;
-  }
-
   /// Optimistically apply a TEXT edit to a sent message, then send it over
   /// the box (item 4). Only own TEXT rows with a local id and a wire id are
   /// editable.

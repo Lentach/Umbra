@@ -270,7 +270,7 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Send a video message. Mirrors [sendVoiceMessage]/[sendFileMessage]:
-  /// optimistic bubble, then the box path ([_sendMediaOverBox]).
+  /// optimistic bubble, then the box path ([MessageOutbox.sendMedia]).
   ///
   /// [duration], [width], [height] and [thumbHash] come from the composer's
   /// single `probeVideoPreview` pass — the provider deliberately does NOT
@@ -358,7 +358,7 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Send a GIF message. Downloads from Giphy, then the box path
-  /// ([_sendMediaOverBox]).
+  /// ([MessageOutbox.sendMedia]).
   Future<void> sendGif(String gifUrl, int recipientId) async {
     final activeConversationId = _conversationsProvider?.activeConversationId;
     if (activeConversationId == null || _account.userId == null) return;
@@ -383,7 +383,7 @@ extension MessagingSend on MessagingProvider {
 
     try {
       // 2. Download GIF bytes from Giphy. Without a timeout a stalled fetch
-      // never reaches the catch below, so _markMessageFailed never runs, the
+      // never reaches the catch below, so the row is never failed, the
       // bubble sits on SENDING forever and retryFailedMessage refuses it
       // because the status is not `failed`.
       final response = await http
@@ -420,7 +420,7 @@ extension MessagingSend on MessagingProvider {
     }
   }
 
-  /// Send a file (document) message over the box ([_sendMediaOverBox]); the
+  /// Send a file (document) message over the box ([MessageOutbox.sendMedia]); the
   /// file name rides in the envelope. True only when the send went out; a
   /// refusal or failure marks the row failed and returns false.
   Future<bool> sendFileMessage(
@@ -563,437 +563,36 @@ extension MessagingSend on MessagingProvider {
   /// closed for its friend or a line exists; otherwise it is sent now.
   Future<void> retryFailedMessage(String tempId) => _outbox.retry(tempId);
 
-  Future<void> _retryFailed(String tempId) async {
-    _cancelDelayedRetry(tempId);
-    final message = _timeline.rowWhere((m) => m.tempId == tempId);
-    if (message == null) return;
-    if (message.deliveryStatus != MessageDeliveryStatus.failed) return;
+  /// A state change that may open the gate for [friend]: its pump looks
+  /// again. Synchronous and cheap; a kick while the pump runs makes it look
+  /// once more when it is done. [addressChangedDevice]: that device of the
+  /// friend had an address stored again under his UNCHANGED pinned identity
+  /// (a handoff stored): the pump then also re-sends to that device what it
+  /// never confirmed, once; no other kick does.
+  void kickSendPump(int friend, {int? addressChangedDevice}) =>
+      _outbox.kick(friend, addressChangedDevice: addressChangedDevice);
+
+  /// A state change that concerns every friend (E2E ready, the journal
+  /// judged, conversations loaded, a finished list refresh): kicks each
+  /// friend that has a waiting message or an owed timer.
+  void kickSendPumps() => _outbox.kickAll();
+
+  /// Why [row] waits now (read live: the calm line may be tapped meanwhile).
+  /// The red key-change bar is never a reason: it holds nothing.
+  SendWaitReason sendWaitReason(MessageModel row) {
+    final own = _account.userId;
+    if (own == null) return SendWaitReason.other;
+    final friend = _friendOfConversation(row.conversationId, own);
+    return friend != null && hasCalmHold(friend)
+        ? SendWaitReason.calmLineUntapped
+        : SendWaitReason.other;
+  }
+
+  int? _friendOfConversation(int conversationId, int own) {
     final conv = _conversationsProvider?.conversations
-        .where((c) => c.id == message.conversationId)
+        .where((c) => c.id == conversationId)
         .firstOrNull;
-    if (conv == null) return;
-    final friend = conv_helpers.getOtherUserId(conv, _account.userId);
-    final joined = _retryJoinsLine(message, friend);
-    if (joined != null) {
-      await joined;
-      return;
-    }
-    await _retryNow(tempId);
-  }
-
-  /// Sends failed row [tempId] again, from its row, in one synchronous step
-  /// from the status check to the flip to `sending`. True when a peer
-  /// device's box took it.
-  Future<bool> _retryNow(String tempId) async {
-    final message = _timeline.rowWhere((m) => m.tempId == tempId);
-    if (message == null) return false;
-    if (message.deliveryStatus != MessageDeliveryStatus.failed) return false;
-
-    final conversations = _conversationsProvider?.conversations ?? [];
-    final conv = conversations
-        .where((c) => c.id == message.conversationId)
-        .firstOrNull;
-    if (conv == null) return false;
-    final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
-
-    // A box attachment whose upload never succeeded (item 3 / media wiring,
-    // E17b): the SAME held ciphertext, key and IV go up again, under the
-    // row's own timer and quote. One uploaded already (`box:<id>` + keys)
-    // re-sends the frames only, below.
-    if (message.messageType != MessageType.text &&
-        message.messageType != MessageType.ping &&
-        !isBoxMediaUrl(message.mediaUrl) &&
-        _boxMediaBodies.containsKey(tempId)) {
-      _timeline.replaceFirst(
-        (m) => m.tempId == tempId,
-        (m) => m.copyWith(
-          deliveryStatus: MessageDeliveryStatus.sending,
-          waitingToSend: false,
-        ),
-      );
-      _outbox.changed.raise();
-      return _sendMediaOverBox(
-        recipientId: recipientId,
-        tempId: tempId,
-        messageType: message.messageType.name.toUpperCase(),
-        content: message.content,
-        effectiveExpiresIn: message.disappearAfterSeconds,
-        effectiveReplyToId: message.replyToMessageId,
-        mediaDuration: message.mediaDuration,
-        mediaWidth: message.mediaWidth,
-        mediaHeight: message.mediaHeight,
-        mediaThumbHash: message.mediaThumbHash,
-      );
-    }
-
-    if (message.messageType == MessageType.ping) {
-      _timeline.replaceFirst(
-        (m) => m.tempId == tempId,
-        (m) => m.copyWith(
-          deliveryStatus: MessageDeliveryStatus.sending,
-          waitingToSend: false,
-        ),
-      );
-      _outbox.changed.raise();
-      return _encryptAndSend(
-        recipientId: recipientId,
-        content: '',
-        tempId: tempId,
-        messageType: 'PING',
-      );
-    }
-
-    if (message.messageType != MessageType.text) {
-      final url = message.mediaUrl;
-      final key = message.mediaKey;
-      final iv = message.mediaIv;
-      // Uploaded to the box already: the blob URL and keys live on the model,
-      // so only the frames go again (geometry + ThumbHash ride along, or a
-      // clip that failed once reaches the peer as a square legacy bubble).
-      if (isBoxMediaUrl(url) && key != null && iv != null) {
-        _timeline.replaceFirst(
-          (m) => m.tempId == tempId,
-          (m) => m.copyWith(
-            deliveryStatus: MessageDeliveryStatus.sending,
-            waitingToSend: false,
-          ),
-        );
-        _outbox.changed.raise();
-        return _encryptAndSend(
-          recipientId: recipientId,
-          content: message.content,
-          tempId: tempId,
-          effectiveExpiresIn: conv.disappearingTimer,
-          effectiveReplyToId: message.replyToMessageId,
-          messageType: message.messageType.name.toUpperCase(),
-          mediaUrl: url,
-          mediaDuration: message.mediaDuration,
-          mediaKey: key,
-          mediaIv: iv,
-          mediaWidth: message.mediaWidth,
-          mediaHeight: message.mediaHeight,
-          mediaThumbHash: message.mediaThumbHash,
-        );
-      }
-      // A voice note that failed before its file was read: the recording is
-      // still on the device, so it is sent again from there.
-      if (message.messageType == MessageType.voice &&
-          url != null &&
-          url.isNotEmpty &&
-          !isBoxMediaUrl(url)) {
-        _timeline.replaceFirst(
-          (m) => m.tempId == tempId,
-          (m) => m.copyWith(
-            deliveryStatus: MessageDeliveryStatus.sending,
-            waitingToSend: false,
-          ),
-        );
-        _outbox.changed.raise();
-        // The SAME row goes again: its tempId, quote and timer as it was
-        // sent, never the composer's current reply, and never a second row.
-        try {
-          final rawBytes = await file_utils.readFileBytes(url);
-          if (rawBytes.length > MediaCryptoService.maxBytes) {
-            throw Exception('Voice file too large');
-          }
-          return await _sendMediaOverBox(
-            recipientId: recipientId,
-            tempId: tempId,
-            messageType: 'VOICE',
-            bytes: Uint8List.fromList(rawBytes),
-            recording: url,
-            effectiveExpiresIn: message.disappearAfterSeconds,
-            effectiveReplyToId: message.replyToMessageId,
-            mediaDuration: message.mediaDuration,
-          );
-        } on Object catch (e) {
-          debugPrint('[MessagingProvider] Voice retry failed: $e');
-          _markMessageFailed(tempId, 'Failed to send voice message');
-          return false;
-        }
-      }
-      return false;
-    }
-
-    final content = message.content;
-    if (content.isEmpty) return false;
-    // Retry in place against the message's OWN conversation, re-sending to
-    // recipientId (sendMessage() would target the active conversation).
-    _timeline.replaceFirst(
-      (m) => m.tempId == tempId,
-      (m) => m.copyWith(
-        deliveryStatus: MessageDeliveryStatus.sending,
-        waitingToSend: false,
-      ),
-    );
-    _outbox.changed.raise();
-    return _encryptAndSend(
-      recipientId: recipientId,
-      content: content,
-      tempId: tempId,
-      effectiveExpiresIn: conv.disappearingTimer,
-      effectiveReplyToId: message.replyToMessageId,
-      messageType: 'TEXT',
-    );
-  }
-
-  /// The `sendToken` for [tempId], minted once and reused by every retry of
-  /// that same optimistic message (spec §5.4).
-  ///
-  /// Reuse is the point: the server enforces per-sender uniqueness, so a retry
-  /// carrying the same token re-acks the row it already committed rather than
-  /// creating a second message the sender cannot tell apart. Uniqueness comes
-  /// from the tempId (`temp_<millis>_<n>_<userId>`) plus a random suffix, keeping
-  /// it inside the DTO's 8..64 character bound.
-  String _sendTokenFor(String tempId) => _sendTokenByTempId.putIfAbsent(
-    tempId,
-    () {
-      final suffix = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-      final raw = '$tempId-$suffix'.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '-');
-      // DTO bound is 8..64; a tempId is `temp_<millis>_<n>_<userId>`, always
-      // well over 8, so only the upper bound can bite.
-      return raw.length <= 64 ? raw : raw.substring(raw.length - 64);
-    },
-  );
-
-  /// Sends one message over the box — the only path (decision 15) — and
-  /// returns whether a peer device's box took it. With no route (no box
-  /// address for the peer, a route that names no usable device, a reply
-  /// whose quote cannot be named) the row FAILS for the user's 'Ponów':
-  /// kept on the device (decision 104), nothing emitted, nothing uploaded.
-  Future<bool> _encryptAndSend({
-    required int recipientId,
-    required String content,
-    required String tempId,
-    int? effectiveExpiresIn,
-    int? effectiveReplyToId,
-    String messageType = 'TEXT',
-    String? mediaUrl,
-    int? mediaDuration,
-    String? mediaKey,
-    String? mediaIv,
-    int? mediaWidth,
-    int? mediaHeight,
-    String? mediaThumbHash,
-    _BoxRowAtSend? boxRowAtSend,
-    Map<String, dynamic>? waitingRecord,
-  }) async {
-    // The account this send belongs to, read before the first await: a
-    // sign-out or account switch while it runs must not see its kept copy
-    // (decision 104) written into the next session.
-    final sendOwner = _account.userId;
-    final e2eReady = _encryptionProvider?.isE2EReady ?? false;
-    e2eFlowLog('SEND_START', {
-      'recipientId': recipientId,
-      'e2eInitialized': e2eReady,
-      'messageType': messageType,
-      'tempId': tempId,
-    });
-    // Read before the first await: the optimistic row leaves the open rows once
-    // the user opens another chat. A box send quotes and times the message
-    // from its row, a retry included (E18a/E18b): a retry reuses the wire
-    // id, so a device already holding the message drops the copy, and a
-    // timer changed since would differ between devices. A box attachment
-    // read its row before its upload ([boxRowAtSend]).
-    final row = _timeline.rowWhere((m) => m.tempId == tempId);
-    final (:replyTo, ttl: boxTtl) =
-        boxRowAtSend ??
-        (
-          replyTo: row?.replyTo,
-          ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
-        );
-    final onBox = isBoxMediaUrl(mediaUrl);
-    // Decision 42: the chat's setting, taken into E2E per message at its
-    // send; one outside the timer sheet's range is no timer (E18b).
-    final ttl =
-        boxTtl != null &&
-            boxTtl >= kDisappearingMinSeconds &&
-            boxTtl <= kDisappearingMaxSeconds
-        ? boxTtl
-        : null;
-    // Decision 104: a send is kept on the device from before anything can
-    // fail or hang until it goes out, so a failed one — or one a reload cut
-    // off mid-send — is still shown red with its wire id. Returns the chat.
-    Future<int?> keep() async {
-      final conversationId =
-          row?.conversationId ??
-          _conversationsProvider?.conversations
-              .where(
-                (c) =>
-                    conv_helpers.getOtherUserId(c, _account.userId) ==
-                    recipientId,
-              )
-              .firstOrNull
-              ?.id;
-      if (conversationId != null && waitingRecord == null) {
-        await _keepBoxUnsent(
-          tempId,
-          owner: sendOwner,
-          conversationId: conversationId,
-          createdAt: row?.createdAt ?? DateTime.now(),
-          content: content,
-          messageType: messageType,
-          ttl: ttl,
-          replyToId: effectiveReplyToId,
-          replyTo: replyTo,
-          mediaUrl: onBox ? mediaUrl : null,
-          mediaKey: onBox ? mediaKey : null,
-          mediaIv: onBox ? mediaIv : null,
-          mediaDuration: onBox ? mediaDuration : null,
-          mediaWidth: onBox ? mediaWidth : null,
-          mediaHeight: onBox ? mediaHeight : null,
-          mediaThumbHash: onBox ? mediaThumbHash : null,
-        );
-      }
-      return conversationId;
-    }
-
-    if (!e2eReady) {
-      // An app started with no network never initialises E2E (that waits
-      // for `socketReady`): this send fails red, and is kept like every
-      // other failure, or the next start loses it (F3 of release 1).
-      await keep();
-      _markMessageFailed(
-        tempId,
-        'Encryption not ready. Please wait and try again.',
-      );
-      return false;
-    }
-
-    // Exactly-once per tempId: a second attempt for the same optimistic
-    // message must not even ENCRYPT (each encrypt advances the Double Ratchet
-    // and hands the recipient a duplicate they may fail on). Latched for the
-    // whole attempt; released by _markMessageFailed so a deliberate user
-    // retry of a FAILED message still goes through.
-    if (!_emittedSendTempIds.add(tempId)) {
-      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {
-        'recipientId': recipientId,
-        'tempId': tempId,
-      });
-      return false;
-    }
-    // This attempt has not been refused yet: drop any verdict the PREVIOUS
-    // attempt for this row left behind, so a retry that fails for a different
-    // reason (or succeeds) stops claiming the peer's keys changed.
-    _identityRefusedSendTempIds.remove(tempId);
-
-    try {
-      // 1. Fetch client-side link preview before encrypting (TEXT only).
-      // Anti-Quantum Note links skip previews entirely: the chat renders a
-      // dedicated banner card instead, so fetching our own landing page is a
-      // wasted round trip on both platforms.
-      Map<String, String?>? linkPreview;
-      final firstUrl = messageType == 'TEXT'
-          ? LinkPreviewService.extractFirstUrl(content)
-          : null;
-      if (firstUrl != null && !isAntiQuantumNoteUrl(firstUrl)) {
-        try {
-          if (kIsWeb && _account.token != null) {
-            // Web goes through the backend proxy (CORS). E2E hygiene: send it
-            // ONLY the fragment-stripped first URL, never the message text —
-            // plaintext must not reach the server, and URL fragments can hold
-            // secrets (Anti-Quantum Note keys ride in `#<key>`).
-            linkPreview = await _api.fetchLinkPreview(
-              _account.token!,
-              LinkPreviewService.stripFragment(firstUrl),
-            );
-            // Preview is for the link as written: restore the full URL so
-            // the preview-card tap keeps the fragment (note key).
-            if (linkPreview != null) linkPreview['url'] = firstUrl;
-            if (linkPreview != null) {
-              linkPreview = await LinkPreviewThumb.fromBackend(linkPreview);
-            }
-          } else {
-            linkPreview = await LinkPreviewService.fetchPreview(content);
-          }
-        } catch (e) {
-          debugPrint('[E2E] Link preview fetch failed (non-fatal): $e');
-        }
-      }
-
-      // 2. The box. A text or a ping (decision 43) — a reply and a
-      // disappearing one included — goes there when every live device on
-      // both sides has a box address, as does an attachment already uploaded
-      // to the box (`box:<id>`, item 3 / media wiring).
-      final outbox = _boxLinks.outbox;
-      // Numbered BEFORE the addresses are read: a handoff stored later than
-      // this number may not have reached this send's route, so the re-send
-      // keeps it (`_boxResendDue`); a number taken after the read could
-      // exclude a row that was sealed for the old address.
-      final sendNumber = ++_boxSendSeq;
-      final addresses = outbox?.addressesFor(recipientId) ?? const {};
-      final conversationId = await keep();
-      // A send to a friend that has a line of waiting messages, or a pump
-      // running, joins the END of it (no overtaking): the pump sends it.
-      if (conversationId != null &&
-          sendOwner != null &&
-          !_pumpOwned.contains(tempId) &&
-          await _friendQueueBusy(sendOwner, recipientId, conversationId)) {
-        await _holdForGate(recipientId, tempId);
-        return false;
-      }
-
-      // A reply whose quote the row cannot name would be sent without it:
-      // the box would name nothing, so it fails instead. So does a row
-      // naming an attachment that is not on the box: the envelope would drop
-      // it silently.
-      if (outbox != null &&
-          addresses.isNotEmpty &&
-          (mediaUrl == null || onBox) &&
-          (effectiveReplyToId == null || _boxQuoteOf(replyTo) != null)) {
-        final route = await _frames.route(recipientId, outbox, addresses);
-        if (route != null) {
-          // Awaited: a throw must reach this try's failure handling.
-          return await _sendOverBox(
-            route,
-            recipientId: recipientId,
-            content: content,
-            tempId: tempId,
-            sendToken: _sendTokenFor(tempId),
-            linkPreview: linkPreview,
-            messageType: messageType,
-            ttl: ttl,
-            replyTo: replyTo,
-            mediaUrl: onBox ? mediaUrl : null,
-            mediaKey: onBox ? mediaKey : null,
-            mediaIv: onBox ? mediaIv : null,
-            mediaDuration: onBox ? mediaDuration : null,
-            mediaWidth: onBox ? mediaWidth : null,
-            mediaHeight: onBox ? mediaHeight : null,
-            mediaThumbHash: onBox ? mediaThumbHash : null,
-            seq: sendNumber,
-          );
-        }
-      }
-      // No box route: the row stays failed, kept on the device, and nothing
-      // goes to the server (decisions 15, 25, 104). A retry whose route is
-      // back re-seals under the same wire id.
-      if (effectiveReplyToId != null && _boxQuoteOf(replyTo) == null) {
-        _sendNeverGoes.add(tempId);
-      }
-      e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
-      _markMessageFailed(tempId, 'Could not send. Try again.');
-      return false;
-    } catch (e) {
-      _encryptionProvider?.clearPendingPreKeyFetch(recipientId);
-      debugPrint('[E2E] Encryption failed: $e');
-      E2ePersistentDiag.record('SEND_FAIL', {
-        'recipientId': recipientId,
-        'error': e.toString(),
-      });
-      // Per-ROW verdict for the failed bubble: only a row that actually
-      // bounced on the account anchor may tell the user their peer's keys
-      // changed. Classified from the THROWN error, not from the peer's
-      // standing alarm, so a timeout in a chat awaiting a ceremony keeps
-      // saying "Retry" — which is the correct remedy there.
-      if (e is AccountIdentityMismatch ||
-          e.toString().contains('AccountIdentityMismatch')) {
-        _identityRefusedSendTempIds.add(tempId);
-      }
-      _markMessageFailed(tempId, 'Cannot send encrypted message.');
-      if (_isTimeoutError(e)) _scheduleDelayedRetry(tempId);
-      return false;
-    }
+    return conv == null ? null : conv_helpers.getOtherUserId(conv, own);
   }
 
   @visibleForTesting
@@ -1021,104 +620,7 @@ extension MessagingSend on MessagingProvider {
     mediaIv: mediaIv,
   );
 
-  void _markMessageFailed(String tempId, String errorMsg) {
-    // Failed = eligible for retry; release the exactly-once send latch.
-    _emittedSendTempIds.remove(tempId);
-    _timeline.replaceFirst(
-      (m) => m.tempId == tempId,
-      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),
-    );
-    _outbox.changed.raise();
-  }
-
-  bool _isTimeoutError(Object e) {
-    final s = e.toString();
-    return s.contains('timed out') ||
-        s.contains('Timeout') ||
-        e is TimeoutException;
-  }
-
-  void _cancelDelayedRetry(String? tempId) {
-    if (tempId != null && _delayedRetryTempId == tempId) {
-      _delayedRetryTimer?.cancel();
-      _delayedRetryTimer = null;
-      _delayedRetryTempId = null;
-    }
-  }
-
-  void _cancelDelayedRetryIfAny() {
-    _delayedRetryTimer?.cancel();
-    _delayedRetryTimer = null;
-    _delayedRetryTempId = null;
-  }
-
-  void _scheduleDelayedRetry(String tempId) {
-    _delayedRetryTimer?.cancel();
-    _delayedRetryTempId = tempId;
-    _delayedRetryTimer = Timer(const Duration(seconds: 4), () {
-      _delayedRetryTimer = null;
-      final tid = _delayedRetryTempId;
-      _delayedRetryTempId = null;
-      if (tid != null) _retrySendInPlace(tid);
-      _outbox.changed.raise();
-    });
-  }
-
   @visibleForTesting
   void retrySendInPlaceForTest(String tempId) =>
       _outbox.retryInPlaceForTest(tempId);
-
-  void _retrySendInPlace(String tempId) {
-    final message = _timeline.rowWhere((m) => m.tempId == tempId);
-    if (message == null) return;
-    if (message.deliveryStatus != MessageDeliveryStatus.failed) {
-      return;
-    }
-    // A waiting row belongs to the release pump (its record carries `q`): a
-    // second send path here would re-keep the record without it and leave a
-    // row that looks waiting with nothing waiting.
-    if (message.waitingToSend) {
-      kickSendPumps();
-      return;
-    }
-    // Only auto-retry text and ping
-    if (message.messageType != MessageType.text &&
-        message.messageType != MessageType.ping) {
-      return;
-    }
-    if (message.messageType == MessageType.text && message.content.isEmpty) {
-      return;
-    }
-    final conversations = _conversationsProvider?.conversations ?? [];
-    final convList = conversations
-        .where((c) => c.id == message.conversationId)
-        .toList();
-    if (convList.isEmpty) return;
-    final conv = convList.first;
-    final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
-    int? effectiveExpiresIn;
-    if (message.disappearAfterSeconds != null) {
-      effectiveExpiresIn = message.disappearAfterSeconds;
-    } else if (message.expiresAt != null) {
-      final secs = message.expiresAt!.difference(DateTime.now()).inSeconds;
-      effectiveExpiresIn = secs.clamp(1, kDisappearingMaxSeconds);
-    } else {
-      effectiveExpiresIn = conv.disappearingTimer;
-    }
-    _timeline.replaceFirst(
-      (m) => m.tempId == tempId,
-      (_) => message.copyWith(
-        deliveryStatus: MessageDeliveryStatus.sending,
-      ),
-    );
-    _outbox.changed.raise();
-    _encryptAndSend(
-      recipientId: recipientId,
-      content: message.content,
-      tempId: tempId,
-      effectiveExpiresIn: effectiveExpiresIn,
-      effectiveReplyToId: message.replyToMessageId,
-      messageType: message.messageType.name.toUpperCase(),
-    );
-  }
 }
