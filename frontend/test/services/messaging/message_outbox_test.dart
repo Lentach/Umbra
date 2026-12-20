@@ -258,8 +258,9 @@ void main() {
     });
   }
 
-  /// The row the composer shows for [tempId] before its send.
-  MessageModel pending(String tempId, {String text = 'hi', int id = -1}) =>
+  /// The row the composer shows for [tempId] before its send (ids from -101:
+  /// never one `nextRowId` hands a restored row).
+  MessageModel pending(String tempId, {String text = 'hi', int id = -101}) =>
       MessageModel(
         id: id,
         content: text,
@@ -486,7 +487,7 @@ void main() {
     test('an upload done notifies once, before the message is sent', () async {
       showChat([
         MessageModel(
-          id: -1,
+          id: -101,
           content: '',
           senderId: own,
           senderUsername: '',
@@ -538,7 +539,7 @@ void main() {
     test('a second timeout takes the one slot: only the newest goes again, '
         'at its own 4 s', () {
       inFakeTime((clock) {
-        showChat([pending('t1'), pending('t2', id: -2, text: 'two')]);
+        showChat([pending('t1'), pending('t2', id: -102, text: 'two')]);
         encryption.encryptError = TimeoutException('seal timed out');
         expect(sendNow(clock, 't1'), isFalse);
         clock.elapse(const Duration(seconds: 2));
@@ -630,7 +631,7 @@ void main() {
       final first = await storedId();
       expect(cached(7), isNotNull, reason: "chat 10's warm cache stays");
 
-      showChat([old, pending('t2', id: -2, text: 'two')]);
+      showChat([old, pending('t2', id: -102, text: 'two')]);
       expect(await send('t2', text: 'two'), isTrue);
       final records = await encryption.store.localMessageRecords(chat);
       final second = records.keys.singleWhere((id) => id != first);
@@ -641,7 +642,7 @@ void main() {
         'encrypted once', () async {
       showChat([
         MessageModel(
-          id: -1,
+          id: -101,
           content: '',
           senderId: own,
           senderUsername: '',
