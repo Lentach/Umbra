@@ -99,6 +99,11 @@ const PEER_TOOK = '        answers.take(route.targets.length).contains(BoxSendOu
 // The profile sync (PR 2.2-3): its module test and the shell test of its
 // resets.
 const PROFILE_TESTS = ['test/services/messaging/profile_sync_test.dart'];
+// The reset-call-site PR (program §2.1 item 32): the shell's calls from
+// onDisconnect and dispose.
+const DISCONNECT_TIMERS =
+  '        // they always did: only the timers stop.\n        for (final t in _typingTimers.values) {\n          t.cancel();\n        }\n        _typingTimers.clear();\n        _cancelBoxVoiceTimers();\n';
+const SHELL_RESET_CALLS = [`${T}messaging_shell_reset_calls_test.dart`];
 const SHELL_PROFILE = [`${T}messaging_shell_profile_sync_test.dart`];
 const PROF = 'frontend/lib/services/messaging/profile_sync.dart';
 const PROF_GUARD = '    if (photos == null || !_signal.isE2EReady || _account.disposed) return;\n';
@@ -1271,6 +1276,33 @@ const MUTANTS = [
     find: '    box: _boxLinks,\n    frames: _frames,\n    sealOwn: encryptForOwnDevice,\n',
     replace: '    box: _boxLinks,\n    frames: FrameSender(\n      account: _account,\n      signal: _signal,\n      chats: _chats,\n      holds: _calmHolds,\n      box: _boxLinks,\n      lists: _boxLists,\n    ),\n    sealOwn: encryptForOwnDevice,\n',
     tests: SHELL_PROFILE,
+  },
+  // The reset-call-site PR (program §2.1 item 32): the four calls the shell
+  // makes from onDisconnect and dispose, each DELETED (a swap would still
+  // call it). X01 has two cells; X05 and X06 take one each.
+  {
+    id: 'X01', pr: 'reset-tests', file: MP, what: 'a disconnect does not stop the signal sender (its typing and voice timers run on)',
+    find: '    _signalSender.reset(SignalReset.disconnect);\n', replace: '', tests: SHELL_RESET_CALLS,
+  },
+  {
+    id: 'X02', pr: 'reset-tests', file: MP, what: 'a dispose does not stop the signal sender (its owed-confirmation timer stays pending)',
+    find: '    _signalSender.reset(SignalReset.dispose);\n', replace: '', tests: SHELL_RESET_CALLS,
+  },
+  {
+    id: 'X03', pr: 'reset-tests', file: MP, what: 'a dispose does not clear the retry ladder (its retry timers stay pending)',
+    find: '    _owed.reset(SendReset.dispose);\n', replace: '', tests: SHELL_RESET_CALLS,
+  },
+  {
+    id: 'X04', pr: 'reset-tests', file: MP, what: 'a dispose does not reset the action sender (the failure stream stays open)',
+    find: '    _actions.reset(SendReset.dispose);\n', replace: '', tests: SHELL_RESET_CALLS,
+  },
+  {
+    id: 'X05', pr: 'reset-tests', file: SIG, what: "a disconnect stops only the voice timers (the peer's typing expiry runs on)",
+    find: DISCONNECT_TIMERS, replace: '        _cancelBoxVoiceTimers();\n', tests: SHELL_RESET_CALLS,
+  },
+  {
+    id: 'X06', pr: 'reset-tests', file: SIG, what: "a disconnect stops only the typing timers (the peer's voice expiry runs on)",
+    find: DISCONNECT_TIMERS, replace: DISCONNECT_TIMERS.replace('        _cancelBoxVoiceTimers();\n', ''), tests: SHELL_RESET_CALLS,
   },
 ];
 

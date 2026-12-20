@@ -556,6 +556,18 @@ class MessagingShell {
   /// Each box action NO device took, as the chat screen hears of it.
   Stream<BoxActionFailure> get actionFailures => _provider.boxActionFailures;
 
+  // reset-tests
+  /// Whether the chat shows friend [chat]'s peer typing (the typing dots).
+  bool peerTyping(int chat) => _provider.isPartnerTyping(chat);
+
+  /// Whether the chat shows [chat]'s peer recording a voice note.
+  bool peerRecordingVoice(int chat) => _provider.isPartnerRecordingVoice(chat);
+
+  /// The box inbox read everything queued so far (`BoxInbox.onReadsIdle`):
+  /// what this device took since the last drain is confirmed to its senders
+  /// after one random delay.
+  void readsIdle() => _provider.onBoxReadsIdle();
+
   // PR 2.2-3
   /// The account's profile photos (decision 138) handed over with the box,
   /// as `ConnectionProvider` wires them.
