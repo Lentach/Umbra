@@ -120,6 +120,12 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 31. **#370 merged; the box-ready gap filed outside the phases** (2026-12-20, chat). The previous lead had proposed a program §10 row, a phase-3 "one box-ready event" line and a phase-4 fix for the lost own-photo frame and owed receipts at a box-only reconnect. The lead's check: a delay, not a loss (the photo debt is persisted), so not phase 4's delivery work; one event changes when retries fire, so not a structural phase-3 PR.
     - "we finded a photo bug ... im not sure its fittin as part of it, check that please we could just add issue for later" → "yes file the issue and merge 370 then go with release 2 review". Filed as #371 (needs-triage; revisit after phase 3 reshapes `BoxSession`); no §10 row, no plan line. #370 squash-merged as `293e806f`.
 
+32. **Release 2 GO** (2026-12-20, form, with `messaging-refactor-archive/release-2/drive.md`: no drift, script and upgrade drive match the baseline, B played by a web origin).
+    - "Release 2 (web 0.2.131)" → "Release now; skip the Samsung for this release" (over "Run the Samsung part first").
+    - "The 4 missing tests" (the review's P2) → "A small tests-only PR before the next refactor step (no release needed)".
+    - "Android app (APK) after release 2" → "Yes, as planned: publish one APK after release 2, gated by your smoke test on the Xiaomi" (item 9 stands).
+    - Then, in chat: "both phones are cureently busy ask for them": the Samsung and the Xiaomi are not touched until the owner frees them; the APK's Xiaomi smoke waits for his word.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
@@ -322,6 +328,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 | Version | Date | Sub-phase | PRs | Driven on | Rollback |
 |---|---|---|---|---|---|
 | 0.2.129 (web only; owner GO, items 23-24) | 2026-12-17 | Release 1 (step 2.1) | #356, #357, #359, #360, plus the bug fixes #355 (F1/F2) and #361 (F3) (all after prod `39e4116c`) | Staging: web (headless Chromium), Samsung debug, `umbra_drive` debug; upgrade drive from 0.2.128 on web and the emulator. Record: `messaging-refactor-archive/release-1/drive.md` | Redeploy web 0.2.128 from `39e4116c` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change. A row the F1 fix promoted is an ordinary sent record and stays readable; a send F3 kept uses the existing `boxunsent` key, which 0.2.128 reads. F1, F2 and F3 come back |
+| 0.2.131 (web only; owner GO, item 32) | 2026-12-20 | Release 2 (step 2.2) | #363, #364, #370, plus the bug fixes #366 (F5, E19m), #367 (E19n), #369 (E19o) (all after prod `74eb874a`) | Staging: web (headless Chromium; a second web origin as B, the Samsung skipped by the owner), `umbra_drive` debug; upgrade drive from 0.2.130 on web and the emulator. Record: `messaging-refactor-archive/release-2/drive.md` | Redeploy web 0.2.130 from `74eb874a` (`deploy-web.ps1` on that commit). No down script: no backend, schema, wire or persisted-format change (`BoxSendOutcome.unknown` and `ActionDelivery` live in memory only). F5 and its residuals come back |
 
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
