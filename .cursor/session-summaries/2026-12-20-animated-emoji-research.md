@@ -20,6 +20,7 @@
 - Local toolchain: Flutter 3.44.6, Dart 3.12.2 (read from the SDK). Docs-only: no device drive owed.
 - Blind quiz: 12/12 from repo files (fresh Opus helper, read-only). It found one real conflict, confirmed in source and now recorded in the research doc §4: the composer approval gate.
 - Startup bytes measured on prod 0.2.130 (Playwright + CDP, cache off): 15.97 MB / 17 requests; font files sized with `curl` + fontTools (woff2 re-encode).
+- Emoji → Google chunk mapping measured on a throwaway Flutter 3.44.6 release app, 22 cold-cache cases (research doc §11 has the recipe): ZWJ sequences pull chunk 8, never chunk 1; chunk 1 = flags plus plain 🌈 ☠️ 🏁; a warm second load sends nothing to Google.
 - NOT verified: `lottie` 3.7.0 resolving against our pins (`flutter pub get` never run); the B2 Unicode-tag encoding (§5); scroll cost of several Lottie views at once; `lottie` colour override on 3.7.0; a `.woff2` in `fonts:` (no build); Twemoji COLRv0 on our CanvasKit; a `fontFallbackBaseUrl` mirror.
 
 ## Notes for next session
@@ -30,5 +31,6 @@
 - Before choosing B2 (fallback emoji + invisible TAG characters): test that Noto on CanvasKit and Android draws only the base emoji, that `characters` keeps one grapheme, and that `jumbo_emoji.dart`'s regex accepts it.
 - Separate fixes worth issues: (a) gzip/brotli for `main.dart.js` + `canvaskit.wasm` on prod (~9.9 MB per first load); (b) web static emoji load 12 Noto subset fonts from `fonts.gstatic.com`; `fontFallbackBaseUrl` can self-host them, but it re-bases all 724 fallback fonts and the chunk map is compiled for the 2024 split (research doc §10 caveats).
 - Owner-owed (new): which static emoji style (Noto 2026 / Twemoji / Fluent / own) before any animation work; a side-by-side render in our bubbles was offered, not built.
+- `docs/METADATA.md:46` and `docs/agents/traps.md:116` say Roboto loads from Google "on every page load"; measured: cold cache only. Not edited (public privacy text: owner's wording call).
 - Transcript: `read session://01a290c7-4127-76e6-8c20-548c6129253a` (this PC only).
 - Traps (also in `docs/agents/traps.md`): per-emoji asset files leak to our own server; `commit.draft().only()` skips a `write`-created file until `take()`; owner-owed ban review.

@@ -106,6 +106,24 @@ Caveats, all `[UNVERIFIED]` until built: `fontFallbackBaseUrl` re-bases all 724 
 
 **Cheapest real win is not emoji:** turning on gzip/brotli for `main.dart.js` and `canvaskit.wasm` saves ~9.9 MB per first load, five times what any emoji font costs.
 
+## 11. What a web emoji fetch tells Google (measured 2026-12-20)
+
+**Recipe.** A throwaway Flutter 3.44.6 app (`flutter create --platforms web --empty`, `flutter build web --release --no-web-resources-cdn`) that shows the `?t=` query text (steps split by `|`, one every 4 s) in the app's emoji `TextStyle` (`fontFamily: 'Noto Color Emoji'` + the `jumbo_emoji.dart` fallbacks), served on `127.0.0.1`; each case in a fresh Playwright Chromium context (cold cache), logging `notocoloremoji/v32/*.<N>.woff2` requests. Chunk contents read with fontTools. The engine picks fonts per code point by greedy set cover, ties to the lowest font index (`font_fallbacks.dart:177-296`).
+
+| Chunk | Contents (cmap) | Size | Pulled by (measured) |
+|---|---|---|---|
+| 0 | regional indicators = country flags | 709 KB | 🇵🇱 |
+| 1 | 19 code points: 🏳 🏴 🚩 🏁 🎌 ☠ 🌈 ⚧, ZWJ, tag characters | 15 KB | 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️ — and equally plain 🌈 ☠️ 🏳️ 🏁 |
+| 2 | symbols, ❤ | 62 KB | ❤️ |
+| 8 | people, professions, families (ZWJ) | 348 KB | 👨‍👩‍👧 👩‍⚕️ 🧑🏽‍💻 🏃🏻‍♀️ 👩‍❤️‍👨 (cold, and after 😀 / ❤️ / ☀️) |
+| 9 | smileys, hands, hearts | 131 KB | 😀 👍🏽 |
+| 3–7, 10, 11 | objects, activities, travel, food, weather, ZWJ parts, the 7 newest emoji | 5.7–205 KB | not driven |
+
+- **No ZWJ sequence tested pulled chunk 1**: shared ZWJ does not create a false flag signal in these cases. A chunk-1 fetch still does NOT mean pride or trans: a plain rainbow or skull pulls it too.
+- **The fetch leaves ≤ 0.3 s after the emoji renders**, so a first-of-its-group emoji in a received message gives Google a timestamp tied to that message's display.
+- **A second load in the same profile sent nothing to Google**: Roboto and Noto Sans Symbols came from disk cache (`Cache-Control: public, max-age=31536000`). "On every page load" in `docs/METADATA.md:46` and `docs/agents/traps.md:116` holds for a cold cache only.
+- Quirks seen in the log, rendering not screenshotted: ⚧️ alone pulls Noto Sans Symbols; ☀️ pulls a Noto Sans SC (Chinese) chunk.
+
 ---
 
 ## Appendix A — Telegram and E2E peers (full report)
