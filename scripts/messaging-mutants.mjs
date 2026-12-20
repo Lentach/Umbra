@@ -96,6 +96,13 @@ const CP_BOX_TESTS = [`${T}connection_provider_box_test.dart`];
 const ACTIONS_TESTS = [`${T}messaging_provider_box_actions_test.dart`];
 const DELETE_FILE = '    final removal = delivery == ActionDelivery.peerTook\n';
 const PEER_TOOK = '        answers.take(route.targets.length).contains(BoxSendOutcome.taken)\n';
+// The profile sync (PR 2.2-3): its module test and the shell test of its
+// resets.
+const PROFILE_TESTS = ['test/services/messaging/profile_sync_test.dart'];
+const SHELL_PROFILE = [`${T}messaging_shell_profile_sync_test.dart`];
+const PROF = 'frontend/lib/services/messaging/profile_sync.dart';
+const PROF_GUARD = '    if (photos == null || !_signal.isE2EReady || _account.disposed) return;\n';
+const PROF_REFRESH = '      if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {\n        unawaited(_announce());\n      }\n';
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -466,8 +473,8 @@ const MUTANTS = [
   },
   {
     id: 'U04', pr: '2.0-5', file: MP, what: 'a fresh connect does not cancel the 4 s retry',
-    find: '      _profileFilesChecked = false;\n      _cancelDelayedRetryIfAny();\n    } else {',
-    replace: '      _profileFilesChecked = false;\n    } else {', tests: UNRUN,
+    find: '      _profile.reset(ProfileReset.freshConnect);\n      _cancelDelayedRetryIfAny();\n    } else {',
+    replace: '      _profile.reset(ProfileReset.freshConnect);\n    } else {', tests: UNRUN,
   },
   { id: 'U05', pr: '2.0-5', file: MP, what: 'a same-account reconnect does not cancel the 4 s retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _cancelDelayedRetryIfAny();\n', ''), tests: UNRUN },
   {
@@ -538,7 +545,7 @@ const MUTANTS = [
   // PR 2.1-0: the signed-in account and the calm holds become holders the shell writes (AccountScope, CalmHolds).
   {
     id: 'P01', pr: '2.1-0', file: MP, what: 'a fresh connect keeps the calm holds',
-    find: '      _calmHolds.clear();\n      _profileSent.clear();\n', replace: '      _profileSent.clear();\n', tests: HOLDERS,
+    find: '      _calmHolds.clear();\n      _profile.reset(ProfileReset.freshConnect);\n', replace: '      _profile.reset(ProfileReset.freshConnect);\n', tests: HOLDERS,
   },
   {
     id: 'P02', pr: '2.1-0', file: MP, what: 'clearAll keeps the calm holds (a new device life of the same account keeps them)',
@@ -1158,6 +1165,112 @@ const MUTANTS = [
   {
     id: 'F534', pr: 'F5c', file: ACT, what: 'a failed delete still owes its frames to the devices that did not answer',
     find: '    if (delivery == ActionDelivery.failed) return delivery;\n', replace: '    if (delivery == ActionDelivery.failed && type != E2eEnvelope.typeDelete) {\n      return delivery;\n    }\n', tests: ACTION_TESTS,
+  },
+  // PR 2.2-3: the profile sync (release-2 design §4).
+  {
+    id: 'Q01', pr: '2.2-3', file: PROF, what: 'a device that took the photo frame is sent it again on the next pass',
+    find: '    if (_sent.contains(key)) return true;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q02', pr: '2.2-3', file: PROF, what: 'a photo frame the box refused is marked sent (never owed again)',
+    find: '      if (outcome != BoxSendOutcome.taken) return false;\n      _sent.add(key);\n',
+    replace: '      _sent.add(key);\n      if (outcome != BoxSendOutcome.taken) return false;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q03', pr: '2.2-3', file: PROF, what: 'a paused device is sealed a photo frame',
+    find: "      if (_frames.isPaused(user, device)) {\n        skipped('paused');\n        return false;\n      }\n", replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q04', pr: '2.2-3', file: PROF, what: "a photo frame's answer is not noted (a full queue pauses nothing)",
+    find: '      _frames.noteAnswer(user, device, outcome);\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q05', pr: '2.2-3', file: PROF, what: 'the 14-day give-up reversed: an old reference is sent, a new one let go',
+    find: 'DateTime.now().difference(made) > _owedFor', replace: 'DateTime.now().difference(made) < _owedFor', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q06', pr: '2.2-3', file: PROF, what: 'a change landing during an announce asks for no second pass',
+    find: '      _announceAgain = true;\n      return;\n', replace: '      return;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q07', pr: '2.2-3', file: PROF, what: 'a sync asked during a sync asks for no second pass',
+    find: '      _syncAgain = true;\n      return;\n', replace: '      return;\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q08', pr: '2.2-3', file: PROF, what: 'the missing files are looked for on every pass',
+    find: '      _filesChecked = true;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q09', pr: '2.2-3', file: PROF, what: 'the reset keeps which devices took the photo frame',
+    find: '        _sent.clear();\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q10', pr: '2.2-3', file: PROF, what: 'this device itself is counted as a sibling to tell (the debt never clears)',
+    find: '        if (device == mine.self) continue;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q11', pr: '2.2-3', file: PROF, what: 'a photo frame is stored loud, not quiet',
+    find: '        mode: BoxSendMode.quiet,\n', replace: '        mode: null,\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q12', pr: '2.2-3', file: PROF, what: "a sibling's photo frame is sealed as a friend's (under a permit), a friend's as a sibling's",
+    find: '          ? (frame: await _sealOwn(device, json), permit: null)\n          : await _sealFriend(user, device, to, json);\n',
+    replace: '          ? await _sealFriend(user, device, to, json)\n          : (frame: await _sealOwn(device, json), permit: null);\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q13', pr: '2.2-3', file: PROF, what: 'a photo set announces only when it failed',
+    find: '    final outcome = await photos.setOwn(jpeg);\n    if (outcome == ProfilePhotoOutcome.done)',
+    replace: '    final outcome = await photos.setOwn(jpeg);\n    if (outcome != ProfilePhotoOutcome.done)', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q14', pr: '2.2-3', file: PROF, what: "a refresh before a request fails its caller when the refresh throws",
+    find: `    try {\n${PROF_REFRESH}    } on Object {\n      // The old reference rides.\n    }\n`,
+    replace: PROF_REFRESH, tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q15', pr: '2.2-3', file: PROF, what: 'the reset keeps the missing files looked for',
+    find: '        _filesChecked = false;\n', replace: '', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q16', pr: '2.2-3', file: PROF, what: 'a photo made again before a request is not announced',
+    find: PROF_REFRESH, replace: '      await photos.refreshIfDue();\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q17', pr: '2.2-3', file: PROF, what: 'a removal of the photo is announced to nobody',
+    find: '    final outcome = await photos.clearOwn();\n    if (outcome == ProfilePhotoOutcome.done) unawaited(_announce());\n',
+    replace: '    final outcome = await photos.clearOwn();\n', tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q18', pr: '2.2-3', file: PROF, what: 'a sync runs while E2E is not ready (the weekly upload included)',
+    find: PROF_GUARD, replace: PROF_GUARD.replace('!_signal.isE2EReady || ', ''), tests: PROFILE_TESTS,
+  },
+  {
+    id: 'Q19', pr: '2.2-3', file: PROF, what: 'a sync runs after the shell is gone',
+    find: PROF_GUARD, replace: PROF_GUARD.replace(' || _account.disposed', ''), tests: PROFILE_TESTS,
+  },
+  {
+    id: 'R-Q1', pr: '2.2-3', file: MP, what: 'a fresh connect does not reset the profile sync',
+    find: '      _profile.reset(ProfileReset.freshConnect);\n', replace: '', tests: SHELL_PROFILE,
+  },
+  {
+    id: 'R-Q2', pr: '2.2-3', file: MP, what: 'clearAll does not reset the profile sync',
+    find: '    _profile.reset(ProfileReset.signOut);\n', replace: '', tests: SHELL_PROFILE,
+  },
+  { id: 'R-Q3', pr: '2.2-3', file: MP, what: 'a same-account reconnect resets the profile sync', find: RECONNECT_END, replace: inReconnect('_profile.reset(ProfileReset.freshConnect);'), tests: SHELL_PROFILE },
+  {
+    id: 'Q20', pr: '2.2-3', file: PROF, what: "Q10 through the shell's own ownLiveDevices: this device itself counted as a sibling to tell",
+    find: '        if (device == mine.self) continue;\n', replace: '', tests: SHELL_PROFILE,
+  },
+  {
+    id: 'Q21', pr: '2.2-3', file: PROF, what: "Q12 through the shell's own seals: a sibling's frame sealed as a friend's, a friend's as a sibling's",
+    find: '          ? (frame: await _sealOwn(device, json), permit: null)\n          : await _sealFriend(user, device, to, json);\n',
+    replace: '          ? await _sealFriend(user, device, to, json)\n          : (frame: await _sealOwn(device, json), permit: null);\n', tests: SHELL_PROFILE,
+  },
+  {
+    id: 'R-Q4', pr: '2.2-3', file: MP, what: 'the profile sync gets a frame sender of its own (a pause the messages set is not seen)',
+    find: '    box: _boxLinks,\n    frames: _frames,\n    sealOwn: encryptForOwnDevice,\n',
+    replace: '    box: _boxLinks,\n    frames: FrameSender(\n      account: _account,\n      signal: _signal,\n      chats: _chats,\n      holds: _calmHolds,\n      box: _boxLinks,\n      lists: _boxLists,\n    ),\n    sealOwn: encryptForOwnDevice,\n',
+    tests: SHELL_PROFILE,
   },
 ];
 

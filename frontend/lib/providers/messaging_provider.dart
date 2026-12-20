@@ -47,6 +47,7 @@ import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
+import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
@@ -58,7 +59,6 @@ import '../services/incoming_message_sound_service.dart';
 import '../services/link_preview_service.dart';
 import '../services/link_preview_thumb.dart';
 import '../services/plaintext_record_codec.dart';
-import '../services/profile/profile_photo_codec.dart';
 import '../services/profile/profile_photos.dart';
 import '../utils/anti_quantum_note_link.dart';
 import '../utils/decryption_failure_policy.dart';
@@ -548,6 +548,19 @@ class MessagingProvider extends ChangeNotifier {
     owed: _owed,
   );
 
+  /// The sending half of the own profile photo (decision 138): its change,
+  /// the weekly upload and the `profile` frames still owed. The three seals
+  /// are still this class's (sibling sync and first contact share them).
+  late final BoxProfileSync _profile = BoxProfileSync(
+    account: _account,
+    signal: _signal,
+    box: _boxLinks,
+    frames: _frames,
+    sealOwn: encryptForOwnDevice,
+    ownDevices: ownLiveDevices,
+    sealFriend: _sealFriend,
+  );
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
@@ -569,28 +582,11 @@ class MessagingProvider extends ChangeNotifier {
   void Function(int userId)? onBoxFriendshipEnded;
 
   /// Makes a picked image the ≤256 px JPEG that is sent
-  /// ([ProfilePhotoCodec.scale]). A seam for tests only: the platform image
-  /// codec is the production one.
+  /// ([ProfileSync.scale]). A seam for tests only: the platform image codec
+  /// is the production one.
   @visibleForTesting
-  Future<Uint8List?> Function(Uint8List picked) profilePhotoScaler =
-      ProfilePhotoCodec.scale;
-
-  /// One announcement of the own photo runs at a time ([_announceOwnPhoto]);
-  /// a change landing meanwhile asks for another pass.
-  bool _announcingProfile = false;
-  bool _profileAnnounceAgain = false;
-
-  /// A connect's weekly / owed-frame pass runs ([syncOwnPhoto]).
-  bool _syncingProfile = false;
-  bool _profileSyncAgain = false;
-
-  /// The held references' missing files were looked for this process.
-  bool _profileFilesChecked = false;
-
-  /// `user:device:rev` of every profile frame a device's box took in this
-  /// process: one that cannot be reached must not cost the others a frame
-  /// per retry (as `announceOwnList` keeps `_announced`).
-  final Set<String> _profileSent = {};
+  ProfilePhotoScale get profilePhotoScaler => _profile.scale;
+  set profilePhotoScaler(ProfilePhotoScale scale) => _profile.scale = scale;
 
   /// Box attachments encrypted but not yet uploaded, by tempId (E17b): a
   /// retry uploads the SAME ciphertext, key and IV — `MediaCryptoService`
@@ -1025,8 +1021,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxSessionEpoch++;
       _boxHeld.clear();
       _calmHolds.clear();
-      _profileSent.clear();
-      _profileFilesChecked = false;
+      _profile.reset(ProfileReset.freshConnect);
       _cancelDelayedRetryIfAny();
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
@@ -1072,8 +1067,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxSessionEpoch++;
     _boxHeld.clear();
     _calmHolds.clear();
-    _profileSent.clear();
-    _profileFilesChecked = false;
+    _profile.reset(ProfileReset.signOut);
     _emittedSendTempIds.clear();
     _identityRefusedSendTempIds.clear();
     _clearPumpState();

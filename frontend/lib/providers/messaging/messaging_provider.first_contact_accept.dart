@@ -34,7 +34,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     }
     // Our own profile rides the accept (decision 55): without it nothing is
     // decrypted, since a decrypt spends the frame's one-time pre-key.
-    await _refreshOwnPhotoIfStale();
+    await _profile.refreshIfStale();
     if (link.firstContact.ownProfile == null) return FirstContactAccept.failed;
     var peer = served;
     FirstContactClaim? asked;
@@ -197,7 +197,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     FirstContactPeer peer,
     Map<int, ({String sid, String sealPub, E2eProfile? profile})> offered,
   ) async {
-    await _refreshOwnPhotoIfStale();
+    await _profile.refreshIfStale();
     final me = link.firstContact.ownProfile;
     if (me == null) return false;
     final theirs = _newestPhoto(offered.values.map((o) => o.profile?.avatar));

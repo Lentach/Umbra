@@ -10,6 +10,7 @@ import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/messaging/box_action_failure.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter/foundation.dart' show VoidCallback;
@@ -554,6 +555,17 @@ class MessagingShell {
   // PR 2.2-2
   /// Each box action NO device took, as the chat screen hears of it.
   Stream<BoxActionFailure> get actionFailures => _provider.boxActionFailures;
+
+  // PR 2.2-3
+  /// The account's profile photos (decision 138) handed over with the box,
+  /// as `ConnectionProvider` wires them.
+  void profilePhotos(ProfilePhotos photos) => _provider.boxLinks.attach(
+    BoxLinks(outbox: box, profilePhotos: photos),
+    alive: null,
+  );
+
+  /// The photo pass a box (re)connect runs (`onReady`, `onBoxReady`).
+  Future<void> syncOwnPhoto() => _provider.syncOwnPhoto();
 
   // PR 2.0-4
   /// A journaled delivery from friend [from]'s [device] that decrypts to a

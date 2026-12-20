@@ -14,269 +14,31 @@ ProfilePhotoRef? _newestPhoto(Iterable<ProfilePhotoRef?> refs) {
   return best;
 }
 
-/// Profile photos over the box (decision 138): the SENDING and
-/// READING half. The files, references and downloads are `ProfilePhotos`;
-/// this is what knows the friends' and siblings' queues.
+/// Profile photos over the box (decision 138). The files, references and
+/// downloads are `ProfilePhotos`; the SENDING half (the own photo's change,
+/// the weekly upload, the frames still owed) is [ProfileSync]; this keeps
+/// its entry points and the READING half:
 ///
-/// * A change of the own photo — and a photo whose upload is 7 days old — is
-///   one quiet `{t: 'profile', av}` frame to every live device of every
-///   friend this device holds an address for and to every live sibling
-///   (the fan-out of `announceOwnList`, E50d). A frame is sealed only to a
-///   device this device already has a session with and that is not paused
-///   (decision 38, E93a): a photo is never worth a pre-key fetch, and a
-///   device not reached is owed the frame until a connect finds it taken.
 /// * A friend's frame replaces its photo only with a higher counter, only
 ///   for a FRIEND (never a request: decision 53), and its file is fetched
 ///   at once. A sibling's frame is the account's own newest photo.
 extension MessagingProfile on MessagingProvider {
-  // ---------- Change (the user card) ----------
+  // ---------- Change (the user card) and connect ----------
 
   /// Makes [picked] — the bytes of whatever image the user chose — this
-  /// account's photo: scaled to ≤256×256 JPEG, encrypted, uploaded once, and
-  /// told to every friend and sibling. [ProfilePhotoOutcome.done] once the
-  /// reference is committed; the frames then go on their own.
-  Future<ProfilePhotoOutcome> setOwnProfilePhoto(Uint8List picked) async {
-    final photos = _boxLinks.profilePhotos;
-    if (photos == null) return ProfilePhotoOutcome.noRoute;
-    final jpeg = await profilePhotoScaler(picked);
-    if (jpeg == null) return ProfilePhotoOutcome.unreadable;
-    final outcome = await photos.setOwn(jpeg);
-    if (outcome == ProfilePhotoOutcome.done) unawaited(_announceOwnPhoto());
-    return outcome;
-  }
+  /// account's photo and tells every friend and sibling
+  /// ([ProfileSync.setOwn]).
+  Future<ProfilePhotoOutcome> setOwnProfilePhoto(Uint8List picked) =>
+      _profile.setOwn(picked);
 
-  /// Removes the photo: a cleared reference to every friend and sibling.
-  Future<ProfilePhotoOutcome> removeOwnProfilePhoto() async {
-    final photos = _boxLinks.profilePhotos;
-    if (photos == null) return ProfilePhotoOutcome.noRoute;
-    final outcome = await photos.clearOwn();
-    if (outcome == ProfilePhotoOutcome.done) unawaited(_announceOwnPhoto());
-    return outcome;
-  }
+  /// Removes the photo: a cleared reference to every friend and sibling
+  /// ([ProfileSync.removeOwn]).
+  Future<ProfilePhotoOutcome> removeOwnProfilePhoto() => _profile.removeOwn();
 
-  // ---------- Connect: the weekly upload, frames still owed ----------
-
-  /// One pass per box (re)connect, cheap when there is nothing to do:
-  ///  1. the WEEKLY upload — a photo made more than 7 days ago is made
-  ///     again (the box keeps a file 14, D8) and announced;
-  ///  2. the frames a change still owes;
-  ///  3. the files of references held with no copy here.
-  /// At most one runs at a time; a request that lands meanwhile — the next
-  /// friend's session came up, the box published — asks for one more pass.
-  Future<void> syncOwnPhoto() async {
-    final photos = _boxLinks.profilePhotos;
-    final enc = _encryptionProvider;
-    if (photos == null || enc == null || !enc.isE2EReady || _account.disposed) return;
-    if (_syncingProfile) {
-      _profileSyncAgain = true;
-      return;
-    }
-    _syncingProfile = true;
-    try {
-      do {
-        _profileSyncAgain = false;
-        await _syncOwnPhotoOnce(photos);
-      } while (_profileSyncAgain && !_account.disposed);
-    } on Object catch (e) {
-      e2eFlowLog('PROFILE_SYNC_FAILED', {'error': e.runtimeType.toString()});
-    } finally {
-      _syncingProfile = false;
-    }
-  }
-
-  Future<void> _syncOwnPhotoOnce(ProfilePhotos photos) async {
-    final refreshed = await photos.refreshIfDue();
-    if (refreshed != null) {
-      e2eFlowLog('PROFILE_PHOTO_REFRESHED', {'outcome': refreshed.name});
-    }
-    if (photos.ownPending) await _announceOwnPhoto();
-    if (!_profileFilesChecked) {
-      _profileFilesChecked = true;
-      unawaited(photos.fetchMissing());
-    }
-  }
-
-  /// A request or an accept is about to carry the own profile: a photo whose
-  /// upload is older than 7 days is made again first (decision 138), so the
-  /// `av` it carries names a file the box still holds. Never fails the
-  /// caller; when it cannot refresh the old reference rides.
-  Future<void> _refreshOwnPhotoIfStale() async {
-    final photos = _boxLinks.profilePhotos;
-    if (photos == null) return;
-    try {
-      if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {
-        unawaited(_announceOwnPhoto());
-      }
-    } on Object {
-      // The old reference rides.
-    }
-  }
-
-  // ---------- Announce ----------
-
-  /// Sends the own reference to every friend device and sibling that has not
-  /// taken it yet, and clears the debt once every live one has. One pass at
-  /// a time: a change that lands meanwhile asks for another.
-  Future<void> _announceOwnPhoto() async {
-    if (_announcingProfile) {
-      _profileAnnounceAgain = true;
-      return;
-    }
-    _announcingProfile = true;
-    try {
-      do {
-        _profileAnnounceAgain = false;
-        await _announceOwnPhotoOnce();
-      } while (_profileAnnounceAgain && !_account.disposed);
-    } on Object catch (e) {
-      e2eFlowLog('PROFILE_ANNOUNCE_FAILED', {
-        'error': e.runtimeType.toString(),
-      });
-    } finally {
-      _announcingProfile = false;
-    }
-  }
-
-  /// A reference nobody could be told of for this long is let go: a cleared
-  /// one has no weekly upload to supersede it, and a device that has not
-  /// read its queue in two weeks learns the photo from the next re-send.
-  static const Duration _profileOwedFor = Duration(days: 14);
-
-  Future<void> _announceOwnPhotoOnce() async {
-    final photos = _boxLinks.profilePhotos;
-    final ref = photos?.own;
-    if (photos == null || ref == null || !photos.ownPending) return;
-    final made = ref.uploadedAt;
-    if (made != null && DateTime.now().difference(made) > _profileOwedFor) {
-      await photos.markAnnounced(ref);
-      return;
-    }
-    final json = jsonEncode(E2eEnvelope.buildProfile(ref));
-    if (await _fanOutProfile(json, ref.rev)) await photos.markAnnounced(ref);
-  }
-
-  /// [json] to every live sibling and every live device of every friend with
-  /// a box address, quiet. True when every one of them took it (or took it
-  /// earlier in this process); false leaves the debt for the next connect.
-  Future<bool> _fanOutProfile(String json, int rev) async {
-    final outbox = _boxLinks.outbox;
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    if (outbox == null || enc == null || own == null || !enc.isE2EReady) {
-      return false;
-    }
-    var all = true;
-
-    // Our own other devices: the account's newest photo, one copy each.
-    final mine = await ownLiveDevices();
-    if (mine == null) {
-      all = false;
-    } else {
-      final addresses = outbox.siblingAddresses();
-      for (final device in mine.live) {
-        if (device == mine.self) continue;
-        final to = addresses[device];
-        if (to == null) {
-          all = false;
-          continue;
-        }
-        if (!await _sendProfileFrame(
-          enc: enc,
-          outbox: outbox,
-          user: own,
-          to: to,
-          rev: rev,
-          json: json,
-          sibling: true,
-        )) {
-          all = false;
-        }
-      }
-    }
-
-    // Every friend with a route, on the lists this connect verified: a frame
-    // never times a lookup (decision 21).
-    for (final peer in outbox.coveredPeers().toList()) {
-      if (_account.disposed) return false;
-      final live = enc.cachedDeviceList(peer)?.liveDeviceIds.toSet();
-      if (live == null) {
-        all = false;
-        continue;
-      }
-      for (final MapEntry(key: device, value: to)
-          in outbox.addressesFor(peer).entries) {
-        // A device the verified list does not name live is no one to tell.
-        if (!live.contains(device)) continue;
-        if (!await _sendProfileFrame(
-          enc: enc,
-          outbox: outbox,
-          user: peer,
-          to: to,
-          rev: rev,
-          json: json,
-        )) {
-          all = false;
-        }
-      }
-    }
-    e2eFlowLog('PROFILE_ANNOUNCED', {'rev': rev, 'all': all});
-    return all;
-  }
-
-  /// One profile frame to [to] (device of [user]). True when this device's
-  /// box took it, now or earlier in this process.
-  Future<bool> _sendProfileFrame({
-    required EncryptionProvider enc,
-    required BoxOutbox outbox,
-    required int user,
-    required ContactOutbound to,
-    required int rev,
-    required String json,
-    bool sibling = false,
-  }) async {
-    final device = to.peerDeviceId;
-    final key = '$user:$device:$rev';
-    if (_profileSent.contains(key)) return true;
-    void skipped(String why) =>
-        e2eFlowLog('PROFILE_FRAME_SKIPPED', {'why': why});
-    try {
-      // Never builds a session (E38b) and never seals to a full queue
-      // (E93a): a device that is not ready is owed the frame, not probed.
-      if (!await _frames.sessionUsable(user, device)) {
-        skipped('no_session');
-        return false;
-      }
-      if (_frames.isPaused(user, device)) {
-        skipped('paused');
-        return false;
-      }
-      // The gate is asked BEFORE the sent mark below: a refused frame stays
-      // owed, never marked sent.
-      // A sibling's frame is sealed by the sibling path and never gated.
-      final sealed = sibling
-          ? (frame: await encryptForOwnDevice(device, json), permit: null)
-          : await _sealFriend(user, device, to, json);
-      final frame = sealed.frame;
-      if (frame == null || frame.signal.length > BoxFrame.maxSignalBytes) {
-        skipped('seal');
-        return false;
-      }
-      final outcome = await _deliverFriend(
-        outbox,
-        to,
-        frame.encode(),
-        mode: BoxSendMode.quiet,
-        permit: sealed.permit,
-      );
-      _frames.noteAnswer(user, device, outcome);
-      if (outcome != BoxSendOutcome.taken) return false;
-      _profileSent.add(key);
-      return true;
-    } on Object catch (e) {
-      skipped(e.runtimeType.toString());
-      return false;
-    }
-  }
+  /// One pass per box (re)connect: the weekly upload, the frames a change
+  /// still owes, the files of references held with no copy here
+  /// ([ProfileSync.sync]).
+  Future<void> syncOwnPhoto() => _profile.sync();
 
   // ---------- Read ----------
 
