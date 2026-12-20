@@ -24,19 +24,24 @@
 ## Verification
 - CI: green on `74b1929b` (PR #373, run 50572560270): every `ci.yml` job success, incl. the new "Verify the web emoji font" step and the test-count check; CodeQL + gitleaks success; "Build unsigned release APK" success (run 50572560388). Review fixes `7dedd35c`: every `ci.yml` job success (run 50579154960), incl. the test-count check at 4898.
 - `flutter analyze --no-fatal-infos`: 0 errors/warnings; Dart lint ratchet 2458 → 2457 (floor not lowered). `check.py`: OK (1510 code points; 119 animations).
-- Full `flutter test` local: 4883 passed, 14 skipped (13 = no native webcrypto) → CLAUDE.md 4896 / 1; verifier says "not drift". Review round: 4885 passed, 14 skipped → CLAUDE.md 4898 / 1, verifier "not drift"; lint ratchet 2457. Two earlier full runs each failed ONE `audio_reseal_test.dart` case (a different one each time; untouched code; passes alone and in the third full run) — local flake, not chased.
+- Full `flutter test` local (review round): 4885 passed, 14 skipped → CLAUDE.md 4898 / 1, verifier "not drift"; lint ratchet 2457. One-case `audio_reseal_test.dart` flake twice (untouched code), detail in findings.
 - Mutants: C1 AuthGate gate clause dropped → red; cmap line 1F525 removed → red; `.timeout(timeout)` dropped from `EmojiFont` → the stalled-load test times out at 30 s (red). C2 6/6 killed (playOnceKey, reduce motion, count fell, freshness, FE0F key, conditional chip row).
 - Drive, release web, own dev stack :3000, accounts emojia/emojib (headless Chromium, resource-timing log):
   - zero `notocoloremoji` requests on auth, chat list, chat, composer, picker (all tabs), context menu, reactions, cold reload; external = Roboto + Noto Sans Symbols only;
   - ☀️ colour (jumbo + inline); one `animated.zip` request per page; jumbo 🔥 animates on arrival; the six animate on open; chip animates on add; `prefers-reduced-motion` keeps a fresh 😂 pixel-identical; tap replays; credit line shown.
 - Drive, Android (fresh AVD `umbra_emoji`, debug APK, emojic): APK has `animated.zip`, no woff2; lone ❤️ beats; bar animates; 🔥 chip animates.
-- Review round, red first: the re-key test failed on the old code ("not cut by the re-key"); mutants killed: wire-first key, resume from 0, dispose forgets progress, done not recorded, one raw `GoogleFonts.inter` hint style. Web drive on the rebuilt app: the sender's own lone 🔥 animates for ~0.8 s through the stored-row re-key, then the glyph (`c6-a-own-strip.png`); network unchanged (Roboto + Noto Sans Symbols only, one pack request); new credit line shown.
+- Review round: re-key test red first; 5 more mutants killed; web drive: own lone 🔥 plays through the re-key (`c6-a-own-strip.png`).
+- Refactor collision check: 0 of 19 code files locked or in 2.3-1; master merged as `4d8f2001` (docs only); chat open does not replay old chips (driven).
+- Size: APK +2.13 MB (55,975,439 B), web `main.dart.js` +0.24 MB; prod assets are `no-cache` with a per-deploy ETag.
+- `4d8f2001`: every check success incl. the release APK (the `ee2eaa60` APK failure was the runner's NDK download); PR MERGEABLE / CLEAN.
+- Detail of these five lines: `.planning/emoji-noto/findings.md` (gitignored).
 - NOT verified: iOS, iPhone PWA, a real Android phone, low-end performance. No chat title can hold an emoji today (`register.dto.ts:12`: ASCII letters, digits, `_`), so the theme fix is proven by the test, not by a drive.
 
 ## Notes for next session
 - Next action: when CI is green on #373, report to the owner and wait for the merge OK; at merge, LATEST.md may conflict with master (resolve by keeping both entries, five max). Release = bump PATCH then `deploy-web.ps1`; the APK needs no change beyond the pack.
 - Owner-owed: (1) composer draws ☀/❤ monochrome (Inter has U+2600/U+2764; fixing touches the composer, which needs his OK); (2) chip animation is subtle at 12 px — bigger overflow play?; (3) Roboto/Noto Sans Symbols still from Google (layer 3).
-- Review findings left open, each a decision: a lone emoji received > 15 s after it was SENT (it waited in the box, or the sender's clock lags) never plays — "fresh" is the sender's `createdAt`; a font that fails or exceeds 20 s lets the engine fetch Google's emoji again (fail-open by design, recorded once in the diag log); the pack is 119 animations without the phone measurement research §9.2 asked for before widening; no `RenderCache.raster` (research §7) — one-shot plays, documented in client-reference.
+- Open decisions from the review: a lone emoji arriving > 15 s after it was sent never plays; font failure is fail-open; 119 animations without a phone measurement; no `RenderCache.raster`.
+- Refactor coupling: chips play only if a restored row lacks its reactions in its first frame; 2.3-1 moves `_restoreFromPersistedPayload` + `_recordReactions`, so its drive checks a chat open. Second to merge: 1-line conflicts in `CLAUDE.md` §3 and LATEST.
 - Pre-existing bug found, not fixed: the long-press replica of a jumbo emoji overflows ~13 px (overlay pins it to the live emote height; replica adds 16/10/16/8 padding) — `message_context_menu_overlay.dart` ~497 / `message_context_menu_bubble_highlight.dart`.
 - Drive recipe: `.planning/emoji-noto/task_plan.md` (resource-timing buffer in `evaluateOnNewDocument`, `browser` tab.run takes args, fresh AVD via avdmanager). Stack/AVD cleanup state is recorded there.
 - Traps: appended to `docs/agents/traps.md` (Composer, Android, Agent tooling).
