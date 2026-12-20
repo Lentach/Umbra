@@ -4,4 +4,5 @@
 - Never `git revert 0cbf17b`; composer/attachment-picker changes ship only with a green repro AND the owner's explicit OK.
 - Prod: never `docker compose down -v`, `volume rm`, or bare `up -d`; never tell a user to clear site data.
 - Change only what was asked; code wins over docs — fix the doc in the same commit.
+- No hotfixes: fix the root cause where it is owned, delete what the fix obsoletes, add a check that fails if the bug class returns; bigger than asked → ask the owner (`CLAUDE.md` §1).
 - Session end: run the `umbra-session-end` skill.
