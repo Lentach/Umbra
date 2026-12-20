@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../models/conversation_model.dart';
 import '../../providers/conversation_helpers.dart' as conv_helpers;
 import '../../providers/conversations_provider.dart';
@@ -30,6 +32,7 @@ final class ConversationsChatDirectory implements ChatDirectory {
 
   /// Stands for the chat list's active chat when set: only tests set it
   /// (`MessagingProvider.setActiveConversationIdForTest`).
+  @visibleForTesting
   int? activeConversationIdOverride;
 
   @override

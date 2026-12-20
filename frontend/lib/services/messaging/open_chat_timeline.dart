@@ -29,9 +29,6 @@ final class OpenChatTimeline implements Timeline {
   // ---------- TimelineRead ----------
 
   @override
-  int nextRowId() => -++_rowIds;
-
-  @override
   List<MessageModel> get rows => _rows;
 
   @override
@@ -80,6 +77,9 @@ final class OpenChatTimeline implements Timeline {
   }
 
   // ---------- Rows ----------
+
+  @override
+  int nextRowId() => -++_rowIds;
 
   @override
   void openChat(

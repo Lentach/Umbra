@@ -149,10 +149,12 @@ abstract interface class MessageOutbox {
   /// Records the per-row verdict a refusal by the account-anchor gate writes,
   /// for a screen test that cannot reach that throw (the shell's
   /// `markSendRefusedForIdentityForTest`).
+  @visibleForTesting
   void markRefusedForIdentityForTest(String tempId);
 
   /// The 4 s automatic retry's body, run now (the shell's
   /// `retrySendInPlaceForTest`).
+  @visibleForTesting
   void retryInPlaceForTest(String tempId);
 
   /// Every piece of state the outbox holds, by name: a reset test reads it

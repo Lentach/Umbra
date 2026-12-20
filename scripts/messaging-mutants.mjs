@@ -166,12 +166,17 @@ const LR_ARMS = {
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
 };
-/** LR01-LR31: each deletes one cell's statement; the find runs from its arm's `case` line, so it is unique. */
+/**
+ * LR01-LR31: each deletes one cell's statement; the find runs from its arm's `case` line, so it is unique.
+ * An arm left with no statement gets `break;`: an empty Dart 3 case falls through to the next arm.
+ */
 const RESET_CELLS = Object.entries(LR_ARMS).flatMap(([kind, parts]) =>
   parts.flatMap((part, i) => {
     if (typeof part !== 'string') return [];
     const before = ARM(kind) + parts.slice(0, i).map((p) => (typeof p === 'string' ? p : p.text)).join('');
-    return [{ kind, find: before + part, replace: before, line: part.trim().split('\n')[0] }];
+    const emptied = parts.filter((p) => typeof p === 'string').length === 1;
+    const replace = emptied ? `${before}${LR_P.match(/^ */)[0]}break;\n` : before;
+    return [{ kind, find: before + part, replace, line: part.trim().split('\n')[0] }];
   }),
 ).map((c, i) => ({
   id: `LR${String(i + 1).padStart(2, '0')}`, pr: '2.3-2', file: LR_FILE,
@@ -1480,6 +1485,63 @@ const MUTANTS = [
     replace: '      if (tid != null) _retrySendInPlace(tid);\n      if (_timeline.rowWhere((m) => m.tempId == tid) != null) {\n        _outbox.changed.raise();\n      }\n',
     tests: MO,
   },
+  // PR 2.3-2 commit 2b (the two-axis review of commits 1-2): the design's K
+  // ids that repeat an older id's fault, proven on the module test alone;
+  // the K-to-id map is in pr-2.3-2/brief.md §5.
+  {
+    id: 'K01', pr: '2.3-2', file: `${PART}send.dart`, what: 'a second timeout leaves the first in the retry slot (it fires at its own 4 s)',
+    find: '  void _scheduleDelayedRetry(String tempId) {\n    _delayedRetryTimer?.cancel();\n',
+    replace: '  void _scheduleDelayedRetry(String tempId) {\n', tests: MO,
+  },
+  {
+    id: 'K03', pr: '2.3-2', file: `${PART}send.dart`, what: 'a second send of one row while the first runs is sealed too',
+    find: "    if (!_emittedSendTempIds.add(tempId)) {\n      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    replace: "    if (!_emittedSendTempIds.add(tempId) && false) {\n      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {",
+    tests: MO,
+  },
+  {
+    id: 'K05', pr: '2.3-2', file: LR_FILE, what: 'a same-account reconnect clears the in-flight set',
+    find: ARM('reconnect'), replace: `${ARM('reconnect')}${LR_P}_boxInFlight.clear();\n`, tests: MO,
+  },
+  {
+    id: 'K08', pr: '2.3-2', file: `${PART}box_send.dart`, what: 'an unproven sent record drops its kept copy',
+    find: '      if (await enc.recordExists(localId) == true) {\n        // A peer device took it and our copy is stored',
+    replace: '      if (true || await enc.recordExists(localId) == true) {\n        // A peer device took it and our copy is stored',
+    tests: MO,
+  },
+  {
+    id: 'K14', pr: '2.3-2', file: LR_FILE, what: 'a same-account reconnect drops every wire id (a Retry of a box send gets a new one)',
+    find: `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !_mp._boxTempIds.contains(tempId),\n        );\n`,
+    replace: `${LR_P}_sendTokenByTempId.clear();\n`, tests: MO,
+  },
+  {
+    id: 'K15', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'a kick during a pass is dropped (the pump does not look once more)',
+    find: '      _pumpAgain.add(key);\n      return;\n', replace: '      return;\n', tests: MO,
+  },
+  {
+    id: 'K17', pr: '2.3-2', file: `${PART}box_media_send.dart`, what: 'an upload done (the row gets its box url) does not notify',
+    find: '      _outbox.changed.raise();\n', replace: '', tests: MO,
+  },
+  {
+    id: 'K18', pr: '2.3-2', file: `${PART}box_local_rows.dart`, what: 'a receipt promotes a send waiting in line',
+    find: '        _pumpOwned.contains(tempId) ||\n        EncryptionService.boxUnsentWaits(match.value)) {\n',
+    replace: '        _pumpOwned.contains(tempId)) {\n', tests: MO,
+  },
+  {
+    id: 'K21', pr: '2.3-2', file: `${PART}history.dart`, what: "our own message shown leaves the friend's typing dots",
+    find: '    _signalSender.messageShown(msg.conversationId);\n', replace: '', tests: SO,
+  },
+  {
+    id: 'K27', pr: '2.3-2', file: `${PART}history.dart`, what: 'a message shown in the chat does not notify (the own sent row appears silently)',
+    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
+    replace: '    _signalSender.messageShown(msg.conversationId);\n', tests: NOTIFY,
+  },
+  {
+    id: 'K28', pr: '2.3-2', file: `${PART}box_send.dart`, what: "a sent row rewrites its chat's warm cache while another chat is on screen (from that chat's rows: the cache goes)",
+    find: '      if (sent.conversationId == viewing) {\n        _updateCacheIfWarm(sent.conversationId);\n',
+    replace: '      if (true) {\n        _updateCacheIfWarm(sent.conversationId);\n',
+    tests: MO,
+  },
   {
     id: 'K10', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'the pump claims a row the person withdrew after it read its record',
     find: '  bool _claimWaiter(String tempId) {\n    if (_userDeletedTempIds.contains(tempId) ||\n',
@@ -1523,11 +1585,6 @@ const MUTANTS = [
     id: 'K24', pr: '2.3-2', file: `${PART}box_local_rows.dart`, what: "a chat opened drops a running send's kept copy",
     find: '      if (heldTempIds.contains(tempId) ||\n          _boxInFlight.contains(tempId) ||\n',
     replace: '      if (heldTempIds.contains(tempId) ||\n', tests: MO,
-  },
-  {
-    id: 'K25', pr: '2.3-2', file: 'frontend/lib/services/messaging/chat_directory.dart', what: 'the chat on screen ignores the one a test names',
-    find: '      activeConversationIdOverride ?? provider?.activeConversationId;\n',
-    replace: '      provider?.activeConversationId;\n', tests: MO,
   },
   {
     id: 'K26', pr: '2.3-2', file: TIMELINE, what: 'every row shown before its local id gets the same id',
