@@ -84,6 +84,28 @@ Lottie colors can be overridden at runtime (dynamic properties), which would let
 2. First slice: A only (jumbo single emoji + the six quick reactions), measured on a phone before widening?
 3. Own emotes: which art direction and who draws them; B1 now or wait for B3?
 
+## 10. Static emoji style and startup cost (added 2026-12-20, after the owner saw "old Android emoji" on an iPhone PWA)
+
+**Why iOS shows Android-style emoji.** Flutter web draws every glyph itself through CanvasKit and cannot reach the system's Apple Color Emoji; it downloads Noto Color Emoji from `fontFallbackBaseUrl` instead (default `https://fonts.gstatic.com/s/`, Flutter SDK `engine/src/flutter/lib/web_ui/lib/src/engine/configuration.dart:360-362`). The `'Apple Color Emoji'` entry in `frontend/lib/utils/jumbo_emoji.dart:88` only matters on native iOS. **Measured** (fontTools on the downloaded files): the chunks Flutter 3.44.6 requests are Noto **2.047, built 2024-08-27** (COLRv1); Google Fonts serves **2.055, built 2026-09-09**; GitHub's full font is **2.057, 2026-09-11**. Same Noto art family: the gap is newer emoji and fixes, not a different look.
+
+**Startup baseline (measured, Playwright + CDP `encodedDataLength`, cache off, prod 0.2.130 login screen):** 15.97 MB over 17 requests. `main.dart.js` 8.57 MB and `canvaskit.wasm` 5.76 MB arrive **uncompressed** (`curl` shows no `Content-Encoding` for `Accept-Encoding: gzip, br`); `gzip -9` makes them 2.21 MB + 2.19 MB. Fonts today: ~1.25 MB (Inter ×3, Archivo, MaterialIcons, CupertinoIcons, plus Roboto 64 KB and Noto Sans Symbols 69 KB from `fonts.gstatic.com`).
+
+**Every `pubspec.yaml` `fonts:` entry downloads before the app starts.** Engine init awaits `loadAssetFonts` over the whole `FontManifest.json` (`initialization.dart:159,224`; `canvaskit/fonts.dart:100-112`). The prod network log confirms it: `CupertinoIcons.ttf` (0 uses in `frontend/lib`) is fetched at +2.65 s next to `canvaskit.wasm`. A font loaded through the asset bundle at run time (`FontLoader`), the way `google_fonts` loads Inter (not in the manifest, fetched at +3.1 s), is the lazy path, and it works for ANY style.
+
+| Option | Look | Added before first paint | Cost at the first emoji | Who learns something | Licence |
+|---|---|---|---|---|---|
+| Today | Noto 2.047 (2024) | 0 | one chunk from Google: 5.7–709 KB (chunk 0 = 709 KB); all 12 = 2.01 MB | Google: which of 12 chunks | OFL 1.1 |
+| Self-host the engine chunks (`fontFallbackBaseUrl`) | Noto 2.047 | 0, and Roboto's 64 KB moves off Google too (`canvaskit/fonts.dart:17-18` builds its URL from the same base) | same chunks, from us | our server: which chunk | OFL 1.1 |
+| Noto 2.057 full font in `fonts:` | Noto 2026 | +2.00 MB as woff2, +5.04 MB as TTF (prod does not compress) | 0 | nobody | OFL 1.1 |
+| Noto 2.057 via `FontLoader` on the first emoji | Noto 2026 | 0 | 2.00 MB once | our server: "has seen an emoji" | OFL 1.1 |
+| Twemoji, Mozilla COLR build 0.7.0 | Twemoji 14 (2021 set) | +0.49 MB woff2 / +1.47 MB TTF in `fonts:`, or 0 via `FontLoader` | 0 / 0.49 MB once | nobody / our server, coarse | CC BY 4.0 art, Apache-2.0 code |
+| Twemoji current (jdecked v17) or Fluent flat | X/Discord or Microsoft look | no font ships; we would build one from the SVGs (`nanoemoji`) | not measured | as above | CC BY 4.0 / MIT |
+| Noto 3D (new in `googlefonts/noto-emoji`) | 3D | fonts are 35.6–229 MB (LFS pointer sizes) | not viable as a font | — | OFL 1.1 `[inference: same LICENSE file]` |
+
+Caveats, all `[UNVERIFIED]` until built: `fontFallbackBaseUrl` re-bases all 724 engine fallback fonts (`font_fallback_data.dart`), so a mirror must carry every file a user may need or that script shows tofu; the engine's code-point→chunk map is compiled for the v32 split, so serving 2.055+ art means re-subsetting it into those 12 sets, and emoji newer than the map still will not render; a `.woff2` listed in `fonts:` should decode (Roboto's woff2 goes through the same `_downloadFont` → `MakeFreeTypeFaceFromData` path) but was not built; Twemoji's COLRv0 was not rendered on our CanvasKit.
+
+**Cheapest real win is not emoji:** turning on gzip/brotli for `main.dart.js` and `canvaskit.wasm` saves ~9.9 MB per first load, five times what any emoji font costs.
+
 ---
 
 ## Appendix A — Telegram and E2E peers (full report)
