@@ -2,7 +2,7 @@
 
 ## Device drive (2026-12-20, staging `:3100`)
 
-- **Web:** a release web build of `1fc5642a` (`GIT_COMMIT=r231-1fc5642a`, footer `0.2.131 · r231-1fc5642a · 2026-12-20T05:03:02Z` on both origins), built in a detached worktree (`../fireplace-msg-2.3-1-c3`), served on `:8301` (A = bla1216) and `:8302` (B = blc1216), headless Chromium with the standalone shim. Both origins still held the release-2 review's site data, so the first load is also an upgrade: every row shown at the start was written by the old record code and read by the new one.
+- **Web:** a release web build of `1fc5642a` (`GIT_COMMIT=r231-1fc5642a`, footer `0.2.131 · r231-1fc5642a · 2026-12-20T05:03:02Z` on both origins), built in a detached worktree (`../fireplace-msg-2.3-1-c3`), served on `:8301` (A = bla1216) and `:8302` (here "B" = blc1216, the second web origin that played the baseline's B in the release-2 review; the baseline's B is blb1216 on the Samsung), headless Chromium with the standalone shim. Both origins still held the release-2 review's site data, so the first load is also an upgrade: every row shown at the start was written by the old record code and read by the new one.
 - **Emulator** `umbra_drive` (A2, bla1216's linked device): a debug APK of `1fc5642a` (build number 20136, `BASE_URL=http://localhost:3100`) installed over the release-2 debug (20135), `adb reverse tcp:3100`.
 
 | # | Surface | Step | Path | Result |
