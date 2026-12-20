@@ -20,7 +20,7 @@
 - CI: green on `74b1929b` (PR #373, run 50572560270): every `ci.yml` job success, incl. the new "Verify the web emoji font" step and the test-count check; CodeQL + gitleaks success; "Build unsigned release APK" success (run 50572560388).
 - `flutter analyze --no-fatal-infos`: 0 errors/warnings; Dart lint ratchet 2458 → 2457 (floor not lowered). `check.py`: OK (1510 code points; 119 animations).
 - Full `flutter test` local: 4883 passed, 14 skipped (13 = no native webcrypto) → CLAUDE.md 4896 / 1; verifier says "not drift".
-- Mutants: C1 AuthGate gate clause dropped → red; cmap line 1F525 removed → red. C2 6/6 killed (playOnceKey, reduce motion, count fell, freshness, FE0F key, conditional chip row).
+- Mutants: C1 AuthGate gate clause dropped → red; cmap line 1F525 removed → red; `.timeout(timeout)` dropped from `EmojiFont` → the stalled-load test times out at 30 s (red). C2 6/6 killed (playOnceKey, reduce motion, count fell, freshness, FE0F key, conditional chip row).
 - Drive, release web, own dev stack :3000, accounts emojia/emojib (headless Chromium, resource-timing log):
   - zero `notocoloremoji` requests on auth, chat list, chat, composer, picker (all tabs), context menu, reactions, cold reload; external = Roboto + Noto Sans Symbols only;
   - ☀️ colour (jumbo + inline); one `animated.zip` request per page; jumbo 🔥 animates on arrival; the six animate on open; chip animates on add; `prefers-reduced-motion` keeps a fresh 😂 pixel-identical; tap replays; credit line shown.
