@@ -107,7 +107,9 @@ From Deep (K01-K03, K05-K24, KR1-KR11) and Ledger (the rest), with the reviewers
 | The web link preview reads `AccountView.token` (`send.dart:889`, `kIsWeb` false in VM tests) | NOT unit-testable: device drive on web, send a link, see the card |
 | The record writer's renamed sites (2.3-1) drift | M04, M05, M07 and the inbound suites |
 
-Device drive per PR on web, the emulator `umbra_drive` and the Samsung: steps 8-10 of the device script three times each (plan §3), plus a calm-hold waiting row, an unfriend with waiting rows, a photo sent offline then Retry, a link preview on web, and the upgrade drive at the release.
+Device drive per PR on web, the emulator `umbra_drive` and the Samsung (ask the owner before touching a phone):
+- **2.3-1 (`StoredRecords`)** is the record writer and reader of BOTH directions: drive a received text, photo and voice; a received edit, delete and reaction; a sent text whose record is stored (✓, then the chat reopened and the app restarted, the row stays sent and appears once); a disappearing message's countdown after a restart (`kBoxTickKey`); and the chat list's last message after a restart (`applyStoredBoxLastMessages`).
+- **2.3-2 (`MessageOutbox`)**: steps 8-10 of the device script three times each (plan §3), plus a calm-hold waiting row, an unfriend with waiting rows, a photo sent offline then Retry, a link preview on web, and the upgrade drive at the release.
 
 ## 6. Owner questions
 
