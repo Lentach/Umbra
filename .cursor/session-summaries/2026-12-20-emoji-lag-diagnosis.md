@@ -55,7 +55,7 @@ Builds used: profile and release builds of `38294122`, re-signed so `install -r`
 
 - `frontend/lib/widgets/emoji/emoji_animations.dart`, `animated_emoji.dart`: unchanged; the measured change was reverted.
 - `frontend/lib/services/box/queue_seal.dart`, `box_session_deliver.dart`, `services/messaging/signal_sender.dart`, `providers/messaging/messaging_provider.box_receipts.dart`: where the stall comes from (locked).
-- Raw captures (gitignored): `.planning/emoji-noto/jank/*.timeline.json`, `*.cpu.json`.
+- Raw captures (gitignored, this PC only): `.planning/emoji-noto/jank-captures.tar.gz` — VM timelines + CPU samples of the cited runs (P2/P3 prod, L1/L2 latency proxy, c1/c3, R1 taps, x1 text).
 
 ## Verification
 
