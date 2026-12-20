@@ -1,6 +1,6 @@
 # Messaging refactor: release 3 design gate (step 2.3)
 
-**Written:** 2026-12-20, master `0f1df481` (app code = `9cc9f585`; web 0.2.131 live). **Status:** lead synthesis with the reviewers' round-2 findings applied (`review2-rules.md`, `review2-code.md`: no blocker; four must-fixes each, all applied below); waiting for the owner's go / no-go. Code wins over this file; the program doc and the plan win on rules.
+**Written:** 2026-12-20, master `0f1df481` (app code = `9cc9f585`; web 0.2.131 live). **Status:** lead synthesis with the reviewers' round-2 findings applied (`review2-rules.md`, `review2-code.md`: no blocker; four must-fixes each, all applied below). **Owner's go on 2026-12-20 (program §2.1 item 35): this order, step 2.3-1 next.** Code wins over this file; the program doc and the plan win on rules.
 
 ## 0. Verdict
 

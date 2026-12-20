@@ -130,6 +130,12 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 34. **#329 placed in phase 4, its design study now** (2026-12-20, chat). The owner asked "are you sure its wise to add those fixes into phase 3 and 4?". The lead's answer: yes, under the owner's no-hotfix rule (`CLAUDE.md` §1). #329's proper fix changes web storage in the frozen encryption layer (§2), so it needs a design and an owner decision. The lead recommended starting a design study now, docs only. "umbra session end fresh agent will handle it": the next session runs the study beside step 2.3. Recorded as §10 row 11.
 
+35. **Release 3 GO, stored records first** (2026-12-20, form, with `2026-12-20-messaging-refactor-release3-design.md`: two designs, two Opus reviewers in two rounds, no behaviour drift; S 43 → 21, L 10,471 → about 7,900).
+    - "The order of release 3" → "Small 'save a message' step first, then the big sending move" (over "Big sending move first"): 2.3-1 is `StoredRecords`, 2.3-2 the whole `MessageOutbox`, which also takes withdraw and restore.
+    - "Start release 3?" → "Yes, start step 1".
+
+36. **#329 stays with the phase-4 decision** (2026-12-20, same form, with `docs/research/2026-12-web-storage-durability.md`: Chrome commits localStorage in batches; the proper fix moves the web encryption data to IndexedDB, inside the frozen layer; no proper fix outside it). "#329: what now?" → "Keep it for the phase-4 decision, with this study" (over a field counter now, or approval in principle now).
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
