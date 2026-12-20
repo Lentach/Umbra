@@ -134,17 +134,19 @@ Design gate done 2026-12-19 (owner's go: program §2.1 item 25). The chosen inte
 | PR | Module | Leaves the class | Still reaching the shell at merge |
 |---|---|---|---|
 | 2.2-1 | `SignalSender` (design §2), with `ShellNotice` and the `OwedReceiptStore` port on `EncryptionSignalPort`; no `MessageRows`. Built on branch `refactor/2.2-1-signal-sender` | the 8 receipt and typing fields, the peer's typing and voice indicator (4 fields), `receiptsAndTyping`: S 66 → 54, W 10 → 9, M 7 → 8, P 119, L 11,420 → 11,040 | nothing new (inherited: `_boxLists` through `FrameSender`, 2.4). Co-owned until 2.4: the read-report dedupe, which the shell's read scan writes through `markReadReported` / `unmarkReadReported` |
-| 2.2-2 | `OwedFrameLadder` (the retry ladder of actions and messages, and the one send counter) + `ActionSender` (design §3); `ChatDirectory.peerOf`. Merged as `2fb6dbda` (#364) | `_boxActionRetries`, `_boxActionSendSeq` (ladder), `_boxActionSends`, `_boxActionFailures` (ActionSender): S 54 → 50, W 9, M 8 → 10, P 119, L 11,040 → 10,700. `boxActionFailures` stays a forward: 0 screen lines. Tests +29 | nothing (inherited: `_boxLists` through `FrameSender`, 2.4). The five optimistic wrappers and their six failure reports stay in the shell until 2.4; the message send owes through the ladder until 2.3-1 |
+| 2.2-2 | `OwedFrameLadder` (the retry ladder of actions and messages, and the one send counter) + `ActionSender` (design §3); `ChatDirectory.peerOf`. Merged as `2fb6dbda` (#364) | `_boxActionRetries`, `_boxActionSendSeq` (ladder), `_boxActionSends`, `_boxActionFailures` (ActionSender): S 54 → 50, W 9, M 8 → 10, P 119, L 11,040 → 10,700. `boxActionFailures` stays a forward: 0 screen lines. Tests +29 | nothing (inherited: `_boxLists` through `FrameSender`, 2.4). The five optimistic wrappers and their six failure reports stay in the shell until 2.4; the message send owes through the ladder until the outbox PR (2.3-2) |
 | 2.2-3 | `BoxProfileSync` (design §4): the sending half; `SignalPort.isE2EReady`; no `PeopleSink`, no signal. Branch `refactor/2.2-3-profile-sync` | the seven profile fields: S 50 → 43, W 9, M 11, P 120, L 10,715 → 10,471. Forwards kept: 0 screen lines. Tests +18 | the three seals `encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend` (owner item 25; 2.5 or 3.2); a copy of `_deliverFriend` (2.5); `_boxLists` (2.4) |
 
 ### Step 2.3: Release 3 (2 PRs). DESIGN GATE and the owner's go / no-go.
 
+Design gate done 2026-12-20 (owner's go and order: program §2.1 item 35). The chosen interfaces, reset table, mutants and restated rows are in `2026-12-20-messaging-refactor-release3-design.md`; each PR rewrites its row here when it merges. In short: the stateless record code goes first, so the outbox merges with only the two allowed leftovers; withdraw, restore, ending a friend's rows and the F1 promotion move WITH the outbox, because they write the send guards (rule 2).
+
 | PR | Module | Note |
 |---|---|---|
-| 2.3-1 | `MessageOutbox` | The one large PR: about 2,400 to 2,900 lines; 18 guard and queue fields; 4 part files deleted, `send.dart` cut to its entry points. Tests named by the designers that must exist first: the 4-second slot (a second timeout cancels the first), the duplicate-send block, the `_boxInFlight` window during a pump write. Still reaching the shell at merge: the chat-timer debt (until 2.5) and the signal of rule 4. Its own release, with steps 8 to 10 of the device script run three times each. |
-| 2.3-2 | Withdraw and restore (deleting an unsent row; ending a friend's waiting rows; opening a chat with unsent rows) | about 300 lines; closes the outbox |
+| 2.3-1 | `StoredRecords` (design §2): the stateless record writer and reader (`_persistDecryptedContent`, `_localBoxRows`, `_boxRowFrom`, `_restoreFromPersistedPayload`, `_wireKey`, `messageTypeOfWire`); `MessageRows` port; `ChatDirectory.chat` | S 43, M 12, L ≈ 10,200. Renames only at about 33 shell sites; mutants C01-C06. Nothing reaching the shell |
+| 2.3-2 | `MessageOutbox` (design §3): the 19 send fields, `_mediaCrypto`, the chat override, `_tempIdSeq` (as a timeline instance counter); withdraw, restore, the friend end, the F1 promotion; 4 part files deleted, `send.dart` cut to its entry points | S 21, W 8, M 13, P 120, L ≈ 7,900. Tests first: the 4-second slot, `SEND_DUPLICATE_BLOCKED`, the in-flight window. Still reaching the shell: the chat-timer debt (2.5) and the rule-4 signal. Its own release, with steps 8 to 10 of the device script run three times each |
 
-If the proof for 2.3-1 is not strong enough at its gate, phase 2 stops after release 2 with every earlier module still valid.
+The gate's proof was judged strong enough (release-3 design §0); if the outbox PR's own review finds it is not, phase 2 stops before 2.3-2 with every earlier module still valid.
 
 ### Steps 2.4 and 2.5: Releases 4 and 5. DESIGN GATE each.
 
@@ -203,7 +205,7 @@ A step that spends its budget without reaching its target stops, and the lead re
 | 2 | A notification is lost, added or moved | rule 4; cache writes stay separate operations | the per-flow count and order tests of 2.0-4 |
 | 3 | A reset clears too little or too much after a move | one reset table per module, copied line by line | one test per table cell, each red under its mutant; one shell test per module through `clearAll` |
 | 4 | A read that finishes after an account switch writes into the new account | the guard is pinned BEFORE anything on the receive side moves | the 2.0-2 test, red under M04 and M05 |
-| 5 | The send guards get split and a message is sealed twice | they move together, once, in 2.3-1; the claim step moves unchanged | the pump tests; "two concurrent kicks" |
+| 5 | The send guards get split and a message is sealed twice | they move together, once, in the outbox PR (2.3-2 since the release-3 gate); both claim steps move unchanged | the pump tests; "two concurrent kicks" |
 | 6 | A test is weakened while it is being edited for a move | the mutant ledger: a named mutant red before and after, per edited test file | program doc §7 |
 | 7 | The large outbox PR hides a regression | everything it depends on lands first; its own release; its own go / no-go; the option to stop before it | device script steps 8 to 10; the 2.0 tests |
 | 8 | The order of stored writes changes (kept copy, record, proof, drop) | the real port adapter calls the same functions in the same order | a write-log test; mutant M16 |
