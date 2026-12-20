@@ -67,6 +67,12 @@ Sites (commit 1, MP): fresh `_outbox.reset(freshConnect)` after `_profile.reset(
   - The own row inlined as `_showSent`: K21 → `_showSent` loses `messageShown` (the own row no longer passes `history.dart`); K27 → `_showSent`'s `changed.raise()`; K22 = N04/P05 → `_showSent(sent);`.
   - LR01-LR33, R01-R03, O06, K05, K14: by editing `LR_FILE`, `LR_M` and `LR_STORE`; R01-R03/O06 then read "an arm clears in-flight". R11 retires: the module cannot write the account, and KR9 (the shell's sign-out call below `_account.userId = null`) is the same fault.
   - Tests: in `message_outbox_test.dart` only `build()` (the setUp body) changes; `messaging_shell_outbox_test.dart` does not change. The module's `fillForTest` names a friend device other than this device's (1) in the re-send marks.
+- **Commit 3, as built (`5b04e2ac`, 2026-12-20):**
+  - The module answers "nothing while unwired" through its ports: every new `MessageRows` member is `provider?.` and nullable (the port's own rule); a site that read a checked `enc` reads `_rows.isWired` / `_signal.isWired` and takes `?? const {}` on a waiting-list read. So the sign-out cell is `_rows.clearBoxUnsent(signedOut)?.ignore();`: LR_ARMS's store line carries the `?.` (LR29, M08).
+  - Notices: N07 and K17 anchor on `UPLOAD_DONE_RAISE` (a bare `changed.raise();` is not unique in the module). D03 anchors on `_sendOverBox`'s end followed by `_showSent`'s doc, which now sits between it and `_peersAllPaused`.
+  - `_updateCacheIfWarm` is a private helper of the module (the same one line as the shell's), so the moved cache refreshes keep their call text; K28/K29 only lose two spaces of indent inside `_showSent`.
+  - Found in passing: since commit 2b, `flutter analyze` reported two `invalid_use_of_visible_for_testing_member` warnings (the shell's `markSendRefusedForIdentityForTest` and `setActiveConversationIdForTest` calling the seams); CI was never run on the branch, so nobody saw them. Commit 3 gives each a documented line ignore, as the part files do with `ignore_for_file`.
+  - Every find applies once (337 faults; R11 retired).
 - Before every ledger run: count each `find` (the one-liner in `pr-2.1-1/drive.md` § Recipes); commit first; run the ledger in a detached worktree; `--pr` and ids are two separate calls.
 
 ## 6. Tests, docs, numbers, drive
