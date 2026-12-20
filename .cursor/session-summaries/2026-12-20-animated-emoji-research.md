@@ -32,5 +32,6 @@
 - Separate fixes worth issues: (a) gzip/brotli for `main.dart.js` + `canvaskit.wasm` on prod (~9.9 MB per first load); (b) web static emoji load 12 Noto subset fonts from `fonts.gstatic.com`; `fontFallbackBaseUrl` can self-host them, but it re-bases all 724 fallback fonts and the chunk map is compiled for the 2024 split (research doc §10 caveats).
 - Owner-owed (new): which static emoji style (Noto 2026 / Twemoji / Fluent / own) before any animation work; a side-by-side render in our bubbles was offered, not built.
 - `docs/METADATA.md:46` and `docs/agents/traps.md:116` say Roboto loads from Google "on every page load"; measured: cold cache only. Not edited (public privacy text: owner's wording call).
+- Fix design (research doc §12, probe-tested): owned emoji font with full cmap coverage + coverage check + own-origin fallback mirror + smoke assertion; a mirror alone is not the fix. Owner owes the style pick before layer 1.
 - Transcript: `read session://01a290c7-4127-76e6-8c20-548c6129253a` (this PC only).
 - Traps (also in `docs/agents/traps.md`): per-emoji asset files leak to our own server; `commit.draft().only()` skips a `write`-created file until `take()`; owner-owed ban review.

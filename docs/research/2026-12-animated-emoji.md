@@ -124,6 +124,24 @@ Caveats, all `[UNVERIFIED]` until built: `fontFallbackBaseUrl` re-bases all 724 
 - **A second load in the same profile sent nothing to Google**: Roboto and Noto Sans Symbols came from disk cache (`Cache-Control: public, max-age=31536000`). "On every page load" in `docs/METADATA.md:46` and `docs/agents/traps.md:116` holds for a cold cache only.
 - Quirks seen in the log, rendering not screenshotted: ⚧️ alone pulls Noto Sans Symbols; ☀️ pulls a Noto Sans SC (Chinese) chunk.
 
+## 12. The proper fix, tested against the engine (2026-12-20)
+
+Probe: a throwaway Flutter 3.44.6 release app loading an emoji font from a plain asset through `FontLoader` (not `fonts:`), cold Playwright Chromium per case, counting `fonts.gstatic.com` requests and screenshotting.
+
+**Two engine facts decide the design:**
+1. **One missing code point re-falls-back the whole text run.** `ensureFontsSupportText` checks the style's `fontFamily` + `fontFamilyFallback`, but when ANY code point is missing it hands EVERY checked code point to the fallback search (`font_fallbacks.dart:121-123`, `addMissingCodePoints(codePoints)`), which downloads chunks for emoji our font already draws. Measured: Twemoji alone → 0 Google requests for `Hi 😀 🏳️‍🌈 👨‍👩‍👧 ☀️ ⚧️ 🇵🇱 ❤️`; add 🫩 (not in that font) → chunks 0, 1, 8, 9, 11 + Noto Sans SC fetched.
+2. **Noto's own full font lacks U+FE0F** (VS16, measured with fontTools), so with it ❤️ still fetched chunk 2 and ☀️ fetched Noto Sans SC plus the engine warning "Could not find a set of Noto fonts". Twemoji has FE0F: ❤️ and ☀️ fetched nothing.
+- Today's app (control, no emoji family): ☀️ is drawn from Noto Sans SC as a **black monochrome sun** (screenshot); the app's `'Noto Color Emoji'` primary family matches no registered font on web, so the app is in the same state `[inference; not driven in the app]`.
+
+**Not the fix:** pointing `fontFallbackBaseUrl` at our origin alone. It removes Google but keeps the 2024 font, the black sun, the per-group signal (now to our server) and a mirror that must be regenerated at every Flutter upgrade.
+
+**The fix, as layers, each one PR that leaves master better:**
+1. **One owned emoji font** (style = owner decision), produced by a script from a pinned upstream source: fill gaps such as FE0F/FE0E with an empty glyph, export woff2, commit the script AND the artifact. Loaded through `FontLoader` right after first paint (startup bytes unchanged), named in ONE place (`jumbo_emoji.dart` + the theme's `fontFamilyFallback` + the picker's emoji style); the `'Noto Color Emoji'` / Apple / Segoe names are deleted. Same font on Android for one look on both ends (APK +0.5–2 MB): owner decision.
+2. **A coverage check that fails on drift:** every code point of every fully-qualified sequence in Unicode's `emoji-test.txt` for the font's Unicode version, and every emoji the picker offers, must be in the font's cmap. A font bump or picker bump that breaks coverage turns CI red instead of silently fetching from Google.
+3. **`fontFallbackBaseUrl` → our origin** with a mirror generated from the pinned SDK's `font_fallback_data.dart`, so residual fallback (non-Latin scripts, Roboto) never reaches Google; then drop `fonts.gstatic.com` from the CSP.
+4. **A privacy assertion in the post-deploy smoke**: render an emoji-heavy screen, fail on any request to a third-party font host.
+5. Only then animated emoji, from the same art family, through the same single emoji renderer.
+
 ---
 
 ## Appendix A — Telegram and E2E peers (full report)
