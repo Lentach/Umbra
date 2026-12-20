@@ -1543,6 +1543,11 @@ const MUTANTS = [
     tests: MO,
   },
   {
+    id: 'K29', pr: '2.3-2', file: `${PART}box_send.dart`, what: "a sent row in the chat on screen leaves that chat's warm cache without it",
+    find: '      if (sent.conversationId == viewing) {\n        _updateCacheIfWarm(sent.conversationId);\n      }\n',
+    replace: '      if (sent.conversationId == viewing) {}\n', tests: MO,
+  },
+  {
     id: 'K10', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'the pump claims a row the person withdrew after it read its record',
     find: '  bool _claimWaiter(String tempId) {\n    if (_userDeletedTempIds.contains(tempId) ||\n',
     replace: '  bool _claimWaiter(String tempId) {\n    if (\n', tests: MO,

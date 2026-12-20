@@ -43,6 +43,15 @@ void main() {
       shell.encryption.encryptError = null;
 
       shell.dispose();
+      // Decided here, before the retry could fire: once it fires on a
+      // disposed provider, the notice throws in debug before the seal.
+      expect(
+        clock.pendingTimers.where(
+          (t) => t.duration == const Duration(seconds: 4),
+        ),
+        isEmpty,
+        reason: 'the 4 s retry ends with the shell',
+      );
       clock.elapse(const Duration(seconds: 30));
 
       expect(shell.encryption.encryptCalls, hasLength(1));

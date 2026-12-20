@@ -52,6 +52,7 @@ Sites (commit 1, MP): fresh `_outbox.reset(freshConnect)` after `_profile.reset(
   - LR14 empties the disconnect arm, so it now leaves `break;` (an empty Dart 3 case falls through to the sign-out arm). Repeated faults stay (LR09/LR13/LR14 = U04/U05/U06, LR10 = M09, LR29 = M08, R01 = O06 = K05): each proves a different test file.
   - `markRefusedForIdentityForTest`, `retryInPlaceForTest` and `activeConversationIdOverride` carry `@visibleForTesting` (their shell callers carry it too, so the analyzer accepts them). The 4 s retry tests run in fake time.
   - The Dart lint ratchet floor stays at 2,458 while the count is lower; it is lowered once, in the PR's last commit.
+- **Commit 2c (the second review round):** the module test's account is 5, not 1 (this device is 1; traps.md, the 2.3-1 equal-ids trap); K29 deletes the refresh of the chat on screen (K28 proves only the other chat); the shell's dispose test now decides on the 4 s timer still pending after dispose, not on the debug throw of a notice on a disposed provider.
 - **Commit 3:** every mutant in the moved code re-pointed at `message_outbox.dart` (file change; text where a port read changed): M01 M02 M03 M06 M16 N04 N05 N07 N16 O01 O04 O05 U01 U02 U07 U11 F102 F103 F105 F301 P05 E06 E09 F508 + the adapter-arm ones; R01-R03/O06 become "an arm clears in-flight" in the module's switch.
 - Before every ledger run: count each `find` (the one-liner in `pr-2.1-1/drive.md` § Recipes); commit first; run the ledger in a detached worktree; `--pr` and ids are two separate calls.
 

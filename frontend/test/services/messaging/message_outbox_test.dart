@@ -141,12 +141,14 @@ class _LogBox extends ShellBox {
 /// kept send. Each test is red under a recorded mutant
 /// (`scripts/messaging-mutants.mjs`, ids LR01-LR33, K, D and O05).
 ///
-/// This device is device 1 of account 1, with no sibling. Bob (2) has
+/// This device is device 1 of account 5, with no sibling. Bob (2) has
 /// device 4, in chat 10.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const own = 1;
+  // Not 1: the account id must differ from this device's id (1), or a read
+  // of one where the other belongs passes every test.
+  const own = 5;
   const bob = 2;
   const chat = 10;
 
@@ -203,7 +205,12 @@ void main() {
     box.addresses[bob] = {4: boxAddress(4)};
     crypto = ReversingMediaCrypto();
     final conversations = ConversationsProvider()..setCurrentUserId(own);
-    seedConversations(conversations, [boxSendConversation()]);
+    seedConversations(conversations, [
+      {
+        ...boxSendConversation(),
+        'userOne': {'id': own, 'username': 'alice', 'tag': '0005'},
+      },
+    ]);
 
     final provider = MessagingProvider()
       ..setConversationsProvider(conversations)
