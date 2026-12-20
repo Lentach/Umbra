@@ -138,6 +138,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 37. **#329 timing confirmed after a plain explanation** (2026-12-20, chat). The owner asked "what about those bug you find"; the lead set out what a browser kill does to users, why no proper fix exists outside the frozen layer, the fix's size (12-15 files, 1,000-1,400 lines, every web user's keys moved once) and three choices: phase 4 as decided, right after phase 2, or a rollback counter first (study §6). Recommended: phase 4. "do as recomended": #329 stays with the phase-4 gate; no counter is built.
 
+38. **PR 2.3-1: the Samsung first, then merge** (2026-12-20, form, after the web + emulator drive and 14/14 CI on #374). "Merge PR #374?" → "Test on the Samsung first, then merge" (over merging at once, or holding it).
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
