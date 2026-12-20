@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:emoji_picker_flutter/locales/default_emoji_set_locale.dart';
+import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/utils/emoji_font.dart';
 import 'package:fireplace/utils/jumbo_emoji.dart';
@@ -51,6 +52,55 @@ void main() {
       };
       expect(unmapped, isEmpty);
     });
+
+    // An Inter style without the emoji family in its fallback sends any emoji
+    // it draws (a title, a hint, a button) to the engine's Google fetch.
+    test(
+      'every text style the theme hands out falls back to the emoji font',
+      () {
+        final themes = {
+          'blue': RpgTheme.themeDataBlue,
+          'darkGray': RpgTheme.themeDataDarkGray,
+          'light': RpgTheme.themeDataLight,
+          'tealStone': RpgTheme.themeDataTealStone,
+          'cosmic': RpgTheme.themeDataCosmic,
+          'honey': RpgTheme.themeDataHoney,
+        };
+        for (final MapEntry(key: name, value: theme) in themes.entries) {
+          final text = theme.textTheme;
+          final styles = <String, TextStyle?>{
+            'bodyLarge': text.bodyLarge,
+            'bodyMedium': text.bodyMedium,
+            'bodySmall': text.bodySmall,
+            'titleLarge': text.titleLarge,
+            'titleMedium': text.titleMedium,
+            'titleSmall': text.titleSmall,
+            'labelLarge': text.labelLarge,
+            'appBar title': theme.appBarTheme.titleTextStyle,
+            'input hint': theme.inputDecorationTheme.hintStyle,
+            'input label': theme.inputDecorationTheme.labelStyle,
+            'elevated button': theme.elevatedButtonTheme.style?.textStyle
+                ?.resolve({}),
+            'text button': theme.textButtonTheme.style?.textStyle?.resolve({}),
+          };
+          for (final MapEntry(key: role, value: style) in styles.entries) {
+            expect(
+              style?.fontFamilyFallback,
+              contains(kEmojiFontFamily),
+              reason: '$name $role',
+            );
+          }
+        }
+        expect(
+          RpgTheme.bodyFont().fontFamilyFallback,
+          contains(kEmojiFontFamily),
+        );
+        expect(
+          RpgTheme.screenHeaderTitle(color: Colors.black).fontFamilyFallback,
+          contains(kEmojiFontFamily),
+        );
+      },
+    );
 
     test('a stalled load still lets the app start, and says why', () async {
       await E2ePersistentDiag.clear();

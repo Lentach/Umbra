@@ -313,7 +313,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get settingsEmojiCredit =>
-      'Emoji: Noto Emoji od Google · czcionka OFL 1.1 · animacje CC BY 4.0';
+      'Emoji: Noto Color Emoji (OFL 1.1) · Animated Noto Emoji od Google (CC BY 4.0)';
 
   @override
   String get settingsSectionPreferences => 'PREFERENCJE';

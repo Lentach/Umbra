@@ -55,10 +55,12 @@ class EmojiFont {
       await loader.load().timeout(timeout);
     } on Object catch (e) {
       // `runtimeType` is minified in release web; the message is not.
+      // Deduped: a font that fails at every boot must not fill the durable
+      // E2E log, which is capped at 80 lines.
       final reason = '$e';
-      E2ePersistentDiag.record('EMOJI_FONT_LOAD_FAILED', {
+      E2ePersistentDiag.recordDeduped('EMOJI_FONT_LOAD_FAILED', {
         'error': reason.length > 160 ? reason.substring(0, 160) : reason,
-      });
+      }, matchAll: const []);
     } finally {
       _ready.value = true;
     }

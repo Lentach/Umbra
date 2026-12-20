@@ -19,6 +19,16 @@ import 'anti_quantum_note_card.dart';
 /// the one just sent or just received, not history scrolled back into view.
 const Duration kJumboEmojiFreshFor = Duration(seconds: 15);
 
+/// The one identity a message keeps from first paint to ack: an own send is
+/// painted with a temp id and a negative id, and the ack brings a new id (a
+/// new list element) plus the wire id — while the temp id stays. A received
+/// message has no temp id and arrives with its wire id.
+String _playOnceKeyOf(MessageModel message) => switch (message) {
+  MessageModel(:final String tempId) => 'temp:$tempId',
+  MessageModel(:final String wireId) => 'wire:$wireId',
+  _ => 'id:${message.id}',
+};
+
 /// Content widget for TEXT message type, including link detection, link preview
 /// card, and Telegram-parity "Read more" collapse for long messages so one
 /// long message cannot fill the whole screen.
@@ -295,8 +305,7 @@ class _TextMessageContentState extends State<TextMessageContent> {
       body = ConstrainedBox(
         constraints: BoxConstraints(maxWidth: widget.maxWidth),
         // A lone emoji animates (Telegram parity): once when fresh, again on
-        // a tap. Keyed by the wire id, which a send carries from the start,
-        // so the ack's re-key does not play it twice.
+        // a tap.
         child: emojiOnlyCount(message.content) == 1
             ? AnimatedEmoji(
                 emoji: message.content.trim(),
@@ -304,11 +313,7 @@ class _TextMessageContentState extends State<TextMessageContent> {
                 playOnMount:
                     clock.now().difference(message.createdAt).abs() <
                     kJumboEmojiFreshFor,
-                playOnceKey: message.wireId != null
-                    ? 'wire:${message.wireId}'
-                    : message.tempId != null
-                    ? 'temp:${message.tempId}'
-                    : 'id:${message.id}',
+                playOnceKey: _playOnceKeyOf(message),
                 replayOnTap: true,
                 child: glyphs,
               )

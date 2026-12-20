@@ -12,14 +12,13 @@ import '../../utils/e2e_persistent_diag.dart';
 /// own server, which is inside the E2E threat model — would tell that server
 /// which emoji a chat holds. Entries are parsed on first use.
 class EmojiAnimations {
-  EmojiAnimations({AssetBundle? bundle}) : _bundle = bundle;
+  EmojiAnimations._();
 
   /// The app's pack, loaded once at boot (`main()`).
-  static final EmojiAnimations app = EmojiAnimations();
+  static final EmojiAnimations app = EmojiAnimations._();
 
   static const String asset = 'assets/emoji/animated.zip';
 
-  final AssetBundle? _bundle;
   final ValueNotifier<bool> _ready = ValueNotifier<bool>(false);
   Future<void>? _loading;
 
@@ -35,7 +34,7 @@ class EmojiAnimations {
 
   Future<void> _read() async {
     try {
-      final data = await (_bundle ?? rootBundle).load(asset);
+      final data = await rootBundle.load(asset);
       final archive = ZipDecoder().decodeBytes(
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
       );
@@ -47,10 +46,12 @@ class EmojiAnimations {
       _ready.value = true;
     } on Object catch (e) {
       // No animation is ever required: every emoji still draws from the font.
+      // Deduped: a pack that fails at every boot must not fill the durable
+      // E2E log, which is capped at 80 lines.
       final reason = '$e';
-      E2ePersistentDiag.record('EMOJI_PACK_LOAD_FAILED', {
+      E2ePersistentDiag.recordDeduped('EMOJI_PACK_LOAD_FAILED', {
         'error': reason.length > 160 ? reason.substring(0, 160) : reason,
-      });
+      }, matchAll: const []);
     }
   }
 

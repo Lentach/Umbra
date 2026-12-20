@@ -22,7 +22,6 @@ class AnimatedEmoji extends StatefulWidget {
     this.playOnceKey,
     this.trigger = 0,
     this.replayOnTap = false,
-    this.animations,
   });
 
   final String emoji;
@@ -38,9 +37,10 @@ class AnimatedEmoji extends StatefulWidget {
   /// Play once when first built.
   final bool playOnMount;
 
-  /// With [playOnMount]: play only the first time an [AnimatedEmoji] is built
-  /// with this key in this app run, so a message scrolled out and back in, or
-  /// rebuilt under a new list key, does not play again.
+  /// With [playOnMount]: the play belongs to this key, not to the element. A
+  /// widget built again with the key (a message scrolled out and back in, or
+  /// rebuilt under a new list key) carries a running play on from where it is
+  /// and never starts a finished one again in this app run.
   final Object? playOnceKey;
 
   /// Every increase plays once (a reaction count that rose).
@@ -49,16 +49,19 @@ class AnimatedEmoji extends StatefulWidget {
   /// A tap plays it again.
   final bool replayOnTap;
 
-  /// The pack; null means [EmojiAnimations.app].
-  final EmojiAnimations? animations;
-
   @override
   State<AnimatedEmoji> createState() => _AnimatedEmojiState();
 }
 
 class _AnimatedEmojiState extends State<AnimatedEmoji>
     with SingleTickerProviderStateMixin {
-  static final Set<Object> _playedKeys = {};
+  /// Where each keyed play stands: 0 when it starts, the progress it had when
+  /// its widget went away mid-play, 1 when it is done. An own send is painted
+  /// as an optimistic row and rebuilt as the stored row (a new list key) a
+  /// moment later — on web after the send's encryption held the main thread,
+  /// so the first row's play barely moved: it goes on in the new row from
+  /// where it stood, and a done play is not started again.
+  static final Map<Object, double> _keyedPlays = {};
 
   /// The art of a Noto glyph spans its 1200-unit line box (of 1024 per em).
   static const double _artScale = 1200 / 1024;
@@ -68,14 +71,19 @@ class _AnimatedEmojiState extends State<AnimatedEmoji>
   LottieComposition? _playing;
   bool _pending = false;
 
-  EmojiAnimations get _pack => widget.animations ?? EmojiAnimations.app;
+  /// The pending play continues the keyed play another element started.
+  bool _resume = false;
+
+  EmojiAnimations get _pack => EmojiAnimations.app;
 
   @override
   void initState() {
     super.initState();
     final key = widget.playOnceKey;
-    if (widget.playOnMount && (key == null || _playedKeys.add(key))) {
+    final stands = key == null ? null : _keyedPlays[key];
+    if (stands != null ? stands < 1 : widget.playOnMount) {
       _pending = true;
+      _resume = stands != null;
       // Reduce motion is read from the context, which initState cannot do.
       WidgetsBinding.instance.addPostFrameCallback((_) => _tryPlay());
     }
@@ -85,23 +93,24 @@ class _AnimatedEmojiState extends State<AnimatedEmoji>
   void didUpdateWidget(AnimatedEmoji oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.emoji != widget.emoji) _stop();
-    if (oldWidget.animations != widget.animations) {
-      (oldWidget.animations ?? EmojiAnimations.app).ready.removeListener(
-        _onPackReady,
-      );
-    }
     if (widget.trigger > oldWidget.trigger) _play();
   }
 
   @override
   void dispose() {
+    final key = widget.playOnceKey;
+    final controller = _controller;
+    if (key != null && _playing != null && controller != null) {
+      _keyedPlays[key] = controller.value;
+    }
     _pack.ready.removeListener(_onPackReady);
-    _controller?.dispose();
+    controller?.dispose();
     super.dispose();
   }
 
   void _play() {
     _pending = true;
+    _resume = false;
     _tryPlay();
   }
 
@@ -121,6 +130,13 @@ class _AnimatedEmojiState extends State<AnimatedEmoji>
     _pending = false;
     final composition = _pack.compositionFor(widget.emoji);
     if (composition == null) return;
+    // Read here, not in initState: the row this one replaces is disposed
+    // after this one is built, and only then records where its play stood.
+    final key = widget.playOnceKey;
+    final from = _resume && key != null ? _keyedPlays[key] ?? 0.0 : 0.0;
+    _resume = false;
+    if (from >= 1) return;
+    if (key != null) _keyedPlays[key] = from;
     final rest = composition.getMarker('rest')?.start ?? 0;
     final controller = _controller ??= AnimationController(vsync: this)
       ..addStatusListener(_onStatus);
@@ -129,7 +145,7 @@ class _AnimatedEmojiState extends State<AnimatedEmoji>
       _progress = controller.drive(_LoopFromRest(rest));
     });
     unawaited(
-      (controller..duration = composition.duration).forward(from: 0),
+      (controller..duration = composition.duration).forward(from: from),
     );
   }
 
@@ -140,6 +156,8 @@ class _AnimatedEmojiState extends State<AnimatedEmoji>
 
   void _onStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && mounted) {
+      final key = widget.playOnceKey;
+      if (key != null) _keyedPlays[key] = 1;
       setState(() => _playing = null);
     }
   }

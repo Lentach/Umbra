@@ -20,8 +20,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 
-final _now = DateTime(2026, 12, 20, 12);
-
 MessageModel _message(
   String content, {
   required String wireId,
@@ -33,7 +31,8 @@ MessageModel _message(
   senderId: 2,
   senderUsername: 'bob',
   conversationId: 1,
-  createdAt: createdAt ?? _now,
+  // `clock` is the test's fake clock: it moves with `pump`.
+  createdAt: createdAt ?? clock.now(),
   deliveryStatus: MessageDeliveryStatus.read,
   wireId: wireId,
   reactions: reactions,
@@ -62,15 +61,38 @@ Widget _app(Widget child, {bool reduceMotion = false}) => MaterialApp(
   ),
 );
 
+/// Keyed by the message id, as the chat list keys its rows
+/// (`screens/chat_detail/scroll.dart`): a new id is a new element.
 Widget _jumbo(MessageModel message, {bool reduceMotion = false}) => _app(
-  TextMessageContent(
-    message: message,
-    isMine: false,
-    textColor: Colors.black,
-    isDark: false,
-    maxWidth: 280,
+  KeyedSubtree(
+    key: ValueKey(message.id),
+    child: TextMessageContent(
+      message: message,
+      isMine: false,
+      textColor: Colors.black,
+      isDark: false,
+      maxWidth: 280,
+    ),
   ),
   reduceMotion: reduceMotion,
+);
+
+/// An own send as the chat list shows it: first the optimistic row (a
+/// negative id, a temp id, no wire id: `messaging_provider.send.dart`), then
+/// the stored row (a new local id, the wire id, the same temp id:
+/// `box_send.dart`).
+MessageModel _ownSend({required bool stored}) => MessageModel(
+  id: stored ? 42 : -7,
+  content: '🔥',
+  senderId: 1,
+  senderUsername: '',
+  conversationId: 1,
+  createdAt: clock.now(),
+  deliveryStatus: stored
+      ? MessageDeliveryStatus.sent
+      : MessageDeliveryStatus.sending,
+  tempId: 'temp-7',
+  wireId: stored ? 'send-token-7' : null,
 );
 
 Widget _chips(Map<String, List<int>> reactions) => _app(
@@ -114,48 +136,61 @@ void main() {
     testWidgets('a new one plays once, and not again when shown again', (
       tester,
     ) async {
-      await withClock(Clock.fixed(_now), () async {
-        final message = _message('🔥', wireId: 'w-new');
-        await tester.pumpWidget(_jumbo(message));
-        expect(await _playing(tester), isTrue);
-        await _finish(tester);
-        expect(await _playing(tester), isFalse, reason: 'back to the glyph');
+      final message = _message('🔥', wireId: 'w-new');
+      await tester.pumpWidget(_jumbo(message));
+      expect(await _playing(tester), isTrue);
+      await _finish(tester);
+      expect(await _playing(tester), isFalse, reason: 'back to the glyph');
 
-        // Scrolled out and back in: a fresh element, the same message.
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpWidget(_jumbo(message));
-        expect(await _playing(tester), isFalse);
-      });
+      // Scrolled out and back in: a fresh element, the same message.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_jumbo(message));
+      expect(await _playing(tester), isFalse);
+    });
+
+    testWidgets('an own send keeps playing when its row is rebuilt as the '
+        'stored row, and plays once', (tester) async {
+      final length = EmojiAnimations.app.compositionFor('🔥')!.duration;
+      await tester.pumpWidget(_jumbo(_ownSend(stored: false)));
+      expect(await _playing(tester), isTrue);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // The stored row replaces the optimistic one mid-play: a new element.
+      await tester.pumpWidget(_jumbo(_ownSend(stored: true)));
+      expect(await _playing(tester), isTrue, reason: 'not cut by the re-key');
+      // Carried on, not started over: it ends when the first play would have.
+      await tester.pump(length - const Duration(milliseconds: 80));
+      expect(await _playing(tester), isFalse, reason: 'played once, not twice');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_jumbo(_ownSend(stored: true)));
+      expect(await _playing(tester), isFalse, reason: 'played once');
     });
 
     testWidgets('history stays still until tapped', (tester) async {
-      await withClock(Clock.fixed(_now), () async {
-        final old = _message(
-          '😂',
-          wireId: 'w-old',
-          createdAt: _now.subtract(const Duration(hours: 1)),
-        );
-        await tester.pumpWidget(_jumbo(old));
-        expect(await _playing(tester), isFalse);
+      final old = _message(
+        '😂',
+        wireId: 'w-old',
+        createdAt: clock.now().subtract(const Duration(hours: 1)),
+      );
+      await tester.pumpWidget(_jumbo(old));
+      expect(await _playing(tester), isFalse);
 
-        await tester.tap(_glyph);
-        expect(await _playing(tester), isTrue);
-        await _finish(tester);
-      });
+      await tester.tap(_glyph);
+      expect(await _playing(tester), isTrue);
+      await _finish(tester);
     });
 
     testWidgets('reduce motion: never plays, not even on a tap', (
       tester,
     ) async {
-      await withClock(Clock.fixed(_now), () async {
-        await tester.pumpWidget(
-          _jumbo(_message('👍', wireId: 'w-still'), reduceMotion: true),
-        );
-        expect(await _playing(tester), isFalse);
+      await tester.pumpWidget(
+        _jumbo(_message('👍', wireId: 'w-still'), reduceMotion: true),
+      );
+      expect(await _playing(tester), isFalse);
 
-        await tester.tap(_glyph);
-        expect(await _playing(tester), isFalse);
-      });
+      await tester.tap(_glyph);
+      expect(await _playing(tester), isFalse);
     });
   });
 

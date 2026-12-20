@@ -629,7 +629,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsEmojiCredit.
   ///
   /// In pl, this message translates to:
-  /// **'Emoji: Noto Emoji od Google · czcionka OFL 1.1 · animacje CC BY 4.0'**
+  /// **'Emoji: Noto Color Emoji (OFL 1.1) · Animated Noto Emoji od Google (CC BY 4.0)'**
   String get settingsEmojiCredit;
 
   /// No description provided for @settingsSectionPreferences.
