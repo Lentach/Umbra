@@ -33,9 +33,9 @@ abstract interface class StoredRecords {
   /// it (own box message), so the record names this device as the writer,
   /// which is what lets the re-send of unconfirmed rows tell it from a
   /// sibling's sent copy. [sealedFor]: the friend's pinned identity it was
-  /// sealed for (re-send invariant). Nothing is stored for a row holding a
-  /// label instead of a message, nor for an empty text; a failed write is
-  /// dropped, never thrown.
+  /// sealed for (re-send invariant). Nothing is stored for a row holding the
+  /// decryption-failed or encryption-not-initialized label instead of a
+  /// message, nor for an empty text; a failed write is dropped, never thrown.
   Future<void> persist(
     MessageModel decrypted, {
     bool writtenHere = false,

@@ -139,7 +139,7 @@ void main() {
       },
     );
 
-    test('a row holding a label instead of a message stores nothing', () async {
+    test('a row holding the decryption-failed label stores nothing', () async {
       await records.persist(
         message(local(3), bob, content: kDecryptionFailedLabel),
       );

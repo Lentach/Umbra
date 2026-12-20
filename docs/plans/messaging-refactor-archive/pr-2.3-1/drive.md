@@ -1,0 +1,42 @@
+# PR 2.3-1 (`StoredRecords`, the record writer and reader): device drive, ledger and the four lists
+
+## Device drive (2026-12-20, staging `:3100`)
+
+- **Web:** a release web build of `1fc5642a` (`GIT_COMMIT=r231-1fc5642a`, footer `0.2.131 · r231-1fc5642a · 2026-12-20T05:03:02Z` on both origins), built in a detached worktree (`../fireplace-msg-2.3-1-c3`), served on `:8301` (A = bla1216) and `:8302` (B = blc1216), headless Chromium with the standalone shim. Both origins still held the release-2 review's site data, so the first load is also an upgrade: every row shown at the start was written by the old record code and read by the new one.
+- **Emulator** `umbra_drive` (A2, bla1216's linked device): a debug APK of `1fc5642a` (build number 20136, `BASE_URL=http://localhost:3100`) installed over the release-2 debug (20135), `adb reverse tcp:3100`.
+
+| # | Surface | Step | Path | Result |
+|---|---|---|---|---|
+| 1 | A, B | open the chat (upgrade) | `rowsOf` → `rowOf` → `restore` over old records | the whole history, ticks, the reaction ❤️ and the pin as before |
+| 2 | B → A | a text | B: `persist` (sent, `writtenHere`); A: the reader's `persist` | A shows it; B ✓✓ |
+| 3 | B → A | edit | `_replaceBoxRow` → `persist` | A shows the new text, "edytowano" |
+| 4 | B → A | reaction on A's message | `persist` with `reactions` | ❤️ 1 on both |
+| 5 | B → A | delete for everyone | record purged | gone on both |
+| 6 | B → A | photo (file picker) | `persist` with the media fields | A shows the image |
+| 7 | B → A | voice note (PC microphone) | same | A shows a 0:06 voice note |
+| 8 | A → B | a text | `persist(writtenHere)` | ✓✓ on A (B had the chat open), B shows it |
+| 9 | A → B | a message with a 1-hour timer | `ttlFrom` written at send; B starts its countdown when shown | 59m on both |
+| 10 | A, B | 2 min later, both pages reloaded (app restart) | `applyStoredBoxLastMessages` → `rowOf`; the chat → `rowsOf` | chat lists: last message "d4 disappearing from A" on both; every row once, edit, reaction, image, voice, ticks kept, the deleted one absent; the countdown at 57m on both (the same deadline, not restarted) |
+| 11 | A2 | app started on the new build (it was off during 2-9) | the reader stores the queued frames and our own sent copies | d1 (edited), image, voice, d3 and d4 (sibling copies, ✓, 54m) |
+| 12 | A2 | force-stop and relaunch | Android record store → `rowsOf` | list: "d4 disappearing from A"; rows once, edit, reaction, image, voice; countdown 53m |
+
+NOT driven:
+- the Samsung and the Xiaomi (phones: the owner's OK first), the iPhone;
+- a received quote (reply) and a link preview with its thumbnail (stored only off web); pinned by C10 and the existing inbound suites;
+- a received unread disappearing message's 1-day stamp (C09 pins it).
+
+## Mutant ledger
+
+- Before any edit, every `find` applied exactly once (251/251); none named a renamed function or sat in a moved range.
+- Commit 2 (`f94e9eaa`, old code behind the adapter), detached worktree `../fireplace-msg-2.3-1-c2`: `--pr 2.3-1` C01-C10: 10 KILLED; M04, M05, M07 (next to the renamed sites): 3 KILLED.
+- Commit 3 (`1fc5642a`, C01-C10 re-pointed at `stored_records.dart`), detached worktree `../fireplace-msg-2.3-1-c3`: C01-C10: 10 KILLED; M04, M05, M07: 3 KILLED. Every `find` applies once: 261/261.
+- C03 (a peer's delivered message stored with a tick) is killed on the record itself: no row shows the difference today, because a peer's row reads `delivered` with or without the tick. The test pins the documented format (`kBoxTickKey`: absent = delivered for a peer).
+
+## The four lists
+
+1. **Members deleted or created.** Deleted from the shell: `_persistDecryptedContent`, `_hasUsableDecryptedContent`, `_restoreFromPersistedPayload`, `_recordReactions`, `_wireKey` (decrypt part), `_localBoxRows`, `_boxRowFrom`, `_boxCountdownFromKey`, `_boxTickKey` (local rows part), `_boxRecordExpiry` (store part), `_parseMessageTypeString` (class). Created: `StoredRecords`, `BoxStoredRecords`, `kBoxTickKey`, `messageTypeOfWire`, `MessageRows` (on `EncryptionSignalPort`), `ChatDirectory.chat`; field `_records` (M +1, a module of stateless logic). Moved, not in the design: the five sentinel labels and `neutralizeSentinelText` into `models/message_labels.dart` (the record code reads them; a module may not import the shell). P 120 (121 in commit 2 only, `storedRecordsForTest`).
+2. **Existing tests edited.** Imports only, no ledger row: `messaging_provider_box_test.dart`, `messaging_provider_box_actions_test.dart`, `conversation_tile_sentinel_preview_test.dart`, `text_message_content_unreadable_reason_test.dart` (the labels' new home). New: `test/services/messaging/stored_records_test.dart` (9 tests).
+3. **Mutants.** C01-C10 new (C01-C06 the design's, C07-C10 for the four tests the design's six left without one); M04, M05, M07 re-run. None re-pointed in commit 1.
+4. **Still reaching the shell.** Nothing new. Inherited: `_boxLists` through `FrameSender` (2.4).
+
+Numbers: S 43, W 9, M 11 → 12, P 120, L 10,471 → 10,153 (−318), notify sites 61, library files over 800 lines 27.
