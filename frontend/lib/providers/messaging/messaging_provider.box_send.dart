@@ -257,7 +257,7 @@ extension MessagingBoxSend on MessagingProvider {
         senderUsername: '',
         conversationId: route.conversationId,
         createdAt: sentAt,
-        messageType: _parseMessageTypeString(messageType) ?? MessageType.text,
+        messageType: messageTypeOfWire(messageType) ?? MessageType.text,
         mediaUrl: mediaUrl,
         mediaKey: mediaKey,
         mediaIv: mediaIv,
@@ -288,7 +288,7 @@ extension MessagingBoxSend on MessagingProvider {
         linkPreviewImage: preview?['img'],
       );
       enc.cacheDecryption(localId, sent);
-      await _persistDecryptedContent(
+      await _records.persist(
         sent,
         writtenHere: true,
         sealedFor: sealedFor,

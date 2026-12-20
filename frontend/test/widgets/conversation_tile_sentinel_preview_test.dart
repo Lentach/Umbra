@@ -1,5 +1,6 @@
 import 'package:fireplace/config/app_config.dart';
 import 'package:fireplace/l10n/app_localizations.dart';
+import 'package:fireplace/models/message_labels.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';

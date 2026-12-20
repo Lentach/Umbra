@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../models/message_labels.dart';
 import '../../models/message_model.dart';
-import '../../providers/messaging_provider.dart';
 import '../../providers/settings_provider.dart';
 import 'file_message_content.dart';
 import 'gif_message_content.dart';

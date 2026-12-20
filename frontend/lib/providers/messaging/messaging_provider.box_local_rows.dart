@@ -3,18 +3,6 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// The payload key of a box message's record holding when its countdown
-/// started, whole ms (item 3, decision 41): the send for our own copies,
-/// the first time this device showed it for a received one. Absent = not
-/// started, so only the 1-day unread cap runs.
-const String _boxCountdownFromKey = 'ttlFrom';
-
-/// The payload key of a box message's record holding its tick (slice (g)):
-/// OUR message's `delivered` or `read`, as a peer's receipt moved it (E61f;
-/// absent = sent); a PEER's `read` once this device's read receipt was
-/// taken (E61d; absent = delivered).
-const String _boxTickKey = 'tick';
-
 /// A box chat's rows as this device's own store holds them, out of
 /// [MessagingBox]: stored messages merged into the open chat, sends kept
 /// until they go out, the chat list's last messages and the seen mark.
@@ -24,7 +12,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// (decision 104). A separate step on purpose: the page's own merge stays
   /// the single synchronous install it is on a warm entry.
   Future<void> _mergeLocalBoxRows(int conversationId) async {
-    final rows = await _localBoxRows(conversationId);
+    final rows = await _records.rowsOf(conversationId);
     final unsent = await _unsentBoxRows(conversationId);
     if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;
     final viewing =
@@ -92,25 +80,6 @@ extension MessagingBoxLocalRows on MessagingProvider {
     _startBoxCountdowns(conversationId);
     // The chat's E2E pin names one of these (item 4, E19f).
     await _resolveBoxPin(conversationId);
-  }
-
-  /// Every box message this device stores for [conversationId], rebuilt from
-  /// its record. No server page will ever name one (decision 14), so the
-  /// first page of a history load brings them in; without this a box
-  /// message would vanish from its chat at the next launch.
-  Future<List<MessageModel>> _localBoxRows(int conversationId) async {
-    final records = await _encryptionProvider?.localMessageRecords(
-      conversationId,
-    );
-    if (records == null || records.isEmpty) return const [];
-    final conversation = _conversationsProvider?.conversations
-        .where((c) => c.id == conversationId)
-        .firstOrNull;
-    return [
-      for (final MapEntry(key: id, value: record) in records.entries)
-        if (isLocalMessageId(id))
-          ?_boxRowFrom(id, conversationId, record, conversation),
-    ];
   }
 
   /// Keeps box send [tempId] of account [owner] on the device until it goes
@@ -205,7 +174,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       'content': String(),
       'type': final String type,
     }) {
-      if (_parseMessageTypeString(type) == null) return null;
+      if (messageTypeOfWire(type) == null) return null;
       _sendTokenByTempId[tempId] = wire;
       _boxTempIds.add(tempId);
       _boxUnsentTempIds.add(tempId);
@@ -244,7 +213,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       'content': final String content,
       'type': final String type,
     }) {
-      final messageType = _parseMessageTypeString(type);
+      final messageType = messageTypeOfWire(type);
       if (messageType == null) return null;
       final createdAt = DateTime.fromMillisecondsSinceEpoch(at);
       final ttl = e['ttl'] is int ? e['ttl'] as int : null;
@@ -336,7 +305,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       );
       if (sent == null) return;
       enc.cacheDecryption(localId, sent);
-      await _persistDecryptedContent(sent, writtenHere: true);
+      await _records.persist(sent, writtenHere: true);
       // Not proven stored: the kept copy stays, and so does the red row.
       if (await enc.recordExists(localId) != true || own != _account.userId) {
         return;
@@ -368,66 +337,6 @@ extension MessagingBoxLocalRows on MessagingProvider {
     _timeline.promote(tempId, sent);
     _conversationsProvider?.updateLastMessage(sent.conversationId, sent);
     notifyListeners();
-  }
-
-  MessageModel? _boxRowFrom(
-    int id,
-    int conversationId,
-    Map<String, dynamic> record,
-    ConversationModel? conversation,
-  ) {
-    final senderId = record['senderId'];
-    final createdAtMs = record[PlaintextRecordCodec.createdAtKey];
-    if (senderId is! int || createdAtMs is! int) return null;
-    final sender = conversation == null
-        ? null
-        : conversation.userOne.id == senderId
-        ? conversation.userOne
-        : conversation.userTwo;
-    // Its own timer (item 3), and its deadline once the countdown started;
-    // an unstarted one runs on the 1-day cap until shown (decision 41).
-    final storedTtl = record[PlaintextRecordCodec.disappearAfterKey];
-    final ttl =
-        storedTtl is int &&
-            storedTtl >= kDisappearingMinSeconds &&
-            storedTtl <= kDisappearingMaxSeconds
-        ? storedTtl
-        : null;
-    final countdownFrom = record[_boxCountdownFromKey];
-    final row = _restoreFromPersistedPayload(
-      MessageModel(
-        id: id,
-        content: '',
-        senderId: senderId,
-        senderUsername: sender?.id == senderId ? sender!.username : '',
-        conversationId: conversationId,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          createdAtMs,
-          isUtc: true,
-        ),
-        // Ours went out when the box took every frame (decision 20), and
-        // is as far on as a peer's receipt moved it (slice (g), E61f); the
-        // peer's is `read` once this device's read receipt was taken (E61d).
-        deliveryStatus: switch ((
-          senderId == _account.userId,
-          record[_boxTickKey],
-        )) {
-          (true, 'delivered') => MessageDeliveryStatus.delivered,
-          (_, 'read') => MessageDeliveryStatus.read,
-          (true, _) => MessageDeliveryStatus.sent,
-          (false, _) => MessageDeliveryStatus.delivered,
-        },
-        disappearAfterSeconds: ttl,
-        expiresAt: ttl != null && countdownFrom is int
-            ? DateTime.fromMillisecondsSinceEpoch(
-                countdownFrom + ttl * 1000,
-                isUtc: true,
-              )
-            : null,
-      ),
-      record,
-    );
-    return _hasUsableDecryptedContent(row) ? row : null;
   }
 
   /// Hands the chat list what no `conversationsList` can name (decision
@@ -473,14 +382,14 @@ extension MessagingBoxLocalRows on MessagingProvider {
       if (!isLocalMessageId(id)) continue;
       final conversationId = record[PlaintextRecordCodec.conversationIdKey];
       if (conversationId is! int || _timeline.isDeleted(id)) continue;
-      final row = _boxRowFrom(
+      final row = _records.rowOf(
         id,
         conversationId,
         record,
         convs.getConversationById(conversationId),
       );
       if (row == null || isMessageExpired(row, now)) continue;
-      final wire = _wireKey(row.senderId, row.wireId);
+      final wire = _records.wireKeyOf(row.senderId, row.wireId);
       if (wire != null && tombstoned(wire)) continue;
       final held = newest[conversationId];
       if (held == null || row.createdAt.isAfter(held.createdAt)) {

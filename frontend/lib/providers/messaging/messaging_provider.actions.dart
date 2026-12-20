@@ -131,7 +131,7 @@ extension MessagingActions on MessagingProvider {
     // unless the message was deleted meanwhile: [original] is a whole record
     // and its purge already ran (as in [_replaceBoxRow]).
     if (!_timeline.isDeleted(messageId)) {
-      _persistDecryptedContent(original).ignore();
+      _records.persist(original).ignore();
     }
     final lastMessages = _conversationsProvider?.lastMessages;
     if (lastMessages != null &&
