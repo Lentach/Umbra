@@ -166,7 +166,9 @@ abstract interface class MessageOutbox {
 
   /// One entry in every piece of state [stateForTest] names, for account
   /// [own] and [friend]: [tempId] in every tempId-keyed one, the 4 s retry
-  /// armed for it, the send counter at 7.
+  /// armed for it, the send counter at 7. The wire ids hold a second entry,
+  /// `'$tempId-unboxed'`, a send that never reached the box: the one a
+  /// reconnect forgets while it keeps [tempId]'s.
   @visibleForTesting
   void fillForTest({
     required int own,

@@ -616,7 +616,7 @@ void main() {
     test('a sent row refreshes the warm cache of the chat on screen, and of '
         'no other', () async {
       final old = MessageModel(
-        id: 5,
+        id: 7,
         content: 'old',
         senderId: bob,
         senderUsername: '',
@@ -628,7 +628,7 @@ void main() {
       showChat(const [], at: 11);
       expect(await send('t1'), isTrue);
       final first = await storedId();
-      expect(cached(5), isNotNull, reason: "chat 10's warm cache stays");
+      expect(cached(7), isNotNull, reason: "chat 10's warm cache stays");
 
       showChat([old, pending('t2', id: -2, text: 'two')]);
       expect(await send('t2', text: 'two'), isTrue);

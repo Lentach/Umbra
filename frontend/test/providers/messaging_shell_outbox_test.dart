@@ -13,13 +13,17 @@ import '../support/messaging_shell.dart';
 /// rows shown before they have a local one. Each test is red under a recorded
 /// mutant (`scripts/messaging-mutants.mjs`, ids KR6, KR10, KR12, K21, K26).
 /// Seen only through the provider's fixed entry points and the fakes below it.
+/// Alice is account 5 on device 1; Bob's one device is 4: no two ids alike,
+/// so a read of one where the other belongs cannot pass.
 ///
 /// Same rule as the 2.0 shell tests: this file stays byte-identical while
 /// `MessagingProvider` is taken apart.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  const alice = 5;
   const bob = 2;
+  const bobDevice = 4;
   const chat = 10;
 
   test('a dispose with the retry 4 seconds after a timeout armed: nothing is '
@@ -29,8 +33,8 @@ void main() {
       // inside `fakeAsync`.
       MessagingShell? built;
       unawaited(
-        MessagingShell.start().then((started) async {
-          started.friend(bob, chat: chat);
+        MessagingShell.start(user: alice).then((started) async {
+          started.friend(bob, chat: chat, devices: const [bobDevice]);
           await started.openChat(chat);
           built = started;
         }),
@@ -63,16 +67,17 @@ void main() {
 }
 
 void _openChatTests() {
-  const alice = 1;
+  const alice = 5;
   const bob = 2;
+  const bobDevice = 4;
   const chat = 10;
 
   late MessagingShell shell;
   late MessagingEntryPoints messaging;
 
   setUp(() async {
-    shell = await MessagingShell.start()
-      ..friend(bob, chat: chat);
+    shell = await MessagingShell.start(user: alice)
+      ..friend(bob, chat: chat, devices: const [bobDevice]);
     messaging = shell.messaging;
     await shell.openChat(chat);
   });
@@ -137,7 +142,12 @@ void _openChatTests() {
       'arrives does', () async {
     shell.receiptsAndTyping(on: true);
     await shell.offer(
-      shell.inboundTyping(E2eTypingKind.text, on: true, from: bob),
+      shell.inboundTyping(
+        E2eTypingKind.text,
+        on: true,
+        from: bob,
+        device: bobDevice,
+      ),
     );
     expect(shell.peerTyping(chat), isTrue);
 
@@ -150,7 +160,7 @@ void _openChatTests() {
 
   test('a row shown again from its kept copy and a new one never share an '
       'id: deleting the new one leaves the other', () async {
-    shell.box.refuse.add(1);
+    shell.box.refuse.add(bobDevice);
     messaging.sendMessage('first');
     await shell.settle();
     expect(rowOf('first').deliveryStatus, MessageDeliveryStatus.failed);

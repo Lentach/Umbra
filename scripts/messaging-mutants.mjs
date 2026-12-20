@@ -118,10 +118,15 @@ const MO = ['test/services/messaging/message_outbox_test.dart'];
 const SO = [`${T}messaging_shell_outbox_test.dart`];
 // `reset`'s switch in OBX (commit 3: the module): one arm's `case` line, and
 // each of its statements. Commit 3 re-points every reset-table mutant (LR,
-// R01-R03, O06) by editing LR_FILE and LR_P (and the store line).
+// R01-R03, O06, K05, K14) by editing LR_FILE, LR_M (the field owner, '' in
+// the module) and LR_STORE (the kept-copy store as the module reads it).
 const LR_FILE = OBX;
-const LR_P = '        _mp.';
+const LR_M = '_mp.';
+const LR_STORE = `${LR_M}_encryptionProvider?.`;
+const LR_P = `        ${LR_M}`;
 const ARM = (kind) => `      case OutboxReset.${kind}:\n`;
+/** The reconnect arm's wire-id cell: it keeps the ids of the sends that reached the box. */
+const LR_KEEP_BOXED = `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !${LR_M}_boxTempIds.contains(tempId),\n        );\n`;
 /** The four arms as LR_FILE writes them: a string is a cell's statement, `{ text }` is not a cell. */
 const LR_ARMS = {
   freshConnect: [
@@ -140,7 +145,7 @@ const LR_ARMS = {
     `${LR_P}_emittedSendTempIds.clear();\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
-    `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !_mp._boxTempIds.contains(tempId),\n        );\n`,
+    LR_KEEP_BOXED,
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
   disconnect: [`${LR_P}_cancelDelayedRetryIfAny();\n`],
@@ -159,8 +164,8 @@ const LR_ARMS = {
     `${LR_P}_sendTokenByTempId.clear();\n`,
     `${LR_P}_boxTempIds.clear();\n`,
     `${LR_P}_boxUnsentTempIds.clear();\n`,
-    { text: '        // A message nobody sent must not wait on this device for the next\n        // sign-in (decision 104).\n        final signedOut = _mp._account.userId;\n        if (signedOut != null) {\n' },
-    '          _mp._encryptionProvider?.clearBoxUnsent(signedOut).ignore();\n',
+    { text: `        // A message nobody sent must not wait on this device for the next\n        // sign-in (decision 104).\n        final signedOut = ${LR_M}_account.userId;\n        if (signedOut != null) {\n` },
+    `          ${LR_STORE}clearBoxUnsent(signedOut).ignore();\n`,
     { text: '        }\n' },
     `${LR_P}_boxMediaBodies.clear();\n`,
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
@@ -1511,8 +1516,7 @@ const MUTANTS = [
   },
   {
     id: 'K14', pr: '2.3-2', file: LR_FILE, what: 'a same-account reconnect drops every wire id (a Retry of a box send gets a new one)',
-    find: `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !_mp._boxTempIds.contains(tempId),\n        );\n`,
-    replace: `${LR_P}_sendTokenByTempId.clear();\n`, tests: MO,
+    find: LR_KEEP_BOXED, replace: `${LR_P}_sendTokenByTempId.clear();\n`, tests: MO,
   },
   {
     id: 'K15', pr: '2.3-2', file: `${PART}box_pump.dart`, what: 'a kick during a pass is dropped (the pump does not look once more)',
