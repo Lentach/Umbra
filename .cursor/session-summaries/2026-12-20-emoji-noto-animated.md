@@ -22,7 +22,7 @@
 - Plan + drive record (gitignored): `.planning/emoji-noto/task_plan.md`, shots in `.planning/emoji-noto/drive/`.
 
 ## Verification
-- CI: green on `74b1929b` (PR #373, run 50572560270): every `ci.yml` job success, incl. the new "Verify the web emoji font" step and the test-count check; CodeQL + gitleaks success; "Build unsigned release APK" success (run 50572560388).
+- CI: green on `74b1929b` (PR #373, run 50572560270): every `ci.yml` job success, incl. the new "Verify the web emoji font" step and the test-count check; CodeQL + gitleaks success; "Build unsigned release APK" success (run 50572560388). Review fixes `7dedd35c`: every `ci.yml` job success (run 50579154960), incl. the test-count check at 4898.
 - `flutter analyze --no-fatal-infos`: 0 errors/warnings; Dart lint ratchet 2458 → 2457 (floor not lowered). `check.py`: OK (1510 code points; 119 animations).
 - Full `flutter test` local: 4883 passed, 14 skipped (13 = no native webcrypto) → CLAUDE.md 4896 / 1; verifier says "not drift". Review round: 4885 passed, 14 skipped → CLAUDE.md 4898 / 1, verifier "not drift"; lint ratchet 2457. Two earlier full runs each failed ONE `audio_reseal_test.dart` case (a different one each time; untouched code; passes alone and in the third full run) — local flake, not chased.
 - Mutants: C1 AuthGate gate clause dropped → red; cmap line 1F525 removed → red; `.timeout(timeout)` dropped from `EmojiFont` → the stalled-load test times out at 30 s (red). C2 6/6 killed (playOnceKey, reduce motion, count fell, freshness, FE0F key, conditional chip row).
