@@ -110,7 +110,7 @@ const PROF_GUARD = '    if (photos == null || !_signal.isE2EReady || _account.di
 const PROF_REFRESH = '      if (await photos.refreshIfDue() == ProfilePhotoOutcome.done) {\n        unawaited(_announce());\n      }\n';
 // PR 2.3-1: the stored records (release-3 design §2).
 const SR = ['test/services/messaging/stored_records_test.dart'];
-const SR_WRITE = `${PART}decrypt.dart`;
+const SR_FILE = 'frontend/lib/services/messaging/stored_records.dart';
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -1310,51 +1310,51 @@ const MUTANTS = [
   // PR 2.3-1: the record writer and reader. No fault named them before
   // (release-3 design §2); C01-C06 are the design's, C07-C10 the PR's.
   {
-    id: 'C01', pr: '2.3-1', file: SR_WRITE, what: 'a message sent from here does not name this device as its writer',
-    find: '      if (writtenHere && _encryptionProvider != null)\n        PlaintextRecordCodec.writtenHereKey: _encryptionProvider!.ownDeviceId,\n',
+    id: 'C01', pr: '2.3-1', file: SR_FILE, what: 'a message sent from here does not name this device as its writer',
+    find: '      if (writtenHere && _signal.isWired)\n        PlaintextRecordCodec.writtenHereKey: _signal.ownDeviceId,\n',
     replace: '', tests: SR,
   },
   {
-    id: 'C02', pr: '2.3-1', file: SR_WRITE, what: 'a message sent from here does not keep the identity it was sealed for',
+    id: 'C02', pr: '2.3-1', file: SR_FILE, what: 'a message sent from here does not keep the identity it was sealed for',
     find: '      if (writtenHere && sealedFor != null)\n        PlaintextRecordCodec.sealedForKey: sealedFor,\n',
     replace: '', tests: SR,
   },
   {
-    id: 'C03', pr: '2.3-1', file: SR_WRITE, what: "a peer's delivered message is stored with a tick",
+    id: 'C03', pr: '2.3-1', file: SR_FILE, what: "a peer's delivered message is stored with a tick",
     find: '          (decrypted.senderId == _account.userId &&\n              decrypted.deliveryStatus == MessageDeliveryStatus.delivered))\n',
     replace: '          decrypted.deliveryStatus == MessageDeliveryStatus.delivered)\n', tests: SR,
   },
   {
-    id: 'C04', pr: '2.3-1', file: `${PART}box_local_rows.dart`, what: 'a record holding nothing that can be shown is read back as a row',
+    id: 'C04', pr: '2.3-1', file: SR_FILE, what: 'a record holding nothing that can be shown is read back as a row',
     find: '    return _hasUsableDecryptedContent(row) ? row : null;\n', replace: '    return row;\n', tests: SR,
   },
   {
-    id: 'C05', pr: '2.3-1', file: SR_WRITE, what: 'a row holding a label is stored',
+    id: 'C05', pr: '2.3-1', file: SR_FILE, what: 'a row holding a label is stored',
     find: '    if (decrypted.content == kDecryptionFailedLabel ||\n        decrypted.content == kEncryptionNotInitializedLabel) {\n      return;\n    }\n',
     replace: '', tests: SR,
   },
   {
-    id: 'C06', pr: '2.3-1', file: SR_WRITE, what: 'a message without a wire id is keyed under an empty one',
+    id: 'C06', pr: '2.3-1', file: SR_FILE, what: 'a message without a wire id is keyed under an empty one',
     find: '      wireId == null ? null : (senderId: senderId, wireId: wireId);\n',
     replace: "      (senderId: senderId, wireId: wireId ?? '');\n", tests: SR,
   },
   {
-    id: 'C07', pr: '2.3-1', file: SR_WRITE, what: "a sibling's sent copy names this device as its writer",
-    find: '      if (writtenHere && _encryptionProvider != null)\n',
-    replace: '      if (_encryptionProvider != null)\n', tests: SR,
+    id: 'C07', pr: '2.3-1', file: SR_FILE, what: "a sibling's sent copy names this device as its writer",
+    find: '      if (writtenHere && _signal.isWired)\n',
+    replace: '      if (_signal.isWired)\n', tests: SR,
   },
   {
-    id: 'C08', pr: '2.3-1', file: SR_WRITE, what: 'a started countdown is not stored (a restart shows it unstarted)',
+    id: 'C08', pr: '2.3-1', file: SR_FILE, what: 'a started countdown is not stored (a restart shows it unstarted)',
     find: '      if (ttl != null && expiresAt != null)\n        _boxCountdownFromKey:\n            expiresAt.toUtc().millisecondsSinceEpoch - ttl * 1000,\n',
     replace: '', tests: SR,
   },
   {
-    id: 'C09', pr: '2.3-1', file: `${PART}box_store.dart`, what: 'a received disappearing message not shown yet gets no 1-day destruction stamp',
+    id: 'C09', pr: '2.3-1', file: SR_FILE, what: 'a received disappearing message not shown yet gets no 1-day destruction stamp',
     find: '    if (msg.expiresAt != null || msg.disappearAfterSeconds == null) {\n      return msg.expiresAt;\n    }\n',
     replace: '    return msg.expiresAt;\n', tests: SR,
   },
   {
-    id: 'C10', pr: '2.3-1', file: SR_WRITE, what: "a stored message loses its quote",
+    id: 'C10', pr: '2.3-1', file: SR_FILE, what: "a stored message loses its quote",
     find: "      if (decrypted.replyTo != null) 'replyTo': decrypted.replyTo!.toJson(),\n",
     replace: '', tests: SR,
   },

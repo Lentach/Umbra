@@ -3,12 +3,6 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// The payload key of a box message's record holding when its countdown
-/// started, whole ms (item 3, decision 41): the send for our own copies,
-/// the first time this device showed it for a received one. Absent = not
-/// started, so only the 1-day unread cap runs.
-const String _boxCountdownFromKey = 'ttlFrom';
-
 /// A box chat's rows as this device's own store holds them, out of
 /// [MessagingBox]: stored messages merged into the open chat, sends kept
 /// until they go out, the chat list's last messages and the seen mark.
@@ -86,25 +80,6 @@ extension MessagingBoxLocalRows on MessagingProvider {
     _startBoxCountdowns(conversationId);
     // The chat's E2E pin names one of these (item 4, E19f).
     await _resolveBoxPin(conversationId);
-  }
-
-  /// Every box message this device stores for [conversationId], rebuilt from
-  /// its record. No server page will ever name one (decision 14), so the
-  /// first page of a history load brings them in; without this a box
-  /// message would vanish from its chat at the next launch.
-  Future<List<MessageModel>> _localBoxRows(int conversationId) async {
-    final records = await _encryptionProvider?.localMessageRecords(
-      conversationId,
-    );
-    if (records == null || records.isEmpty) return const [];
-    final conversation = _conversationsProvider?.conversations
-        .where((c) => c.id == conversationId)
-        .firstOrNull;
-    return [
-      for (final MapEntry(key: id, value: record) in records.entries)
-        if (isLocalMessageId(id))
-          ?_boxRowFrom(id, conversationId, record, conversation),
-    ];
   }
 
   /// Keeps box send [tempId] of account [owner] on the device until it goes
@@ -362,66 +337,6 @@ extension MessagingBoxLocalRows on MessagingProvider {
     _timeline.promote(tempId, sent);
     _conversationsProvider?.updateLastMessage(sent.conversationId, sent);
     notifyListeners();
-  }
-
-  MessageModel? _boxRowFrom(
-    int id,
-    int conversationId,
-    Map<String, dynamic> record,
-    ConversationModel? conversation,
-  ) {
-    final senderId = record['senderId'];
-    final createdAtMs = record[PlaintextRecordCodec.createdAtKey];
-    if (senderId is! int || createdAtMs is! int) return null;
-    final sender = conversation == null
-        ? null
-        : conversation.userOne.id == senderId
-        ? conversation.userOne
-        : conversation.userTwo;
-    // Its own timer (item 3), and its deadline once the countdown started;
-    // an unstarted one runs on the 1-day cap until shown (decision 41).
-    final storedTtl = record[PlaintextRecordCodec.disappearAfterKey];
-    final ttl =
-        storedTtl is int &&
-            storedTtl >= kDisappearingMinSeconds &&
-            storedTtl <= kDisappearingMaxSeconds
-        ? storedTtl
-        : null;
-    final countdownFrom = record[_boxCountdownFromKey];
-    final row = _restoreFromPersistedPayload(
-      MessageModel(
-        id: id,
-        content: '',
-        senderId: senderId,
-        senderUsername: sender?.id == senderId ? sender!.username : '',
-        conversationId: conversationId,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          createdAtMs,
-          isUtc: true,
-        ),
-        // Ours went out when the box took every frame (decision 20), and
-        // is as far on as a peer's receipt moved it (slice (g), E61f); the
-        // peer's is `read` once this device's read receipt was taken (E61d).
-        deliveryStatus: switch ((
-          senderId == _account.userId,
-          record[kBoxTickKey],
-        )) {
-          (true, 'delivered') => MessageDeliveryStatus.delivered,
-          (_, 'read') => MessageDeliveryStatus.read,
-          (true, _) => MessageDeliveryStatus.sent,
-          (false, _) => MessageDeliveryStatus.delivered,
-        },
-        disappearAfterSeconds: ttl,
-        expiresAt: ttl != null && countdownFrom is int
-            ? DateTime.fromMillisecondsSinceEpoch(
-                countdownFrom + ttl * 1000,
-                isUtc: true,
-              )
-            : null,
-      ),
-      record,
-    );
-    return _hasUsableDecryptedContent(row) ? row : null;
   }
 
   /// Hands the chat list what no `conversationsList` can name (decision

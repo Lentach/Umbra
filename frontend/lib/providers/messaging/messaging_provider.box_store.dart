@@ -135,19 +135,6 @@ extension MessagingBoxStore on MessagingProvider {
     );
   }
 
-  /// The destruction stamp of box message [msg]'s record (decision 41): its
-  /// deadline once its countdown runs, else — a received one not shown yet
-  /// — 1 day after the send, the unread cap. The stamp is what the
-  /// destruction gate honours (`EncryptionService._recordExpiryDeadlineMs`).
-  DateTime? _boxRecordExpiry(MessageModel msg) {
-    if (msg.expiresAt != null || msg.disappearAfterSeconds == null) {
-      return msg.expiresAt;
-    }
-    return msg.createdAt.add(
-      const Duration(seconds: kNeverReadRetentionSeconds),
-    );
-  }
-
   /// Starts the countdown of every received box message in
   /// [conversationId] that has a timer and has not started one (decision
   /// 41): the first time this device SHOWS it — the chat open and the app

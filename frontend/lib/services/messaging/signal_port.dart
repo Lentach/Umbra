@@ -1,5 +1,6 @@
 import '../../providers/encryption_provider.dart';
 import '../device_list/device_list_cache.dart';
+import '../encryption_service.dart' show WireKey;
 
 /// The Signal layer as a messaging module reads it (plan §2 rule 6): the
 /// verified device lists, the sessions and the encrypt of one message to one
@@ -56,11 +57,35 @@ abstract interface class OwedReceiptStore {
   Future<void> dropOwedDelivered(int own, int peer, List<String> wires);
 }
 
-/// [SignalPort] and [OwedReceiptStore] over the app's [EncryptionProvider],
-/// once the shell is handed one ([provider]); the shell holds the provider
-/// here and nowhere else. Every member is a plain call that returns the
-/// provider's own answer: no `async`, no extra turn of the event loop.
-final class EncryptionSignalPort implements SignalPort, OwedReceiptStore {
+/// The account's stored message records (plan §2 rule 6), as a module writes
+/// and reads them. While the encryption layer is not wired each member does
+/// nothing and answers null.
+abstract interface class MessageRows {
+  /// Stores [data] as message [messageId]'s record, with its chat, times and
+  /// wire id ([EncryptionProvider.saveDecryptedContent]).
+  Future<void>? saveDecryptedContent(
+    int messageId,
+    Map<String, dynamic> data, {
+    int? conversationId,
+    DateTime? createdAt,
+    DateTime? expiresAt,
+    int? disappearAfterSeconds,
+    WireKey? wire,
+  });
+
+  /// Every box message stored for [conversationId], id → record.
+  Future<Map<int, Map<String, dynamic>>>? localMessageRecords(
+    int conversationId,
+  );
+}
+
+/// [SignalPort], [OwedReceiptStore] and [MessageRows] over the app's
+/// [EncryptionProvider], once the shell is handed one ([provider]); the shell
+/// holds the provider here and nowhere else. Every member is a plain call
+/// that returns the provider's own answer: no `async`, no extra turn of the
+/// event loop.
+final class EncryptionSignalPort
+    implements SignalPort, OwedReceiptStore, MessageRows {
   /// The encryption layer; null until the shell is wired.
   EncryptionProvider? provider;
 
@@ -107,4 +132,28 @@ final class EncryptionSignalPort implements SignalPort, OwedReceiptStore {
   @override
   Future<void> dropOwedDelivered(int own, int peer, List<String> wires) =>
       provider!.dropBoxOwedDelivered(own, peer, wires);
+
+  @override
+  Future<void>? saveDecryptedContent(
+    int messageId,
+    Map<String, dynamic> data, {
+    int? conversationId,
+    DateTime? createdAt,
+    DateTime? expiresAt,
+    int? disappearAfterSeconds,
+    WireKey? wire,
+  }) => provider?.saveDecryptedContent(
+    messageId,
+    data,
+    conversationId: conversationId,
+    createdAt: createdAt,
+    expiresAt: expiresAt,
+    disappearAfterSeconds: disappearAfterSeconds,
+    wire: wire,
+  );
+
+  @override
+  Future<Map<int, Map<String, dynamic>>>? localMessageRecords(
+    int conversationId,
+  ) => provider?.localMessageRecords(conversationId);
 }

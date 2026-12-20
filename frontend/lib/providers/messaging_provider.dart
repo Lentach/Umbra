@@ -11,7 +11,6 @@ import '../utils/file_utils_stub.dart'
     as file_utils;
 
 import '../config/app_config.dart';
-import '../models/conversation_model.dart';
 import '../models/message_labels.dart';
 import '../models/message_model.dart';
 import '../models/profile_photo.dart';
@@ -104,7 +103,6 @@ part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
-part 'messaging/messaging_provider.stored_records_adapter.dart';
 
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
@@ -481,12 +479,12 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The records of the box messages this device stores: a message written
   /// as its record, a record read back as its row.
-  late final StoredRecords _records = _StoredRecordsAdapter(this);
-
-  /// PR 2.3-1, commit 2: the stored records, for their module tests; gone in
-  /// commit 3, when the tests build the module themselves.
-  @visibleForTesting
-  StoredRecords get storedRecordsForTest => _records;
+  late final BoxStoredRecords _records = BoxStoredRecords(
+    account: _account,
+    signal: _signal,
+    rows: _signal,
+    chats: _chats,
+  );
 
   /// Routes, seals and hands over the frames of every box send, and keeps
   /// the pause of the devices whose queue is full (E93a). It waits on this

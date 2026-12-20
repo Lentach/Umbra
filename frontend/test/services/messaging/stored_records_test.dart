@@ -1,8 +1,10 @@
 import 'package:fireplace/models/message_labels.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/utils/message_expiry.dart';
@@ -84,14 +86,13 @@ void main() {
       },
     ]);
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(chats)
-      ..setEncryptionProvider(SendEncryption(store))
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..onConnect(false)
-      ..setCurrentUserId(own);
-    addTearDown(provider.dispose);
-    records = provider.storedRecordsForTest;
+    final port = EncryptionSignalPort()..provider = SendEncryption(store);
+    records = BoxStoredRecords(
+      account: AccountScope()..userId = own,
+      signal: port,
+      rows: port,
+      chats: ConversationsChatDirectory()..provider = chats,
+    );
   });
 
   group('the writer', () {
