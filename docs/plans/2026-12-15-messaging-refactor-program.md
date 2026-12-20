@@ -178,7 +178,7 @@ If a phase spends its PR budget and its target metric has not moved, stop and re
 ### 3.5 Compatibility
 
 - A change to a persisted format must be readable by release N-1. If it cannot be, the owner decides before the merge and the release is marked non-rollbackable.
-- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (0.2.131 since 2026-12-20; 0.2.120 before), the oldest web bundle still cached, and a linked sibling device on N-1.
+- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (0.2.132 since 2026-12-20, emoji only, the wire of 0.2.131; 0.2.131 and 0.2.120 before), the oldest web bundle still cached, and a linked sibling device on N-1.
 
 ### 3.6 Devices, upgrades, rollback
 
