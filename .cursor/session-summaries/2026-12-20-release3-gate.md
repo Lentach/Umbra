@@ -38,7 +38,7 @@
   - `box_inbox.dart:22-36, 266-292` journals before it acks;
   - `content_kv.dart:16-26, 79-92` and `signal_stores.dart:28-34, 238-248` are as cited;
   - Chromium `local_storage_impl.cc` at `281bacc7` has `kCommitDefaultDelaySecs = 5`, `kMaxCommitsPerHour = 60` and `kMaxBytesPerHour = kPerStorageAreaQuota` (10 MiB). All match.
-  - Its WebKit and Firefox citations and the IndexedDB spec claims were NOT re-checked.
+  - Re-checked after the session's first handoff commit: WebKit `SQLiteStorageArea.cpp` `transactionDuration { 500_ms }` (:46, :229-244); Firefox `ActorsParent.cpp` `kFlushTimeoutMs = 5000` (:285); the IndexedDB spec's strict ("persistent storage medium") and relaxed ("written to the operating system") wording; Chrome 121 as the relaxed default. All match.
 - Blind quiz: 12/12 from repo files (Opus `reviewer`, working tree only). The one confirmed gap was fixed: plan risk row 5 and the step-2.3 stop line still named 2.3-1 as the outbox PR.
 - No app code changed, so nothing was driven on a device (docs-only exemption).
 
@@ -58,6 +58,6 @@
   - Web Push on web;
   - the iPhone;
   - Samsung steps 2, 7, 10, 11 and 13-15;
-  - the study's WebKit, Firefox and IndexedDB citations.
+  - from the study: whether an iOS swipe-away loses data; power-loss durability.
 - **Suspected defect to file with 2.3-2:** a send whose record is unproven can be shown red/waiting while the pump writes the `q` flag. The cause: `box_send.dart:320-322` frees in-flight before `box_pump.dart:289-302`. It becomes program §10 row 12.
 - **Traps:** `task` helpers still finish on sonnet-low despite a `task:high` write (third time). Use `reviewer` agents for read-only design and review work.
