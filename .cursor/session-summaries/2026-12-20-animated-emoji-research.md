@@ -7,7 +7,8 @@
 - Verdict recorded there: animated standard emoji are feasible client-only (Noto Animated Emoji, CC BY 4.0, 881 icons; `lottie` 3.7.0; no wire change, no locked path); an own "Umbra pack" is an art problem plus an encoding decision; user-made packs need server storage + a wire field (messaging lock).
 - **The ban is NOT lifted.** The owner discarded animated emoji on 2026-07-02 (`2026-07-02-session-jumbo-emoji.md`: copyright + CDN metadata leak); it still reads "no animated emoji, ever" in `frontend/CLAUDE.md:76`, `frontend/docs/client-reference.md:23`, `docs/design/flutter-ui-playbook.md:60`. The research shows both reasons are solvable; only the owner can lift it.
 - Follow-up (owner: "old Android emoji even on the iOS PWA"): research doc §10 sizes the static emoji options. Flutter web always draws Noto (never Apple), and 3.44.6 fetches a 2024-08 build (2.047) from Google; full Noto 2026 = 2.00 MB woff2, Twemoji (2021 set) = 0.49 MB; any `fonts:` entry blocks startup, `FontLoader` is the lazy path.
-- No code changed. Out-of-repo changes: none (throwaway probe files under `%TEMP%/emoji-probe`, including a `pip --target` copy of fontTools; nothing installed globally).
+- **New owner rule, "no hotfixes: fix the cause, properly"**: root `CLAUDE.md` §1, `.omp/RULES.md` (injected), `.omp/WATCHDOG.md` Blockers. `AGENTS.md` left alone (its 3 000-byte target; it points at §1).
+- No code changed. Out-of-repo changes: none (throwaway probe apps under `%TEMP%/emoji-probe*`, deleted; a `pip --target` copy of fontTools; nothing installed globally).
 
 ## Key files
 - New: `docs/research/2026-12-animated-emoji.md`.
@@ -33,5 +34,6 @@
 - Owner-owed (new): which static emoji style (Noto 2026 / Twemoji / Fluent / own) before any animation work; a side-by-side render in our bubbles was offered, not built.
 - `docs/METADATA.md:46` and `docs/agents/traps.md:116` say Roboto loads from Google "on every page load"; measured: cold cache only. Not edited (public privacy text: owner's wording call).
 - Fix design (research doc §12, probe-tested): owned emoji font with full cmap coverage + coverage check + own-origin fallback mirror + smoke assertion; a mirror alone is not the fix. Owner owes the style pick before layer 1.
+- Layer 1 ordering (measured): emoji UI must wait for the font future; text rendered before the font registers fetches Google chunks (first-frame and 300 ms renders did; the gated render did not). Layer 1 alone does not keep Google out.
 - Transcript: `read session://01a290c7-4127-76e6-8c20-548c6129253a` (this PC only).
 - Traps (also in `docs/agents/traps.md`): per-emoji asset files leak to our own server; `commit.draft().only()` skips a `write`-created file until `take()`; owner-owed ban review.
