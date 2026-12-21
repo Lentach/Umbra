@@ -379,6 +379,7 @@ void main() {
       'wireIds': {'t1', 't1-unboxed'},
       'boxTempIds': {'t1'},
       'inFlight': {'t1'},
+      'running': {'t1'},
       'kept': {'t1'},
       'mediaBodies': {'t1'},
       'retrySlot': 't1',
@@ -415,7 +416,7 @@ void main() {
       OutboxReset.signOut: (
         left({
           for (final key in filled.keys)
-            if (key != 'sendSeq' && key != 'inFlight') key,
+            if (key != 'sendSeq' && key != 'inFlight' && key != 'running') key,
         }),
         false,
       ),

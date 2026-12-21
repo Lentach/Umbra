@@ -1739,6 +1739,18 @@ const MUTANTS = [
     tests: KEPT_PURGE,
   },
   {
+    id: 'Y08', pr: '380', file: OBX, what: "the shell's attachment send is not noted when its row is added",
+    find: '  void sendStarted(String tempId, int conversationId) =>\n      _runningSendChat[tempId] = conversationId;\n',
+    replace: '  void sendStarted(String tempId, int conversationId) {}\n',
+    tests: KEPT_PURGE,
+  },
+  {
+    id: 'Y09', pr: '380', file: OBX, what: 'a fresh connect forgets the sends running now',
+    find: '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    replace: '        _ramWaiting.clear();\n        _runningSendChat.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    tests: MO,
+  },
+  {
     id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s waiting attachment stays in the outbox\'s RAM line',
     find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
     replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',

@@ -784,6 +784,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     'wireIds': {..._sendTokenByTempId.keys},
     'boxTempIds': {..._boxTempIds},
     'inFlight': {..._boxInFlight},
+    'running': {..._runningSendChat.keys},
     'kept': {..._boxUnsentTempIds},
     'mediaBodies': {..._boxMediaBodies.keys},
     'retrySlot': _delayedRetryTempId,
@@ -814,6 +815,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     _sendTokenByTempId[unboxed] = 'wire-$unboxed';
     _boxTempIds.add(tempId);
     _boxInFlight.add(tempId);
+    _runningSendChat[tempId] = 0;
     _boxUnsentTempIds.add(tempId);
     _boxMediaBodies[tempId] = (
       ciphertext: Uint8List(0),
