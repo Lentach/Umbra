@@ -1600,6 +1600,16 @@ const MUTANTS = [
     find: '  int nextRowId() => -++_rowIds;\n', replace: '  int nextRowId() => -(_rowIds + 1);\n', tests: SO,
   },
   {
+    // Post-merge review of 2.3-2 (program §2.1 item 41): K26 kills a counter
+    // that never moves, not a second counter. Here the rows brought back from
+    // their kept copies number themselves apart from the send sites, which
+    // start again at -1 in a fresh provider (release-3 design §3, K26's line).
+    id: 'K30', pr: '2.3-2', file: OBX, what: 'rows brought back from kept copies count apart from the send sites',
+    find: '        id: _timeline.nextRowId(),\n        status: _boxInFlight.contains(tempId)\n',
+    replace: '        id: -_boxUnsentTempIds.length,\n        status: _boxInFlight.contains(tempId)\n',
+    tests: SEND_TESTS,
+  },
+  {
     id: 'D02', pr: '2.3-2', file: OBX, what: 'a blocked duplicate send leaves no SEND_DUPLICATE_BLOCKED in the diagnostics',
     find: "      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {\n", replace: "      e2eFlowLog('SEND_DUPLICATE', {\n", tests: MO,
   },
