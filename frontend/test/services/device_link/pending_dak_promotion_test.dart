@@ -33,8 +33,7 @@ void main() {
     service = EncryptionService();
     await service.initialize(
       userId,
-      checkServerIdentity: () async =>
-          const ServerIdentityGuard(exists: false),
+      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
     );
     encryption = EncryptionProvider(service: service)..markE2EInitialized();
     server = FakeLockServer(userId: userId)..encryption = encryption;
@@ -61,10 +60,8 @@ void main() {
     final engine = DeviceAuthorityEngine();
     final payload = engine.mintEnrollment(
       userId: userId,
-      identity:
-          identity ?? await encryption.linkGateway().ownIdentityKeyPair(),
+      identity: identity ?? await encryption.linkGateway().ownIdentityKeyPair(),
       createdAtMs: 1755600000000,
-      platform: 'android',
     );
     final exported = engine.exportDakForPersistence();
     return (
@@ -121,8 +118,10 @@ void main() {
       isFalse,
     );
     expect((await DakStore().read(userId: userId))?.dakPub, live.dakPub);
-    expect((await DakStore().readPending(userId: userId))?.dakPub,
-        stray.dakPub);
+    expect(
+      (await DakStore().readPending(userId: userId))?.dakPub,
+      stray.dakPub,
+    );
   });
 
   test('a link started before the list verified stages under the promoted '
