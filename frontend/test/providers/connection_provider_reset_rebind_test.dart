@@ -313,7 +313,10 @@ void main() {
       ...recoveryAck(),
       'nextListVersion': 4,
     });
-    // Let the rebind + mint + armed DAK persist run, then answer the enroll.
+    // Let the rebind run, let the rebound socket turn ready (the mint + armed
+    // DAK persist follow), then answer the enroll.
+    await pumpEventQueue();
+    socket.emitServer('socketReady', {'deviceId': 3});
     await pumpEventQueue();
     socket.emitServer('deviceAuthorityEnrolled', {'success': true});
     await pumpEventQueue();
@@ -339,6 +342,70 @@ void main() {
       reason:
           'it must name the freshly allocated id, never device 1: ids are '
           'never reused ((a)) and device 1 is what the teardown revoked',
+    );
+  });
+
+  // The server drops `enrollDeviceAuthority` WITHOUT an answer until its auth
+  // lookups have set the socket's user, which is what `socketReady` announces
+  // (`chat-device-list.service.ts`). The rebind's connect() returns as soon as
+  // the socket exists, so an enrol sent from there went out on a socket the
+  // server did not know yet: dropped, a 20 s timeout, no retry, and the valid
+  // offer on the ready socket swallowed by the in-flight latch. Until the next
+  // reconnect the server refused the account's own device list, so invites
+  // failed and friends' sends failed closed. Mutation: emit from
+  // `_adoptReboundSession` again instead of recording the owed enrolment.
+  test('a recovery re-enrolls only once the REBOUND socket is ready, exactly '
+      'once, even with the reconnect upload re-offering it', () async {
+    conn.onSessionRebound = (_) async {};
+
+    socket.emitServer('keyBundleUploaded', {
+      ...recoveryAck(),
+      'nextListVersion': 4,
+    });
+    await pumpEventQueue();
+
+    expect(
+      socket.enrollments,
+      isEmpty,
+      reason:
+          'the rebound socket has not seen socketReady, and the server drops '
+          'an enrol it receives before that without ever answering',
+    );
+
+    // The rebound socket turns ready; its own E2E upload then meets the
+    // server's standing offer for the same replacement enrollment.
+    socket.emitServer('socketReady', {'deviceId': 3});
+    socket.emitServer('keyBundleUploaded', {
+      'success': true,
+      'identityChanged': false,
+      'deviceId': 3,
+      'nextListVersion': 4,
+    });
+    await pumpEventQueue();
+
+    expect(
+      socket.enrollments,
+      hasLength(1),
+      reason:
+          'the owed enrolment goes out on the ready socket, once: the offer '
+          'riding the same upload is the duplicate, not the attempt',
+    );
+    final list = parseCanonicalDeviceList(
+      base64Decode(socket.enrollments.single['listCanonical'] as String),
+    );
+    expect(list.version, 4);
+    expect(list.devices.map((d) => d.deviceId), [3]);
+
+    // The answer reaches the pass that sent it, which releases the latch; a
+    // spent owed enrolment is not sent again on a later ready.
+    socket.emitServer('deviceAuthorityEnrolled', {'success': true});
+    await pumpEventQueue();
+    socket.emitServer('socketReady', {'deviceId': 3});
+    await pumpEventQueue();
+    expect(
+      socket.enrollments,
+      hasLength(1),
+      reason: 'a spent owed enrolment is never sent again on a later ready',
     );
   });
 
