@@ -145,6 +145,14 @@ abstract interface class MessageOutbox {
   /// ordinary failed row; [conversationIds] adds chats already off the list.
   Future<void> endFriend(int friend, Iterable<int> conversationIds);
 
+  /// The chats [conversationIds] were purged from this device (clear chat,
+  /// unfriend, block, goodbye): the sends kept for them (decision 104) go,
+  /// waiting ones included, and so does everything this outbox holds for
+  /// those rows. A chat made again later (a box chat's id is fixed per
+  /// peer) must not open on a message the person discarded, and a pump
+  /// that read such a row before this ran must not send it.
+  Future<void> dropKeptOfChats(Set<int> conversationIds);
+
   /// A peer device confirmed [wireId] while this device holds it only as a
   /// kept send (F1 of the 0.2.128 baseline): it becomes our sent record at
   /// [status]. [kept] is [conversationId]'s kept sends.
@@ -497,8 +505,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   final Set<(int, int)> _timerOwed = {};
 
   /// tempIds the person deleted in this process (written synchronously by
-  /// [withdraw]). The pump read its record before the delete may have run;
-  /// [_claimWaiter] refuses such a row, so it is never sealed or sent.
+  /// [withdraw]), or whose chat was purged ([dropKeptOfChats]). The pump
+  /// read its record before the delete may have run; [_claimWaiter] refuses
+  /// such a row, so it is never sealed or sent.
   final Set<String> _userDeletedTempIds = {};
 
   /// Friends with a device whose address was stored again under their
@@ -631,6 +640,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   @override
   Future<void> endFriend(int friend, Iterable<int> conversationIds) =>
       _endWaitingOfFriend(friend, conversationIds);
+
+  @override
+  Future<void> dropKeptOfChats(Set<int> conversationIds) =>
+      _dropKeptOfChats(conversationIds);
 
   @override
   Future<void> promoteConfirmed(
@@ -2356,6 +2369,54 @@ final class BoxMessageOutbox implements MessageOutbox {
       for (final t in stored) {
         _setRowWaiting(t, waiting: false);
       }
+    }
+  }
+
+  /// The kept sends of [conversationIds] go, with the state that names
+  /// them. Marked deleted like a row the person deleted: a pump that read
+  /// the record before this ran is refused by [_claimWaiter]. A send
+  /// running now is left to its own answer.
+  Future<void> _dropKeptOfChats(Set<int> conversationIds) async {
+    final own = _account.userId;
+    if (own == null || conversationIds.isEmpty) return;
+    final gone = <String>{};
+    for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
+      if (conversationIds.contains(value.conversationId)) gone.add(key);
+    }
+    for (final m in _timeline.rows) {
+      final tempId = m.tempId;
+      if (tempId != null &&
+          conversationIds.contains(m.conversationId) &&
+          (_boxUnsentTempIds.contains(tempId) ||
+              _ramWaiting.containsKey(tempId))) {
+        gone.add(tempId);
+      }
+    }
+    _forgetKept(gone);
+    if (!_rows.isWired) return;
+    for (final conversationId in conversationIds) {
+      final entries = await _rows.boxUnsent(own, conversationId);
+      if (entries == null || own != _account.userId) continue;
+      _forgetKept(entries.keys);
+      for (final tempId in entries.keys) {
+        await _rows.dropBoxUnsent(own, tempId);
+      }
+    }
+  }
+
+  /// [tempIds] are kept sends of a purged chat: nothing may send, retry or
+  /// show them again.
+  void _forgetKept(Iterable<String> tempIds) {
+    for (final tempId in tempIds) {
+      _userDeletedTempIds.add(tempId);
+      _cancelDelayedRetry(tempId);
+      _ramWaiting.remove(tempId);
+      _sendNeverGoes.remove(tempId);
+      _identityRefusedSendTempIds.remove(tempId);
+      _boxUnsentTempIds.remove(tempId);
+      _boxTempIds.remove(tempId);
+      _sendTokenByTempId.remove(tempId);
+      _boxMediaBodies.remove(tempId);
     }
   }
 

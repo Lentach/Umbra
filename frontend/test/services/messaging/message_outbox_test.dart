@@ -448,6 +448,49 @@ void main() {
     }
   });
 
+  group('the kept sends of a purged chat', () {
+    test('go with it, and so does what the outbox holds for them; another '
+        "chat's stay", () async {
+      await keepWaiting('t1');
+      await encryption.store.saveBoxUnsent(own, 'o1', {
+        'c': 11,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'w': 'wire-o1',
+        'type': 'TEXT',
+        'content': 'other chat',
+      });
+      // Restored with its chat: the outbox now holds t1's state.
+      expect(await outbox.unsentRows(chat), hasLength(1));
+      expect(outbox.stateForTest()['kept'], {'t1'});
+
+      await outbox.dropKeptOfChats({chat});
+
+      expect((await encryption.store.boxUnsent(own, chat)).keys, isEmpty);
+      expect((await encryption.store.boxUnsent(own, 11)).keys, ['o1']);
+      final state = outbox.stateForTest();
+      expect(state['kept'], isEmpty);
+      expect(state['boxTempIds'], isEmpty);
+      expect(state['wireIds'], isEmpty);
+      expect(
+        state['userDeleted'],
+        {'t1'},
+        reason: 'a pump that read the record before is refused',
+      );
+    });
+
+    test('a waiting attachment that lives only in RAM goes too', () async {
+      outbox.fillForTest(own: own, friend: bob, tempId: 't1');
+      expect(outbox.stateForTest()['ramWaiting'], {'t1'});
+
+      // fillForTest files it under chat 0.
+      await outbox.dropKeptOfChats({0});
+
+      expect(outbox.stateForTest()['ramWaiting'], isEmpty);
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+      expect(outbox.stateForTest()['retrySlot'], isNull);
+    });
+  });
+
   group('the pump', () {
     test('a kick during a pass makes it look once more; it never starts a '
         'second pump', () async {

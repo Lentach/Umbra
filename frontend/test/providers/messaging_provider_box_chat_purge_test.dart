@@ -98,8 +98,9 @@ void main() {
 
   /// The person opens chat 10 again.
   Future<void> reopenChat() async {
-    provider.clearMessages();
-    provider.getMessages(10);
+    provider
+      ..clearMessages()
+      ..getMessages(10);
     await h.pump(80);
   }
 
