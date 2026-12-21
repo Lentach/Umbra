@@ -706,6 +706,31 @@ void main() {
     await pump(80);
   }
 
+  test(
+    'after a restart, a row brought back from its kept copy and a new send '
+    'never share an id: deleting the new one leaves the kept one (release-3 '
+    'design §3, one row counter; K30)',
+    () async {
+      bob([1]);
+      outbox.refuse.add(1);
+      expect(
+        (await send('kept unsent')).deliveryStatus,
+        MessageDeliveryStatus.failed,
+      );
+
+      await restart();
+      final back = provider.messages.singleWhere(
+        (m) => m.content == 'kept unsent',
+      );
+      final fresh = await send('after the restart');
+
+      expect(fresh.id, isNot(back.id));
+      provider.deleteMessage(fresh.id, forEveryone: false);
+      await pump();
+      expect(provider.messages.map((m) => m.content), ['kept unsent']);
+    },
+  );
+
   /// Our other device 3, with a self-queue: every box send makes a copy.
   void withSibling() {
     encryption.lists[1] = enrolledList([1, 3]);
