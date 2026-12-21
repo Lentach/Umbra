@@ -9,6 +9,7 @@ import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/friends_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/device_link/dak_store.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
@@ -68,8 +69,15 @@ class _FakeSocket extends SocketService {
   @override
   void onConnect(void Function() callback) {}
 
+  /// Registered like every listener, so it goes with the socket too.
   @override
-  void onDisconnect(void Function(dynamic) callback) {}
+  void onDisconnect(void Function(dynamic) callback) =>
+      on(_transportLost, callback);
+
+  static const _transportLost = '__transportLost';
+
+  /// The transport drops on its own (network loss), not by our disconnect().
+  void dropTransport() => emitServer(_transportLost, 'transport close');
 
   void emitServer(String event, dynamic payload) {
     for (final h in List.of(handlers[event] ?? const [])) {
@@ -410,6 +418,77 @@ void main() {
     );
   });
 
+  // A socket lost while the enrol's answer is pending can never carry that
+  // answer. The pass used to sit on the in-flight latch for its 20 s window,
+  // so the next socket's offer was dropped as RESET_REENROLL_INFLIGHT and the
+  // account stayed addressable by nobody until a later upload. The lost answer
+  // is ambiguous (the server may have accepted): the pending DAK is kept, the
+  // owed record is not re-sent from the client, and the retry is the server's
+  // offer, which it makes only while the enrolment is still owed.
+  // Two ways the socket goes: the transport drops and socket.io reconnects
+  // the same socket by itself, or connect() replaces a socket that never
+  // reported a drop (the zombie the resume probe catches).
+  for (final viaConnect in [false, true]) {
+    test('a socket lost before the enrol answer releases the pass '
+        '(${viaConnect ? 'connect() replaces it' : 'the transport drops'}): '
+        'the next ready re-sends nothing, and the offer enrols once', () async {
+      conn.onSessionRebound = (_) async {};
+  
+      socket.emitServer('keyBundleUploaded', {
+        ...recoveryAck(),
+        'nextListVersion': 4,
+      });
+      await pumpEventQueue();
+      socket.emitServer('socketReady', {'deviceId': 3});
+      await pumpEventQueue();
+      expect(socket.enrollments, hasLength(1));
+  
+      await withClock(
+        Clock.fixed(
+          DateTime.now().add(AppConstants.reconnectConnectCooldown * 2),
+        ),
+        () async {
+          if (viaConnect) {
+            await conn.connect(7, 'new-access', 'http://127.0.0.1:3000');
+          } else {
+            socket.dropTransport();
+          }
+          await pumpEventQueue();
+          expect(
+            await DakStore().readPending(userId: 7),
+            isNotNull,
+            reason: 'a lost answer may be an accepted enrolment: keep its DAK',
+          );
+          socket.emitServer('socketReady', {'deviceId': 3});
+          await pumpEventQueue();
+          expect(
+            socket.enrollments,
+            hasLength(1),
+            reason:
+                'the owed record was spent when sent; re-sending it could '
+                'overwrite an accepted DAK with one the server then refuses',
+          );
+  
+          socket.emitServer('keyBundleUploaded', {
+            'success': true,
+            'identityChanged': false,
+            'deviceId': 3,
+            'nextListVersion': 4,
+          });
+          await pumpEventQueue();
+        },
+      );
+  
+      expect(
+        socket.enrollments,
+        hasLength(2),
+        reason:
+            'the server still owes the enrolment, so its offer is the retry, '
+            'and the dead pass must not hold the latch against it',
+      );
+    });
+  }
+
   test('a repeated offer with NO rebind still re-enrolls (the retry path)', () async {
     conn.onSessionRebound = (_) async {};
 
@@ -449,6 +528,9 @@ void main() {
       'nextListVersion': 2147483000,
     });
     await pumpEventQueue();
+    // The rebound socket turns ready, where an owed enrolment would go out.
+    socket.emitServer('socketReady', {'deviceId': 3});
+    await pumpEventQueue();
 
     expect(socket.enrollments, isEmpty);
   });
@@ -460,6 +542,8 @@ void main() {
     // Guessing 1 against a surviving row reads as a rollback attempt, so the
     // client must decline to guess rather than mint something refusable.
     socket.emitServer('keyBundleUploaded', recoveryAck());
+    await pumpEventQueue();
+    socket.emitServer('socketReady', {'deviceId': 3});
     await pumpEventQueue();
 
     expect(socket.enrollments, isEmpty);
@@ -628,6 +712,8 @@ void main() {
       'nextListVersion': 4,
     });
     await pumpEventQueue();
+    socket.emitServer('socketReady', {'deviceId': 3});
+    await pumpEventQueue();
 
     expect(adopted, 1, reason: 'the rebind itself must still run');
     expect(socket.connects, greaterThan(connectsBefore));
@@ -757,8 +843,20 @@ void main() {
     parked.disconnect();
     slow.complete();
     await pumpEventQueue();
-
     expect(parkedSocket.connects, 1, reason: 'the superseded connect opened none');
+    // The next session's socket turning ready must not carry an enrolment the
+    // rebind never earned. Past the connect cooldown, so the connect is real.
+    await withClock(
+      Clock.fixed(
+        DateTime.now().add(AppConstants.reconnectConnectCooldown * 2),
+      ),
+      () async {
+        await parked.connect(7, 'old-token', 'http://127.0.0.1:3000');
+        parkedSocket.emitServer('socketReady', {'deviceId': 3});
+        await pumpEventQueue();
+      },
+    );
+    expect(parkedSocket.connects, 2, reason: 'the next session did connect');
     expect(
       parkedSocket.enrollments,
       isEmpty,

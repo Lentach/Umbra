@@ -740,6 +740,7 @@ class ConnectionProvider extends ChangeNotifier {
     // waited on it forever, "sending" with no error).
     _encryptionProvider?.onDisconnect();
     _provisioningSink?.onSessionLost();
+    _failPendingResetEnrolAnswer();
     _socketService.connect(baseUrl: baseUrl, token: token);
 
     // 8. Register socket event listeners (routed to sub-providers)
@@ -797,6 +798,7 @@ class ConnectionProvider extends ChangeNotifier {
       _accountReady = false;
       _box?.accountLost();
       _provisioningSink?.onSessionLost();
+      _failPendingResetEnrolAnswer();
       notifyListeners();
 
       if (!_intentionalDisconnect) {

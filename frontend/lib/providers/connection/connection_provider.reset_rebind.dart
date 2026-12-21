@@ -119,8 +119,6 @@ extension ConnectionResetRebind on ConnectionProvider {
           deviceId: deviceId,
           version: version,
         );
-        // The rebound socket may already have turned ready while this ran.
-        if (_accountReady) _sendOwedResetEnrolment();
       } else {
         // An older server that reissues a session without naming the version.
         // Recorded rather than guessed: minting at the wrong version is
@@ -142,6 +140,9 @@ extension ConnectionResetRebind on ConnectionProvider {
   void _sendOwedResetEnrolment() {
     final owed = _owedResetEnrolment;
     if (owed == null) return;
+    // Spent once sent, never re-sent after a lost answer: if the server took
+    // DAK1, a re-send mints DAK2 over the pending slot, the refusal clears it,
+    // and the accepted DAK is gone; the server's offer is the only safe retry.
     _owedResetEnrolment = null;
     if (owed.userId != _currentUserId) return;
     unawaited(
@@ -151,6 +152,16 @@ extension ConnectionResetRebind on ConnectionProvider {
         version: owed.version,
       ),
     );
+  }
+
+  /// The socket a re-enrolment was sent on is gone, so its answer can never
+  /// arrive: the pass settles now as `socket_lost` instead of holding the
+  /// in-flight latch for its 20 s window against the next socket's offer.
+  void _failPendingResetEnrolAnswer() {
+    final waiter = _resetEnrollAck;
+    if (waiter == null || waiter.isCompleted) return;
+    _resetEnrollAck = null;
+    waiter.complete(const {'success': false, 'error': 'socket_lost'});
   }
 
   /// Re-enrolls the device authority after a §6.2 recovery (amendment (xlv)
@@ -263,9 +274,11 @@ extension ConnectionResetRebind on ConnectionProvider {
           'version': '$version',
         });
         // An EXPLICIT refusal means this candidate authorizes nothing, so drop
-        // it. A timeout is ambiguous and deliberately leaves it: the live
-        // record is intact either way, and the offer rides every later upload.
-        if (answer['error'] != 'timeout') {
+        // it. A timeout or a lost socket is ambiguous and deliberately leaves
+        // it: the live record is intact either way, and the offer rides every
+        // later upload.
+        final error = answer['error'];
+        if (error != 'timeout' && error != 'socket_lost') {
           await store.clearPending(userId: userId);
         }
       }

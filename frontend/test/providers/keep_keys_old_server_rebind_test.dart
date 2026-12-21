@@ -162,6 +162,10 @@ void main() {
 
     final result = await enc.restoreKeptKeys(words.join(' '));
 
+    // The rebound socket turns ready, where an owed enrolment would go out.
+    socket.emitServer('socketReady', {'deviceId': 3});
+    await pumpEventQueue();
+
     expect(result, KeepKeysResult.restoredOldServer);
     expect(rebound, 1, reason: 'the session was rebound by the connection');
     expect(socket.connects, greaterThan(connectsBefore));
