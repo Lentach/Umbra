@@ -48,6 +48,45 @@ extension LinkCeremonyDevices on LinkCeremonyController {
     }
   }
 
+  /// Promotes the PENDING DAK when the VERIFIED own list [authorization] names
+  /// it and the live DAK is not the one named. The §6.2 reset re-enrols over a
+  /// pending candidate and promotes it only on the server's answer; when that
+  /// answer is lost (socket drop, timeout, a kill right behind the accept) the
+  /// server has pinned the pending DAK and stops offering, so without this the
+  /// live DAK stays the orphaned old one and every list this device signs is
+  /// refused. The list is signature-verified against this device's own
+  /// identity, so a pending DAK it names is the one the server accepted; any
+  /// other pending DAK is left alone.
+  ///
+  /// The ONE owner of the promotion: every DAK consumer here (presence, the
+  /// held-DAK verdict, revoke, rename, the stage) runs after a verified list.
+  Future<void> _promotePendingDakNamedBy(
+    Map<String, dynamic> authorization,
+  ) async {
+    try {
+      final pending = await _dakStore.readPending(userId: userId);
+      if (pending == null) return;
+      final named = base64Decode(authorization['dakPub'] as String);
+      if (!listEquals(base64Decode(pending.dakPub), named)) return;
+      DakRecord? live;
+      try {
+        live = await _dakStore.read(userId: userId);
+      } on Object catch (_) {
+        // Damaged live record: the named pending DAK replaces it.
+      }
+      if (live != null && listEquals(base64Decode(live.dakPub), named)) return;
+      await _dakStore.promotePending(userId: userId);
+      E2ePersistentDiag.record('RESET_REENROLL_PROMOTED', {
+        'via': 'verified_list',
+        'version': '${authorization['listVersion']}',
+      });
+    } on Object catch (e) {
+      E2ePersistentDiag.record('PENDING_DAK_PROMOTE_FAILED', {
+        'error': e.runtimeType.toString(),
+      });
+    }
+  }
+
   /// Runs after a list verified, when someone asked ([confirmHeldDakEnrolled])
   /// or an `already_enrolled` answer left the question open.
   Future<void> _settleDakVerdict(Map<String, dynamic> authorization) async {
@@ -145,6 +184,11 @@ extension LinkCeremonyDevices on LinkCeremonyController {
       _failWaitingStage();
       _answerDakConfirm(null);
     } else {
+      // Before anything reads the DAK on the strength of this list: the
+      // reset's replacement enrolment may have been accepted with its answer
+      // lost, leaving the DAK the list names in the pending slot (#384).
+      await _promotePendingDakNamedBy(authorization);
+      if (_disposed) return;
       listState = DeviceListState.enrolled;
       verifiedList = result.deviceList;
       listFailureReason = null;
