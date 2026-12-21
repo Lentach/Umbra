@@ -90,6 +90,16 @@ Device drive of #379 (helper, staging web, bundle `pr379-469eabdd` on :8302/:830
 - **#383** (one-time pre-keys before ready): users see nothing, self-heals via `preKeysLow`; not seen in either staging reset (keys arrived 0.12-0.18 s after the bundle). Proper fix = one "account messages wait for ready" rule: the phase-3 design gate, as #371.
 - **#384** (lost enrolment answer → pending DAK never promoted): does not heal; link/revoke fail until another 72 h reset. Fix outside the lock and the frozen layer: promote the pending DAK in `link_ceremony_controller.devices.dart:148-166` when it equals the verified list's `dakPub`. About 15 lines; likely not drivable.
 
+## The fixes, shipped as web 0.2.134 (owner items 45-46)
+
+| PR | Issue | Review | Drive (staging web) | Merged |
+|---|---|---|---|---|
+| #379 | B2's invite | 2 rounds, "No HARD findings."; ledger F541-F543 | reset → invite 19 s later | `0fe7b5ef` |
+| #386 | #380 | 4 rounds (round 2 HARD: a send still running off screen; round 3: the attachment window, `stateForTest`), last "No HARD findings."; mutants Y01-Y09 and N06 re-pointed, all KILLED | calm-hold unfriend → re-invite → the re-created chat opens empty, 0 `boxunsent` keys (on 0.2.133 the discarded row came back red); offline red row → hold-to-clear → reload: nothing, the peer never got it; final head: text, video, GIF once each | `9727ea9a` |
+| #385 | #384 | 2 rounds (round 1 HARD: the signer not re-armed), last "No HARD findings." | reset → link a second web device (stage signed under the post-reset DAK) → revoke → invite and messages; the lost answer itself cannot be staged | `e96caa5a` |
+
+Release `ca30e7a9` (0.2.134): the release bundle upgraded in place over the #386 bundle; text both ways and an offline send flushed once. No phone (both busy).
+
 ## Recipes learnt here
 
 - **Samsung/emulator by content-desc** (helpers in gitignored `.planning/messaging-refactor/rel3/adbh.py`, `runs.py`): send = the node "Wyślij wiadomość"; an empty composer has no desc, tap right of "Otwórz panel emoji"; a long-press is `input swipe x y x y 900`; the message menu reads "Odpowiedz / Kopiuj / Edytuj / Przypnij / Usuń"; delete offers "Usuń u mnie / Usuń dla wszystkich"; the chevron left of the composer opens the tray (clear, timer "Znikające wiadomości", Załącznik → Galeria/Aparat/Plik, GIF).
