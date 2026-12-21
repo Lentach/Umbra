@@ -1722,6 +1722,12 @@ const MUTANTS = [
     tests: [...KEPT_PURGE, ...MO],
   },
   {
+    id: 'Y05', pr: '380', file: OBX, what: 'a send whose chat was purged while it ran still writes its kept copy',
+    find: '        owner != _account.userId ||\n        _userDeletedTempIds.contains(tempId)) {\n',
+    replace: '        owner != _account.userId) {\n',
+    tests: KEPT_PURGE,
+  },
+  {
     id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s waiting attachment stays in the outbox\'s RAM line',
     find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
     replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
