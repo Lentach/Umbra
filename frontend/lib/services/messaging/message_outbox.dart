@@ -533,6 +533,13 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// sends' (see [_boxTempIds]).
   final Map<String, String> _sendTokenByTempId = {};
 
+  /// The chat of each send running now (text or attachment, a retry or the
+  /// pump's included), by tempId, from its start to its end: a chat purged
+  /// while it runs marks it deleted ([dropKeptOfChats]) even when its row is
+  /// neither shown nor in the chat's warm cache, so it writes no kept copy
+  /// when it fails afterwards.
+  final Map<String, int> _runningSendChat = {};
+
   /// TempIds a box send has handed at least one frame to (PR3.1 slice (c)).
   /// Their wire id survives a same-user reconnect: the box may already have
   /// delivered the message to some devices, and only the box reader drops a
@@ -1121,6 +1128,18 @@ final class BoxMessageOutbox implements MessageOutbox {
     // reason (or succeeds) stops claiming the peer's keys changed.
     _identityRefusedSendTempIds.remove(tempId);
 
+    final noted = _noteRunningSend(
+      tempId,
+      row?.conversationId ??
+          _chats.all
+              .where(
+                (c) =>
+                    conv_helpers.getOtherUserId(c, _account.userId) ==
+                    recipientId,
+              )
+              .firstOrNull
+              ?.id,
+    );
     try {
       // 1. Fetch client-side link preview before encrypting (TEXT only).
       // Anti-Quantum Note links skip previews entirely: the chat renders a
@@ -1237,7 +1256,20 @@ final class BoxMessageOutbox implements MessageOutbox {
       _markMessageFailed(tempId, 'Cannot send encrypted message.');
       if (_isTimeoutError(e)) _scheduleDelayedRetry(tempId);
       return false;
+    } finally {
+      if (noted) _runningSendChat.remove(tempId);
     }
+  }
+
+  /// Notes [tempId]'s send as running in [conversationId], unless an outer
+  /// attempt (an attachment's upload around its frames) noted it already.
+  /// True when this call noted it: it forgets it at its end.
+  bool _noteRunningSend(String tempId, int? conversationId) {
+    if (conversationId == null || _runningSendChat.containsKey(tempId)) {
+      return false;
+    }
+    _runningSendChat[tempId] = conversationId;
+    return true;
   }
 
   void _markMessageFailed(String tempId, String errorMsg) {
@@ -1662,6 +1694,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   }) async {
     // The row is not failed under an upload in flight.
     _boxInFlight.add(tempId);
+    var noted = false;
     try {
       // Before the first await: the row leaves the open rows once the user
       // opens another chat, and the frames still quote and time it.
@@ -1684,6 +1717,7 @@ final class BoxMessageOutbox implements MessageOutbox {
               )
               .firstOrNull
               ?.id;
+      noted = _noteRunningSend(tempId, conversationId);
       if (owner != null &&
           conversationId != null &&
           !_pumpOwned.contains(tempId) &&
@@ -1754,6 +1788,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       return false;
     } finally {
       _boxInFlight.remove(tempId);
+      if (noted) _runningSendChat.remove(tempId);
     }
   }
 
@@ -2373,17 +2408,20 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   /// The kept sends of [conversationIds] go, with the state that names
-  /// them. Every unsent row of those chats (shown or in their warm cache)
-  /// is marked deleted like a row the person deleted: a pump that read the
-  /// record before this ran is refused by [_claimWaiter], and a send still
-  /// running (a link preview, an upload) writes no kept copy when it fails
-  /// later ([_keepBoxUnsent]).
+  /// them. Every unsent row of those chats (shown, in their warm cache, or
+  /// held nowhere but by a send still running) is marked deleted like a row
+  /// the person deleted: a pump that read the record before this ran is
+  /// refused by [_claimWaiter], and a send still running (a link preview,
+  /// an upload) writes no kept copy when it fails later ([_keepBoxUnsent]).
   Future<void> _dropKeptOfChats(Set<int> conversationIds) async {
     final own = _account.userId;
     if (own == null || conversationIds.isEmpty) return;
     final gone = <String>{};
     for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
       if (conversationIds.contains(value.conversationId)) gone.add(key);
+    }
+    for (final MapEntry(:key, :value) in _runningSendChat.entries) {
+      if (conversationIds.contains(value)) gone.add(key);
     }
     for (final m in [
       ..._timeline.rows,
