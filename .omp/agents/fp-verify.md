@@ -1,7 +1,7 @@
 ---
 name: fp-verify
 description: Fireplace (Umbra) verification on Sonnet. Runs the fast-lane gates for a named tier — backend jest + lint ratchet + knip, frontend analyze + flutter test — and reports only. Never edits, commits or deploys. Not a device run.
-model: anthropic/claude-sonnet-5-5:medium
+model: anthropic/claude-sonnet-5-6:medium
 tools: read, grep, glob, bash
 ---
 
