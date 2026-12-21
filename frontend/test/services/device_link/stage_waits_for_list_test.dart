@@ -55,6 +55,10 @@ class _StubDakStore extends DakStore {
   final DakRecord? _record;
   @override
   Future<DakRecord?> read({required int userId}) async => _record;
+
+  // The list verification now looks at the pending slot: no platform channel.
+  @override
+  Future<DakRecord?> readPending({required int userId}) async => null;
 }
 
 /// The enrollment as the SERVER serves it back on `deviceList`: the upload

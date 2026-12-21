@@ -2187,7 +2187,8 @@ that is the designed outcome).
        DAK A while the client arms DAK B — device authority stranded until another §6.2 ceremony,
        no message or access loss. The SIXTH instance of the programme's one root cause, this time
        on the DAK slot; the honest fix remains the compare-and-delete/compare-and-promote primitive
-       residual 1 already calls for.
+       residual 1 already calls for. **The compare-and-promote primitive now exists:
+       `DakStore.promotePendingNamed` (#384), used by the reset pass and the verified own list.**
 
 - **Amendment 2026-08-31 (D17, ratified by the owner BEFORE the fix; from the live two-device QA
   session — Android emulator primary + real-browser web install driving §5.1, §5.5 and the (lxiv)

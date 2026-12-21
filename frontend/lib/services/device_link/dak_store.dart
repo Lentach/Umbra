@@ -13,6 +13,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../encryption/signal_stores.dart';
@@ -155,16 +156,41 @@ class DakStore {
     }
   }
 
-  /// Makes the pending candidate the live authority, once the server has
-  /// accepted it. Armed, then the pending slot is dropped — in that order, so a
-  /// crash between them leaves a promotable candidate rather than nothing.
-  Future<void> promotePending({required int userId}) async {
-    final pending = await readPending(userId: userId);
-    if (pending == null) {
-      throw StateError('no pending dak record to promote for user $userId');
+  /// Makes the pending candidate whose public key is [dakPub] the live
+  /// authority, once the server is known to have accepted that key (its
+  /// answer to the enrolment, or a verified own list naming it). Keyed, so it
+  /// promotes the record it compared and never a newer offer that replaced it,
+  /// and idempotent, so the second of two owners racing on one acceptance sees
+  /// success.
+  ///
+  /// Returns the live record that now carries [dakPub] (`promoted` false when
+  /// it already did), or null when the pending candidate is absent or a
+  /// different key: nothing changes then. Armed, then the pending slot is
+  /// dropped, in that order, so a crash between them leaves a promotable
+  /// candidate rather than nothing.
+  Future<({DakRecord record, bool promoted})?> promotePendingNamed({
+    required int userId,
+    required String dakPub,
+  }) async {
+    final named = base64Decode(dakPub);
+    bool names(DakRecord r) => listEquals(base64Decode(r.dakPub), named);
+    DakRecord? live;
+    try {
+      live = await read(userId: userId);
+    } on Object catch (_) {
+      // Damaged live record: a named candidate replaces it.
     }
+    final pending = await readPending(userId: userId);
+    if (live != null && names(live)) {
+      if (pending != null && names(pending)) {
+        await clearPending(userId: userId);
+      }
+      return (record: live, promoted: false);
+    }
+    if (pending == null || !names(pending)) return null;
     await persistArmed(pending);
     await clearPending(userId: userId);
+    return (record: pending, promoted: true);
   }
 
   Future<void> clearPending({required int userId}) =>

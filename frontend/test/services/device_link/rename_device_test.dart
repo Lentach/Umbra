@@ -47,6 +47,8 @@ class _StubDakStore extends DakStore {
 
   @override
   Future<DakRecord?> read({required int userId}) async => _record;
+  @override
+  Future<DakRecord?> readPending({required int userId}) async => null;
 }
 
 void main() {

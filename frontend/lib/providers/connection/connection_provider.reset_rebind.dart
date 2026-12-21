@@ -266,7 +266,15 @@ extension ConnectionResetRebind on ConnectionProvider {
         );
       }
       if (answer['success'] == true) {
-        await store.promotePending(userId: userId);
+        // Keyed: the link controller's verified list may have promoted this
+        // same DAK first, which is success, not a missing candidate (#384).
+        final promoted = await store.promotePendingNamed(
+          userId: userId,
+          dakPub: exported['dakPub']!,
+        );
+        if (promoted == null) {
+          throw StateError('accepted dak is neither pending nor live');
+        }
         E2ePersistentDiag.record('RESET_REENROLL_PROMOTED', {
           'deviceId': '$deviceId',
           'version': '$version',

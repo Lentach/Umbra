@@ -14,6 +14,7 @@ import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/socket_service.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
@@ -359,6 +360,42 @@ void main() {
       reason:
           'it must name the freshly allocated id, never device 1: ids are '
           'never reused ((a)) and device 1 is what the teardown revoked',
+    );
+  });
+
+  // Issue #384: the verified own list promotes a pending DAK the server
+  // accepted. When it lands while this pass still waits for its answer, the
+  // pass then found no pending slot and logged the promoted account as
+  // RESET_REENROLL_FAILED. Both owners now promote by the DAK they compared.
+  test('an enrolment the verified list already promoted settles as promoted, '
+      'not failed', () async {
+    SharedPreferences.setMockInitialValues({});
+    await E2ePersistentDiag.init();
+    await E2ePersistentDiag.clear();
+    conn.onSessionRebound = (_) async {};
+
+    socket.emitServer('keyBundleUploaded', {
+      ...recoveryAck(),
+      'nextListVersion': 4,
+    });
+    await pumpEventQueue();
+    socket.emitServer('socketReady', {'deviceId': 3});
+    await pumpEventQueue();
+    final sent = socket.enrollments.single;
+
+    // The link controller's verified list names the sent DAK first.
+    final store = DakStore();
+    final viaList = await store.readPending(userId: 7);
+    await store.persistArmed(viaList!);
+    await store.clearPending(userId: 7);
+
+    socket.emitServer('deviceAuthorityEnrolled', {'success': true});
+    await pumpEventQueue();
+
+    expect((await store.read(userId: 7))?.dakPub, sent['dakPub']);
+    expect(
+      E2ePersistentDiag.entries.where((e) => e.contains('RESET_REENROLL_')),
+      [contains('RESET_REENROLL_PROMOTED')],
     );
   });
 

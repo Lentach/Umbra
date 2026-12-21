@@ -75,6 +75,8 @@ class _StubDakStore extends DakStore {
   @override
   Future<DakRecord?> read({required int userId}) async => record;
   @override
+  Future<DakRecord?> readPending({required int userId}) async => null;
+  @override
   Future<void> persistArmed(DakRecord next) async {
     record = next;
   }
