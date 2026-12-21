@@ -1728,6 +1728,17 @@ const MUTANTS = [
     tests: KEPT_PURGE,
   },
   {
+    id: 'Y06', pr: '380', file: OBX, what: "the drop does not look in a purged chat's warm cache",
+    find: '      for (final c in conversationIds) ..._timeline.cached(c),\n', replace: '',
+    tests: [...KEPT_PURGE, ...MO],
+  },
+  {
+    id: 'Y07', pr: '380', file: OBX, what: 'the drop does not consult the sends running now',
+    find: '    for (final MapEntry(:key, :value) in _runningSendChat.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
+    replace: '',
+    tests: KEPT_PURGE,
+  },
+  {
     id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s waiting attachment stays in the outbox\'s RAM line',
     find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
     replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
