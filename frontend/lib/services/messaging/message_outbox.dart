@@ -145,6 +145,15 @@ abstract interface class MessageOutbox {
   /// ordinary failed row; [conversationIds] adds chats already off the list.
   Future<void> endFriend(int friend, Iterable<int> conversationIds);
 
+  /// The shell added the row of attachment send [tempId] in
+  /// [conversationId] and starts its own work (reading the bytes, a GIF
+  /// download) before [sendMedia]: from now until [sendEnded] the send is
+  /// running, so a purge of the chat finds it ([dropKeptOfChats]).
+  void sendStarted(String tempId, int conversationId);
+
+  /// The shell's attachment send [tempId] ended (see [sendStarted]).
+  void sendEnded(String tempId);
+
   /// The chats [conversationIds] were purged from this device (clear chat,
   /// unfriend, block, goodbye): the sends kept for them (decision 104) go,
   /// waiting ones included, and so does everything this outbox holds for
@@ -647,6 +656,13 @@ final class BoxMessageOutbox implements MessageOutbox {
   @override
   Future<void> endFriend(int friend, Iterable<int> conversationIds) =>
       _endWaitingOfFriend(friend, conversationIds);
+
+  @override
+  void sendStarted(String tempId, int conversationId) =>
+      _runningSendChat[tempId] = conversationId;
+
+  @override
+  void sendEnded(String tempId) => _runningSendChat.remove(tempId);
 
   @override
   Future<void> dropKeptOfChats(Set<int> conversationIds) =>
@@ -1262,7 +1278,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   /// Notes [tempId]'s send as running in [conversationId], unless an outer
-  /// attempt (an attachment's upload around its frames) noted it already.
+  /// attempt (the shell's [sendStarted], an attachment's upload around its
+  /// frames) noted it already.
   /// True when this call noted it: it forgets it at its end.
   bool _noteRunningSend(String tempId, int? conversationId) {
     if (conversationId == null || _runningSendChat.containsKey(tempId)) {

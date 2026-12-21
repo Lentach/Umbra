@@ -138,6 +138,9 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
+    // Before the first await (bytes read, a GIF download): a chat purged
+    // meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
 
     try {
@@ -172,6 +175,8 @@ extension MessagingSend on MessagingProvider {
       debugPrint('[MessagingProvider] Image send failed: $e');
       _outbox.fail(tempId, 'Image send failed: ${e.toString()}');
       return false;
+    } finally {
+      _outbox.sendEnded(tempId);
     }
   }
 
@@ -238,6 +243,9 @@ extension MessagingSend on MessagingProvider {
       optimisticMessage,
     );
     _clearReplyingToAfterSendStart();
+    // Before the first await (bytes read, a GIF download): a chat purged
+    // meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, effectiveConvId);
     notifyListeners();
 
     try {
@@ -266,6 +274,8 @@ extension MessagingSend on MessagingProvider {
     } catch (e) {
       debugPrint('[MessagingProvider] Voice send failed: $e');
       _outbox.fail(tempId, 'Failed to send voice message');
+    } finally {
+      _outbox.sendEnded(tempId);
     }
   }
 
@@ -313,6 +323,9 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
+    // Before the first await (bytes read, a GIF download): a chat purged
+    // meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
 
     try {
@@ -354,6 +367,8 @@ extension MessagingSend on MessagingProvider {
       debugPrint('[MessagingProvider] Video send failed: $e\n$st');
       _outbox.fail(tempId, 'Video send failed: ${e.toString()}');
       return false;
+    } finally {
+      _outbox.sendEnded(tempId);
     }
   }
 
@@ -379,6 +394,9 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
+    // Before the first await (bytes read, a GIF download): a chat purged
+    // meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
 
     try {
@@ -417,6 +435,8 @@ extension MessagingSend on MessagingProvider {
     } catch (e) {
       debugPrint('[MessagingProvider] GIF send failed: $e');
       _outbox.fail(tempId, 'GIF send failed: ${e.toString()}');
+    } finally {
+      _outbox.sendEnded(tempId);
     }
   }
 
@@ -447,6 +467,9 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
+    // Before the first await (bytes read, a GIF download): a chat purged
+    // meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
 
     try {
@@ -468,6 +491,8 @@ extension MessagingSend on MessagingProvider {
       debugPrint('[MessagingProvider] File send failed: $e');
       _outbox.fail(tempId, 'File send failed: ${e.toString()}');
       return false;
+    } finally {
+      _outbox.sendEnded(tempId);
     }
   }
 
