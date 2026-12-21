@@ -114,11 +114,13 @@ extension ConnectionResetRebind on ConnectionProvider {
       final deviceId = data is Map ? data['deviceId'] : null;
       final version = data is Map ? data['nextListVersion'] : null;
       if (deviceId is int && version is int) {
-        await _reenrollAfterReset(
+        _owedResetEnrolment = (
           userId: userId,
           deviceId: deviceId,
           version: version,
         );
+        // The rebound socket may already have turned ready while this ran.
+        if (_accountReady) _sendOwedResetEnrolment();
       } else {
         // An older server that reissues a session without naming the version.
         // Recorded rather than guessed: minting at the wrong version is
@@ -129,6 +131,26 @@ extension ConnectionResetRebind on ConnectionProvider {
         });
       }
     }
+  }
+
+  /// Spends the enrollment a §6.2 rebind recorded, on the ready socket of the
+  /// current connection only: the server drops the emit of a socket it has not
+  /// authenticated yet without ever answering. Taken before the pass starts, so
+  /// a later ready never sends it twice; a refused or unanswered pass is not
+  /// retried here, the server re-offers the terms on every authenticated
+  /// upload.
+  void _sendOwedResetEnrolment() {
+    final owed = _owedResetEnrolment;
+    if (owed == null) return;
+    _owedResetEnrolment = null;
+    if (owed.userId != _currentUserId) return;
+    unawaited(
+      _reenrollAfterReset(
+        userId: owed.userId,
+        deviceId: owed.deviceId,
+        version: owed.version,
+      ),
+    );
   }
 
   /// Re-enrolls the device authority after a §6.2 recovery (amendment (xlv)

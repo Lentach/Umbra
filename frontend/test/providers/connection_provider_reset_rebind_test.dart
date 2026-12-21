@@ -374,13 +374,14 @@ void main() {
 
     // The rebound socket turns ready; its own E2E upload then meets the
     // server's standing offer for the same replacement enrollment.
-    socket.emitServer('socketReady', {'deviceId': 3});
-    socket.emitServer('keyBundleUploaded', {
-      'success': true,
-      'identityChanged': false,
-      'deviceId': 3,
-      'nextListVersion': 4,
-    });
+    socket
+      ..emitServer('socketReady', {'deviceId': 3})
+      ..emitServer('keyBundleUploaded', {
+        'success': true,
+        'identityChanged': false,
+        'deviceId': 3,
+        'nextListVersion': 4,
+      });
     await pumpEventQueue();
 
     expect(
