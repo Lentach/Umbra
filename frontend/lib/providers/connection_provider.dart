@@ -740,6 +740,7 @@ class ConnectionProvider extends ChangeNotifier {
     // waited on it forever, "sending" with no error).
     _encryptionProvider?.onDisconnect();
     _provisioningSink?.onSessionLost();
+    _failPendingResetEnrolAnswer();
     _socketService.connect(baseUrl: baseUrl, token: token);
 
     // 8. Register socket event listeners (routed to sub-providers)
@@ -776,6 +777,7 @@ class ConnectionProvider extends ChangeNotifier {
       _onSocketReady();
       _box?.accountReady(readyDeviceId is int ? readyDeviceId : null);
       _accountReady = true;
+      _sendOwedResetEnrolment();
       _refreshBoxDeviceLists();
       // Issue #208: the retire's revocation check needs the account socket.
       if (_encryptionProvider?.previousDeviceLife == true) {
@@ -796,6 +798,7 @@ class ConnectionProvider extends ChangeNotifier {
       _accountReady = false;
       _box?.accountLost();
       _provisioningSink?.onSessionLost();
+      _failPendingResetEnrolAnswer();
       notifyListeners();
 
       if (!_intentionalDisconnect) {
@@ -849,6 +852,14 @@ class ConnectionProvider extends ChangeNotifier {
   /// account addressable by nobody. Mirrors [_reboundInFlight]: cleared when
   /// the pass settles, because a later offer is a legitimate second attempt.
   bool _reenrollInFlight = false;
+
+  /// The replacement enrollment a completed §6.2 rebind still owes, with the
+  /// account it was named for. The server drops `enrollDeviceAuthority`
+  /// WITHOUT an answer until its auth lookups ran, which is what `socketReady`
+  /// announces, and [connect] returns before that. So the rebind only records
+  /// the terms and the `socketReady` listener of the current connection spends
+  /// them, once; [_sendOwedResetEnrolment] is the one owner.
+  ({int userId, int deviceId, int version})? _owedResetEnrolment;
 
   /// The box delete of a revoked device's queues still running, if any.
   Future<void>? _boxRetiring;

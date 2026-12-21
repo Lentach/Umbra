@@ -114,7 +114,7 @@ extension ConnectionResetRebind on ConnectionProvider {
       final deviceId = data is Map ? data['deviceId'] : null;
       final version = data is Map ? data['nextListVersion'] : null;
       if (deviceId is int && version is int) {
-        await _reenrollAfterReset(
+        _owedResetEnrolment = (
           userId: userId,
           deviceId: deviceId,
           version: version,
@@ -129,6 +129,39 @@ extension ConnectionResetRebind on ConnectionProvider {
         });
       }
     }
+  }
+
+  /// Spends the enrollment a §6.2 rebind recorded, on the ready socket of the
+  /// current connection only: the server drops the emit of a socket it has not
+  /// authenticated yet without ever answering. Taken before the pass starts, so
+  /// a later ready never sends it twice; a refused or unanswered pass is not
+  /// retried here, the server re-offers the terms on every authenticated
+  /// upload.
+  void _sendOwedResetEnrolment() {
+    final owed = _owedResetEnrolment;
+    if (owed == null) return;
+    // Spent once sent, never re-sent after a lost answer: if the server took
+    // DAK1, a re-send mints DAK2 over the pending slot, the refusal clears it,
+    // and the accepted DAK is gone; the server's offer is the only safe retry.
+    _owedResetEnrolment = null;
+    if (owed.userId != _currentUserId) return;
+    unawaited(
+      _reenrollAfterReset(
+        userId: owed.userId,
+        deviceId: owed.deviceId,
+        version: owed.version,
+      ),
+    );
+  }
+
+  /// The socket a re-enrolment was sent on is gone, so its answer can never
+  /// arrive: the pass settles now as `socket_lost` instead of holding the
+  /// in-flight latch for its 20 s window against the next socket's offer.
+  void _failPendingResetEnrolAnswer() {
+    final waiter = _resetEnrollAck;
+    if (waiter == null || waiter.isCompleted) return;
+    _resetEnrollAck = null;
+    waiter.complete(const {'success': false, 'error': 'socket_lost'});
   }
 
   /// Re-enrolls the device authority after a §6.2 recovery (amendment (xlv)
@@ -217,13 +250,21 @@ extension ConnectionResetRebind on ConnectionProvider {
           createdAtMs: payload['createdAt'] as int,
         ),
       );
-      final ack = Completer<Map<String, dynamic>>();
-      _resetEnrollAck = ack;
-      _socketService.enrollDeviceAuthority(payload);
-      final answer = await ack.future.timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => const {'success': false, 'error': 'timeout'},
-      );
+      // The socket went (dropped or replaced) while this pass minted: the one
+      // that exists now is not ready, and the server would drop the emit
+      // unanswered. Settled as a lost socket, without emitting.
+      final Map<String, dynamic> answer;
+      if (!_accountReady) {
+        answer = const {'success': false, 'error': 'socket_lost'};
+      } else {
+        final ack = Completer<Map<String, dynamic>>();
+        _resetEnrollAck = ack;
+        _socketService.enrollDeviceAuthority(payload);
+        answer = await ack.future.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => const {'success': false, 'error': 'timeout'},
+        );
+      }
       if (answer['success'] == true) {
         await store.promotePending(userId: userId);
         E2ePersistentDiag.record('RESET_REENROLL_PROMOTED', {
@@ -241,9 +282,11 @@ extension ConnectionResetRebind on ConnectionProvider {
           'version': '$version',
         });
         // An EXPLICIT refusal means this candidate authorizes nothing, so drop
-        // it. A timeout is ambiguous and deliberately leaves it: the live
-        // record is intact either way, and the offer rides every later upload.
-        if (answer['error'] != 'timeout') {
+        // it. A timeout or a lost socket is ambiguous and deliberately leaves
+        // it: the live record is intact either way, and the offer rides every
+        // later upload.
+        final error = answer['error'];
+        if (error != 'timeout' && error != 'socket_lost') {
           await store.clearPending(userId: userId);
         }
       }

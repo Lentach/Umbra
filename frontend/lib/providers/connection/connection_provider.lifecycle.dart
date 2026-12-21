@@ -159,6 +159,7 @@ extension ConnectionLifecycle on ConnectionProvider {
     _errorMessage = null;
 
     if (isLogout) {
+      _owedResetEnrolment = null;
       _pushInitialized = false;
       _currentUserId = null;
       _reconnectManager.tokenForReconnect = null;
