@@ -53,6 +53,25 @@
 - Web services on `:8301`-`:8303` stopped. Staging left up (it was up before).
 - Samsung (2026-12-21): holds 22137; `adb reverse` removed; `stay_on_while_plugged_in` reset to 0.
 
+## Post-merge two-axis review (owner, program §2.1 item 41: "two review axis")
+
+2026-12-21, two `reviewer` agents (Opus high, headers checked) on `0401310b^..0401310b`. **Both: no behaviour change.** Spec diffed every old part file against its module region and found no `await` added or moved, the reset arms equal cell by cell, and 14 `changed.raise()` = 13 moved + the own sent row.
+
+| Axis | Finding | Done |
+|---|---|---|
+| Spec, HARD | K26 kills a counter that never moves, not a second counter: with the restore counting apart, `messaging_shell_outbox_test.dart:162` stays green (restored −1, new −2), while after a restart both would be −1 | tests-only #378: a restart test in `messaging_provider_box_send_test.dart` and mutant K30, KILLED by it alone |
+| Standards, HARD | `frontend/CLAUDE.md:37` still listed `send`, `media send`, `resend`, `pump` as part files; `traps.md` placed `_markMessageFailed`'s sites in `send.dart` | fixed on master |
+| Spec, JUDGEMENT | `_showSent` reads the open chat before notifying; the old code read it after | no listener switches chats inside a notify: not observable |
+| Spec, JUDGEMENT | the early `_encryptionProvider!` in `_sendOverBox` is gone: a null provider would throw after the seal | the provider is never null once set: not observable |
+| Standards, JUDGEMENT | calm hold and unfriend with waiting rows not driven on a device | owner-owed (item 40's summary) |
+| Standards, JUDGEMENT | `sendTimer: sendBoxChatTimer` still reaches the shell | the known debt, PR 2.5 |
+| Standards, JUDGEMENT | `_friendOfConversation` duplicates `ChatDirectory.peerOf` | a mutant anchor; collapse in a later PR |
+| Standards, JUDGEMENT | four test members on `MessageOutbox`, and `mediaCrypto` without `@visibleForTesting` | recorded |
+| Standards, JUDGEMENT | R03 killed by a private-state dump, D02 by a log-tag text | R03's record corrected (program §7 ledger); D02 recorded |
+| Standards, JUDGEMENT | the moved log tag `[MessagingProvider] Voice retry failed` | verbatim move; recorded |
+
+- Found while adding K30: an id named `K27` already existed ("a message shown in the chat does not notify"), and the mutant script does not reject a duplicate id. K30 took the next free one.
+
 ## Mutant ledger
 
 - Before the ledger: every `find` applies once, 337/337 (R11 retired).
