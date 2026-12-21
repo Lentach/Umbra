@@ -122,28 +122,69 @@ void main() {
       expect(await store.readPending(userId: 7), isNull);
     });
 
-    test('promotion makes the candidate live and drops the pending slot', () async {
+    test('promotion makes the named candidate live and drops the pending '
+        'slot', () async {
       final storage = DualStorage(const FlutterSecureStorage());
       final store = DakStore(storage: storage);
       await store.persistArmed(record);
       await store.persistPendingArmed(candidate);
 
-      await store.promotePending(userId: 7);
+      final promoted = await store.promotePendingNamed(
+        userId: 7,
+        dakPub: candidate.dakPub,
+      );
 
+      expect(promoted, isNotNull);
+      expect(promoted!.promoted, isTrue);
+      expect(promoted.record.dakPriv, candidate.dakPriv);
       expect((await store.read(userId: 7))!.dakPub, candidate.dakPub);
       expect(await store.readPending(userId: 7), isNull);
       expect(await storage.read(key: 'dak_pending_v1_7'), isNull);
     });
 
-    test('promoting nothing throws rather than clearing the live record', () async {
+    test('a pending candidate that is not the named one is refused and '
+        'kept; the live record survives', () async {
+      final store = DakStore(storage: DualStorage(const FlutterSecureStorage()));
+      await store.persistArmed(record);
+      await store.persistPendingArmed(candidate);
+
+      expect(
+        await store.promotePendingNamed(userId: 7, dakPub: 'b3RoZXI='),
+        isNull,
+      );
+      expect((await store.read(userId: 7))!.dakPub, record.dakPub);
+      expect((await store.readPending(userId: 7))!.dakPub, candidate.dakPub);
+    });
+
+    test('promoting nothing is refused rather than clearing the live '
+        'record', () async {
       final store = DakStore(storage: DualStorage(const FlutterSecureStorage()));
       await store.persistArmed(record);
 
-      await expectLater(
-        store.promotePending(userId: 7),
-        throwsA(isA<StateError>()),
+      expect(
+        await store.promotePendingNamed(userId: 7, dakPub: candidate.dakPub),
+        isNull,
       );
       expect((await store.read(userId: 7))!.dakPub, record.dakPub);
+    });
+
+    // Two owners race on one accepted enrolment (the reset pass and the
+    // verified list): the second must see success, not a failure.
+    test('a named DAK that is already live is a no-op success and drops a '
+        'leftover copy of it', () async {
+      final store = DakStore(storage: DualStorage(const FlutterSecureStorage()));
+      await store.persistArmed(candidate);
+      await store.persistPendingArmed(candidate);
+
+      final again = await store.promotePendingNamed(
+        userId: 7,
+        dakPub: candidate.dakPub,
+      );
+
+      expect(again, isNotNull);
+      expect(again!.promoted, isFalse);
+      expect((await store.read(userId: 7))!.dakPub, candidate.dakPub);
+      expect(await store.readPending(userId: 7), isNull);
     });
 
     test('the pending write is ARMED: a lying store is caught', () async {

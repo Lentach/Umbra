@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/services/device_link/dak_store.dart';
 import 'package:fireplace/services/device_link/link_ceremony_controller.dart';
+import 'package:fireplace/services/device_link/link_crypto.dart';
 import 'package:fireplace/services/device_list/device_authority_engine.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/lock_server.dart';
@@ -51,12 +53,16 @@ void main() {
   tearDown(() => controller.dispose());
 
   /// A replacement enrolment as the reset mints it: its DAK and the row the
-  /// server keeps once it accepted the enrolment.
-  Future<(DakRecord, Map<String, dynamic>)> replacementEnrolment() async {
+  /// server keeps once it accepted the enrolment. [identity] overrides the
+  /// account identity the row is signed under.
+  Future<(DakRecord, Map<String, dynamic>)> replacementEnrolment({
+    IdentityKeyPair? identity,
+  }) async {
     final engine = DeviceAuthorityEngine();
     final payload = engine.mintEnrollment(
       userId: userId,
-      identity: await encryption.linkGateway().ownIdentityKeyPair(),
+      identity:
+          identity ?? await encryption.linkGateway().ownIdentityKeyPair(),
       createdAtMs: 1755600000000,
       platform: 'android',
     );
@@ -117,6 +123,68 @@ void main() {
     expect((await DakStore().read(userId: userId))?.dakPub, live.dakPub);
     expect((await DakStore().readPending(userId: userId))?.dakPub,
         stray.dakPub);
+  });
+
+  test('a link started before the list verified stages under the promoted '
+      'DAK', () async {
+    await controller.mintDak();
+    final (pending, row) = await replacementEnrolment();
+    await DakStore().persistPendingArmed(pending);
+    server.authorization = row;
+
+    // The cold-boot deep link: the link starts, and arms the signer, before
+    // any list has verified.
+    await controller.startPrimaryFlow(
+      LinkOobCode(
+        provisioningId: '3f2c8a1e-9b7d-4c5a-8e2f-1a6b3c9d0e4f',
+        ephPub: linkEphemeralPublicBytes(generateLinkEphemeral()),
+        platform: 'web',
+      ).encode(),
+    );
+    controller.onProvisioningHelloAck({'success': true, 'deviceId': 2});
+    expect(controller.primaryStep, PrimaryLinkStep.showSas);
+    controller.refreshDeviceList();
+    await eventually(() => controller.listState == DeviceListState.enrolled);
+
+    await controller.approvePrimary();
+    await eventually(() => server.events.contains('provisionDevice'));
+
+    final stage =
+        server.emitted.firstWhere((e) => e.$1 == 'provisionDevice').$2
+            as Map<String, dynamic>;
+    expect(
+      verifyDeviceListSignature(
+        dakPubSerialized: base64Decode(pending.dakPub),
+        canonicalBytes: base64Decode(stage['listCanonical'] as String),
+        signature: base64Decode(stage['listSignature'] as String),
+      ),
+      isTrue,
+      reason: 'the server pinned the promoted DAK and refuses any other',
+    );
+  });
+
+  test('a list that does not verify never promotes, even naming the pending '
+      'DAK', () async {
+    await controller.mintDak();
+    final live = (await DakStore().read(userId: userId))!;
+    // Signed under ANOTHER account identity: the chain fails against this
+    // device's own, so the row's word about the DAK counts for nothing.
+    final (pending, row) = await replacementEnrolment(
+      identity: generateIdentityKeyPair(),
+    );
+    await DakStore().persistPendingArmed(pending);
+    server.authorization = row;
+
+    controller.refreshDeviceList();
+    await eventually(
+      () => controller.listState == DeviceListState.chainInvalid,
+    );
+
+    expect((await DakStore().read(userId: userId))?.dakPub, live.dakPub);
+    expect(
+      (await DakStore().readPending(userId: userId))?.dakPub,
+      pending.dakPub,
+    );
   });
 
   test('with no pending DAK a live DAK the list does not name is still '
