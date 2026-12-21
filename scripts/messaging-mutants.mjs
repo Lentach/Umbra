@@ -425,8 +425,8 @@ const MUTANTS = [
   },
   {
     id: 'N06', pr: '2.0-4', file: `${PART}send.dart`, what: 'a video send does not notify for its optimistic row',
-    find: '    _clearReplyingToAfterSendStart();\n    notifyListeners();\n\n    try {\n      if (videoBytes.length',
-    replace: '    _clearReplyingToAfterSendStart();\n\n    try {\n      if (videoBytes.length',
+    find: '    notifyListeners();\n\n    try {\n      if (videoBytes.length',
+    replace: '\n    try {\n      if (videoBytes.length',
     tests: NOTIFY,
   },
   {
