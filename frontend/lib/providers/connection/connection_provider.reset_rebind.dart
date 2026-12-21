@@ -250,13 +250,21 @@ extension ConnectionResetRebind on ConnectionProvider {
           createdAtMs: payload['createdAt'] as int,
         ),
       );
-      final ack = Completer<Map<String, dynamic>>();
-      _resetEnrollAck = ack;
-      _socketService.enrollDeviceAuthority(payload);
-      final answer = await ack.future.timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => const {'success': false, 'error': 'timeout'},
-      );
+      // The socket went (dropped or replaced) while this pass minted: the one
+      // that exists now is not ready, and the server would drop the emit
+      // unanswered. Settled as a lost socket, without emitting.
+      final Map<String, dynamic> answer;
+      if (!_accountReady) {
+        answer = const {'success': false, 'error': 'socket_lost'};
+      } else {
+        final ack = Completer<Map<String, dynamic>>();
+        _resetEnrollAck = ack;
+        _socketService.enrollDeviceAuthority(payload);
+        answer = await ack.future.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => const {'success': false, 'error': 'timeout'},
+        );
+      }
       if (answer['success'] == true) {
         await store.promotePending(userId: userId);
         E2ePersistentDiag.record('RESET_REENROLL_PROMOTED', {

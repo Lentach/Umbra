@@ -93,8 +93,14 @@ class _FakeEncryptionService extends EncryptionService {
   _FakeEncryptionService(this.pair);
   final IdentityKeyPair pair;
 
+  /// When set, the re-enrolment's mint parks here until it completes.
+  Completer<void>? mintGate;
+
   @override
-  Future<IdentityKeyPair> identityKeyPairForLinking() async => pair;
+  Future<IdentityKeyPair> identityKeyPairForLinking() async {
+    await mintGate?.future;
+    return pair;
+  }
 }
 
 /// Records WHEN the ack reached the encryption layer, relative to the rebind.
@@ -130,6 +136,7 @@ void main() {
   late List<String> order;
   late ConnectionProvider conn;
   late _RecordingEncryption enc;
+  late _FakeEncryptionService service;
 
   Future<void> connectOnce() =>
       conn.connect(7, 'old-token', 'http://127.0.0.1:3000');
@@ -141,10 +148,8 @@ void main() {
     socket = _FakeSocket();
     order = <String>[];
     conn = ConnectionProvider(socketService: socket);
-    enc = _RecordingEncryption(
-      order,
-      _FakeEncryptionService(generateIdentityKeyPair()),
-    );
+    service = _FakeEncryptionService(generateIdentityKeyPair());
+    enc = _RecordingEncryption(order, service);
     conn.setProviders(
       encryption: enc,
       friends: FriendsProvider(),
@@ -152,6 +157,10 @@ void main() {
       messaging: MessagingProvider(),
     );
     await connectOnce();
+    // The server's offer rides the answer to an authenticated upload, so it
+    // only ever reaches a socket that is ready.
+    socket.emitServer('socketReady', {'deviceId': 1});
+    await pumpEventQueue();
   });
 
   tearDown(() => conn.dispose());
@@ -433,7 +442,7 @@ void main() {
         '(${viaConnect ? 'connect() replaces it' : 'the transport drops'}): '
         'the next ready re-sends nothing, and the offer enrols once', () async {
       conn.onSessionRebound = (_) async {};
-  
+
       socket.emitServer('keyBundleUploaded', {
         ...recoveryAck(),
         'nextListVersion': 4,
@@ -442,7 +451,7 @@ void main() {
       socket.emitServer('socketReady', {'deviceId': 3});
       await pumpEventQueue();
       expect(socket.enrollments, hasLength(1));
-  
+
       await withClock(
         Clock.fixed(
           DateTime.now().add(AppConstants.reconnectConnectCooldown * 2),
@@ -468,7 +477,7 @@ void main() {
                 'the owed record was spent when sent; re-sending it could '
                 'overwrite an accepted DAK with one the server then refuses',
           );
-  
+
           socket.emitServer('keyBundleUploaded', {
             'success': true,
             'identityChanged': false,
@@ -478,13 +487,80 @@ void main() {
           await pumpEventQueue();
         },
       );
-  
+
       expect(
         socket.enrollments,
         hasLength(2),
         reason:
             'the server still owes the enrolment, so its offer is the retry, '
             'and the dead pass must not hold the latch against it',
+      );
+    });
+  }
+
+  // The same loss one step earlier: the socket goes while the pass is still
+  // minting, so no answer is pending yet. The pass used to emit anyway on the
+  // socket that replaced it, which is not ready, so the server dropped it
+  // unanswered; the pass then held the latch for 20 s and the ready socket's
+  // offer was swallowed as RESET_REENROLL_INFLIGHT.
+  for (final viaConnect in [false, true]) {
+    test('a socket lost while the pass mints emits nothing on the socket '
+        'that is not ready (${viaConnect ? 'connect() replaces it' : 'the '
+        'transport drops'}), and the offer at the next ready enrols once',
+        () async {
+      conn.onSessionRebound = (_) async {};
+
+      socket.emitServer('keyBundleUploaded', {
+        ...recoveryAck(),
+        'nextListVersion': 4,
+      });
+      await pumpEventQueue();
+      final gate = service.mintGate = Completer<void>();
+      socket.emitServer('socketReady', {'deviceId': 3});
+      await pumpEventQueue();
+
+      await withClock(
+        Clock.fixed(
+          DateTime.now().add(AppConstants.reconnectConnectCooldown * 2),
+        ),
+        () async {
+          if (viaConnect) {
+            await conn.connect(7, 'new-access', 'http://127.0.0.1:3000');
+          } else {
+            socket.dropTransport();
+          }
+          await pumpEventQueue();
+          gate.complete();
+          await pumpEventQueue();
+          expect(
+            socket.enrollments,
+            isEmpty,
+            reason:
+                'the server drops an enrol from a socket that is not ready '
+                'without ever answering',
+          );
+
+          socket.emitServer('socketReady', {'deviceId': 3});
+          await pumpEventQueue();
+          expect(
+            socket.enrollments,
+            isEmpty,
+            reason: 'the owed record was spent; the offer is the retry',
+          );
+          socket.emitServer('keyBundleUploaded', {
+            'success': true,
+            'identityChanged': false,
+            'deviceId': 3,
+            'nextListVersion': 4,
+          });
+          await pumpEventQueue();
+        },
+      );
+
+      expect(
+        socket.enrollments,
+        hasLength(1),
+        reason: 'the settled pass must not hold the latch against the offer',
       );
     });
   }
