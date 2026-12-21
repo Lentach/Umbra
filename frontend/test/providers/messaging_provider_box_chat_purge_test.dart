@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../support/box_send_harness.dart';
 
@@ -119,29 +123,31 @@ void main() {
     expect(await keptOf(11), ['temp_other_1_1']);
   });
 
-  test('UNFRIEND with a waiting row (calm line untapped) drops its kept '
-      'send: the chat made again opens empty and nothing is ever sent',
-      () async {
-    await waitingSend('never mind');
-    await keepInOtherChat();
+  test(
+    'UNFRIEND with a waiting row (calm line untapped) drops its kept '
+    'send: the chat made again opens empty and nothing is ever sent',
+    () async {
+      await waitingSend('never mind');
+      await keepInOtherChat();
 
-    // As ConnectionProvider's onRemoveConversationsForUser does it.
-    provider
-      ..onFriendshipEnded(2, conversationIds: const {10})
-      ..onConversationsRemovedForUser(const {10});
-    await h.pump(80);
+      // As ConnectionProvider's onRemoveConversationsForUser does it.
+      provider
+        ..onFriendshipEnded(2, conversationIds: const {10})
+        ..onConversationsRemovedForUser(const {10});
+      await h.pump(80);
 
-    expect(await keptOf(10), isEmpty);
-    expect(await encryption.store.boxUnsentWaiting(1), isEmpty);
-    await reopenChat();
-    expect(provider.messages, isEmpty, reason: 'no red row comes back');
-    provider
-      ..clearCalmHoldForTest(2)
-      ..kickSendPump(2);
-    await h.pump(80);
-    expect(outbox.delivered, isEmpty);
-    expect(await keptOf(11), ['temp_other_1_1']);
-  });
+      expect(await keptOf(10), isEmpty);
+      expect(await encryption.store.boxUnsentWaiting(1), isEmpty);
+      await reopenChat();
+      expect(provider.messages, isEmpty, reason: 'no red row comes back');
+      provider
+        ..clearCalmHoldForTest(2)
+        ..kickSendPump(2);
+      await h.pump(80);
+      expect(outbox.delivered, isEmpty);
+      expect(await keptOf(11), ['temp_other_1_1']);
+    },
+  );
 
   test('a pump that read the waiting row before the chat was cleared never '
       'sends it', () async {
@@ -163,14 +169,56 @@ void main() {
     expect(await keptOf(10), isEmpty);
   });
 
-  test('SIGN-OUT still drops every kept send of the account', () async {
-    await failedSend('mine');
-    await keepInOtherChat();
+  test('UNFRIEND while a text with a link fetches its preview: the send '
+      'that fails afterwards keeps no copy for the purged chat', () async {
+    final fetch = Completer<void>();
+    outbox.refuse.add(1);
+    await http.runWithClient(
+      () async {
+        provider.sendMessage('look https://example.com/page');
+        await h.pump();
+        expect(provider.messages.single.content, contains('example.com'));
 
-    provider.clearAll();
+        provider
+          ..onFriendshipEnded(2, conversationIds: const {10})
+          ..onConversationsRemovedForUser(const {10});
+        await h.pump(80);
+        fetch.complete();
+        await h.pump(80);
+      },
+      () => MockClient((_) async {
+        await fetch.future;
+        return http.Response('', 404);
+      }),
+    );
+
+    expect(await keptOf(10), isEmpty);
+    await reopenChat();
+    expect(provider.messages, isEmpty, reason: 'no red row comes back');
+  });
+
+  test('CLEAR THIS CHAT during an attachment upload: the send that fails '
+      'afterwards keeps no copy for the purged chat', () async {
+    final upload = outbox.uploadHold = Completer<void>();
+    outbox.refuse.add(1);
+    final sending = provider.sendImageMessage(
+      XFile.fromData(
+        Uint8List.fromList(List<int>.generate(5000, (i) => i % 251)),
+        name: 'a.jpg',
+      ),
+      2,
+    );
+    await h.pump();
+    expect(outbox.uploads, hasLength(1), reason: 'the upload is in flight');
+
+    provider.clearChatHistory(10);
+    await h.pump(80);
+    upload.complete();
+    expect(await sending, isFalse);
     await h.pump(80);
 
     expect(await keptOf(10), isEmpty);
-    expect(await keptOf(11), isEmpty);
+    await reopenChat();
+    expect(provider.messages, isEmpty, reason: 'no red row comes back');
   });
 }

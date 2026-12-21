@@ -489,6 +489,38 @@ void main() {
       expect(outbox.stateForTest()['mediaBodies'], isEmpty);
       expect(outbox.stateForTest()['retrySlot'], isNull);
     });
+
+    test('a failed attachment of the chat that was never kept lets go of '
+        'its held bytes and keys', () async {
+      showChat([
+        MessageModel(
+          id: -101,
+          content: '',
+          senderId: own,
+          senderUsername: '',
+          conversationId: chat,
+          createdAt: DateTime.now(),
+          deliveryStatus: MessageDeliveryStatus.sending,
+          tempId: 'm1',
+          messageType: MessageType.image,
+        ),
+      ]);
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      expect(
+        await outbox.sendMedia(
+          recipientId: bob,
+          tempId: 'm1',
+          messageType: 'IMAGE',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        isFalse,
+      );
+      expect(outbox.stateForTest()['mediaBodies'], {'m1'});
+
+      await outbox.dropKeptOfChats({chat});
+
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+    });
   });
 
   group('the pump', () {
