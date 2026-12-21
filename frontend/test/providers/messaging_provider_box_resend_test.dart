@@ -10,6 +10,8 @@ import 'package:fireplace/services/box/box_siblings.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/messaging/message_outbox.dart'
+    show kBoxResendCap;
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_test/flutter_test.dart';

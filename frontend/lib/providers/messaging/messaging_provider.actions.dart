@@ -36,24 +36,7 @@ extension MessagingActions on MessagingProvider {
       _clearChatLocally(conversationId);
 
   void deleteMessage(int messageId, {required bool forEveryone}) {
-    // A box message that did not go out (decision 104) has no record:
-    // deleting it drops this device's kept copy, nothing else.
-    final unsent = _timeline.rowWhere(
-      (m) => m.id == messageId && m.tempId != null,
-    );
-    final owner = _account.userId;
-    if (unsent != null &&
-        owner != null &&
-        unsent.deliveryStatus == MessageDeliveryStatus.failed &&
-        (_boxUnsentTempIds.remove(unsent.tempId) |
-            (_ramWaiting.remove(unsent.tempId) != null))) {
-      _userDeletedTempIds.add(unsent.tempId!);
-      _timeline.removeRow(unsent);
-      _encryptionProvider?.dropBoxUnsent(owner, unsent.tempId!).ignore();
-      _updateCacheIfWarm(unsent.conversationId);
-      notifyListeners();
-      return;
-    }
+    if (_outbox.withdraw(messageId)) return;
     if (!isLocalMessageId(messageId)) return;
     // "For me" is this device's copy, "for everyone" goes over the box
     // (item 4).

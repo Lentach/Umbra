@@ -6,10 +6,19 @@ part of '../messaging_provider.dart';
 /// journaled delivery is decrypted here, NOW — unlike a server row, nothing
 /// can serve its ciphertext again — and routed on the envelope's `t`.
 ///
-/// The send side lives in [MessagingBoxSend] (`box_send.dart`). The B3 hold of
-/// a foreign friend frame ([_holdForeignFrame], [_holdBehindForeignFrame])
-/// stays here.
+/// The send side lives in [MessageOutbox]. The B3 hold of a foreign friend
+/// frame ([_holdForeignFrame], [_holdBehindForeignFrame]) stays here.
 extension MessagingBox on MessagingProvider {
+  /// Whether [peerUserId] is a friend made over the box (owner decision
+  /// 52): the server does not know the pair, so no request naming it
+  /// (`requestSessionRebuild`) is ever made for it.
+  bool _boxOnlyPeer(int peerUserId) =>
+      _boxLinks.friends?.contactOf(peerUserId)?.boxOrigin != null ||
+      _conversationsProvider?.getConversationById(
+            localConversationIdFor(peerUserId),
+          ) !=
+          null;
+
   /// Reads one journaled delivery from [peer]. True when finished with it —
   /// stored and shown, a duplicate, or refused for good; false to be offered
   /// again (`BoxInbox.drain`) because it cannot be read YET.
@@ -616,7 +625,7 @@ extension MessagingBox on MessagingProvider {
   /// its frames held go with it.
   void _clearCalmHold(int peerId) {
     if (_calmHolds.remove(peerId) != null) {
-      unawaited(_endWaitingOfFriend(peerId, const []));
+      unawaited(_outbox.endFriend(peerId, const []));
       _encryptionProvider?.releaseCalm(peerId);
       notifyListeners();
     }
@@ -630,7 +639,7 @@ extension MessagingBox on MessagingProvider {
     Iterable<int> conversationIds = const [],
   }) {
     _clearCalmHold(peerId);
-    unawaited(_endWaitingOfFriend(peerId, conversationIds));
+    unawaited(_outbox.endFriend(peerId, conversationIds));
   }
 
   /// Once per held frame per run (the caller's `_boxHeld` mark): peer and

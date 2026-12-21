@@ -17,6 +17,10 @@ final class OpenChatTimeline implements Timeline {
   /// By local id: the only copy until the journal's next offer stores it.
   final Map<int, MessageModel> _unsaved = {};
 
+  /// The last id [nextRowId] handed out, as a positive count. One counter
+  /// for every row it mints: two would hand out the same negative id.
+  int _rowIds = 0;
+
   static int _byTimeThenId(MessageModel a, MessageModel b) {
     final byTime = a.createdAt.compareTo(b.createdAt);
     return byTime != 0 ? byTime : a.id.compareTo(b.id);
@@ -73,6 +77,9 @@ final class OpenChatTimeline implements Timeline {
   }
 
   // ---------- Rows ----------
+
+  @override
+  int nextRowId() => -++_rowIds;
 
   @override
   void openChat(

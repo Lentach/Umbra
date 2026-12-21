@@ -17,13 +17,10 @@ import '../models/profile_photo.dart';
 import '../services/api_service.dart';
 import '../services/box/box_catch_up.dart';
 import '../services/box/box_device_list_refresh.dart';
-import '../services/box/box_device_pause.dart';
-import '../services/box/box_envelope.dart';
 import '../services/box/box_first_contact.dart';
 import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
 import '../services/box/box_friends.dart';
-import '../services/box/box_media_fetcher.dart';
 import '../services/box/box_media_frame.dart';
 import '../services/box/box_media_url.dart';
 import '../services/box/box_outbox.dart';
@@ -45,6 +42,7 @@ import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
+import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
@@ -58,11 +56,9 @@ import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
 import '../services/incoming_message_sound_service.dart';
-import '../services/link_preview_service.dart';
 import '../services/link_preview_thumb.dart';
 import '../services/plaintext_record_codec.dart';
 import '../services/profile/profile_photos.dart';
-import '../utils/anti_quantum_note_link.dart';
 import '../utils/decryption_failure_policy.dart';
 import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
@@ -82,12 +78,8 @@ part 'messaging/messaging_provider.box_alive.dart';
 part 'messaging/messaging_provider.box_actions.dart';
 part 'messaging/messaging_provider.box_friend_read.dart';
 part 'messaging/messaging_provider.box_local_rows.dart';
-part 'messaging/messaging_provider.box_media_send.dart';
 part 'messaging/messaging_provider.box_receipts.dart';
 part 'messaging/messaging_provider.box_relay.dart';
-part 'messaging/messaging_provider.box_send.dart';
-part 'messaging/messaging_provider.box_resend.dart';
-part 'messaging/messaging_provider.box_pump.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.box_sync.dart';
@@ -132,11 +124,10 @@ class MessagingProvider extends ChangeNotifier {
   // ---------- Dependencies ----------
 
   late final ApiService _api = ApiService(baseUrl: AppConfig.baseUrl);
-  MediaCryptoService _mediaCrypto = MediaCryptoService();
 
   @visibleForTesting
   void setMediaCryptoForTest(MediaCryptoService crypto) {
-    _mediaCrypto = crypto;
+    _outbox.mediaCrypto = crypto;
   }
 
   /// Callback to emit socket events. Set by the wiring layer.
@@ -147,26 +138,14 @@ class MessagingProvider extends ChangeNotifier {
   EncryptionProvider? get _encryptionProvider => _signal.provider;
   ConversationsProvider? get _conversationsProvider => _chats.provider;
 
-  /// Auth token for REST calls (media upload, link preview).
-  String? _tokenForReconnect;
-
-  /// The signed-in account: set by [setCurrentUserId], nulled by [clearAll].
+  /// The signed-in account and its auth token: set by [setCurrentUserId] and
+  /// [setToken], nulled by [clearAll].
   final AccountScope _account = AccountScope();
 
   /// Active conversation ID — uses test override if set, otherwise reads from ConversationsProvider.
-  int? get _effectiveActiveConversationId =>
-      _activeConversationIdOverrideForTest ??
-      _conversationsProvider?.activeConversationId;
-
-  /// Test-only override for activeConversationId.
-  int? _activeConversationIdOverrideForTest;
+  int? get _effectiveActiveConversationId => _chats.activeConversationId;
 
   // ---------- E2E Encryption ----------
-
-  /// Single delayed retry for a failed message after a timeout (e.g. the
-  /// device-list lookup the box route waits on).
-  Timer? _delayedRetryTimer;
-  String? _delayedRetryTempId;
 
   /// Peers already told to re-key after our identity reset (once per session).
   final Set<int> _identityResetRebuildNotified = {};
@@ -177,30 +156,13 @@ class MessagingProvider extends ChangeNotifier {
   /// SESSION_RESET loop), forcing rebuild churn on every send.
   final Set<int> _rebuildRequestedPeers = {};
 
-  /// tempIds whose send attempt is running or has gone out — a second
-  /// attempt for the same optimistic message would advance the ratchet again
-  /// and hand the recipient an undecryptable duplicate. Released on send
-  /// failure (so user retry works); cleared on connect/logout.
-  final Set<String> _emittedSendTempIds = {};
-
-  /// tempIds whose LAST send attempt was refused by the account-anchor gate
-  /// (`AccountIdentityMismatch`, amendments (xxxix)/(lv)).
-  ///
-  /// Per-ROW on purpose. The peer-level `peersRefusedIdentity` answers "is a
-  /// ceremony outstanding for this chat", which is NOT the same question as
-  /// "is THIS row the one that bounced on it": a timeout, a dropped socket or
-  /// an "Image too large" refusal in the same chat would otherwise be
-  /// explained to the user as a key change. Rewritten on every attempt for
-  /// that tempId, so a retry that fails differently re-labels itself.
-  final Set<String> _identityRefusedSendTempIds = {};
-
   /// True when [tempId]'s last send attempt was refused by the account-anchor
   /// gate. Read by the failed bubble to decide whether it may name the cause.
   bool sendRefusedForIdentity(String? tempId) =>
-      tempId != null && _identityRefusedSendTempIds.contains(tempId);
+      _outbox.refusedForIdentity(tempId);
 
   /// Test-only: record the same per-row verdict the send path writes when
-  /// `ensureSession` throws `AccountIdentityMismatch` (`_encryptAndSend`'s
+  /// `ensureSession` throws `AccountIdentityMismatch` (the outbox send's
   /// catch). This drives the RENDER decision from a SCREEN test, which cannot
   /// reach that throw without a full E2E stack.
   ///
@@ -210,92 +172,13 @@ class MessagingProvider extends ChangeNotifier {
   /// `AccountIdentityMismatch` branch is removed.
   @visibleForTesting
   void markSendRefusedForIdentityForTest(String tempId) =>
-      _identityRefusedSendTempIds.add(tempId);
+      // A test seam forwarding to the module's test seam.
+      // ignore: invalid_use_of_visible_for_testing_member
+      _outbox.markRefusedForIdentityForTest(tempId);
 
   /// Whether a calm hold is pending for friend [peerId]: the friend write
   /// gate closes on it (the red key-change bar never does).
   bool hasCalmHold(int peerId) => _calmHolds.containsKey(peerId);
-
-  // The send pump's state (`messaging_provider.box_pump.dart`). A message the
-  // friend write gate refused WAITS: persisted (`q` in its `boxunsent`
-  // record) and sent by the pump when a state change opens the gate. All of
-  // it is keyed by (account, friend) so a switch of account never shares it.
-
-  /// Friends whose pump runs now, and whose pump was kicked while it ran.
-  final Set<(int, int)> _pumping = {};
-  final Set<(int, int)> _pumpAgain = {};
-
-  /// tempIds the pump is sending now: they may not be queued again.
-  final Set<String> _pumpOwned = {};
-
-  /// Waiting rows with no record to wait in: an attachment whose bytes live
-  /// only in RAM. They wait in this process; after a restart they are gone
-  /// like any failed attachment.
-  final Map<String, ({int conversationId, int at})> _ramWaiting = {};
-
-  /// tempIds whose last attempt failed for a reason that never passes (too
-  /// long, quote gone): the pump turns them into ordinary failed rows.
-  final Set<String> _sendNeverGoes = {};
-
-  /// Friends whose chat timer was refused by the closed gate: the CURRENT
-  /// timer is sent once when it opens.
-  final Set<(int, int)> _timerOwed = {};
-
-  /// tempIds the person deleted in this process (written synchronously by
-  /// `deleteMessage`). The pump read its record before the delete may have
-  /// run; [_claimWaiter] refuses such a row, so it is never sealed or sent.
-  final Set<String> _userDeletedTempIds = {};
-
-  /// Friends with a device whose address was stored again under their
-  /// UNCHANGED pinned identity (a handoff stored), each device with
-  /// [_boxSendSeq] as it stood when it was noted: the pump re-sends the own
-  /// rows that device never confirmed, to that device alone, once, when the
-  /// gate is open and nothing waits
-  /// (`messaging_provider.box_resend.dart`). RAM only: a restart has no new
-  /// address to hand it.
-  final Map<int, Map<int, int>> _boxResendDue = {};
-
-  /// Counts own box sends as they START sealing, and the number each wire
-  /// id got once a friend device took it. A row whose number is above its
-  /// friend's mark was sealed for the addresses held after the change, so
-  /// the re-send leaves it alone.
-  int _boxSendSeq = 0;
-  final Map<String, int> _boxSentSeq = {};
-
-  void _clearPumpState() {
-    _pumping.clear();
-    _pumpAgain.clear();
-    _pumpOwned.clear();
-    _ramWaiting.clear();
-    _sendNeverGoes.clear();
-    _userDeletedTempIds.clear();
-    _timerOwed.clear();
-    _boxResendDue.clear();
-    _boxSentSeq.clear();
-  }
-
-  /// The `sendToken` minted per tempId: the message's wire id (spec §5.4).
-  ///
-  /// One token per SEND, deliberately REUSED by a retry of the same optimistic
-  /// message, so a device already holding the message drops the repeat by wire
-  /// id. Cleared on a fresh connect and sign-out; a reconnect keeps the box
-  /// sends' (see [_boxTempIds]).
-  final Map<String, String> _sendTokenByTempId = {};
-
-  /// TempIds a box send has handed at least one frame to (PR3.1 slice (c)).
-  /// Their wire id survives a same-user reconnect: the box may already have
-  /// delivered the message to some devices, and only the box reader drops a
-  /// copy by wire id.
-  final Set<String> _boxTempIds = {};
-
-  /// TempIds whose box send is running now: nothing else may fail or resend
-  /// them until the box has answered.
-  final Set<String> _boxInFlight = {};
-
-  /// TempIds this device keeps as box messages that did not go out
-  /// (decision 104): kept by this session's send or restored with their
-  /// chat. Only these rows are deleted on the device alone.
-  final Set<String> _boxUnsentTempIds = {};
 
   /// A revoke announcement is running (E50d): one at a time.
   bool _announcingOwnList = false;
@@ -360,6 +243,46 @@ class MessagingProvider extends ChangeNotifier {
     },
   );
 
+  /// The session pre-build for [user] (decision 38, E38a), run by the box
+  /// list refresh right after it verified [user]'s list — at a connect, a
+  /// list change or a backoff retry, never at a send: every box-covered
+  /// live device on that list with no usable session gets
+  /// [EncryptionProvider.ensureSession], which fetches its pre-key bundle.
+  /// Box-covered means a peer device the contact record holds an address
+  /// for or, for our own account, a sibling with a self-queue address; this
+  /// device is never one. One device at a time; every device is tried, then
+  /// the first failure is rethrown so the refresh retries on its backoff.
+  Future<void> _prebuildBoxSessions(int user) async {
+    final enc = _encryptionProvider;
+    final outbox = _boxLinks.outbox;
+    final own = _account.userId;
+    if (enc == null || outbox == null || own == null) return;
+    final list = enc.cachedDeviceList(user);
+    // Dropped since the lookup: the invalidation started the next pass.
+    if (list == null) throw StateError('device list dropped');
+    final addressed = user == own
+        ? outbox.siblingAddresses()
+        : outbox.addressesFor(user);
+    (Object, StackTrace)? failure;
+    for (final device in list.liveDeviceIds) {
+      if (user == own && device == enc.ownDeviceId) continue;
+      if (!addressed.containsKey(device)) continue;
+      if (await _frames.sessionUsable(user, device)) continue;
+      e2eFlowLog('BOX_SESSION_PREBUILD', {'userId': user, 'device': device});
+      try {
+        await enc.ensureSession(user, deviceId: device);
+      } on Object catch (e, st) {
+        e2eFlowLog('BOX_SESSION_PREBUILD_FAILED', {
+          'userId': user,
+          'device': device,
+          'error': e.runtimeType.toString(),
+        });
+        failure ??= (e, st);
+      }
+    }
+    if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
+  }
+
   /// E50c's "box-ready" stamp, written only while this device is on the box
   /// (its request queue is published): an account socket that keeps
   /// reconnecting while the box stays unreachable must not keep the stamp
@@ -404,17 +327,13 @@ class MessagingProvider extends ChangeNotifier {
   /// Serializes box reads per sender so Signal ratchet order is preserved.
   final Map<int, Future<void>> _decryptChainBySender = {};
 
-  // Monotonic counter for temporary negative message IDs — prevents collision
-  // if two messages are sent within the same millisecond.
-  static int _tempIdSeq = 0;
-
   // Per-process counter in every tempId: `temp_<millis>_<userId>` alone was
   // shared by two sends started in the same millisecond, and the second was
   // dropped as SEND_DUPLICATE_BLOCKED.
   static int _tempIdMint = 0;
 
   /// A new optimistic-send id. Opaque everywhere: the server only echoes it
-  /// and the wire id takes it as a prefix (`_sendTokenFor`, ≤ 64 chars).
+  /// and the wire id takes it as a prefix (≤ 64 chars, [MessageOutbox]).
   String _newTempId() =>
       'temp_${clock.now().millisecondsSinceEpoch}_${++_tempIdMint}_'
       '${_account.userId}';
@@ -540,6 +459,26 @@ class MessagingProvider extends ChangeNotifier {
     sealFriend: _sealFriend,
   );
 
+  /// Every message this device sends, from its first attempt to the box
+  /// answer: the send, the upload, the failed row and its retries, the line
+  /// of waiting messages and its pump, the kept copies of what did not go
+  /// out (decision 104), whose row changes the shell notifies.
+  late final MessageOutbox _outbox = BoxMessageOutbox(
+    account: _account,
+    signal: _signal,
+    rows: _signal,
+    box: _boxLinks,
+    chats: _chats,
+    timeline: _timeline,
+    frames: _frames,
+    owed: _owed,
+    signals: _signalSender,
+    api: _api,
+    records: _records,
+    sendTimer: sendBoxChatTimer,
+    mediaCrypto: MediaCryptoService(),
+  )..changed.listen(notifyListeners);
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
@@ -566,14 +505,6 @@ class MessagingProvider extends ChangeNotifier {
   @visibleForTesting
   ProfilePhotoScale get profilePhotoScaler => _profile.scale;
   set profilePhotoScaler(ProfilePhotoScale scale) => _profile.scale = scale;
-
-  /// Box attachments encrypted but not yet uploaded, by tempId (E17b): a
-  /// retry uploads the SAME ciphertext, key and IV — `MediaCryptoService`
-  /// takes no caller key, so re-encrypting would mint new ones. Held from a
-  /// failed route lookup on, too, so that send retries like any other. Gone
-  /// with a successful upload; a restart loses them, and the row stays
-  /// failed for the user to send again.
-  final Map<String, _BoxMediaBody> _boxMediaBodies = {};
 
   /// Each pin, edit or delete-for-everyone of a box message that NO device
   /// took; its optimistic state is already undone.
@@ -749,7 +680,7 @@ class MessagingProvider extends ChangeNotifier {
     String? mediaThumbHash,
   }) {
     return MessageModel(
-      id: -(++MessagingProvider._tempIdSeq),
+      id: _timeline.nextRowId(),
       content: content,
       senderId: _account.userId!,
       senderUsername: '',
@@ -808,7 +739,9 @@ class MessagingProvider extends ChangeNotifier {
   /// Test-only: set the active conversation ID (replaces ConversationsProvider wiring).
   @visibleForTesting
   void setActiveConversationIdForTest(int? id) {
-    _activeConversationIdOverrideForTest = id;
+    // A test seam writing the chat list's test seam.
+    // ignore: invalid_use_of_visible_for_testing_member
+    _chats.activeConversationIdOverride = id;
   }
 
   @visibleForTesting
@@ -882,7 +815,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Set auth token for REST calls (media upload, link preview proxy).
   void setToken(String? token) {
-    _tokenForReconnect = token;
+    _account.token = token;
   }
 
   // ---------- Reply-To ----------
@@ -950,16 +883,6 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _emittedSendTempIds.clear();
-      _identityRefusedSendTempIds.clear();
-      // The rows and the held attachment bytes are gone with this clear; a
-      // pump running for the same account goes on (it reads the records).
-      _ramWaiting.clear();
-      _sendNeverGoes.clear();
-      _sendTokenByTempId.clear();
-      _boxTempIds.clear();
-      _boxUnsentTempIds.clear();
-      _boxMediaBodies.clear();
       _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
@@ -977,7 +900,7 @@ class MessagingProvider extends ChangeNotifier {
       _boxHeld.clear();
       _calmHolds.clear();
       _profile.reset(ProfileReset.freshConnect);
-      _cancelDelayedRetryIfAny();
+      _outbox.reset(OutboxReset.freshConnect);
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
       // Clear typing/recording indicators (stale after reconnect).
@@ -987,15 +910,8 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _emittedSendTempIds.clear();
-      _identityRefusedSendTempIds.clear();
-      // A box send's retry must reuse its wire id, or a device the failed
-      // attempt reached shows the message twice.
-      _sendTokenByTempId.removeWhere(
-        (tempId, _) => !_boxTempIds.contains(tempId),
-      );
       _boxLists.reset();
-      _cancelDelayedRetryIfAny();
+      _outbox.reset(OutboxReset.reconnect);
     }
 
     notifyListeners();
@@ -1003,7 +919,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Called on socket disconnect. Cancels timers.
   void onDisconnect() {
-    _cancelDelayedRetryIfAny();
+    _outbox.reset(OutboxReset.disconnect);
     _signalSender.reset(SignalReset.disconnect);
   }
 
@@ -1023,29 +939,18 @@ class MessagingProvider extends ChangeNotifier {
     _boxHeld.clear();
     _calmHolds.clear();
     _profile.reset(ProfileReset.signOut);
-    _emittedSendTempIds.clear();
-    _identityRefusedSendTempIds.clear();
-    _clearPumpState();
-    _sendTokenByTempId.clear();
-    _boxTempIds.clear();
-    _boxUnsentTempIds.clear();
-    // A message nobody sent must not wait on this device for the next
-    // sign-in (decision 104).
-    final signedOut = _account.userId;
-    if (signedOut != null) {
-      _encryptionProvider?.clearBoxUnsent(signedOut).ignore();
-    }
-    _boxMediaBodies.clear();
     _boxLists.reset();
     _staleViewsAnswered.clear();
     _boxSeenMarked.clear();
-    _cancelDelayedRetryIfAny();
+    // Before the user id is nulled: the signed-out account's kept copies are
+    // named by it (decision 104).
+    _outbox.reset(OutboxReset.signOut);
     _owed.reset(SendReset.signOut);
     _actions.reset(SendReset.signOut);
     _frames.reset(SendReset.signOut);
     boxCatchUp.reset();
     _account.userId = null;
-    _tokenForReconnect = null;
+    _account.token = null;
     notifyListeners();
   }
 

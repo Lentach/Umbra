@@ -1,11 +1,24 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../models/conversation_model.dart';
+import '../../models/message_model.dart';
 import '../../providers/conversation_helpers.dart' as conv_helpers;
 import '../../providers/conversations_provider.dart';
 
 /// The chat list as a messaging module reads it: which chat this device
-/// holds with a person, with whom a chat is, and the chat itself. A port: the
-/// module never reaches the provider behind it.
+/// holds with a person, with whom a chat is, the chat itself and the chat on
+/// screen; and the one write a module makes, a chat's last message. A port:
+/// the module never reaches the provider behind it.
 abstract interface class ChatDirectory {
+  /// The chat on screen as the chat list names it; null when none is.
+  int? get activeConversationId;
+
+  /// Every chat this device holds, as the chat list holds them (unsorted).
+  List<ConversationModel> get all;
+
+  /// [message] is the last message of chat [conversationId] in the list.
+  void updateLastMessage(int conversationId, MessageModel message);
+
   /// Chat [conversationId] as this device holds it; null when it holds none.
   ConversationModel? chat(int conversationId);
 
@@ -24,6 +37,22 @@ abstract interface class ChatDirectory {
 final class ConversationsChatDirectory implements ChatDirectory {
   /// The chat list; null until the shell is wired.
   ConversationsProvider? provider;
+
+  /// Stands for the chat list's active chat when set: only tests set it
+  /// (`MessagingProvider.setActiveConversationIdForTest`).
+  @visibleForTesting
+  int? activeConversationIdOverride;
+
+  @override
+  int? get activeConversationId =>
+      activeConversationIdOverride ?? provider?.activeConversationId;
+
+  @override
+  List<ConversationModel> get all => provider?.conversations ?? const [];
+
+  @override
+  void updateLastMessage(int conversationId, MessageModel message) =>
+      provider?.updateLastMessage(conversationId, message);
 
   @override
   ConversationModel? chat(int conversationId) =>
