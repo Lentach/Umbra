@@ -121,6 +121,7 @@ const OBX = 'frontend/lib/services/messaging/message_outbox.dart';
 /** The outbox's notice once an upload gave the row its box url (N07, K17). */
 const UPLOAD_DONE_RAISE = '    )) {\n      changed.raise();\n    }\n    final recording = body.recording;\n';
 const MO = ['test/services/messaging/message_outbox_test.dart'];
+const KEPT_PURGE = [`${T}messaging_provider_box_chat_purge_test.dart`];
 const SO = [`${T}messaging_shell_outbox_test.dart`];
 // `reset`'s switch in OBX (commit 3: the module): one arm's `case` line, and
 // each of its statements. Commit 3 re-points every reset-table mutant (LR,
@@ -424,8 +425,8 @@ const MUTANTS = [
   },
   {
     id: 'N06', pr: '2.0-4', file: `${PART}send.dart`, what: 'a video send does not notify for its optimistic row',
-    find: '    _clearReplyingToAfterSendStart();\n    notifyListeners();\n\n    try {\n      if (videoBytes.length',
-    replace: '    _clearReplyingToAfterSendStart();\n\n    try {\n      if (videoBytes.length',
+    find: '    notifyListeners();\n\n    try {\n      if (videoBytes.length',
+    replace: '\n    try {\n      if (videoBytes.length',
     tests: NOTIFY,
   },
   {
@@ -1700,6 +1701,60 @@ const MUTANTS = [
     id: 'F543', pr: '#379', file: RR, what: 'a lost socket is treated as a refusal: the pending DAK an accepted enrol may own is cleared',
     find: "        if (error != 'timeout' && error != 'socket_lost') {\n",
     replace: "        if (error != 'timeout') {\n", tests: RR_TESTS,
+  },
+  // The kept copies of a purged chat (#380): they go with clear chat, unfriend,
+  // block and goodbye.
+  {
+    id: 'Y01', pr: '380', file: `${PART}events.dart`, what: 'the chat purge leaves the chat\'s kept sends',
+    find: '    _firePurge(_outbox.dropKeptOfChats(targets));\n', replace: '',
+    tests: KEPT_PURGE,
+  },
+  {
+    id: 'Y02', pr: '380', file: OBX, what: 'the drop of one chat\'s kept sends takes every chat\'s',
+    find: '      final entries = await _rows.boxUnsent(own, conversationId);\n      if (entries == null || own != _account.userId) continue;\n',
+    replace: '      await _rows.clearBoxUnsent(own);\n      final entries = await _rows.boxUnsent(own, conversationId);\n      if (entries == null || own != _account.userId) continue;\n',
+    tests: [...KEPT_PURGE, ...MO],
+  },
+  {
+    id: 'Y03', pr: '380', file: OBX, what: 'a purged chat\'s kept send is not marked deleted: a pump that read it first still sends it',
+    find: '      _userDeletedTempIds.add(tempId);\n      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
+    replace: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
+    tests: [...KEPT_PURGE, ...MO],
+  },
+  {
+    id: 'Y05', pr: '380', file: OBX, what: 'a send whose chat was purged while it ran still writes its kept copy',
+    find: '        owner != _account.userId ||\n        _userDeletedTempIds.contains(tempId)) {\n',
+    replace: '        owner != _account.userId) {\n',
+    tests: KEPT_PURGE,
+  },
+  {
+    id: 'Y06', pr: '380', file: OBX, what: "the drop does not look in a purged chat's warm cache",
+    find: '      for (final c in conversationIds) ..._timeline.cached(c),\n', replace: '',
+    tests: [...KEPT_PURGE, ...MO],
+  },
+  {
+    id: 'Y07', pr: '380', file: OBX, what: 'the drop does not consult the sends running now',
+    find: '    for (final MapEntry(:key, :value) in _runningSendChat.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
+    replace: '',
+    tests: KEPT_PURGE,
+  },
+  {
+    id: 'Y08', pr: '380', file: OBX, what: "the shell's attachment send is not noted when its row is added",
+    find: '  void sendStarted(String tempId, int conversationId) =>\n      _runningSendChat[tempId] = conversationId;\n',
+    replace: '  void sendStarted(String tempId, int conversationId) {}\n',
+    tests: KEPT_PURGE,
+  },
+  {
+    id: 'Y09', pr: '380', file: OBX, what: 'a fresh connect forgets the sends running now',
+    find: '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    replace: '        _ramWaiting.clear();\n        _runningSendChat.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    tests: MO,
+  },
+  {
+    id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s waiting attachment stays in the outbox\'s RAM line',
+    find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
+    replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
+    tests: MO,
   },
 ];
 

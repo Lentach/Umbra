@@ -63,6 +63,10 @@ extension MessagingEvents on MessagingProvider {
   void _purgeConversationsLocally(Iterable<int> conversationIds) {
     final targets = conversationIds.toSet();
     if (targets.isEmpty) return;
+    // The sends kept for these chats are part of them (decision 104): a chat
+    // made again must not open on a message the person discarded. Not in
+    // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
+    _firePurge(_outbox.dropKeptOfChats(targets));
     final encryption = _encryptionProvider;
     if (encryption == null) return;
     // Safe to fire and forget: purgeConversations routes through

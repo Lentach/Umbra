@@ -379,6 +379,7 @@ void main() {
       'wireIds': {'t1', 't1-unboxed'},
       'boxTempIds': {'t1'},
       'inFlight': {'t1'},
+      'running': {'t1'},
       'kept': {'t1'},
       'mediaBodies': {'t1'},
       'retrySlot': 't1',
@@ -415,7 +416,7 @@ void main() {
       OutboxReset.signOut: (
         left({
           for (final key in filled.keys)
-            if (key != 'sendSeq' && key != 'inFlight') key,
+            if (key != 'sendSeq' && key != 'inFlight' && key != 'running') key,
         }),
         false,
       ),
@@ -446,6 +447,115 @@ void main() {
         expect(outbox.mediaCrypto, same(crypto));
       });
     }
+  });
+
+  group('the kept sends of a purged chat', () {
+    test('go with it, and so does what the outbox holds for them; another '
+        "chat's stay", () async {
+      await keepWaiting('t1');
+      await encryption.store.saveBoxUnsent(own, 'o1', {
+        'c': 11,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'w': 'wire-o1',
+        'type': 'TEXT',
+        'content': 'other chat',
+      });
+      // Restored with its chat: the outbox now holds t1's state.
+      expect(await outbox.unsentRows(chat), hasLength(1));
+      expect(outbox.stateForTest()['kept'], {'t1'});
+
+      await outbox.dropKeptOfChats({chat});
+
+      expect((await encryption.store.boxUnsent(own, chat)).keys, isEmpty);
+      expect((await encryption.store.boxUnsent(own, 11)).keys, ['o1']);
+      final state = outbox.stateForTest();
+      expect(state['kept'], isEmpty);
+      expect(state['boxTempIds'], isEmpty);
+      expect(state['wireIds'], isEmpty);
+      expect(
+        state['userDeleted'],
+        {'t1'},
+        reason: 'a pump that read the record before is refused',
+      );
+    });
+
+    test('a waiting attachment that lives only in RAM goes too', () async {
+      outbox.fillForTest(own: own, friend: bob, tempId: 't1');
+      expect(outbox.stateForTest()['ramWaiting'], {'t1'});
+
+      // fillForTest files it under chat 0.
+      await outbox.dropKeptOfChats({0});
+
+      expect(outbox.stateForTest()['ramWaiting'], isEmpty);
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+      expect(outbox.stateForTest()['retrySlot'], isNull);
+    });
+
+    test('a failed attachment of the chat that was never kept lets go of '
+        'its held bytes and keys', () async {
+      showChat([
+        MessageModel(
+          id: -101,
+          content: '',
+          senderId: own,
+          senderUsername: '',
+          conversationId: chat,
+          createdAt: DateTime.now(),
+          deliveryStatus: MessageDeliveryStatus.sending,
+          tempId: 'm1',
+          messageType: MessageType.image,
+        ),
+      ]);
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      expect(
+        await outbox.sendMedia(
+          recipientId: bob,
+          tempId: 'm1',
+          messageType: 'IMAGE',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        isFalse,
+      );
+      expect(outbox.stateForTest()['mediaBodies'], {'m1'});
+
+      await outbox.dropKeptOfChats({chat});
+
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+    });
+
+    test('a failed attachment whose row is only in the warm cache (another '
+        'chat is open) lets go of its held bytes too', () async {
+      showChat([
+        MessageModel(
+          id: -101,
+          content: '',
+          senderId: own,
+          senderUsername: '',
+          conversationId: chat,
+          createdAt: DateTime.now(),
+          deliveryStatus: MessageDeliveryStatus.sending,
+          tempId: 'm1',
+          messageType: MessageType.image,
+        ),
+      ]);
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      expect(
+        await outbox.sendMedia(
+          recipientId: bob,
+          tempId: 'm1',
+          messageType: 'IMAGE',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        isFalse,
+      );
+      showChat([], at: 11);
+      expect(rows(), isEmpty);
+      expect(outbox.stateForTest()['mediaBodies'], {'m1'});
+
+      await outbox.dropKeptOfChats({chat});
+
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+    });
   });
 
   group('the pump', () {
