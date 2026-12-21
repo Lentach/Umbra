@@ -144,7 +144,7 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 40. **PR 2.3-2: the Samsung first, then merge** (2026-12-21, form, after the web + emulator drive, the round-8 stop and 16/16 CI on #377). "Merge PR #377?" → "Test on the Samsung first, then merge" (over "Merge it" and "Don't merge yet"). When another tool turned out to be driving the Samsung: "Take it: I've stopped the other work, finish the drive". Driven the same day (`pr-2.3-2/drive.md` § The Samsung), CI 15/15 on the head `21018406`, squash-merged as `0401310b`. Not deployed: release 3 = the device script on the new build, on the owner's go.
 
-41. **A two-axis review of 2.3-2 after its merge** (2026-12-21, chat). "two review axis". Two Opus reviewers on `0401310b^..0401310b` (record: `pr-2.3-2/drive.md` § Post-merge two-axis review). Both: no behaviour change. Spec HARD: K26 cannot catch a second row counter, so tests-only #378 adds K30. Standards HARD: `frontend/CLAUDE.md` and one trap still named the deleted part files, fixed on master. Nine JUDGEMENT items (2 Spec, 7 Standards) recorded, none acted on (the review-stop rule).
+41. **A two-axis review of 2.3-2 after its merge** (2026-12-21, chat). "two review axis". Two Opus reviewers on `0401310b^..0401310b` (record: `pr-2.3-2/drive.md` § Post-merge two-axis review). Both: no behaviour change. Spec HARD: K26 cannot catch a second row counter, so tests-only #378 adds K30. Standards HARD: `frontend/CLAUDE.md` and one trap still named the deleted part files, fixed on master. Nine JUDGEMENT items (2 Spec, 7 Standards) recorded, none acted on (the review-stop rule). "Merge PR #378?" → "Yes, merge it": squash-merged as `e4a0280b` (CI 15/15, 4937 tests). Not deployed.
 
 ## 3. Hard rules
 

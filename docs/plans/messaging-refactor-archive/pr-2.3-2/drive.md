@@ -59,7 +59,7 @@
 
 | Axis | Finding | Done |
 |---|---|---|
-| Spec, HARD | K26 kills a counter that never moves, not a second counter: with the restore counting apart, `messaging_shell_outbox_test.dart:162` stays green (restored −1, new −2), while after a restart both would be −1 | tests-only #378: a restart test in `messaging_provider_box_send_test.dart` and mutant K30, KILLED by it alone |
+| Spec, HARD | K26 kills a counter that never moves, not a second counter: with the restore counting apart, `messaging_shell_outbox_test.dart:162` stays green (restored −1, new −2), while after a restart both would be −1 | tests-only #378 (merged as `e4a0280b`): a restart test in `messaging_provider_box_send_test.dart` and mutant K30, KILLED by it alone |
 | Standards, HARD | `frontend/CLAUDE.md:37` still listed `send`, `media send`, `resend`, `pump` as part files; `traps.md` placed `_markMessageFailed`'s sites in `send.dart` | fixed on master |
 | Spec, JUDGEMENT | `_showSent` reads the open chat before notifying; the old code read it after | no listener switches chats inside a notify: not observable |
 | Spec, JUDGEMENT | the early `_encryptionProvider!` in `_sendOverBox` is gone: a null provider would throw after the seal | the provider is never null once set: not observable |
