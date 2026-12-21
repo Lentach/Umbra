@@ -270,6 +270,38 @@ void main() {
     expect(provider.messages, isEmpty, reason: 'no red row comes back');
   });
 
+  test(
+    'CLEAR THIS CHAT while a GIF still downloads, after leaving the chat '
+    'and coming back: the send that fails afterwards keeps no copy',
+    () async {
+      final download = Completer<void>();
+      outbox.refuse.add(1);
+      await http.runWithClient(
+        () async {
+          final sending = provider.sendGif('https://giphy.test/a.gif', 2);
+          await h.pump();
+          // Left and opened again: the row is in neither the open rows nor
+          // the warm cache, and the outbox has not been handed the send yet.
+          await reopenChat();
+          expect(provider.messages, isEmpty);
+          provider.clearChatHistory(10);
+          await h.pump(80);
+          download.complete();
+          await sending;
+          await h.pump(80);
+        },
+        () => MockClient((_) async {
+          await download.future;
+          return http.Response.bytes([1, 2, 3], 200);
+        }),
+      );
+
+      expect(await keptOf(10), isEmpty);
+      await reopenChat();
+      expect(provider.messages, isEmpty, reason: 'no red row comes back');
+    },
+  );
+
   test('CLEAR THIS CHAT during an attachment upload: the send that fails '
       'afterwards keeps no copy for the purged chat', () async {
     final upload = outbox.uploadHold = Completer<void>();
