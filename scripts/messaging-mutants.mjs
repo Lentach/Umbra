@@ -93,6 +93,10 @@ const DELETE_UNANSWERED = '        type != E2eEnvelope.typeDelete &&\n';
 // delete only our own devices took left to the box's expiry.
 const CP = 'frontend/lib/providers/connection_provider.dart';
 const CP_BOX_TESTS = [`${T}connection_provider_box_test.dart`];
+// The §6.2 reset re-enrolment (#379): it goes out only from the socketReady
+// handler, once, and a lost socket keeps the pending DAK.
+const RR = 'frontend/lib/providers/connection/connection_provider.reset_rebind.dart';
+const RR_TESTS = [`${T}connection_provider_reset_rebind_test.dart`];
 const ACTIONS_TESTS = [`${T}messaging_provider_box_actions_test.dart`];
 const DELETE_FILE = '    final removal = delivery == ActionDelivery.peerTook\n';
 const PEER_TOOK = '        answers.take(route.targets.length).contains(BoxSendOutcome.taken)\n';
@@ -1680,6 +1684,22 @@ const MUTANTS = [
     id: 'KR11', pr: '2.3-2', file: MP, what: "the shell does not listen to the outbox's notice",
     find: '    mediaCrypto: MediaCryptoService(),\n  )..changed.listen(notifyListeners);\n',
     replace: '    mediaCrypto: MediaCryptoService(),\n  );\n', tests: NOTIFY,
+  },
+  {
+    id: 'F541', pr: '#379', file: RR, what: 'the reset enrol is sent when the rebind connect returns (socket.io flushes it at transport connect), before socketReady',
+    find: '        _owedResetEnrolment = (\n          userId: userId,\n          deviceId: deviceId,\n          version: version,\n        );\n',
+    replace: '        _owedResetEnrolment = (\n          userId: userId,\n          deviceId: deviceId,\n          version: version,\n        );\n        _sendOwedResetEnrolment();\n',
+    tests: RR_TESTS,
+  },
+  {
+    id: 'F542', pr: '#379', file: RR, what: 'the owed reset enrol is not spent when sent, so a second ready sends it again',
+    find: '    _owedResetEnrolment = null;\n    if (owed.userId != _currentUserId) return;\n',
+    replace: '    if (owed.userId != _currentUserId) return;\n', tests: RR_TESTS,
+  },
+  {
+    id: 'F543', pr: '#379', file: RR, what: 'a lost socket is treated as a refusal: the pending DAK an accepted enrol may own is cleared',
+    find: "        if (error != 'timeout' && error != 'socket_lost') {\n",
+    replace: "        if (error != 'timeout') {\n", tests: RR_TESTS,
   },
 ];
 
