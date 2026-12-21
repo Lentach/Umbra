@@ -521,6 +521,40 @@ void main() {
 
       expect(outbox.stateForTest()['mediaBodies'], isEmpty);
     });
+
+    test('a failed attachment whose row is only in the warm cache (another '
+        'chat is open) lets go of its held bytes too', () async {
+      showChat([
+        MessageModel(
+          id: -101,
+          content: '',
+          senderId: own,
+          senderUsername: '',
+          conversationId: chat,
+          createdAt: DateTime.now(),
+          deliveryStatus: MessageDeliveryStatus.sending,
+          tempId: 'm1',
+          messageType: MessageType.image,
+        ),
+      ]);
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      expect(
+        await outbox.sendMedia(
+          recipientId: bob,
+          tempId: 'm1',
+          messageType: 'IMAGE',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        isFalse,
+      );
+      showChat([], at: 11);
+      expect(rows(), isEmpty);
+      expect(outbox.stateForTest()['mediaBodies'], {'m1'});
+
+      await outbox.dropKeptOfChats({chat});
+
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+    });
   });
 
   group('the pump', () {

@@ -197,6 +197,79 @@ void main() {
     expect(provider.messages, isEmpty, reason: 'no red row comes back');
   });
 
+  /// A text with a link whose preview fetch is held until [fetch]
+  /// completes; [meanwhile] runs while it is held, then the fetch ends and
+  /// the send fails (Bob's box refuses it).
+  Future<void> sendWithHeldPreview(Future<void> Function() meanwhile) async {
+    final fetch = Completer<void>();
+    outbox.refuse.add(1);
+    await http.runWithClient(
+      () async {
+        provider.sendMessage('look https://example.com/page');
+        await h.pump();
+        await meanwhile();
+        fetch.complete();
+        await h.pump(80);
+      },
+      () => MockClient((_) async {
+        await fetch.future;
+        return http.Response('', 404);
+      }),
+    );
+  }
+
+  Future<void> unfriendBob() async {
+    provider
+      ..onFriendshipEnded(2, conversationIds: const {10})
+      ..onConversationsRemovedForUser(const {10});
+    await h.pump(80);
+  }
+
+  test('UNFRIEND after leaving the chat while its send fetches a preview '
+      '(the row only in the warm cache): no kept copy afterwards', () async {
+    // One message sent first, so the chat's warm cache is not empty.
+    provider.sendMessage('before');
+    await h.pump();
+    provider.getMessages(10);
+    await h.pump(80);
+    final before = provider.messages.single;
+    await sendWithHeldPreview(() async {
+      // Any change to the chat while it is open refreshes its warm cache,
+      // the running send's row included (here an edit).
+      provider.editMessage(before.id, 'before, edited');
+      await h.pump();
+      provider.clearMessages();
+      await h.pump();
+      expect(provider.messages, isEmpty);
+      expect(
+        provider.cachedMessagesFor(10).map((m) => m.content),
+        contains(contains('example.com')),
+      );
+      await unfriendBob();
+    });
+
+    expect(await keptOf(10), isEmpty);
+    await reopenChat();
+    expect(provider.messages, isEmpty, reason: 'no red row comes back');
+  });
+
+  test('UNFRIEND while a send fetches a preview whose row is held nowhere '
+      '(left the chat, the history wiped): no kept copy afterwards', () async {
+    await sendWithHeldPreview(() async {
+      provider
+        ..clearMessages()
+        ..onLocalHistoryWiped();
+      await h.pump();
+      expect(provider.messages, isEmpty);
+      expect(provider.cachedMessagesFor(10), isEmpty);
+      await unfriendBob();
+    });
+
+    expect(await keptOf(10), isEmpty);
+    await reopenChat();
+    expect(provider.messages, isEmpty, reason: 'no red row comes back');
+  });
+
   test('CLEAR THIS CHAT during an attachment upload: the send that fails '
       'afterwards keeps no copy for the purged chat', () async {
     final upload = outbox.uploadHold = Completer<void>();
