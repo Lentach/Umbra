@@ -82,6 +82,22 @@ Device drive of #379 (helper, staging web, bundle `pr379-469eabdd` on :8302/:830
 
 - Docker Desktop died twice (about 19:11 and 19:19): the first cause is unknown; the second was this session's own `Docker Desktop.exe` started as a bash background job, killed by the job's deadline. Staging was restarted with `docker start` (same containers, same 0.2.128 image). Sends in flight went red and were retried once each; step 14's cold start fell into the outage and was read after the restart.
 
+## After the release: the fit study (Opus `reviewer`, read-only, owner item 44)
+
+- **#379 fits the program.** A behavioural bug fix in `connection/**` (§5 allows it: failing test first, driven, CI green); `messaging-metrics.mjs --check` and the direction check pass on its tree (the metrics count only `MessagingProvider`); the only ledger fault in its files, F522, still applies and is KILLED. It adds one per-account field and one call at the single account-ready site (`connection_provider.dart:780`), which phase 3's per-account rebuild absorbs; no conflict with #371 (box-ready, not account-ready). Pre-merge conditions done on `ddbda7e0`: rebased, PR body rewritten, ledger faults F541-F543 (all KILLED), CI 15/15.
+- **#380: fix now, small bug PR.** It also follows plain "clear this chat" (`_clearChatLocally` → `_purgeConversationsLocally`, `messaging_provider.events.dart:13-14, 63-71`; restore `_unsentBoxRows`, `message_outbox.dart:2635-2645`) [INFERENCE, not driven]. Fix without the frozen layer: a `MessageOutbox` member dropping one chat's kept copies through the existing port (`signal_port.dart:112, 130`), called from `_purgeConversationsLocally`; keep `_endWaitingOfFriend` (K19); reword `e2e-invariants.md:39`. About 40-60 lines, 3-4 tests.
+- **#381: design first, build in step 2.5** (it moves the six first-contact files). Rare (the friend unenrolled, warnings off, a reinstall with restore, unfriend before the tap). Binding an accept to our request needs a wire marker (owner, metadata-privacy log) or a session rule [INFERENCE]; B's side changes E15c. If a marker: phase 4.
+- **#383** (one-time pre-keys before ready): users see nothing, self-heals via `preKeysLow`; not seen in either staging reset (keys arrived 0.12-0.18 s after the bundle). Proper fix = one "account messages wait for ready" rule: the phase-3 design gate, as #371.
+- **#384** (lost enrolment answer → pending DAK never promoted): does not heal; link/revoke fail until another 72 h reset. Fix outside the lock and the frozen layer: promote the pending DAK in `link_ceremony_controller.devices.dart:148-166` when it equals the verified list's `dakPub`. About 15 lines; likely not drivable.
+
+## Recipes learnt here
+
+- **Samsung/emulator by content-desc** (helpers in gitignored `.planning/messaging-refactor/rel3/adbh.py`, `runs.py`): send = the node "Wyślij wiadomość"; an empty composer has no desc, tap right of "Otwórz panel emoji"; a long-press is `input swipe x y x y 900`; the message menu reads "Odpowiedz / Kopiuj / Edytuj / Przypnij / Usuń"; delete offers "Usuń u mnie / Usuń dla wszystkich"; the chevron left of the composer opens the tray (clear, timer "Znikające wiadomości", Załącznik → Galeria/Aparat/Plik, GIF).
+- **Timer wheel:** `input swipe 898 1800 898 1000 2000` on the seconds column set 9 s ("Wybrany czas: 9 sekund").
+- **Android diag:** Settings → Prywatność → long-press the top shield 1.5 s → hacker mode; scroll to "E2E Diagnostic Log" ("Current session: N events · failures: M", durable list).
+- **Rollback check on Android:** build the OLD tree with a HIGHER build number than the device's and `install -r` it; then the new tree with a higher one again.
+- **Web on canvas (omp's Chromium):** `tab.clickAt` with the `../pr-2.1-0/drive.md` coordinates; scroll with `page.mouse.wheel` inside `tab.run` (`tab.scroll` does nothing on the canvas); a video goes in through `page.waitForFileChooser` around a click on the tray's paperclip (236, 807); the persisted web diag is `localStorage['flutter.e2e_diag_persist_v1']`, per ORIGIN, not per account.
+
 ## Not covered
 
 - Step 13; A2 → Samsung media; Web Push (headless); the Xiaomi (release gate for the APK, after the release); iPhone.
