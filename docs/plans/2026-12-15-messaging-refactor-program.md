@@ -156,6 +156,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
     - the two reset leftovers of the #379 review: "please resaerch what to do here".
     The lead's reading: a read-only Opus study of all three (fit with phases 3-5 and the lock, timing, impact), its verdicts brought back to him before any merge or new PR.
 
+45. **The fit study's four recommendations, all accepted** (2026-12-21, chat, after the plain-language verdicts in `messaging-refactor-archive/release-3/drive.md` § fit study): "yes do all 4 as you recommended". (1) #379 merged (squash `0fe7b5ef`; ships with the next web release); (2) #380 fixed now as a bug-fix PR; (3) #381 waits for step 2.5 (design first; phase 4 if it needs a wire marker); (4) #384 fixed now as a small PR outside the lock, #383 goes to the phase-3 design gate.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
