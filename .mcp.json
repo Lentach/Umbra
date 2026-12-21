@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dart": {
+      "command": "cmd",
+      "args": ["/c", "dart", "mcp-server", "--disable", "pub_dev_search"]
+    }
+  }
+}

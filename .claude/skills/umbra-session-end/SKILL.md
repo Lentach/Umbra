@@ -39,7 +39,7 @@ Exact template (the four `##` headings are checked by the hook on NEW files):
 - NOT-verified surfaces.
 - Recipes a later session must repeat (a drive scaffold's key names and encoding, a data seed, a CDP trick) — or a pointer to where `.planning/<task>/findings.md` records them. Record them BEFORE deleting the throwaway code.
 - Research worth keeping (evidence, options weighed, dead ends, a review's full report) goes into a COMMITTED doc next to its program's other research (e.g. `docs/plans/messaging-refactor-archive/`), linked here. `.planning/` is gitignored and dies with the disk. No PINs, passwords or keys: name the env var instead.
-- The full transcript: `omp session <id>` (`read session://<id>`; the id is in `session://`'s list). It lives on this PC only and may hold PINs: point to it, never paste from it.
+- The full transcript. OMP: `omp session <id>` (`read session://<id>`; the id is in `session://`'s list). Claude Code: `claude --resume <session id>` (the file is `~/.claude/projects/<checkout path with dashes>/<session id>.jsonl`). It lives on this PC only and may hold PINs: point to it, never paste from it.
 - Traps: one line each, ALSO appended to docs/agents/traps.md (step 2).
 ```
 
@@ -65,7 +65,11 @@ Standing warnings live here and nowhere else. Never put them in LATEST.
 
 The writer cannot tell what a reader will miss. When this session wrote research, a drive recipe or a new rule into the docs, prove that the docs carry it before committing:
 
-- Spawn ONE helper with no context on the primary's model class (CLAUDE.md §1): a `task` agent, with `task:high` written to `agent://<Name>/model` at spawn (as handbook §2 prescribes). NOT `scout`: it runs on a low tier. Tell it: read-only, no edits; read only the working tree of this repo, starting at `CLAUDE.md` and `LATEST.md`; NEVER `session://`, `history://`, `agent://`, `local://`, `~/.omp` or `AppData`; cite a file for every answer; write NOT FOUND rather than guess.
+- Spawn ONE helper with no context on the primary's model class (CLAUDE.md §1), at high effort, never on a low tier.
+  - OMP: a `task` agent, with `task:high` written to `agent://<Name>/model` at spawn (as handbook §2 prescribes). NOT `scout`.
+  - Claude Code: a `general-purpose` agent with the model and the effort passed on the Agent call. NOT `Explore`. Not a fork: a fork carries this conversation.
+  - Tell it: read-only, no edits; read only the working tree of this repo, starting at `CLAUDE.md` and `LATEST.md`; nothing outside it, and NEVER a transcript or agent store of any harness (`session://`, `history://`, `agent://`, `local://`, `~/.omp`, `~/.claude`, `AppData`); cite the file it OPENED for every answer, not a copy loaded into its context; write NOT FOUND rather than guess; and state in its first line every piece of context it was given besides the task.
+  - A question that the helper's given context already answers is not blind and does not count: Claude Code can hand a helper notes from this session (seen 2026-12-21, three of thirteen questions).
 - Ask 8–12 questions a fresh agent would need to continue THIS work: the why, the evidence, the rejected options, the recipe, the NOT-verified surfaces, the next action.
 - Grade it against what you know. Before editing any doc, open the cited file and confirm each gap, stale line or contradiction the helper claims: a helper can be wrong (one quoted a test count from the stale CLAUDE.md copy injected into its context, not from the file). Only a confirmed gap gets fixed; then re-ask only those questions.
 - Write the result into the summary's Verification (`Blind quiz: N/N from repo files`). If the session changed a rule a handbook's reading check asks about, update that question too.

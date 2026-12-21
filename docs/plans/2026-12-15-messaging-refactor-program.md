@@ -146,6 +146,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 41. **A two-axis review of 2.3-2 after its merge** (2026-12-21, chat). "two review axis". Two Opus reviewers on `0401310b^..0401310b` (record: `pr-2.3-2/drive.md` § Post-merge two-axis review). Both: no behaviour change. Spec HARD: K26 cannot catch a second row counter, so tests-only #378 adds K30. Standards HARD: `frontend/CLAUDE.md` and one trap still named the deleted part files, fixed on master. Nine JUDGEMENT items (2 Spec, 7 Standards) recorded, none acted on (the review-stop rule). "Merge PR #378?" → "Yes, merge it": squash-merged as `e4a0280b` (CI 15/15, 4937 tests). Not deployed.
 
+42. **Claude Code replaces OMP as the harness; reviewers on Opus, the model chosen by the task** (2026-12-21, chat, then a form). "we worked in omp program so far now we using claude code". After the tooling audit (`.cursor/session-summaries/2026-12-21-claude-code-tooling.md`), "apply the fixes?" → "please do"; on OMP's watchdog: "watchdpg cam be skipped we have advisor too". Reviewer model → "use opus now always decide what model use based on the task" (the lead's reading: reviewers on Opus today; the lead picks each helper's model by the task). Commit and PR attribution lines → "Turn them off".
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module

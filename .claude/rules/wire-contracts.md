@@ -12,6 +12,8 @@ paths:
   - "frontend/lib/providers/connection/**"
   - "frontend/lib/providers/messaging_provider.dart"
   - "frontend/lib/providers/messaging/**"
+  - "frontend/lib/services/messaging/**"
+  - "frontend/lib/services/box/**"
 ---
 # Wire contracts
 

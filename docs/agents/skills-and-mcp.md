@@ -10,11 +10,11 @@ Rewritten 2026-09-14 after the audit. One rule to remember: **`.claude/skills/` 
 | The gate | `.omp/config.yml` → `skills.enableAgentsUser: false` | Mutes the machine-wide `~/.agents/skills` tree **for this repo only**; other repos on the box keep it. Project config is merged over global (`omp://settings.md` § Precedence) and is loaded from the CWD's `.omp/` — **always start `omp` at the repo root** |
 | Tracked-ness | `.gitignore` → `!.omp/config.yml` | Without this negation the gate is machine-local and `fireplace-0a` / future worktrees silently differ. `git check-ignore -v .omp/config.yml` must print the `!` line |
 | Routing | `.omp/rules/*.md` (+ `.claude/rules/*.md`) | Edit-time triggers: the rule fires when a matching file is edited and names the skill to read |
-| Always-on | `AGENTS.md` item 5 | Trigger list for the conversational skills (bug → `diagnosing-bugs`, "review since X" → `code-review`, …) |
+| Always-on | `AGENTS.md` item 5 (OMP; Claude Code lists the skills to the model itself) | Trigger list for the conversational skills (bug → `diagnosing-bugs`, "review since X" → `code-review`, …) |
 
 Harness coverage: **OMP** reads `.claude/skills` (project root) + `.omp/rules` + `.claude/rules`; **Claude Code** reads `.claude/skills` + `.claude/rules`. **Cursor is no longer used — `.cursor/rules/` was deleted 2026-09-14.** Of the five files git had tracked there, four were exact name-duplicates of `.omp/rules` entries (three more `.mdc` mirrors were created earlier in the same session and never committed) (rule dedup is by name, and the native provider outranks the cursor provider, so OMP already discarded them); the fifth, `production-vm-deploy`, was the only unique one and moved to `.omp/rules/production-vm-deploy.md` with its frontmatter unchanged — description-only, so it stays a rulebook entry reachable as `rule://production-vm-deploy`. `.cursor/session-summaries/` has nothing to do with Cursor: it is the handoff store hardwired into `scripts/verify-context-budget.mjs`, `umbra-session-end`, `AGENTS.md`, root `CLAUDE.md` and CI's `paths-ignore`, with 340 files behind it. It stays.
 
-**The gate does not cover Claude Code**, and there **personal beats project** — a `~/.claude/skills/<name>` entry shadows the committed copy of the same name. So the eight junctions that pointed at vendored skills (`code-review`, `codebase-design`, `diagnosing-bugs`, `grilling`, `prototype`, `research`, `resolving-merge-conflicts`, `tdd`) were removed from `~/.claude/skills` on 2026-09-14 — link only, targets untouched. Two junctions were kept there deliberately on 2026-09-14, `domain-modeling` and `git-guardrails-claude-code`: not vendored here, useful in other repos (on 2026-12-14 this PC's `~/.claude/skills` held only `pxl-pixel-art`). Never vendor a skill into this repo while a same-named entry survives in `~/.claude/skills`, or Claude Code will quietly use the home copy. Full snapshot of the home tree before any of this: `~/.agents/skills-snapshot-2026-09-14.tar.gz` (38 dirs + `.skill-lock.json`), which matters because seven of those skills are 404 upstream and cannot be re-pulled.
+**The gate does not cover Claude Code**, and there **personal beats project** — a `~/.claude/skills/<name>` entry shadows the committed copy of the same name. So the eight junctions that pointed at vendored skills (`code-review`, `codebase-design`, `diagnosing-bugs`, `grilling`, `prototype`, `research`, `resolving-merge-conflicts`, `tdd`) were removed from `~/.claude/skills` on 2026-09-14 — link only, targets untouched. Two junctions were kept there deliberately on 2026-09-14, `domain-modeling` and `git-guardrails-claude-code`: not vendored here, useful in other repos (on 2026-12-14 this PC's `~/.claude/skills` held only `pxl-pixel-art`; 13 copies were back by 2026-12-19 and were removed again on 2026-12-21, §4b). Never vendor a skill into this repo while a same-named entry survives in `~/.claude/skills`, or Claude Code will quietly use the home copy. Full snapshot of the home tree before any of this: `~/.agents/skills-snapshot-2026-09-14.tar.gz` (38 dirs + `.skill-lock.json`), which matters because seven of those skills are 404 upstream and cannot be re-pulled.
 
 **Why this shape.** Before the audit, 51 skill dirs existed across three trees and only 23 reached the model, because of two filters worth knowing:
 
@@ -60,7 +60,7 @@ An OMP edit-time rule needs `condition: ".*"` **and** an explicit `scope: "tool:
 
 ## 4. MCP
 
-`.omp/mcp.json` holds three servers; only `dart` is on.
+`.omp/mcp.json` holds three servers; only `dart` is on. Claude Code reads `.mcp.json` at the repo root instead, which holds `dart` alone (§4b).
 
 | Server | State | Notes |
 |---|---|---|
@@ -68,7 +68,7 @@ An OMP edit-time rule needs `condition: ".*"` **and** an explicit `scope: "tool:
 | **chrome-devtools** ([Google, Apache-2.0](https://github.com/ChromeDevTools/chrome-devtools-mcp)) | committed, `enabled: false` | Turn on with `/mcp enable chrome-devtools` for PWA/perf work: Lighthouse, DevTools traces, source-mapped console, 13 heap tools, `install_pwa`/`launch_pwa`. Pinned `@1.9.0` (verified installable); `--isolated --no-usage-statistics --no-performance-crux` because telemetry is on by default and traces can reach Google CrUX. **Dev targets only** — it reads DOM/heap/network, i.e. decrypted conversations. Off by default so ~26 tool schemas don't tax every turn |
 | **github** ([GitHub, MIT](https://github.com/github/github-mcp-server)) | committed, `enabled: false` | `/mcp enable github` after exporting a fine-grained, single-repo, read-only PAT as `GITHUB_PERSONAL_ACCESS_TOKEN` — the `docker run -e VAR` form inherits it from the environment, so **no token is ever committed**. `GITHUB_READ_ONLY=true` is a strict filter that beats every other setting, so an injected "merge this" cannot execute; toolsets limited to `actions,pull_requests,issues` |
 
-Deliberately not wired: **Playwright MCP** (redundant with the built-in Chromium tool; upstream itself now points coding agents at Playwright CLI + skills), **Prisma MCP** (its DB tools only manage Prisma-hosted Postgres), **`crystaldba/postgres-mcp`** (wants a live `DATABASE_URI` on the dev box and a prod `shared_preload_libraries` change — revisit in `--access-mode=restricted` against a dev DB when there is a real slow query), **Redis MCP**, **Docker MCP Gateway**, **Sentry MCP** (we run no Sentry), **Context7** (third-party re-hosted docs with a no-accuracy/no-security disclaimer; first-party [Google Developer Knowledge MCP](https://developers.google.com/knowledge/mcp) if ever wanted), and the **Filesystem/Fetch/Git/Time/Memory/Sequential-Thinking** reference servers (weaker than built-ins; `Memory` competes with `umbra-session-end`).
+Deliberately not wired: **Playwright MCP** (redundant with OMP's built-in Chromium tool, which Claude Code lacks: §4b; upstream itself now points coding agents at Playwright CLI + skills), **Prisma MCP** (its DB tools only manage Prisma-hosted Postgres), **`crystaldba/postgres-mcp`** (wants a live `DATABASE_URI` on the dev box and a prod `shared_preload_libraries` change — revisit in `--access-mode=restricted` against a dev DB when there is a real slow query), **Redis MCP**, **Docker MCP Gateway**, **Sentry MCP** (we run no Sentry), **Context7** (third-party re-hosted docs with a no-accuracy/no-security disclaimer; first-party [Google Developer Knowledge MCP](https://developers.google.com/knowledge/mcp) if ever wanted), and the **Filesystem/Fetch/Git/Time/Memory/Sequential-Thinking** reference servers (weaker than built-ins; `Memory` competes with `umbra-session-end`).
 
 **Never wire anything from [`modelcontextprotocol/servers-archived`](https://github.com/modelcontextprotocol/servers-archived)** — postgres, github, puppeteer, redis, sentry, slack, sqlite, gitlab, gdrive, google-maps, brave-search, everart, aws-kb. That repo states no security updates will ever be issued, and the *active* servers repo's own "Getting Started" block still shows the archived `server-github`/`server-postgres` entries, which is what tutorials copy.
 
@@ -84,6 +84,27 @@ Owner, 2026-11-29: Maestro is installed on the dev PC and is an allowed tool for
 - The Android app sets `FLAG_SECURE` (`MainActivity.kt`), which blocks screenshots and recordings; whether Maestro's screenshots of it come out black was not checked. Assert on the hierarchy, not on pictures.
 - It does not replace the rule that a change is driven on the changed path and reported honestly: a green flow counts as a drive only for the steps the flow actually performs.
 - Always pass `--device <serial>`: several devices are usually attached, and emulators that belong to another session must be left alone.
+
+## 4b. Claude Code (the harness since 2026-12-21)
+
+What OMP took from `.omp/`, and what Claude Code reads instead (audit and fixes: `.cursor/session-summaries/2026-12-21-claude-code-tooling.md`):
+
+| OMP | Claude Code | State |
+|---|---|---|
+| `AGENTS.md` and `.omp/RULES.md`, always in context | root `CLAUDE.md` only; `AGENTS.md` is not read while a `CLAUDE.md` exists | the rules that lived only there are in `CLAUDE.md` §1 ("Shared checkout") |
+| `.omp/rules/*.md`, on edit | `.claude/rules/*.md` with `paths:`, on read and on edit, from the directory the session was started in | mirrored; `production-vm-deploy` is reached by path through `CLAUDE.md` §4 |
+| `.omp/hooks/pre/guard.ts` | `.claude/hooks/guard.mjs`, wired in `.claude/settings.json` | both fail closed |
+| `.omp/agents/fp-verify.md`; the built-in `reviewer` and `task` agents | `.claude/agents/fp-verify.md`, `.claude/agents/reviewer.md` (Opus, owner 2026-12-21); a plain helper is `general-purpose` with the model and effort on the call | committed |
+| `.omp/mcp.json` | `.mcp.json` at the repo root, `dart` only; each user approves it once | committed |
+| `.omp/lsp.json` (`lsp references`) | nothing: the LSP tool has no Dart or TypeScript server | open; use `node scripts/impact.mjs`, grep and the Dart MCP analyzer |
+| eval `browser` (the built-in Chromium) | nothing built in | `docs/plans/messaging-refactor-archive/drive-kit.md` §3a: a Chrome started by hand, driven by the Playwright of `scripts/smoke` |
+| `.omp/WATCHDOG.md` (the advisor's brief) | nothing: Claude Code's advisor has no documented project brief | skipped on the owner's word, 2026-12-21 |
+| `/skill:<name>`, `skill://`, `rule://` | `/<name>`; a rule or skill is read by its file path | no change needed |
+| no agent line on commits | `attribution` in `.claude/settings.json` turns the commit and PR lines off (owner, 2026-12-21) | committed |
+
+- `~/.claude/skills` must hold no copy of a repo skill (§1). On 2026-12-21 it held 13 copies again (dated 2026-12-19, byte-identical) plus `branch-review`, which is `code-review` under its upstream name; all 14 were removed, `pxl-pixel-art` stays. What put them back is not known: check the folder before editing a skill here.
+- `.claude/settings.local.json` is machine-local and gitignored. An allow rule there skips the permission prompt for whatever it matches: keep it to read-only commands, and never `git push`, `git commit`, `docker` or `powershell` (a 183-entry list from the old PC allowed all four until 2026-12-21).
+- Maestro is an MCP server in Claude Code (user-level, not in `.mcp.json`). Pass the serial from its device list as the device id, never "the first device": the Xiaomi is often the only phone attached.
 
 ## 5. Maintaining it
 

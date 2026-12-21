@@ -47,7 +47,34 @@ How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the
   - Box frames share the engine.io socket, so filter payloads on `/box`, not URLs.
 - Diag markers on web: Settings → Prywatność i bezpieczeństwo → long-press the shield ("hacker mode") → scroll to the E2E diagnostic log → Copy. Then run `navigator.clipboard.readText()` in the page (with `clipboard-read` granted and the page focused) and count the markers. A reload loses the in-RAM part (traps.md).
 
+## 3a. The same without OMP's eval (Claude Code or any harness): Chrome plus Playwright over CDP
+§3 runs only inside OMP: `browser.open` and its tabs that stay open between calls are OMP's eval tool. Elsewhere, drive a Chrome you start yourself. Checked 2026-12-21 with Chrome 159 and the Playwright 1.62.1 already in `scripts/smoke/node_modules` (nothing to install); the release-1 drive ran this way (`release-1/drive-untested.md` § Recipes learnt here).
+- **Start Chrome as a background job of the LEAD session** (a job started by a helper agent ends when the helper answers):
+  `"/c/Program Files/Google/Chrome/Application/chrome.exe" --user-data-dir=<dir under .planning/> --remote-debugging-port=<port> --no-first-run --window-size=436,960 --app=http://127.0.0.1:8301/`
+  - `--app` makes `display-mode: standalone` true without the §3 shim, and it stays true after a reload. `--window-size=436,960` gave an inner size of 420×921.
+  - One Chrome per account, each with its own profile directory and port (A on `:8301`, C on `:8302`). The profile directory IS the account (Signal keys, IndexedDB): never delete it, and never run two Chromes on copies of it. A browser started by `chromium.launch()` has a throwaway profile, so the account is gone when the script ends.
+- **Drive it with short Node scripts run from the shell.** Each one attaches, acts and leaves:
+  ```js
+  import { createRequire } from 'module';
+  const require = createRequire('<repo root>/scripts/smoke/package.json'); // playwright resolves only from there
+  const { chromium } = require('playwright');
+  const browser = await chromium.connectOverCDP('http://127.0.0.1:<port>');
+  const context = browser.contexts()[0], page = context.pages()[0];
+  // … act …
+  await browser.close(); // over CDP this only disconnects; the window stays
+  ```
+  Quit Chrome at cleanup with `(await browser.newBrowserCDPSession()).send('Browser.close')`.
+- **The §3 calls under their Playwright names:**
+  - `page.setViewport` → `page.setViewportSize`;
+  - `page.evaluateOnNewDocument` → `context.addInitScript`;
+  - `browserContext().overridePermissions(origin, perms)` → `context.grantPermissions(perms, {origin})`;
+  - `page.setOfflineMode` → `context.setOffline`;
+  - `page.target().createCDPSession()` → `context.newCDPSession(page)`.
+- **What ends when the script that set it exits** (each checked): offline emulation (the next script's fetch was online again), an init script (gone at the next reload), an emulated viewport (420×860 read back as 500×865), and a permission grant (the release-1 recipe). So a step that needs the tab offline, or a page hook (the websocket capture, a clipboard hook), runs inside ONE script that stays alive for the whole step: go offline, act, wait, go online, read the result. A script that exits early leaves the tab ONLINE, and the step then proves nothing. "Frame delivered, answer lost" needs no driver: use `docker pause` (§1).
+- Shell state does not carry from one shell call to the next in Claude Code: export the VAPID keys and `ALLOWED_ORIGINS` in the same call as `staging.ps1 up`. Run a `.ps1` as `powershell -NoProfile -File <script>`, and keep multi-line PowerShell (the §2 build) in a `.ps1` file under `.planning/`, not inline.
+
 ## 4. Android over adb (eval Python)
+Outside OMP: save these helpers as a `.py` file under `.planning/` and run it with `python`; nothing stays loaded between calls. Always pass the serial: a bare `adb` goes to whichever phone is attached. Git Bash rewrites an argument that starts with `/` (`/sdcard/…`) into a Windows path: prefix such a command with `MSYS_NO_PATHCONV=1`, or keep the path inside the Python helper.
 ```python
 import subprocess
 def adb(s, *a, timeout=60): return subprocess.run(["adb", "-s", s, *a], capture_output=True, timeout=timeout).stdout
