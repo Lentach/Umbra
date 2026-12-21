@@ -162,6 +162,51 @@ void main() {
     );
   });
 
+  test('a link armed before the reset pass promoted stages under the DAK the '
+      'verified list names', () async {
+    await controller.mintDak();
+    final (accepted, row) = await replacementEnrolment();
+    await DakStore().persistPendingArmed(accepted);
+    server.authorization = row;
+
+    // The link arms the signer with the orphaned DAK...
+    await controller.startPrimaryFlow(
+      LinkOobCode(
+        provisioningId: '3f2c8a1e-9b7d-4c5a-8e2f-1a6b3c9d0e4f',
+        ephPub: linkEphemeralPublicBytes(generateLinkEphemeral()),
+        platform: 'web',
+      ).encode(),
+    );
+    controller.onProvisioningHelloAck({'success': true, 'deviceId': 2});
+    // ...and the list request re-reads it, still the orphaned one...
+    server.answersList = false;
+    controller.refreshDeviceList();
+    await eventually(() => controller.holdsDak == true);
+    // ...then the reset pass gets its answer and promotes before the list
+    // answer lands.
+    await DakStore().promotePendingNamed(
+      userId: userId,
+      dakPub: accepted.dakPub,
+    );
+    controller.onDeviceList({'userId': userId, 'authorization': row});
+    await eventually(() => controller.listState == DeviceListState.enrolled);
+
+    await controller.approvePrimary();
+    await eventually(() => server.events.contains('provisionDevice'));
+
+    final stage =
+        server.emitted.firstWhere((e) => e.$1 == 'provisionDevice').$2
+            as Map<String, dynamic>;
+    expect(
+      verifyDeviceListSignature(
+        dakPubSerialized: base64Decode(accepted.dakPub),
+        canonicalBytes: base64Decode(stage['listCanonical'] as String),
+        signature: base64Decode(stage['listSignature'] as String),
+      ),
+      isTrue,
+    );
+  });
+
   test('a list that does not verify never promotes, even naming the pending '
       'DAK', () async {
     await controller.mintDak();
