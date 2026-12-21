@@ -142,6 +142,8 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 39. **A second two-axis review of 2.3-1, then its tests-only follow-up merged** (2026-12-20, chat then form). "last reviewers found seorius bugs please do two axis review again" ("unless you think its not needed"). Two Opus reviewers: no behaviour bug; four proof gaps (`pr-2.3-1/drive.md` § Second two-axis review). "Merge PR #375?" → "Yes, merge it": squash-merged as `9536fb63` (C11-C15, 4909 tests). Not deployed.
 
+40. **PR 2.3-2: the Samsung first, then merge** (2026-12-21, form, after the web + emulator drive, the round-8 stop and 16/16 CI on #377). "Merge PR #377?" → "Test on the Samsung first, then merge" (over "Merge it" and "Don't merge yet"). When another tool turned out to be driving the Samsung: "Take it: I've stopped the other work, finish the drive". Driven the same day (`pr-2.3-2/drive.md` § The Samsung).
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module

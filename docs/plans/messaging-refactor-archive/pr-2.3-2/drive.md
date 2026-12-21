@@ -24,13 +24,34 @@
 
 - **A calm-hold waiting row and an unfriend with waiting rows.** Both need the friend write gate closed for a friend; the only device path is a friend coming back under a new identity. B was put through the reset ceremony on `:8303` with its words (the staging `identity_reset_requests.deadlineAt` shortened by hand: a key younger than 6 h waits the full 6 h): B2 got new keys and the old B was logged out (`device_revoked`), as designed. B2 holds no contacts after the reset, and its invitation to A by handle failed at once ("Nie udało się wysłać zaproszenia"), so no frame under the new identity reached A and no calm hold formed. First-contact code is not touched by this PR; the failure is recorded here as an observation, cause not looked for. The moved code these two drives would reach (`SealFailure.calmHeld` → `_holdForGate`, `_retryJoinsLine`, `_endWaitingOfFriend`) is pinned by the pump, calm-send and friend-end tests and by K10, K11, K13, K19, O01, O04, O05, M06 (all KILLED on `5b04e2ac`).
 - The receiving side of the emulator's sends (blc1216 has no live device; the box took every frame, ✓).
-- The Samsung (needs the owner's word) and the Xiaomi (holds the published APK).
+- The Xiaomi (holds the published APK). The Samsung was driven after the owner's word (§ The Samsung).
 - Step 18 (the upgrade with a waiting row): no waiting row could be made (above). The upgrade itself is row 7.
+
+### The Samsung (owner, program §2.1 item 40: "Test on the Samsung first, then merge")
+
+2026-12-21. A debug APK of `5b04e2ac` (`--split-per-abi` arm64-v8a, **versionCode 22137**, versionName 0.2.132) installed OVER the 2.3-1 debug (20136, never uninstalled) on the Samsung `R8YW3175YJY` (blb1216). `adb reverse tcp:3100`. The peer is the emulator `umbra_drive` (bla1216, 24137). Offline means `docker pause fireplace-staging-backend-1`, checked with `docker inspect -f '{{.State.Paused}}'` (see the note under S7).
+
+| # | Surface | Step | Result |
+|---|---|---|---|
+| S1 | Samsung | first start on the new build (upgrade) | chat list as before (bla1216 "b1 sent while Samsung off", 1 unread), history, voice, photo; no sheet |
+| S2 | Samsung ↔ emulator | a text each way | both arrive once; ✓✓ |
+| S3 | Samsung ↔ emulator | 🔥 and an edit from the Samsung; ❤️ and an edit from the emulator | both sides show "EDITED", "edytowano" and the reaction |
+| S4 | Samsung → emulator | voice note (the phone's microphone, 0:15) | arrives as a 0:14 voice note on the emulator; it plays |
+| S5 | Samsung → emulator | photo from the system picker | arrives and renders |
+| S6 | Samsung → emulator | 14 s timer, then two texts from the emulator | the timer syncs to the emulator; the Samsung got both, the countdown started when the chat was opened, both gone 14 s later; timer switched off again |
+| S7 | Samsung → emulator | step 8: backend paused 3 s, 3 texts | red "Ponów" at 13 s; after unpause all three went out and turned ✓✓. This is the F1 repair (baseline, `_promoteConfirmedUnsent`): the paused container still ACKs TCP, so the frames waited in its socket buffer, and the peer's receipts promoted the red rows. Live order on the emulator was 1, 3, 2 (the server processed the buffered frames after unpause); 1, 2, 3 after reopening the chat |
+| S8 | Samsung → emulator | step 8: backend paused 50 s (socket down), 3 texts, unpaused, 40 s online | red "Ponów" at 9 s; still red after 40 s, nothing on the emulator; "Ponów" on each → sent once each, emulator shows 1, 2, 3 once |
+| S9 | Samsung → emulator | step 9: backend paused 50 s, 2 texts (red), app force-stopped, backend back, relaunched | both rows back red; nothing by itself; "Ponów" each → once each on the emulator |
+| S10 | Samsung | force-stop and relaunch | every row once (o/p/q/k 3/3/3/2), edits and reactions kept, the timed rows absent |
+
+- A first `docker pause` issued from the eval shell never reached docker (no `pause` event in `docker events`), so the "o232" run went out online (✓✓); it counts only as S2.
+- Another tool was driving the Samsung from 01:55 (`pl.defendu.dzwonek.debug` installed and in front; three `UiAutomationService already registered` crashes from colliding uiautomator clients). Umbra did not crash. The drive resumed after the owner's word.
 
 ### Cleanup
 
 - Emulator stopped (its `adb reverse` went with it; `svc power stayon usb` stays set in the AVD, as after the earlier drives); the YouTube, Maps and Gmail updates stay removed (the AVD is a drive device). The next debug APK on it needs a versionCode above 24137.
 - Web services on `:8301`-`:8303` stopped. Staging left up (it was up before).
+- Samsung (2026-12-21): holds 22137; `adb reverse` removed; `stay_on_while_plugged_in` reset to 0.
 
 ## Mutant ledger
 
