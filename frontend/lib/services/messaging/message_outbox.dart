@@ -2373,9 +2373,11 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   /// The kept sends of [conversationIds] go, with the state that names
-  /// them. Marked deleted like a row the person deleted: a pump that read
-  /// the record before this ran is refused by [_claimWaiter]. A send
-  /// running now is left to its own answer.
+  /// them. Every unsent row of those chats (shown or in their warm cache)
+  /// is marked deleted like a row the person deleted: a pump that read the
+  /// record before this ran is refused by [_claimWaiter], and a send still
+  /// running (a link preview, an upload) writes no kept copy when it fails
+  /// later ([_keepBoxUnsent]).
   Future<void> _dropKeptOfChats(Set<int> conversationIds) async {
     final own = _account.userId;
     if (own == null || conversationIds.isEmpty) return;
@@ -2383,12 +2385,12 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
       if (conversationIds.contains(value.conversationId)) gone.add(key);
     }
-    for (final m in _timeline.rows) {
+    for (final m in [
+      ..._timeline.rows,
+      for (final c in conversationIds) ..._timeline.cached(c),
+    ]) {
       final tempId = m.tempId;
-      if (tempId != null &&
-          conversationIds.contains(m.conversationId) &&
-          (_boxUnsentTempIds.contains(tempId) ||
-              _ramWaiting.containsKey(tempId))) {
+      if (tempId != null && conversationIds.contains(m.conversationId)) {
         gone.add(tempId);
       }
     }
@@ -2653,7 +2655,13 @@ final class BoxMessageOutbox implements MessageOutbox {
   }) async {
     // A send that outlived its sign-out writes nothing: its words must not
     // come back after the sweep, nor land in the next account's session.
-    if (owner == null || owner != _account.userId) return;
+    // Nor one the person deleted, or whose chat was purged while it ran
+    // (#380): the chat made again must not open on it.
+    if (owner == null ||
+        owner != _account.userId ||
+        _userDeletedTempIds.contains(tempId)) {
+      return;
+    }
     _boxUnsentTempIds.add(tempId);
     final quote = replyTo == null
         ? null
