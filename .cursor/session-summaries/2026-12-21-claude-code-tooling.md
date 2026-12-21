@@ -22,7 +22,7 @@
 - Read only (load-bearing): `.omp/**`, `AGENTS.md`, `release-1/drive-untested.md` § Recipes learnt here, the Claude Code settings reference (`attribution`).
 
 ## Verification
-- CI: see the line the follow-up commit adds, if any; at commit time the last code commit `e4a0280b` was 14/14 (LATEST), and master `8fdb36fd` (docs only) showed 4/4 success. This commit changes no app code but is not docs-only for CI (`CLAUDE.md`, `.claude/**`, `.mcp.json`).
+- CI: 14/14 success on `ed3ac6d5`, the commit with every change of this session (backend, analyze, 4 Flutter test legs, test counts, E2E wire, probes, Web Lock, gitleaks, CodeQL). No app code changed; the run was started by `CLAUDE.md`, `.claude/**` and `.mcp.json`.
 - Guard: 7 cases through `guard.mjs` (the no-verify flag, `-n`, `gh run list`, unreadable input → exit 2; `git status`, a plain commit, no command → exit 0). The live hook also blocked the lead's own inline test.
 - Web drive recipe, run by the lead on Chrome 159 + Playwright 1.62.1 against staging `/version`: `--app` window `standalone true`, inner 420×921; after the first script left: fetch online again, viewport 500×865, shim gone after reload; `Browser.close` left 0 processes.
 - `dart mcp-server --disable pub_dev_search` answered an MCP `initialize`. LSP tool: "No LSP server available" for `.dart` and `.ts`.
