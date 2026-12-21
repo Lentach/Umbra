@@ -10,7 +10,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 
 | Piece | Where | Size | What it is today |
 |---|---|---|---|
-| `MessagingProvider` | `MP` + 26 `part` files in `providers/messaging/` | 11,808 lines | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it; every field lives in `MP`. 94 fields [map]: 20 injected dependencies, 11 UI-visible, 21 flow state, 33 locks/latches/timers, 3 caches, 6 test seams |
+| `MessagingProvider` | `MP` + 22 `part` files in `providers/messaging/` | 7,815 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since release 3 the class keeps 42 (S 21, W 8, M 13: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
 | `ConnectionProvider` | `CP` + 7 parts in `providers/connection/` | 2,090 lines | Owns the ACCOUNT socket, decides fresh connect vs reconnect, builds `BoxSession`, and wires box, messaging, encryption, friends and chat list together [lead] |
 | `BoxSession` | `S/box_session.dart` + 5 parts | 1,793 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements four interfaces the provider sees: `BoxOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
 | `BoxClient` | `S/box_client.dart` | 971 lines | The ONE `/box` socket: one socket (`:224`), one resubscribe map (`:222`), one hold flag (`:237`). Signs five verbs over the socket id (`:543`) [lead] |
@@ -164,6 +164,6 @@ Not covered by v0 and added when a phase touches them: device link and revoke, k
 ## 11. Known doc drift (found by the reading, not yet fixed)
 
 - `frontend/docs/e2e-invariants.md:77` names `markSendingMessagesFailed`, and `:22` names `_pendingSendContent`; neither exists in `frontend/lib` [map].
-- The comment at `M/send.dart:865-867` says the kept copy is written "before anything can fail or hang"; for a text with a link the preview calls come first [lead].
+- The comment on `keep()` in `BoxMessageOutbox._encryptAndSend` (`services/messaging/message_outbox.dart`, "Decision 104") says the kept copy is written "before anything can fail or hang"; for a text with a link the preview calls come first [lead].
 - `traps.md:381` and `contact_record.dart:757-758` say a `former` contact's frames are dropped unread; they are decrypted first [map].
 - `ConversationsScreen` removes a listener it never adds (`screens/conversations_screen.dart:224,362`) [lead].
