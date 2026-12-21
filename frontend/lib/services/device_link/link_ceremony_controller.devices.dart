@@ -59,9 +59,11 @@ extension LinkCeremonyDevices on LinkCeremonyController {
   /// other pending DAK is left alone.
   ///
   /// The promotion itself is [DakStore.promotePendingNamed], shared with the
-  /// reset pass. A link started before this list verified already armed the
-  /// engine with the old DAK, so the promoted pair re-arms it here: the stage
-  /// signs after this point, and revoke and rename re-read the store.
+  /// reset pass. A link started before this list verified may have armed the
+  /// engine with the old DAK, and the reset pass may have promoted since, so
+  /// whenever the live record is the one the list names it re-arms the engine
+  /// here: the stage signs after this point, and revoke and rename re-read the
+  /// store.
   Future<void> _promotePendingDakNamedBy(
     Map<String, dynamic> authorization,
   ) async {
@@ -70,11 +72,12 @@ extension LinkCeremonyDevices on LinkCeremonyController {
         userId: userId,
         dakPub: authorization['dakPub'] as String,
       );
-      if (result == null || !result.promoted) return;
+      if (result == null) return;
       _engine.restoreDak(
         dakPubBase64: result.record.dakPub,
         dakPrivBase64: result.record.dakPriv,
       );
+      if (!result.promoted) return;
       E2ePersistentDiag.record('RESET_REENROLL_PROMOTED', {
         'via': 'verified_list',
         'version': '${authorization['listVersion']}',
