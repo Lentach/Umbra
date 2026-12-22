@@ -10,6 +10,7 @@
  *   node scripts/messaging-mutants.mjs M11 R04         these ones
  *   node scripts/messaging-mutants.mjs --pr 2.0-2      the ones a PR added or took over
  *   node scripts/messaging-mutants.mjs --list          the table, nothing run
+ *   node scripts/messaging-mutants.mjs --check         every fault still applies once, nothing run (a second)
  *
  * Per mutant: the replacement is applied (it must match exactly once), the
  * named test files are run with `flutter test`, the file is restored. KILLED
@@ -23,8 +24,9 @@
  *
  * Not a CI step (minutes of Flutter time per run): a PR that adds tests or
  * moves code runs it and pastes the table. When code moves, `find` no longer
- * matches and the run fails "NOT APPLIED": re-point the mutant at the new
- * place in the same PR, so the fault stays covered across the move.
+ * matches and the run fails "NOT APPLIED" (`--check` says so in a second):
+ * re-point the mutant at the new place in the same PR, so the fault stays
+ * covered across the move.
  * Never run it with uncommitted work in a file a mutant edits: it refuses.
  */
 import { spawnSync } from 'node:child_process';
@@ -203,7 +205,7 @@ const RESET_CELLS = Object.entries(LR_ARMS).flatMap(([kind, parts]) =>
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
-const RECONNECT_END = '      _boxLists.reset();\n      _outbox.reset(OutboxReset.reconnect);\n    }\n\n    notifyListeners();\n';
+const RECONNECT_END = '      _lists.reset(ListReset.reconnect);\n      _outbox.reset(OutboxReset.reconnect);\n    }\n\n    notifyListeners();\n';
 const CLEAR_ALL = '  void clearAll() {\n    _timeline.reset(TimelineReset.signOut);\n';
 // The timeline's rules (PR 2.1-1): the reset table and the row, cache and unsaved writes.
 const TIMELINE = 'frontend/lib/services/messaging/open_chat_timeline.dart';
@@ -213,6 +215,114 @@ const inReconnect = (line) => RECONNECT_END.replace('      _outbox.reset(OutboxR
 const cell = (id, what, before, line, after, tests = READ_RESETS) => ({
   id, pr: '2.4-0', file: MP, what, find: `${before}${line}\n${after}`, replace: `${before}${after}`, tests,
 });
+
+// PR 2.4-1: the device lists and the seals that may build a session. The
+// reset cells of the lists at the shell's four calls are RC01, RC02, RC16,
+// RC17, RC21, RC24 and RC31.
+const DL_TESTS = ['test/services/messaging/device_lists_test.dart'];
+const DS_TESTS = ['test/services/messaging/device_seals_test.dart'];
+const SHELL_LISTS = [`${T}messaging_shell_device_lists_test.dart`];
+const FRIEND_READ = `${PART}box_friend_read.dart`;
+const SIBLING_READ = `${PART}box_sibling_read.dart`;
+const ACCEPT_GATE = `${PART}decrypt.dart`;
+const DEVICE_ADAPTERS = `${PART}device_modules.dart`;
+const dl = (id, what, file, find, replace, tests = DL_TESTS) => ({ id, pr: '2.4-1', file, what, find, replace, tests });
+const ds = (id, what, file, find, replace) => dl(id, what, file, find, replace, DS_TESTS);
+const DEVICE_MODULES = [
+  dl('DL01', 'a frame of a sender whose list is held asks the server for it all the same', ACCEPT_GATE,
+    '    if (cached != null) {\n      return cached.isLiveDevice(originDeviceId)\n          ? OriginVerdict.live\n          : refused(cached);\n    }\n', ''),
+  dl('DL02', 'a frame of a device the held list does not name is read', ACCEPT_GATE, '          : refused(cached);\n', '          : OriginVerdict.live;\n'),
+  dl('DL03', 'a frame of a revoked device waits instead of being finished', ACCEPT_GATE,
+    '      return revoked ? OriginVerdict.revoked : OriginVerdict.undecided;\n', '      return OriginVerdict.undecided;\n'),
+  dl('DL04', 'a frame of a device not named yet is finished as if it were revoked', ACCEPT_GATE,
+    '      return revoked ? OriginVerdict.revoked : OriginVerdict.undecided;\n', '      return OriginVerdict.revoked;\n'),
+  dl('DL05', 'a frame looks up the list of a friend made over the box', FRIEND_READ,
+    '          (enc.listIsByHandle(userId) || _boxOnlyPeer(userId))) {\n', '          enc.listIsByHandle(userId)) {\n'),
+  dl('DL06', 'a frame looks up the list of a friend only a handle search finds', FRIEND_READ,
+    '          (enc.listIsByHandle(userId) || _boxOnlyPeer(userId))) {\n', '          _boxOnlyPeer(userId)) {\n'),
+  dl('DL07', "our live devices are named before the server confirmed this device's id", SIBLING_READ,
+    '        !enc.isE2EReady ||\n        !enc.ownDeviceIdConfirmed) {\n', '        !enc.isE2EReady) {\n'),
+  dl('DL08', "a friend's live devices are named as revoked", FRIEND_READ, '        if (d.revokedAtMs != null) d.deviceId,\n', '        d.deviceId,\n'),
+  dl('DL09', 'the quiet handoff pass asks the server for a list', FRIEND_READ,
+    '    return enc.cachedDeviceList(userId)?.liveDeviceIds.toSet();\n', '    return (await enc.getVerifiedDeviceList(userId)).liveDeviceIds.toSet();\n'),
+  dl('DL10', 'a session waiting for its rebuild counts as usable for a handoff', FRIEND_READ,
+    '          !enc.needsSessionRebuild(userId, deviceId: deviceId) &&\n', ''),
+  dl('DL11', 'the session of a revoked device counts as usable for a handoff', FRIEND_READ, '          list.isLiveDevice(deviceId) &&\n', ''),
+  dl('DL12', 'the older-app notice shows while this device is not on the box', FRIEND_READ,
+    '    if (link == null || _boxLinks.outbox == null || !link.onBox) return false;\n', '    if (link == null || _boxLinks.outbox == null) return false;\n'),
+  dl('DL13', 'the older-app notice shows for a person who is no friend', FRIEND_READ,
+    '    if (link.contactOf(peerUserId)?.state != ContactState.friend) return false;\n', ''),
+  dl('DL14', 'the older-app notice shows for a friend whose list is not held', FRIEND_READ,
+    '    return list == null || boxCoversLive(list.liveDeviceIds, addresses);\n', '    return list != null && boxCoversLive(list.liveDeviceIds, addresses);\n'),
+  dl('DL15', 'a chat opened before the encryption layer is wired throws', FRIEND_READ,
+    '    final list = _encryptionProvider?.cachedDeviceList(peerUserId);\n', '    final list = _encryptionProvider!.cachedDeviceList(peerUserId);\n'),
+  dl('DL16', 'a handoff pass before the encryption layer is wired throws', FRIEND_READ,
+    '    final list = _encryptionProvider?.cachedDeviceList(userId);\n    if (list == null) return null;\n',
+    '    final list = _encryptionProvider!.cachedDeviceList(userId);\n    if (list == null) return null;\n'),
+  dl('DL17', 'a connect takes the held list of our own devices for current', MP,
+    '        await enc.getVerifiedDeviceList(user, forceRefresh: true);\n', '        await enc.getVerifiedDeviceList(user);\n'),
+  dl('DL18', "a connect never asks for a friend's list the server owes", MP, '          forceRefresh: enc.peerListOwedByServer(user),\n', ''),
+  dl('DL19', "every connect asks the server for every friend's list", MP,
+    '          forceRefresh: enc.peerListOwedByServer(user),\n', '          forceRefresh: true,\n'),
+  dl('DL20', 'the pre-build builds a session with this device itself', MP, '      if (user == own && device == enc.ownDeviceId) continue;\n', ''),
+  dl('DL21', 'one device that cannot be built keeps the rest from being tried', MP, '        failure ??= (e, st);\n', '        rethrow;\n'),
+  dl('DL22', 'a pass whose session could not be built counts as gone through', MP,
+    '    if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);\n', ''),
+  dl('DL23', "a friend's new device gets no session on this connect", FRIEND_READ,
+    '    _boxLists.invalidate(userId);\n    refreshBoxDeviceLists();\n', '    refreshBoxDeviceLists();\n'),
+  dl('DL24', "a friend's list that moved sends nothing owed again", FRIEND_READ,
+    '    _boxLists.invalidate(userId);\n    refreshBoxDeviceLists();\n', '    _boxLists.invalidate(userId);\n    _boxLists.refresh();\n', SHELL_LISTS),
+  dl('DL25', "a friend's revoke carried to us is not told to the caller", FRIEND_READ, '    return before.any((d) => !after.contains(d));\n', '    return false;\n'),
+  dl('DL26', 'a carried list that was refused starts a new pass', FRIEND_READ,
+    '    if (outcome != CarriedListOutcome.adopted &&\n        outcome != CarriedListOutcome.refetched) {\n      return false;\n    }\n', ''),
+  dl('DL27', 'a revoke counts as announced although the box refused a frame', FRIEND_READ,
+    '      if (await link.announceOwnList(auth)) {\n', '      await link.announceOwnList(auth);\n      {\n'),
+  dl('DL28', 'after one announced revoke no other is announced', FRIEND_READ, '    } finally {\n      _announcingOwnList = false;\n    }\n', '    } finally {}\n'),
+  dl('DL29', 'an old view of our list is answered at every frame', FRIEND_READ,
+    "    if (!_staleViewsAnswered.add('$peer:$device:$version')) return;\n", "    _staleViewsAnswered.add('$peer:$device:$version');\n"),
+  dl('DL30', 'an old view whose answer the box did not take is never answered', FRIEND_READ,
+    "        if (!sent) _staleViewsAnswered.remove('$peer:$device:$version');\n", ''),
+  dl('DL31', 'a current view of our list is answered too', FRIEND_READ, ' || claimedVersion >= version) return;\n', ') return;\n'),
+  dl('DL32', 'the shell does not hear that a list went through: what waited for it stays', MP, '    ..ready.listen(_onListsReady)\n', '', RECEIPTS),
+  dl('DL33', 'the shell does not hear that a pass over the lists began: nothing owed goes again', MP,
+    '    ..refreshed.listen(_onListsRefreshed);\n', ';\n', SHELL_OWED),
+  dl('DL34', 'no reset forgets the lookups of the connect', DEVICE_ADAPTERS, '    _shell._boxLists.reset();\n    switch (kind) {\n', '    switch (kind) {\n'),
+  dl('DL35', 'no reset forgets which old views were answered', DEVICE_ADAPTERS, '        _shell._staleViewsAnswered.clear();\n', '        break;\n'),
+  dl('DL36', 'a reconnect and the dispose forget which old views were answered', DEVICE_ADAPTERS,
+    '      case ListReset.dispose:\n        break;\n', '      case ListReset.dispose:\n        _shell._staleViewsAnswered.clear();\n'),
+
+  ds('DS01', 'a frame for a friend is sealed without a permit', FRIEND_READ,
+    "    if (permit == null) {\n      e2eFlowLog('BOX_FRIEND_NO_PERMIT', {'peer': userId, 'device': deviceId});\n      return null;\n    }\n",
+    '    permit ??= FriendPermit.ungated(userId);\n'),
+  ds('DS02', "a frame is sealed for a friend's revoked device", FRIEND_READ,
+    "      e2eFlowLog('BOX_FRIEND_NOT_LIVE', {'peer': userId, 'device': deviceId});\n      return null;\n",
+    "      e2eFlowLog('BOX_FRIEND_NOT_LIVE', {'peer': userId, 'device': deviceId});\n"),
+  ds('DS03', 'a frame is sealed for a revoked device of ours', SIBLING_READ,
+    '      if (deviceId == enc.ownDeviceId || !verified.isLiveDevice(deviceId)) {\n', '      if (deviceId == enc.ownDeviceId) {\n'),
+  ds('DS04', 'a frame is sealed for this device itself', SIBLING_READ,
+    '      if (deviceId == enc.ownDeviceId || !verified.isLiveDevice(deviceId)) {\n', '      if (!verified.isLiveDevice(deviceId)) {\n'),
+  ds('DS05', 'the gate is asked only after Signal sealed the frame', FRIEND_READ,
+    '    final permit = _frames.permitFor(user, to: [to], goodbye: exemptJournal);\n    if (permit == null) return (frame: null, permit: null);\n    final frame = await encryptForFriend(user, device, json, permit: permit);\n',
+    '    final frame = await encryptForFriend(user, device, json, permit: FriendPermit.ungated(user));\n    final permit = _frames.permitFor(user, to: [to], goodbye: exemptJournal);\n    if (permit == null) return (frame: null, permit: null);\n'),
+  ds('DS06', 'the account-delete goodbye waits for the journal like any other frame', FRIEND_READ, 'to: [to], goodbye: exemptJournal);\n', 'to: [to]);\n'),
+  ds('DS07', 'a frame is sealed on a session of another identity than the permit', FRIEND_READ, '      admit: permit.admitsSession,\n', '      admit: (_) => true,\n'),
+  ds('DS08', "a re-key of a friend's device keeps the old session", FRIEND_READ, '      if (fresh) enc.markSessionRebuild(userId, deviceId: deviceId);\n', ''),
+  ds('DS09', 'a re-key of our own device keeps the old session', SIBLING_READ, '      if (fresh) enc.markSessionRebuild(own, deviceId: deviceId);\n', ''),
+  ds('DS10', 'the session a re-key started is not noted as ours', FRIEND_READ,
+    '          fresh || !await enc.hasSessionWith(userId, deviceId: deviceId);\n', '          !await enc.hasSessionWith(userId, deviceId: deviceId);\n'),
+  ds('DS11', 'every frame for a friend notes a session as started', FRIEND_READ,
+    '          fresh || !await enc.hasSessionWith(userId, deviceId: deviceId);\n', '          true;\n'),
+  ds('DS12', 'a seal for a friend that fails throws at the caller', FRIEND_READ,
+    "      e2eFlowLog('BOX_FRIEND_ENCRYPT_FAILED', {\n        'peer': userId,\n        'device': deviceId,\n        'error': e.runtimeType.toString(),\n      });\n      return null;\n",
+    '      rethrow;\n'),
+  ds('DS13', 'a seal for our own device that fails throws at the caller', SIBLING_READ,
+    "      e2eFlowLog('BOX_SIBLING_ENCRYPT_FAILED', {\n        'device': deviceId,\n        'error': e.runtimeType.toString(),\n      });\n      return null;\n",
+    '      rethrow;\n'),
+  ds('DS14', 'a frame for a friend is sealed before E2E is ready', FRIEND_READ,
+    '    if (enc == null || !enc.isE2EReady) return null;\n    // Fails closed', '    if (enc == null) return null;\n    // Fails closed'),
+  ds('DS15', 'a frame for our own device is sealed before E2E is ready', SIBLING_READ,
+    '    if (enc == null || own == null || !enc.isE2EReady) return null;\n', '    if (enc == null || own == null) return null;\n'),
+];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
@@ -752,7 +862,7 @@ const MUTANTS = [
   },
   {
     id: 'U08', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'the device-list lookup of a read is ignored (every device live)',
-    find: '      if (fetched.isLiveDevice(originDeviceId)) return true;\n', replace: '      return true;\n', tests: UNRUN,
+    find: '          : refused(fetched);\n', replace: '          : OriginVerdict.live;\n', tests: [...UNRUN, ...DL_TESTS],
   },
   {
     id: 'U09', pr: '2.0-5', file: `${PART}decrypt.dart`, what: 'a failed device-list lookup reads every device, not device 1 only',
@@ -1532,8 +1642,8 @@ const MUTANTS = [
   },
   {
     id: 'R-Q4', pr: '2.2-3', file: MP, what: 'the profile sync gets a frame sender of its own (a pause the messages set is not seen)',
-    find: '    box: _boxLinks,\n    frames: _frames,\n    sealOwn: encryptForOwnDevice,\n',
-    replace: '    box: _boxLinks,\n    frames: FrameSender(\n      account: _account,\n      signal: _signal,\n      chats: _chats,\n      holds: _calmHolds,\n      box: _boxLinks,\n      lists: _boxLists,\n    ),\n    sealOwn: encryptForOwnDevice,\n',
+    find: '    box: _boxLinks,\n    frames: _frames,\n    sealOwn: _seals.own,\n',
+    replace: '    box: _boxLinks,\n    frames: FrameSender(\n      account: _account,\n      signal: _signal,\n      chats: _chats,\n      holds: _calmHolds,\n      box: _boxLinks,\n      lists: _lists,\n    ),\n    sealOwn: _seals.own,\n',
     tests: SHELL_PROFILE,
   },
   // The reset-call-site PR (program §2.1 item 32): the four calls the shell
@@ -1962,8 +2072,8 @@ const MUTANTS = [
   },
   // PR 2.4-0: a fresh connect. The app runs `clearAll` right before it, so in
   // the app each of these lines clears what is already clear.
-  cell('RC01', 'a fresh connect keeps the failed device-list lookup and its retry', '', '      _boxLists.reset();', '      _frames.reset(SendReset.freshConnect);\n'),
-  cell('RC02', 'a fresh connect keeps which old views of our list were answered', '', '      _staleViewsAnswered.clear();', '      _boxSeenMarked'),
+  cell('RC01', 'a fresh connect keeps the failed device-list lookup and its retry', '', '      _lists.reset(ListReset.freshConnect);', '      _boxSeenMarked.clear();\n'),
+  { id: 'RC02', pr: '2.4-0', file: MP, what: 'a fresh connect keeps which old views of our list were answered', find: '      _lists.reset(ListReset.freshConnect);\n', replace: '      _lists.reset(ListReset.reconnect);\n', tests: READ_RESETS },
   cell('RC03', 'a fresh connect keeps the seen marks written', '', '      _boxSeenMarked.clear();', '      _identityReset'),
   cell('RC04', 'a fresh connect keeps who was told of the lost identity', '', '      _identityResetRebuildNotified.clear();', '      _rebuild'),
   cell('RC05', 'a fresh connect keeps who was asked to re-key', '', '      _rebuildRequestedPeers.clear();', '      // Fresh'),
@@ -1975,15 +2085,15 @@ const MUTANTS = [
   cell('RC13', 'a sign-out keeps who was asked to re-key', '', '    _rebuildRequestedPeers.clear();', '    _pingEffectFiredIds.clear();\n    _boxSession'),
   cell('RC14', 'a sign-out keeps the pings played', '', '    _pingEffectFiredIds.clear();', '    _boxSessionEpoch++;\n'),
   cell('RC15', 'a sign-out keeps the marks of held frames', '', '    _boxHeld.clear();', '    _calmHolds.clear();\n    _profile'),
-  cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _boxLists.reset();', '    _staleViewsAnswered'),
-  cell('RC17', 'a sign-out keeps which old views of our list were answered', '', '    _staleViewsAnswered.clear();', '    _boxSeenMarked.clear();\n    // Before'),
+  cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.signOut);', '    _boxSeenMarked.clear();\n'),
+  { id: 'RC17', pr: '2.4-0', file: MP, what: 'a sign-out keeps which old views of our list were answered', find: '    _lists.reset(ListReset.signOut);\n', replace: '    _lists.reset(ListReset.reconnect);\n', tests: READ_RESETS },
   cell('RC18', 'a sign-out keeps the seen marks written', '', '    _boxSeenMarked.clear();', '    // Before'),
   cell('RC19', 'a sign-out keeps which siblings were answered', '', '    boxCatchUp.reset();', '    _account.userId = null;\n', SYNC_TESTS),
   // PR 2.4-0: a same-account reconnect, and a dispose.
-  { id: 'RC21', pr: '2.4-0', file: MP, what: 'a reconnect keeps the failed device-list lookup and its retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _boxLists.reset();\n', ''), tests: LISTS },
+  { id: 'RC21', pr: '2.4-0', file: MP, what: 'a reconnect keeps the failed device-list lookup and its retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _lists.reset(ListReset.reconnect);\n', ''), tests: LISTS },
   { id: 'RC22', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was asked to re-key', find: RECONNECT_END, replace: inReconnect('_rebuildRequestedPeers.clear();'), tests: READ_RESETS },
   { id: 'RC23', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was told of the lost identity', find: RECONNECT_END, replace: inReconnect('_identityResetRebuildNotified.clear();'), tests: READ_RESETS },
-  { id: 'RC24', pr: '2.4-0', file: MP, what: 'a reconnect forgets which old views of our list were answered', find: RECONNECT_END, replace: inReconnect('_staleViewsAnswered.clear();'), tests: READ_RESETS },
+  { id: 'RC24', pr: '2.4-0', file: MP, what: 'a reconnect forgets which old views of our list were answered', find: RECONNECT_END, replace: RECONNECT_END.replace('ListReset.reconnect', 'ListReset.freshConnect'), tests: READ_RESETS },
   { id: 'RC25', pr: '2.4-0', file: MP, what: "a reconnect forgets that a held frame was a friend's new install", find: RECONNECT_END, replace: inReconnect('_boxHeld.clear();'), tests: READ_RESETS },
   { id: 'RC26', pr: '2.4-0', file: MP, what: 'a reconnect forgets which siblings were answered', find: RECONNECT_END, replace: inReconnect('boxCatchUp.reset();'), tests: SYNC_TESTS },
   {
@@ -1992,7 +2102,8 @@ const MUTANTS = [
   },
   { id: 'RC28', pr: '2.4-0', file: MP, what: "a reconnect forgets that a friend's read still runs", find: RECONNECT_END, replace: inReconnect('_decryptChainBySender.clear();'), tests: CHAINS },
   { id: 'RC29', pr: '2.4-0', file: MP, what: 'a reconnect ends the ping animation', find: RECONNECT_END, replace: inReconnect('_showPingEffect = false;'), tests: READ_RESETS },
-  cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _boxLists.reset();', '    _owed.reset(SendReset.dispose);\n'),
+  cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.dispose);', '    _owed.reset(SendReset.dispose);\n'),
+  ...DEVICE_MODULES,
 ];
 
 function git(...args) {
@@ -2036,15 +2147,36 @@ function run(mutant) {
   return { status: 'KILLED', detail: `${failed.length} test(s) red (${where}); first: ${failed[0].slice(0, 110)}` };
 }
 
+/** How often the text a mutant replaces stands in its file: once, or it cannot be applied. */
+function matches(mutant) {
+  const text = readFileSync(path.join(root, mutant.file), 'utf8').replaceAll('\r\n', '\n');
+  return text.split(mutant.find).length - 1;
+}
+
+/** A call that would run another set than the one meant ends here, before a file is touched. */
+function refuse(why) {
+  console.error(`${why}; usage: the head of this file`);
+  process.exit(2);
+}
+
 const args = process.argv.slice(2);
+const flags = args.filter((a) => a.startsWith('--') && !['--pr', '--list', '--check'].includes(a));
+if (flags.length > 0) refuse(`unknown option: ${flags.join(', ')}`);
+const twice = MUTANTS.map((m) => m.id).filter((id, i, all) => all.indexOf(id) !== i);
+if (twice.length > 0) refuse(`two mutants share an id: ${twice.join(', ')}`);
 const pr = args.includes('--pr') ? args[args.indexOf('--pr') + 1] : null;
 const ids = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pr');
 const unknown = ids.filter((id) => !MUTANTS.some((m) => m.id === id));
-if (unknown.length > 0) {
-  console.error(`unknown mutant id: ${unknown.join(', ')}`);
-  process.exit(2);
-}
+if (unknown.length > 0) refuse(`unknown mutant id: ${unknown.join(', ')}`);
 const chosen = MUTANTS.filter((m) => (ids.length === 0 || ids.includes(m.id)) && (pr === null || m.pr === pr));
+if (chosen.length === 0) refuse('no mutant is both one of the ids and of the PR named');
+
+if (args.includes('--check')) {
+  const off = chosen.map((m) => ({ m, n: matches(m) })).filter(({ n }) => n !== 1);
+  for (const { m, n } of off) console.log(`${m.id}  ${n} matches in ${m.file}  ${m.what}`);
+  console.log(off.length === 0 ? `OK: each of ${chosen.length} faults applies once` : `\n${off.length} of ${chosen.length} faults do not apply`);
+  process.exit(off.length === 0 ? 0 : 1);
+}
 
 if (args.includes('--list')) {
   for (const m of chosen) {

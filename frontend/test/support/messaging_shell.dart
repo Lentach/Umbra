@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
+import 'package:fireplace/providers/encryption_provider.dart'
+    show CarriedListOutcome;
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
@@ -391,6 +393,22 @@ class ShellEncryption extends ScriptedSendEncryption {
     required Map<String, dynamic>? authorization,
     bool replaceStaleAnchor = false,
   }) async => enrolledList([1]);
+
+  // PR 2.4-1
+  /// The list a friend's device carries to us, by friend: taken as signed.
+  /// One that is not set is refused.
+  final Map<int, VerifiedDeviceList> carriedLists = {};
+
+  @override
+  Future<CarriedListOutcome> adoptCarriedDeviceList(
+    int userId,
+    Object? authorization,
+  ) async {
+    final list = carriedLists[userId];
+    if (list == null) return CarriedListOutcome.refused;
+    lists[userId] = list;
+    return CarriedListOutcome.adopted;
+  }
 
   // PR 2.4-0
   /// Every write of a chat's seen mark, as (chat, newest message seen).

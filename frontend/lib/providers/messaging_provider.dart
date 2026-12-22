@@ -247,6 +247,12 @@ class MessagingProvider extends ChangeNotifier {
   /// first contact.
   late final DeviceSeals _seals = _ShellDeviceSeals(this);
 
+  @visibleForTesting
+  DeviceLists get deviceListsForTest => _lists;
+
+  @visibleForTesting
+  DeviceSeals get deviceSealsForTest => _seals;
+
   /// A user's lookup and pre-build went through. A chat shown before this
   /// connect's lookups landed had no route for its read receipt (slice (g),
   /// E61d). The own photo's weekly upload and the frames it owes (decision
