@@ -194,7 +194,8 @@ The targets below assume this classification, committed by PR 2.0-1 as `scripts/
 | 2.1 | 4 | S ≤ 67, W ≤ 12, L ≤ 11,300; two modules with nothing reaching the shell (timeline, slot) and FrameSender with one listed dependency; each with a `clearAll` test |
 | 2.2 | 3 | S ≤ 48, L ≤ 10,500 |
 | 2.3 | 2 | S ≤ 30, L ≤ 8,200; the four send guards in one module |
-| 2.4 | 5 | L ≤ 5,000; the stale-session guard owned by one module |
+| 2.4, release 4a | 3 | L ≤ 6,200, S ≤ 10, W ≤ 7; the stale-session guard owned by one module (owner, program §2.1 item 53) |
+| 2.4, release 4b | 1, plus one spare | L ≤ 5,000 |
 | 2.5 | 5 | L ≤ 2,000; S = UI and composer state only, listed by name (about 15 fields) |
 | 3.1 + 3.2 | 5 | 0 public callback fields on `BoxSession` (17 at plan time, 18 since #367 added `onEachReady`); 0 imports from `services/box` into `providers/` |
 
