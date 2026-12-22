@@ -163,6 +163,12 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 47. **Row 15 is fixed before step 2.4; then the design round** (2026-12-22, chat, on the lead's three questions). "yes fix the bug first, commit the docs, then start the design round but this is task for fresh agent". The lead's reading: the bug (§10 row 15) gets its own small PR before the receive side moves; two designers and two reviewers then run on the release-4 brief; a fresh session does both. Merge and release of the fix are not covered by this: ask.
 48. **#388 (row 15) and #387 (Dependabot #207, #209) merged; the fix ships with the next release** (2026-12-22, chat). "yes merge both, release with the next one". No release of its own for row 15: it goes out with release 4. The design round starts in a fresh session.
 
+49. **Row 16: if it reproduces, its own PR before the code it touches moves** (2026-12-22, chat, while the step-2.4 designs were in review). "if row 16 reproduces, fix it in its own PR before the code it touches moves". The lead's reading: a failing test first; if it goes red, a behavioural PR lands before any structural PR that moves `_takeFirstContactCopy` or what it calls. If it does not reproduce, §10 row 16 records that and nothing is changed. Merging it is asked separately.
+
+50. **#376, the Android box-crypto part, right after release 4** (2026-12-22, same message). "the Android box-crypto part of #376 comes right after release 4, not after the program". This replaces the 2026-12-20 decision ("after the messaging refactor program") for that part: the box seal, open and sign of `frontend/lib/services/box/**` off the UI thread on Android, as its own behavioural PR, before step 2.5 starts. It is the owner's exception to the lock (§5) for this change. The rest of #376 does not move: the Signal decrypt is the frozen encryption layer (§2, the phase-4 gate); web is unmeasured. A swap of the crypto implementation (its option B) still needs his explicit OK.
+
+51. **Phase 5: the owner leans towards not building it** (2026-12-22, same message). "at the phase 3 gate I lean towards not building phase 5". A lean, not the decision: the phase-3 gate still brings the design and its evidence (§4), with "do not build" as the starting answer. Also: "Ask me in plain language, always with your recommended answer".
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module

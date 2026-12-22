@@ -151,6 +151,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 ### Steps 2.4 and 2.5: Releases 4 and 5. DESIGN GATE each.
 
 - 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the incoming profile frames (`_takeFriendProfile`, `_takeOwnProfile`, `_afterProfileChange`, left in `messaging_provider.profile.dart` by 2.2-3 with their two notifications), the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
+- Between release 4 and step 2.5: the Android box-crypto part of #376, its own behavioural PR (owner, program §2.1 item 50).
 - 2.5 sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
 ### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 and on the per-account runtime BEFORE release 6.
@@ -161,7 +162,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 ### Phases 4, 5, 6
 
 - **4 Reliability.** A design doc first, with evidence per item, then one owner question per behaviour change. Candidates: program doc §10. The two that can lose contact silently: the first-contact request that is never re-sent, and a friend's queue that is never replaced.
-- **5 Account untangling.** Designed and decided at the phase 3 gate; built last or never.
+- **5 Account untangling.** Designed and decided at the phase 3 gate; built last or never. The owner leans towards never (program §2.1 item 51).
 - **6 Knowledge.** The architecture doc is kept true by every PR; `traps.md` is pruned at the end with evidence per deleted line; final metrics.
 
 **Releases:** 5 for phase 2, 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 8 to 12. Step 2.0 is not a release (question 5).
