@@ -206,9 +206,12 @@ void main() {
       final answered = box.hold = Completer<void>();
       final first = alive.pass();
       await settle();
-      await alive.pass();
+      // Not awaited: a second run would wait for the same answer.
+      unawaited(alive.pass());
+      await settle();
       answered.complete();
       await first;
+      await settle();
       expect(sent(), [laptop, tablet]);
 
       now = now.add(kSiblingAliveEvery);

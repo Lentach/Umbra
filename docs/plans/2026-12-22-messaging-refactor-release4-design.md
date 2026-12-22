@@ -136,6 +136,7 @@ All the same class: a read started under one account finishes after another sign
 | Row 17 | A goodbye deletes the new account's friendship with the same person, its queue and the chat's history | **Reproduced**, same file | The same PR as row 16: #389, merged `a49a8b12` |
 | Row 18 | `adoptServedAccount` pins the key before its own account check, if the switch lands in its anchor read; and a switch inside the decrypt itself saves the text under the new account or nowhere, so that frame can be lost | First half **reproduced** by a throwaway probe, second by reading | Frozen encryption layer: one owner question at the phase-4 gate, with #329 |
 | Row 19 | `_announceHeld` marks a chat unread, or shows its card, in the new account | Two reviewers and the overseer, by reading | With rows 20-22, unless it is wanted sooner: its own one-line behavioural PR after release 4 |
+| Row 27 | A read that ends and FAILS under the new account asks the friend to re-key in that account's name: the friend and the server learn the person's other account | **Driven** in the drive of 2.4-3, on both builds | The fix PR before the 4a release, with rows 23 and 24 |
 | Rows 20-22 | A crossed request, a friend's handoff, a person's own accept or unfriend; and every write of a box session that outlives its store | By reading | One cure for the one cause, with 2.5 |
 
 - **Where the row 16 fix checks:** at entry; after `adoptServedAccount`, its refusal included; before each kept request is opened; at each `asked`, where a stale read answers "not finished"; in `_befriendServed` after `refreshIfStale`, after the friend is written and after each queue; between kept replays; before the "accepted" effects.
@@ -147,9 +148,9 @@ All the same class: a read started under one account finishes after another sign
 
 | | One release | Split |
 |---|---|---|
-| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: exactly five merged PRs. A sixth is asked of the owner, or 4a ships earlier |
+| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and one more for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59) |
 | 4b | – | 2.4-4, plus the spare if used |
-| Cap of five PRs | broken (six or seven) | kept |
+| Cap of five PRs | broken (six or seven) | kept, but for that one PR |
 | Undo | all or nothing | the PR of about 1,600 lines can be undone alone |
 | Fixes reach users | after all four moves | after three |
 | Cost | one round of device drives | two |

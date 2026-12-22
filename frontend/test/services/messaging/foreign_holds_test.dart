@@ -536,7 +536,9 @@ void main() {
       final first = holds.confirm(bob);
       await settle();
 
-      await holds.confirm(bob);
+      // Not awaited: a second run would wait for the same answer.
+      unawaited(holds.confirm(bob));
+      await settle();
       expect(encryption.asked, hasLength(1));
 
       answered.complete();
