@@ -2640,7 +2640,7 @@ void main() {
       final running = step();
       final held = await asked.future;
       await signInAs7(holding: holding);
-      held.answer(inner(alice.socket, held)!);
+      held.answer(inner(alice.socket, held));
       await running;
     }
 
@@ -2715,7 +2715,7 @@ void main() {
       final sealed = <String>[];
       final seal = alice.session.encryptForFriend!;
       alice.session.encryptForFriend =
-          (user, device, json, {bool fresh = false, permit}) {
+          (user, device, json, {fresh = false, permit}) {
             sealed.add(json);
             return seal(user, device, json, fresh: fresh, permit: permit);
           };
