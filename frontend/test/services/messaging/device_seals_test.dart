@@ -183,7 +183,8 @@ void main() {
   });
 
   test('a seal that fails, or a layer that is not ready, gives no frame and '
-      'throws nothing: the handoff is tried again', () async {
+      'throws nothing: the handoff is tried again. A re-key that could not '
+      'start leaves no rebuild pending', () async {
     encryption.encryptError = StateError('no session');
     expect(await seals.friend(bob, 4, '{}', permit: permit()), isNull);
     expect(await seals.own(sibling, '{}'), isNull);
@@ -191,7 +192,12 @@ void main() {
     encryption
       ..encryptError = null
       ..ready = false;
-    expect(await seals.friend(bob, 4, '{}', permit: permit()), isNull);
-    expect(await seals.own(sibling, '{}'), isNull);
+    expect(
+      await seals.friend(bob, 4, '{}', fresh: true, permit: permit()),
+      isNull,
+    );
+    expect(await seals.own(sibling, '{}', fresh: true), isNull);
+    expect(encryption.needsSessionRebuild(bob, deviceId: 4), isFalse);
+    expect(encryption.needsSessionRebuild(own, deviceId: sibling), isFalse);
   });
 }

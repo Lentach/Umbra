@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
 import 'package:fireplace/services/box/box_friend_gate.dart';
@@ -42,8 +44,14 @@ class DeviceEncryption extends ScriptedSendEncryption {
   @override
   void markBoxListsReady(Iterable<int> peers) => stamps.add([...peers]);
 
+  /// Fails while E2E is not ready, as the real one does.
+  @override
+  Future<void> ensureSession(int recipientId, {int deviceId = 1}) => ready
+      ? super.ensureSession(recipientId, deviceId: deviceId)
+      : Future.error(StateError('E2E not initialized'));
+
   /// What becomes of a carried list, and the list held after it (null: the
-  /// held one stays).
+  /// held one stays). One that is not carried as an object is refused.
   CarriedListOutcome carriedOutcome = CarriedListOutcome.adopted;
   VerifiedDeviceList? carriedList;
 
@@ -52,6 +60,7 @@ class DeviceEncryption extends ScriptedSendEncryption {
     int userId,
     Object? authorization,
   ) async {
+    if (authorization is! Map) return CarriedListOutcome.refused;
     final list = carriedList;
     if (list != null) lists[userId] = list;
     return carriedOutcome;
@@ -112,13 +121,16 @@ class DeviceFriendLink extends Fake implements BoxFriendLink {
   }
 
   /// The version of every own list announced to all friends, and whether the
-  /// box takes every frame of the next.
+  /// box takes every frame of the next. While [announceHold] is set, an
+  /// announcement waits for it.
   final List<Object?> announced = [];
   bool announceTaken = true;
+  Completer<void>? announceHold;
 
   @override
   Future<bool> announceOwnList(Map<String, dynamic> auth) async {
     announced.add(auth['listVersion']);
+    await announceHold?.future;
     return announceTaken;
   }
 

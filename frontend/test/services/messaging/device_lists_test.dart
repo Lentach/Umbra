@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart'
@@ -20,7 +22,7 @@ import '../../support/device_module_fakes.dart';
 /// design §3): what a list says about a frame's origin, when a connect asks
 /// the server, and the lists devices carry to each other (slice (e)). Each
 /// test is red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids
-/// DL01 to DL38).
+/// DL01 to DL41, U08 to U10, E08 and S14).
 ///
 /// This device is device 1 of account 1. Bob is account 2.
 void main() {
@@ -109,6 +111,17 @@ void main() {
 
       expect(await lists.judgeOrigin(frameOf(1)), OriginVerdict.live);
       expect(await lists.judgeOrigin(frameOf(2)), OriginVerdict.undecided);
+    });
+
+    test('a revoke learned while the lookup was failing still finishes the '
+        'frame', () async {
+      encryption.unverifiable.add(bob);
+      final hold = encryption.holdFor[bob] = Completer<void>();
+      final verdict = lists.judgeOrigin(frameOf(5));
+      encryption.lists[bob] = deviceList(3, [4], revoked: [5]);
+      hold.complete();
+
+      expect(await verdict, OriginVerdict.revoked);
     });
   });
 
@@ -294,6 +307,26 @@ void main() {
       encryption.served[own] = deviceList(3, [1], revoked: [3, 5]);
       await connect();
       expect(link.announced, [2, 2, 3]);
+    });
+
+    test('an announcement still running across a reset is not started a second '
+        'time', () async {
+      covers([4]);
+      encryption.lists[own] = deviceList(1, [1, 3]);
+      await connect();
+      encryption.served[own] = deviceList(2, [1], revoked: [3]);
+      final hold = link.announceHold = Completer<void>();
+      await connect();
+
+      lists
+        ..reset(ListReset.freshConnect)
+        ..refresh();
+      await settle();
+      expect(link.announced, [2]);
+
+      hold.complete();
+      await settle();
+      expect(encryption.announcedOwnList?.version, 2);
     });
 
     test('a device whose view of our list is old is answered once, again if '

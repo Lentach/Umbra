@@ -11,6 +11,7 @@
  *   node scripts/messaging-mutants.mjs --pr 2.0-2      the ones a PR added or took over
  *   node scripts/messaging-mutants.mjs --list          the table, nothing run
  *   node scripts/messaging-mutants.mjs --check         every fault still applies once, nothing run (a second)
+ *   (ids or one --pr, never both: the call is refused)
  *
  * Per mutant: the replacement is applied (it must match exactly once), the
  * named test files are run with `flutter test`, the file is restored. KILLED
@@ -30,7 +31,7 @@
  * Never run it with uncommitted work in a file a mutant edits: it refuses.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -228,13 +229,11 @@ const PORT = 'frontend/lib/services/messaging/signal_port.dart';
 const dl = (id, what, find, replace, tests = DL_TESTS, file = DEVL) => ({ id, pr: '2.4-1', file, what, find, replace, tests });
 const ds = (id, what, find, replace) => dl(id, what, find, replace, DS_TESTS, DEVS);
 const DEVICE_MODULES = [
-  dl('DL01', 'a frame of a sender whose list is held asks the server for it all the same',
-    '    if (cached != null) {\n      return cached.isLiveDevice(originDeviceId)\n          ? OriginVerdict.live\n          : refused(cached);\n    }\n', ''),
-  dl('DL02', 'a frame of a device the held list does not name is read', '          : refused(cached);\n', '          : OriginVerdict.live;\n'),
-  dl('DL03', 'a frame of a revoked device waits instead of being finished',
-    '      return revoked ? OriginVerdict.revoked : OriginVerdict.undecided;\n', '      return OriginVerdict.undecided;\n'),
-  dl('DL04', 'a frame of a device not named yet is finished as if it were revoked',
-    '      return revoked ? OriginVerdict.revoked : OriginVerdict.undecided;\n', '      return OriginVerdict.revoked;\n'),
+  dl('DL01', 'a frame of a sender whose list is held asks the server for it all the same', '    if (cached != null) return judge(cached);\n', ''),
+  dl('DL02', 'a frame of a device the held list does not name live is read',
+    '    if (cached != null) return judge(cached);\n', '    if (cached != null) return OriginVerdict.live;\n'),
+  dl('DL03', 'a frame of a revoked device waits instead of being finished', '          ? OriginVerdict.revoked\n', '          ? OriginVerdict.undecided\n'),
+  dl('DL04', 'a frame of a device not named yet is finished as if it were revoked', '          : OriginVerdict.undecided;\n', '          : OriginVerdict.revoked;\n'),
   dl('DL05', 'a frame looks up the list of a friend made over the box',
     '      if (held == null && (_source.listIsByHandle(user) || isBoxOnly(user))) {\n', '      if (held == null && _source.listIsByHandle(user)) {\n'),
   dl('DL06', 'a frame looks up the list of a friend only a handle search finds',
@@ -288,6 +287,10 @@ const DEVICE_MODULES = [
   dl('DL38', 'every such claim takes a row, so a forger flushes the record',
     "        E2ePersistentDiag.recordDeduped(\n          'SENDER_LIST_INFO_FROZEN',\n          {\n            'senderId': sender,\n            'claimedVersion': claim.ownVersion,\n            'ourVersion': ourPeerView?.version,\n          },\n          matchAll: ['senderId: $sender,'],\n        );\n",
     "        E2ePersistentDiag.record('SENDER_LIST_INFO_FROZEN', {\n          'senderId': sender,\n          'claimedVersion': claim.ownVersion,\n        });\n"),
+  dl('DL39', 'a revoke learned while the lookup was failing leaves the frame waiting',
+    '      return refused();\n    }\n  }\n', '      return OriginVerdict.undecided;\n    }\n  }\n'),
+  dl('DL40', 'a reset lets a second announcement of the same revoke start', '    _lookups.reset();\n    switch (kind) {\n', '    _lookups.reset();\n    _announcing = false;\n    switch (kind) {\n'),
+  dl('DL41', 'a list carried as text is not read', '    if (json is String) {\n', '    if (json is int) {\n'),
 
   ds('DS01', 'a frame for a friend is sealed without a permit',
     "    if (permit == null) {\n      e2eFlowLog('BOX_FRIEND_NO_PERMIT', {'peer': user, 'device': device});\n      return null;\n    }\n",
@@ -859,17 +862,18 @@ const MUTANTS = [
   },
   {
     id: 'U08', pr: '2.0-5', file: DEVL, what: 'the device-list lookup of a read is ignored (every device live)',
-    find: '          : refused(fetched);\n', replace: '          : OriginVerdict.live;\n', tests: [...UNRUN, ...DL_TESTS],
+    find: '      return judge(await _source.getVerifiedDeviceList(m.senderId));\n',
+    replace: '      await _source.getVerifiedDeviceList(m.senderId);\n      return OriginVerdict.live;\n', tests: [...UNRUN, ...DL_TESTS],
   },
   {
     id: 'U09', pr: '2.0-5', file: DEVL, what: 'a failed device-list lookup reads every device, not device 1 only',
     find: "      if (originDeviceId == 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
-    replace: "      if (originDeviceId >= 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+    replace: "      if (originDeviceId >= 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: [...UNRUN, ...DL_TESTS],
   },
   {
     id: 'U10', pr: '2.0-5', file: DEVL, what: 'a failed device-list lookup refuses device 1 too',
     find: "      if (originDeviceId == 1) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'",
-    replace: "      if (originDeviceId == 0) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: UNRUN,
+    replace: "      if (originDeviceId == 0) {\n        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1'", tests: [...UNRUN, ...DL_TESTS],
   },
   {
     id: 'U11', pr: '2.0-5', file: OBX, what: 'a text is kept as an unsent copy BEFORE its link-preview fetch',
@@ -1084,7 +1088,7 @@ const MUTANTS = [
   {
     id: 'E08', pr: '2.1-2', file: DEVL, what: 'the box-ready stamp is written only while this device is NOT on the box',
     find: '    if (_box.friends?.onBox ?? false) {\n      _source.markBoxListsReady(',
-    replace: '    if (!(_box.friends?.onBox ?? false)) {\n      _source.markBoxListsReady(', tests: LISTS,
+    replace: '    if (!(_box.friends?.onBox ?? false)) {\n      _source.markBoxListsReady(', tests: [...LISTS, ...DL_TESTS],
   },
   {
     id: 'E09', pr: '2.1-2', file: DEVL, what: 'the session pre-build fetches no bundle',
@@ -2107,16 +2111,25 @@ function git(...args) {
   return spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
 }
 
+/**
+ * The file a mutant edits, the text it replaces in that file's own line
+ * endings, and how often it stands there: once, or it cannot be applied. A
+ * file that is gone holds nothing.
+ */
+function locate(mutant) {
+  const file = path.join(root, mutant.file);
+  const original = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const newline = original.includes('\r\n') ? '\r\n' : '\n';
+  const find = mutant.find.replaceAll('\n', newline);
+  return { file, original, newline, find, matches: original.split(find).length - 1 };
+}
+
 /** Runs one mutant; `{ status, detail }`. */
 function run(mutant) {
-  const file = path.join(root, mutant.file);
   if (git('status', '--porcelain', '--', mutant.file).stdout.trim() !== '') {
     return { status: 'REFUSED', detail: `${mutant.file} has uncommitted changes` };
   }
-  const original = readFileSync(file, 'utf8');
-  const newline = original.includes('\r\n') ? '\r\n' : '\n';
-  const find = mutant.find.replaceAll('\n', newline);
-  const matches = original.split(find).length - 1;
+  const { file, original, newline, find, matches } = locate(mutant);
   if (matches !== 1) return { status: 'NOT APPLIED', detail: `${matches} matches of the text to replace` };
   const line = original.slice(0, original.indexOf(find)).split('\n').length;
   const started = Date.now();
@@ -2144,12 +2157,6 @@ function run(mutant) {
   return { status: 'KILLED', detail: `${failed.length} test(s) red (${where}); first: ${failed[0].slice(0, 110)}` };
 }
 
-/** How often the text a mutant replaces stands in its file: once, or it cannot be applied. */
-function matches(mutant) {
-  const text = readFileSync(path.join(root, mutant.file), 'utf8').replaceAll('\r\n', '\n');
-  return text.split(mutant.find).length - 1;
-}
-
 /** A call that would run another set than the one meant ends here, before a file is touched. */
 function refuse(why) {
   console.error(`${why}; usage: the head of this file`);
@@ -2161,15 +2168,17 @@ const flags = args.filter((a) => a.startsWith('--') && !['--pr', '--list', '--ch
 if (flags.length > 0) refuse(`unknown option: ${flags.join(', ')}`);
 const twice = MUTANTS.map((m) => m.id).filter((id, i, all) => all.indexOf(id) !== i);
 if (twice.length > 0) refuse(`two mutants share an id: ${twice.join(', ')}`);
+if (args.filter((a) => a === '--pr').length > 1) refuse('one --pr at a time');
 const pr = args.includes('--pr') ? args[args.indexOf('--pr') + 1] : null;
 const ids = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--pr');
 const unknown = ids.filter((id) => !MUTANTS.some((m) => m.id === id));
 if (unknown.length > 0) refuse(`unknown mutant id: ${unknown.join(', ')}`);
+if (pr !== null && ids.length > 0) refuse('name ids or a --pr, not both');
 const chosen = MUTANTS.filter((m) => (ids.length === 0 || ids.includes(m.id)) && (pr === null || m.pr === pr));
-if (chosen.length === 0) refuse('no mutant is both one of the ids and of the PR named');
+if (chosen.length === 0) refuse(`no mutant of PR ${pr}`);
 
 if (args.includes('--check')) {
-  const off = chosen.map((m) => ({ m, n: matches(m) })).filter(({ n }) => n !== 1);
+  const off = chosen.map((m) => ({ m, n: locate(m).matches })).filter(({ n }) => n !== 1);
   for (const { m, n } of off) console.log(`${m.id}  ${n} matches in ${m.file}  ${m.what}`);
   console.log(off.length === 0 ? `OK: each of ${chosen.length} faults applies once` : `\n${off.length} of ${chosen.length} faults do not apply`);
   process.exit(off.length === 0 ? 0 : 1);

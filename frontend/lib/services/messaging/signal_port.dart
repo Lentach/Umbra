@@ -77,8 +77,8 @@ abstract interface class DeviceListSource {
   /// one-time pre-keys and names the pair (E15h).
   bool listIsByHandle(int user);
 
-  /// Every list owed for [peers] was answered while this device is on the
-  /// box: the "box-ready" stamp of E50c moves.
+  /// Moves the "box-ready" stamp of E50c, once the server owes no list of
+  /// [peers] any more.
   void markBoxListsReady(Iterable<int> peers);
 
   /// Takes the list a device of [user] carried inside E2E (E50a/E50b).
@@ -87,10 +87,12 @@ abstract interface class DeviceListSource {
     Object? authorization,
   );
 
-  /// The own list every friend was last told (E50d); null before the first.
+  /// The own list last recorded by [recordAnnouncedOwnList] (E50d); null
+  /// before the first.
   ({int version, List<int> live})? get announcedOwnList;
 
-  /// Every friend was told the own list [version], naming [live].
+  /// The own list [version], naming [live], owes the friends nothing: they
+  /// were told it, or it revoked no device they knew.
   Future<void> recordAnnouncedOwnList(int version, List<int> live);
 
   /// The next [ensureSession] with [deviceId] of [user] builds a new session

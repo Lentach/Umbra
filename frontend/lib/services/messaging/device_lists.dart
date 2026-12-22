@@ -41,8 +41,9 @@ enum OriginVerdict {
 /// The device lists the box code reads and moves: this connect's lookups and
 /// the session pre-build behind each (decisions 21, 38, 51), what a list says
 /// about a frame's origin, the lists devices carry to each other inside E2E
-/// (slice (e), E50a-E50f), and who is covered or live by the lists held. The
-/// one place a messaging module asks the server for a device list.
+/// (slice (e), E50a-E50f), and who is covered or live by the lists held. No
+/// other messaging module asks the server for a friend's device list (the
+/// device seals may ask for our own).
 ///
 /// A frame never times a lookup of a list that is held: a lookup at the
 /// moment a frame is read or sent would name the pair to the server (E50f,
@@ -303,42 +304,37 @@ final class BoxDeviceLists implements DeviceLists {
   Future<OriginVerdict> judgeOrigin(MessageModel m) async {
     if (!_signal.isWired) return OriginVerdict.undecided;
     final originDeviceId = m.originDeviceId ?? 1;
-    // A list naming the device REVOKED is a verdict; an absent device is
-    // only not known yet.
-    OriginVerdict refused(VerifiedDeviceList list) {
+    // A list held now that names the device REVOKED is a verdict; an absent
+    // device is only not known yet.
+    OriginVerdict refused() {
+      final held = _signal.cachedDeviceList(m.senderId)?.devices ?? const [];
+      return held.any(
+            (d) => d.deviceId == originDeviceId && d.revokedAtMs != null,
+          )
+          ? OriginVerdict.revoked
+          : OriginVerdict.undecided;
+    }
+
+    OriginVerdict judge(VerifiedDeviceList list) {
+      if (list.isLiveDevice(originDeviceId)) return OriginVerdict.live;
       e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
         'msgId': m.id,
         'senderId': m.senderId,
         'originDeviceId': originDeviceId,
         'listVersion': list.version,
       });
-      final revoked =
-          _signal
-              .cachedDeviceList(m.senderId)
-              ?.devices
-              .any(
-                (d) => d.deviceId == originDeviceId && d.revokedAtMs != null,
-              ) ??
-          false;
-      return revoked ? OriginVerdict.revoked : OriginVerdict.undecided;
+      return refused();
     }
 
     final cached = _signal.cachedDeviceList(m.senderId);
-    if (cached != null) {
-      return cached.isLiveDevice(originDeviceId)
-          ? OriginVerdict.live
-          : refused(cached);
-    }
+    if (cached != null) return judge(cached);
     // No verified list held for this sender yet: one lookup rather than
     // deferring the row. A box peer's list is kept, so this runs only for a
     // list never kept (the first start after upgrading) or dropped since — a
     // named residual of E50f, since nothing re-offers a held box frame once
     // the connect refresh lands.
     try {
-      final fetched = await _source.getVerifiedDeviceList(m.senderId);
-      return fetched.isLiveDevice(originDeviceId)
-          ? OriginVerdict.live
-          : refused(fetched);
+      return judge(await _source.getVerifiedDeviceList(m.senderId));
     } on Object catch (e) {
       // The lookup itself failed (timeout, no TOFU identity, bad chain — the
       // fail-closed contract of `getVerifiedDeviceList`). Device 1 keeps its
@@ -360,7 +356,7 @@ final class BoxDeviceLists implements DeviceLists {
         'originDeviceId': originDeviceId,
         'error': e.toString(),
       });
-      return OriginVerdict.undecided;
+      return refused();
     }
   }
 

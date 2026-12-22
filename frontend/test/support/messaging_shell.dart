@@ -396,7 +396,7 @@ class ShellEncryption extends ScriptedSendEncryption {
 
   // PR 2.4-1
   /// The list a friend's device carries to us, by friend: taken as signed.
-  /// One that is not set is refused.
+  /// One that is not set, or not carried as an object, is refused.
   final Map<int, VerifiedDeviceList> carriedLists = {};
 
   @override
@@ -405,7 +405,9 @@ class ShellEncryption extends ScriptedSendEncryption {
     Object? authorization,
   ) async {
     final list = carriedLists[userId];
-    if (list == null) return CarriedListOutcome.refused;
+    if (list == null || authorization is! Map) {
+      return CarriedListOutcome.refused;
+    }
     lists[userId] = list;
     return CarriedListOutcome.adopted;
   }
