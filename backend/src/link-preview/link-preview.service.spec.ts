@@ -1,4 +1,4 @@
-import { LinkPreviewService } from './link-preview.service';
+import { LinkPreviewService, MAX_URL_LENGTH } from './link-preview.service';
 
 describe('LinkPreviewService', () => {
   let service: LinkPreviewService;
@@ -10,14 +10,20 @@ describe('LinkPreviewService', () => {
     service.fetchImpl = fetchMock as unknown as typeof fetch;
   });
 
-  function mockFetchResponse(html: string, ok = true) {
-    const encoder = new TextEncoder();
-    const chunks = [encoder.encode(html)];
+  function mockFetchResponse(html: string, ok = true, pieceBytes = Infinity) {
+    const bytes = new TextEncoder().encode(html);
+    const chunks: Uint8Array[] = [];
+    for (let at = 0; at < bytes.length; at += pieceBytes) {
+      chunks.push(bytes.subarray(at, at + pieceBytes));
+    }
     let readIndex = 0;
+    const piecesRead = () => readIndex;
     fetchMock.mockResolvedValue({
       status: ok ? 200 : 500,
       ok,
-      headers: { get: (key: string) => (key === 'content-type' ? 'text/html' : null) },
+      headers: {
+        get: (key: string) => (key === 'content-type' ? 'text/html' : null),
+      },
       body: {
         getReader: () => ({
           read: () => {
@@ -31,6 +37,7 @@ describe('LinkPreviewService', () => {
         }),
       },
     });
+    return piecesRead;
   }
 
   describe('fetchPreview', () => {
@@ -54,7 +61,9 @@ describe('LinkPreviewService', () => {
       });
       expect(fetchMock).toHaveBeenCalledWith(
         'https://example.com/page',
-        expect.objectContaining({ headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ChatBot/1.0)' } }),
+        expect.objectContaining({
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ChatBot/1.0)' },
+        }),
       );
     });
 
@@ -102,7 +111,13 @@ describe('LinkPreviewService', () => {
         status: 200,
         ok: true,
         headers: { get: () => 'application/json' },
-        body: { getReader: () => ({ read: () => Promise.resolve({ done: true, value: new Uint8Array(0) }), cancel: jest.fn() }) },
+        body: {
+          getReader: () => ({
+            read: () =>
+              Promise.resolve({ done: true, value: new Uint8Array(0) }),
+            cancel: jest.fn(),
+          }),
+        },
       });
 
       const result = await service.fetchPreview('https://example.com/api');
@@ -127,6 +142,254 @@ describe('LinkPreviewService', () => {
       const result = await service.fetchPreview('https://example.com/page');
 
       expect(result).toBeNull();
+    });
+
+    const og = (name: string, value: string) =>
+      `<meta property="og:${name}" content="${value}">`;
+
+    // [what the page holds, the page, the title, the image]
+    const pages: [string, string, string | null, string | null][] = [
+      ['property first', og('title', 'A'), 'A', null],
+      ['content first', '<meta content="A" property="og:title">', 'A', null],
+      ['single quotes', "<meta property='og:title' content='A'>", 'A', null],
+      ['a > in the value', og('title', 'A > B'), 'A > B', null],
+      ['a < in the value', og('title', 'I <3 B'), 'I <3 B', null],
+      [
+        'a < in the value, content first',
+        '<meta content="I <3 B" property="og:title">',
+        'I <3 B',
+        null,
+      ],
+      [
+        'upper case',
+        '<META PROPERTY="OG:TITLE" CONTENT="A"></HEAD>',
+        'A',
+        null,
+      ],
+      [
+        'a tag over several lines, closed with a slash',
+        '<meta\n  property="og:title"\n\tcontent="A"\n/>',
+        'A',
+        null,
+      ],
+      [
+        'other attributes around them',
+        '<meta data-rh="true" property="og:title" id=x content="A" lang="pl">',
+        'A',
+        null,
+      ],
+      [
+        'no space after a value',
+        '<meta id="x"property="og:title" content="A">',
+        'A',
+        null,
+      ],
+      ['two og:title tags', og('title', 'A') + og('title', 'B'), 'A', null],
+      [
+        'an empty og:title, then a filled one',
+        og('title', '') + og('title', 'B'),
+        'B',
+        null,
+      ],
+      [
+        'an empty og:title, then a title',
+        og('title', '') + '<title>B</title>',
+        'B',
+        null,
+      ],
+      [
+        'a title before og:title',
+        '<title>B</title>' + og('title', 'A'),
+        'A',
+        null,
+      ],
+      ['a title with attributes', '<TITLE lang="pl">A</TITLE>', 'A', null],
+      [
+        'an empty title, then a filled one',
+        '<title></title><title>B</title>',
+        'B',
+        null,
+      ],
+      [
+        'a title that holds a tag',
+        '<title>A<b>B</b></title><title>C</title>',
+        'C',
+        null,
+      ],
+      ['a title without an end', '<title>A', null, null],
+      [
+        'the image before the title',
+        og('image', 'https://a.example/i.png') + og('title', 'A'),
+        'A',
+        'https://a.example/i.png',
+      ],
+      [
+        'two og:image tags',
+        og('image', 'https://a.example/1.png') +
+          og('image', 'https://a.example/2.png') +
+          og('title', 'A'),
+        'A',
+        'https://a.example/1.png',
+      ],
+      [
+        'a tag that has both attributes twice',
+        '<meta property="og:title" property="og:image" content="A" content="B">',
+        'A',
+        null,
+      ],
+      [
+        'a tag whose name only begins with meta',
+        '<metadata property="og:title" content="X"></metadata><title>A</title>',
+        'A',
+        null,
+      ],
+      [
+        'a relative image, content first',
+        '<meta content="/i.png" property="og:image">' + og('title', 'A'),
+        'A',
+        'https://example.com/i.png',
+      ],
+      [
+        'og names it does not read',
+        og('title:alt', 'X') + og('image:width', '5') + og('title', 'A'),
+        'A',
+        null,
+      ],
+      [
+        'the property outside a tag',
+        '<meta name="x"> property="og:title" content="X"> <title>A</title>',
+        'A',
+        null,
+      ],
+    ];
+
+    test.each(pages)('reads %s', async (_what, html, title, imageUrl) => {
+      mockFetchResponse(html);
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title ?? null).toBe(title);
+      expect(result?.imageUrl ?? null).toBe(imageUrl);
+    });
+
+    test.each([
+      [
+        'an apostrophe',
+        `<meta property="og:title" content="Don't look up">`,
+        "Don't look up",
+      ],
+      [
+        'an apostrophe, content first',
+        `<meta content="Don't look up" property="og:title">`,
+        "Don't look up",
+      ],
+      [
+        'double quotes in single ones',
+        `<meta property='og:title' content='The "A"'>`,
+        'The "A"',
+      ],
+    ])('keeps the whole title with %s', async (_what, html, title) => {
+      mockFetchResponse(html);
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe(title);
+    });
+
+    const filled = (unit: string, bytes: number) =>
+      unit.repeat(Math.ceil(bytes / unit.length));
+
+    // [the page, bytes per piece, the title]
+    test.each([
+      [filled('<meta ', 200_000), Infinity, null],
+      [filled('<title', 400_000), Infinity, null],
+      ['<meta ' + filled('property="og:title" ', 780_000), Infinity, null],
+      [
+        '<meta ' + filled('property="og:title" ', 780_000) + 'content="',
+        Infinity,
+        null,
+      ],
+      [
+        `<script>${filled('var a = 1;\n', 700_000)}</script><title>A</title>`,
+        8,
+        'A',
+      ],
+    ] as [string, number, string | null][])(
+      'reads large page %#',
+      async (html, pieceBytes, title) => {
+        mockFetchResponse(html, true, pieceBytes);
+
+        const started = performance.now();
+        const result = await service.fetchPreview('https://example.com/page');
+
+        expect(performance.now() - started).toBeLessThan(1000);
+        expect(result?.title ?? null).toBe(title);
+      },
+      60_000,
+    );
+
+    it('stops reading at the end of the head, also across two pieces', async () => {
+      const head = '<head><title>A</title></head>';
+      const piecesRead = mockFetchResponse(head + filled('x', 5000), true, 28); // "</head" and ">"
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe('A');
+      expect(piecesRead()).toBe(2);
+    });
+
+    it('stops reading after 800 KB', async () => {
+      const piecesRead = mockFetchResponse(
+        '<title>A</title>' + filled('x', 2_000_000),
+        true,
+        100_000,
+      );
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe('A');
+      expect(piecesRead()).toBe(9);
+    });
+
+    it('cuts a title at 200 characters', async () => {
+      mockFetchResponse(og('title', filled('a', 300)));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe(filled('a', 200));
+    });
+
+    const address = (start: string, length: number) =>
+      start + filled('a', length - start.length);
+
+    test.each([
+      ['https://a.example/', 'takes', MAX_URL_LENGTH],
+      ['https://a.example/', 'leaves out', MAX_URL_LENGTH + 1],
+      ['/', 'leaves out', MAX_URL_LENGTH + 1],
+    ])(
+      'an image at %s…: %s one of %d characters',
+      async (start, what, length) => {
+        const image = address(start, length);
+        mockFetchResponse(og('title', 'A') + og('image', image));
+
+        const result = await service.fetchPreview('https://example.com/page');
+
+        expect(result?.title).toBe('A');
+        expect(result?.imageUrl).toBe(what === 'takes' ? image : null);
+      },
+    );
+
+    it('fetches no link that is longer than an address may be', async () => {
+      mockFetchResponse('<title>A</title>');
+      const start = 'https://example.com/';
+
+      expect(
+        await service.fetchPreview(address(start, MAX_URL_LENGTH + 1)),
+      ).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(
+        (await service.fetchPreview(address(start, MAX_URL_LENGTH)))?.title,
+      ).toBe('A');
     });
   });
 });
