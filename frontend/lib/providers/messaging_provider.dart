@@ -405,6 +405,12 @@ class MessagingProvider extends ChangeNotifier {
   /// shown starts (countdown, read receipt, seen mark).
   late final ChatRows _chatRows = _ShellChatRows(this);
 
+  @visibleForTesting
+  ChatRows get chatRowsForTest => _chatRows;
+
+  @visibleForTesting
+  Timeline get timelineForTest => _timeline;
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
