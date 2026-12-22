@@ -4,15 +4,9 @@
   "type": "module",
   "description": "Post-deploy smoke test — run on the PC after deploy-web.ps1 / deploy-backend.sh",
   "scripts": {
-    "smoke": "node post-deploy-smoke.mjs",
-    "socket": "node artillery-socket.mjs"
+    "smoke": "node post-deploy-smoke.mjs"
   },
   "devDependencies": {
-    "artillery": "2.0.34",
     "playwright": "^1.53.0"
-  },
-  "overrides": {
-    "minimatch@>=7.0.0 <11.0.8": "^11.0.8",
-    "css-what@<8.1.0": "^8.1.0"
   }
 }
