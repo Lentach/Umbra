@@ -87,7 +87,7 @@ That a read was under way: the page's lock list showed the decrypt waiting, and 
 
 **Web.** Chat open, window minimised (`visibilityState` hidden), both pages cut off and the server paused until it had dropped them (sockets 12 to 8), then three texts sent: three frames waited in each queue. Window back: all three stood in the open chat after 0.3 s (4a) and 0.4 s (0.2.134), and a marker on the page showed that it had not reloaded.
 
-**Emulator**, the way Android does it: chat open, Home until Android froze the app (`isFrozen=true`), the server paused 50 s until it had dropped the app (sockets 14 to 12, the other clients came back), then three texts: three frames waited in its queue. App back, same process: all three in the open chat, once, in order, after 3.8 s (4a) and 2.9 s (0.2.132). One run each; a reading of the emulator's screen takes about a second, so the two times are not a difference.
+**Emulator:** chat open, Home, the server paused 50 s, then three texts. When the app was opened again Android had frozen it (`isFrozen=true`; it happened during the pause, not before it), the server had dropped it (sockets 14 to 12; the other clients had come back; on the 0.2.132 run the count fell only as the texts went out) and three frames waited in its queue. App back, same process: all three in the open chat, once, in order, after 3.8 s (4a) and 2.9 s (0.2.132). One run each; a reading of the emulator's screen takes about a second, so the two times are not a difference.
 
 Proposed to the owner for closing.
 
@@ -123,7 +123,18 @@ No down script is needed: the way back is the web bundle of `ca30e7a9`. With it 
 ## Not driven
 
 - **Waking a closed Android app by push (FCM).** Staging has no Firebase key (`FIREBASE_SERVICE_ACCOUNT` is empty), so no build registers there (`box_notifiers`: 0 android rows, on 4a and on 0.2.132). No push file changed since the published APK (`git diff b902ad52..a70228ce`: only comments in the sound service). What the published APK does not have is `services/messaging/arrival_alerts.dart` (#393), the alert while the app RUNS: steps 12 and 17 and the sound drove it on the emulator.
+- **The account switch while messages arrive on Android.** Driven on web only. No platform branch changed in that code; it belongs to the APK's gate.
 - **Any real phone.** The owner had said to ask before one is used; the question comes with the request for the release.
 - **The iPhone.** Not verified, as in every release so far.
 - Step 20 (server log watch): at the deploy.
 - Restore from the 12 words, account deletion, the reset ceremony: not in the range.
+
+## Recipes
+
+- **Tools for a drive outside OMP:** `../tools/gate-driver.mjs` (driver, launcher, `run`) with `web-drive-lib.js` and `gate-drive-lib.js`; how to start them is in its head. Checked on this drive's clients.
+- **A real cut** is `docker pause fireplace-staging-backend-1` for 50 s: the server then drops every client. `setOfflineMode` leaves an open websocket alive; the first run of step 8 was not valid for that reason. To cut ONE web page for good: pause plus `net(name, false)` on that page, so it cannot come back.
+- **Count what the server sees:** `serverSockets()` reads `/proc/net/tcp` in its container, two connections per client; the unread frames are rows of the box queue (`queued()`).
+- **Focus decides "read".** Give every page focus emulation, or its ticks stay grey and look like a regression. Leave it off for a test of a page in the background.
+- **Android card:** leave the app with Home (`keyevent 3`), not Back, or Android freezes it before the text comes. A new card is a new `when=`, not a new record.
+- **Row 26 on a drive:** after about 20 starts a new one is deaf for up to 15 minutes. Restart the staging backend BEFORE a cold-start step, never after its failure only.
+- **Pages may draw 1 or 2 frames a second** late in an unattended drive (measured; [INFERENCE] the monitor sleeps). A helper with fixed waits then presses too early: wait for the row or the button, as `openChat` and `burst` do.

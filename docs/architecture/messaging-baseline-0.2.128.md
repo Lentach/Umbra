@@ -18,7 +18,7 @@ Each row says what the step SHOWED. "Same as" points at another row of the same 
 
 Run notes that affect the comparison:
 - Headless Chromium is not an installed PWA. An init script makes `matchMedia('(display-mode: standalone)')` match. Without it the tab cannot enable device linking, and A2 could not be linked.
-- "Offline" on web = Chrome DevTools offline emulation (`page.setOfflineMode`). It cuts every request and socket of the tab.
+- "Offline" on web = Chrome DevTools offline emulation (`page.setOfflineMode`). It cuts requests and new connections; corrected 2026-12-22: a websocket that is open stays open (`messaging-refactor-archive/drive-kit.md`).
 - C runs on a second origin rather than in a private window. The headless profile had no incognito route, and a separate origin gives the same isolated storage.
 
 ## Results

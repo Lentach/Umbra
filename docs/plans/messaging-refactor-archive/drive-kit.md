@@ -42,13 +42,15 @@ How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the
   ```
 - Microphone, notifications and clipboard: `page.browserContext().overridePermissions('http://127.0.0.1:8301', ['microphone','notifications','clipboard-read','clipboard-write'])`. Repeat it after a reload. The recording then uses the PC's real default microphone, so a voice note needs a microphone attached to the PC.
 - Coordinates at 420×860: first chat row (200,100), composer (220,811), mic button (377,811), back (40,34). Type with `page.keyboard.type(text, {delay: 40})`, then `Enter`.
-- Offline: `page.setOfflineMode(true/false)`.
+- Offline: `page.setOfflineMode(true/false)` cuts requests and NEW connections only; a websocket that is open stays open and still delivers (step 8 of the 4a gate was not valid the first time). For a real cut use `docker pause` of the backend for 50 s (§1), with the page offline too if it must not come back.
 - Websocket capture: `page.target().createCDPSession()`, then `Network.enable` and listen to `Network.webSocketCreated`, `…Closed`, `…FrameSent`, `…FrameReceived` and `…FrameError`.
   - Enable the session BEFORE the socket opens, or its URL is never recorded.
   - Box frames share the engine.io socket, so filter payloads on `/box`, not URLs.
 - Diag markers on web: Settings → Prywatność i bezpieczeństwo → long-press the shield ("hacker mode") → scroll to the E2E diagnostic log → Copy. Then run `navigator.clipboard.readText()` in the page (with `clipboard-read` granted and the page focused) and count the markers. A reload loses the in-RAM part (traps.md).
 
 ## 3a. The same without OMP's eval (Claude Code or any harness): Chrome plus Playwright over CDP
+**Shorter since the gate of 4a:** `tools/gate-driver.mjs` keeps the connections alive between shell calls and loads the web, server and emulator helpers (`release-4a/drive.md` § Recipes). The rest of this section is for a single script without it.
+
 §3 runs only inside OMP: `browser.open` and its tabs that stay open between calls are OMP's eval tool. Elsewhere, drive a Chrome you start yourself. Checked 2026-12-21 with Chrome 159 and the Playwright 1.62.1 already in `scripts/smoke/node_modules` (nothing to install); the release-1 drive ran this way (`release-1/drive-untested.md` § Recipes learnt here).
 - **Start Chrome as a background job of the LEAD session** (a job started by a helper agent ends when the helper answers):
   `"/c/Program Files/Google/Chrome/Application/chrome.exe" --user-data-dir=<dir under .planning/> --remote-debugging-port=<port> --no-first-run --window-size=436,960 --app=http://127.0.0.1:8301/`
