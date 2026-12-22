@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **F1 and F2 of the baseline are FIXED (item 16): PR #355, merged on his OK as `999be57d`, two bug fixes under the lock, live since 0.2.129.** **Releases 1, 2 and 3 are LIVE (§8). Next: the §10 row 15 fix, then step 2.4's design round (§2.1 item 47).**
+**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **F1 and F2 of the baseline are FIXED (item 16): PR #355, merged on his OK as `999be57d`, two bug fixes under the lock, live since 0.2.129.** **Releases 1, 2 and 3 are LIVE (§8). The §10 row 15 fix is merged (#388), not released. Next: step 2.4's design round (§2.1 items 47-48).**
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -161,6 +161,7 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 46. **#385 and #386 merged; web 0.2.134 released** (2026-12-21, form, after both were reviewed to "No HARD findings.", driven on staging web and CI 15/15; phones busy: "both phones are busy if you wont to use them ask agent workiong in claude code"). "Merge them?" → "Merge both"; "Release these fixes to users (web 0.2.134)?" → "Yes, after merge: I re-test the release build on web first, then deploy".
 
 47. **Row 15 is fixed before step 2.4; then the design round** (2026-12-22, chat, on the lead's three questions). "yes fix the bug first, commit the docs, then start the design round but this is task for fresh agent". The lead's reading: the bug (§10 row 15) gets its own small PR before the receive side moves; two designers and two reviewers then run on the release-4 brief; a fresh session does both. Merge and release of the fix are not covered by this: ask.
+48. **#388 (row 15) and #387 (Dependabot #207, #209) merged; the fix ships with the next release** (2026-12-22, chat). "yes merge both, release with the next one". No release of its own for row 15: it goes out with release 4. The design round starts in a fresh session.
 
 ## 3. Hard rules
 
