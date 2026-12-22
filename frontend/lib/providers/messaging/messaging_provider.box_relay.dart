@@ -200,6 +200,11 @@ extension MessagingBoxRelay on MessagingProvider {
     MessageModel msg,
     String plaintext,
   ) async {
+    // Queued below, the friend's part takes the epoch of THIS moment, and
+    // `link` answers for the account signed in now. So a read that outlived
+    // its session stops here, unfinished; no await may come between this
+    // check and the queueing.
+    if (_boxReadStale) return false;
     void refused(String why, [int? peer]) => e2eFlowLog('BOX_RELAY_REFUSED', {
       'device': msg.originDeviceId,
       'peer': ?peer,

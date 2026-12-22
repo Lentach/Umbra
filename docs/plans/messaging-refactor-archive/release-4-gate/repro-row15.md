@@ -11,9 +11,11 @@ relayed  finished=true   holder=281474976710657  shown=1  (record: account 1's t
 
 ## Cause
 
-`MessagingProvider._runDecryptSerialized` (`messaging_provider.dart:721-738`) reads `_boxSessionEpoch` when it is called. `_takeRelayed` (`messaging_provider.box_relay.dart:246`) calls it from INSIDE an own-account read. If the sign-out landed while that outer read was decrypting, the inner call picks up the new epoch and `_boxReadStale` (`box_store.dart:279`) answers "fresh". A sibling's copy of an accept nests the same way (`first_contact_receive.dart:222` -> `_openKept` -> `first_contact_accept.dart:168`); not reproduced.
+`MessagingProvider._runDecryptSerialized` (`messaging_provider.dart:721-738`) reads `_boxSessionEpoch` when it is called. `_takeRelayed` (`messaging_provider.box_relay.dart:246`) calls it from INSIDE an own-account read. If the sign-out landed while that outer read was decrypting, the inner call picks up the new epoch and `_boxReadStale` (`box_store.dart:279`) answers "fresh". A sibling's copy of an accept nests the same way (`first_contact_receive.dart:222` -> `_openKept` -> `first_contact_accept.dart:168`), but the nested part only decrypts. Its outer part is unguarded: program §10 row 16.
 
-## Fix idea (not built, not tested)
+**Fixed 2026-12-22, another way:** `_takeRelayed` refuses a stale read before it queues; the idea below was not taken. Zones follow every future a read starts, so one that drained the NEW session's inbox would stamp its reads as stale. No such path was found (`onHeldFramesReleased` drains the current session, but only from user taps); the local check has no such risk and also keeps the new account's contacts from judging the message.
+
+## Fix idea (rejected)
 
 A nested call inherits the epoch of the read it runs in: `Zone.current[_boxReadEpochKey] as int? ?? _boxSessionEpoch`. A user's accept runs in no read zone and keeps the current epoch.
 - Check first: zones are inherited by every timer and future STARTED in a read. If anything started in an old read can later queue a NEW session's read, that read would be refused as stale. `BoxInbox.drain` expects to be called from inside a read (`box_inbox.dart:134`), and a read queued there runs in that zone. It is harmful only if an old read's work drains the NEW session's inbox: trace `connection_provider.dart:561`, `:651`, `:673` and the ack timer (`box_inbox.dart:329`) before choosing this. An alternative with no such risk: pass the outer epoch only at the nested call sites.
@@ -54,3 +56,17 @@ Copy `frontend/test/providers/messaging_provider_box_relay_test.dart`, then:
 ```
 
 The account ids are 1 and 7 on purpose: device ids in that file are 1 to 3.
+
+## Device drive (2026-12-22, staging web, bundle `pr388-42de8631`)
+
+Setup: `r388a` on two linked web devices (A1 `:8303`, A2 `:8304`), friend `r388c` (`:8312`), switch account `r388d`. A2 ran under CPU throttling x6.
+1. A2 closed. `r388c` became a friend and sent 15 texts. A1 showed all 15 once, in order; 16 frames waited on A2's self-queue (the 15 relays and the accept copy).
+2. A2 opened, logged out while reading: 6 messages stored, 7 rows in the journal, 1 decrypted and not finished.
+3. `r388d` signed in on A2: "Brak czatów", 0 message rows and 0 journal rows under its id; account A's 6 / 7 / 1 unchanged.
+
+NOT shown: that this very read had passed its decrypt when the epoch moved (timing), the old build doing it wrong on a device (the unit tests show that), the relayed messages on A2's screen (only their stored rows), a phone. A's return on A2 stopped at the link gate, so the 7 rows were not seen finishing there.
+
+Recipes:
+- A friend may use the relay only after EVERY sibling sent its first `alive`: open the newly linked device a second time before closing it, or the friend's sends go red ("ma starszą wersję aplikacji").
+- The relay window closes when the closed device next opens: it hands the friend its queue. Each run needs a fresh friend.
+- Relays reach the queue some seconds after the friend's ticks: count `box_msgs` again before opening A2.
