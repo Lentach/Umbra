@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -97,7 +98,14 @@ class _Encryption extends EncryptionProvider {
     int? messageId,
     int deviceId = 1,
     void Function(String? remoteIdentity)? onIdentity,
-  }) async => inbound;
+  }) async {
+    final plaintext = inbound;
+    await hold?.future;
+    return plaintext;
+  }
+
+  /// Holds every decrypt until it completes: a read still running.
+  Completer<void>? hold;
 
   @override
   Future<bool> carriesOwnIdentity(String ciphertext) async => true;
@@ -764,6 +772,64 @@ void main() {
         expect(await relayedBySibling(bobSays('stranger'), user: 9), isTrue);
 
         expect(provider.messages, isEmpty);
+      },
+    );
+
+    /// Our sibling's relay, still decrypting when account 1 signs out and
+    /// account 7 signs in; [meanwhile] runs under account 7.
+    Future<bool> readAcrossAccountSwitch({void Function()? meanwhile}) async {
+      encryption
+        ..inbound = E2eEnvelope.buildRelay(
+          user: 2,
+          device: 1,
+          envelope: bobSays('for account 1', ad: [3]),
+        )
+        ..hold = Completer<void>();
+      final read = provider.consumeBoxEntry(
+        entry(peer: 1, device: 3, viaSelf: true),
+        null,
+      );
+      await pump();
+      provider.clearAll();
+      encryption.clearAll();
+      await encryption.store.initialize(
+        7,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+      provider
+        ..setCurrentUserId(7)
+        ..onConnect(false);
+      meanwhile?.call();
+      encryption.hold!.complete();
+      final finished = await read;
+      await pump();
+      return finished;
+    }
+
+    test(
+      'still being read when another account signs in is neither stored nor '
+      'shown there, and waits for its own account (program row 15)',
+      () async {
+        expect(await readAcrossAccountSwitch(), isFalse);
+
+        expect(rowsOf(_wire), isEmpty);
+        expect(
+          await encryption.store.wireHolder((senderId: 2, wireId: _wire)),
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'still being read when another account signs in is not judged by that '
+      "account's contacts: its sender unknown there, it is not finished",
+      () async {
+        final finished = await readAcrossAccountSwitch(
+          meanwhile: () => siblings.contacts.remove(2),
+        );
+
+        expect(finished, isFalse);
       },
     );
 

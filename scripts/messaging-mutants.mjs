@@ -236,6 +236,13 @@ const MUTANTS = [
     tests: RESETS,
   },
   {
+    id: 'Z01', pr: 'row 15', file: `${PART}box_relay.dart`,
+    what: "a relayed message read across an account switch is not refused",
+    find: '    if (_boxReadStale) return false;\n    void refused(',
+    replace: '    void refused(',
+    tests: [`${T}messaging_provider_box_relay_test.dart`],
+  },
+  {
     id: 'M05', pr: '2.0-2', file: `${PART}box_store.dart`,
     what: 'storing a read: the second stale-session exit is gone',
     find: "    // nowhere, and not finished, so the old account's next offer re-reads it.\n    if (_boxReadStale) return false;\n",
