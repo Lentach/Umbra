@@ -43,6 +43,9 @@ class _RowsEncryption extends ScriptedSendEncryption {
 
   final List<String> log;
 
+  /// Runs once, right after the next record write was asked for.
+  void Function()? onStore;
+
   /// While set, a purge waits for it before it removes anything.
   Completer<void>? purgeHold;
 
@@ -66,7 +69,7 @@ class _RowsEncryption extends ScriptedSendEncryption {
     WireKey? wire,
   }) {
     log.add('store ${messageId - kFirstLocalMessageId}');
-    return super.saveDecryptedContent(
+    final stored = super.saveDecryptedContent(
       messageId,
       data,
       conversationId: conversationId,
@@ -75,6 +78,11 @@ class _RowsEncryption extends ScriptedSendEncryption {
       disappearAfterSeconds: disappearAfterSeconds,
       wire: wire,
     );
+    if (onStore case final then?) {
+      onStore = null;
+      then();
+    }
+    return stored;
   }
 
   @override
@@ -116,6 +124,21 @@ class _RowsEncryption extends ScriptedSendEncryption {
     log.add('seen');
     seen.add((conversationId, upTo));
     return super.markBoxChatSeen(conversationId, upTo);
+  }
+}
+
+/// The chat list, with [onPinRead] running right after the next look at a
+/// chat's pin, before whoever looked goes on.
+class _PinWatcher extends ConversationsProvider {
+  void Function()? onPinRead;
+
+  @override
+  BoxPin? boxPinOf(int conversationId) {
+    if (onPinRead case final then?) {
+      onPinRead = null;
+      scheduleMicrotask(then);
+    }
+    return super.boxPinOf(conversationId);
   }
 }
 
@@ -167,7 +190,7 @@ void main() {
 
   late ChatRows rows;
   late Timeline timeline;
-  late ConversationsProvider conversations;
+  late _PinWatcher conversations;
   late _RowsEncryption encryption;
   late StoredRecords records;
   late ShellBox box;
@@ -217,7 +240,7 @@ void main() {
       ..sessions.add((bob, 4));
     box = ShellBox()..addresses[bob] = {4: boxAddress(4)};
     media = _Media();
-    conversations = ConversationsProvider()..setCurrentUserId(own);
+    conversations = _PinWatcher()..setCurrentUserId(own);
     Map<String, dynamic> between(int id, int friend, String name) => {
       ...boxSendConversation(),
       'id': id,
@@ -536,7 +559,7 @@ void main() {
       conversations.updateLastMessage(chat, quoted);
       begin();
 
-      rows.show(quoted.copyWith(content: 'new'));
+      rows.show(quoted, (row) => row.copyWith(content: 'new'));
 
       expect(shown(quoted)?.content, 'new');
       expect(cached(quoted)?.content, 'new');
@@ -553,7 +576,7 @@ void main() {
       showChat([row, last]);
       conversations.updateLastMessage(chat, last);
 
-      rows.show(row.copyWith(content: 'new'));
+      rows.show(row, (row) => row.copyWith(content: 'new'));
 
       expect(conversations.lastMessages[chat]?.id, last.id);
     });
@@ -568,7 +591,7 @@ void main() {
         await settle();
         begin();
 
-        await rows.replace(row.copyWith(content: 'edited'));
+        await rows.change(row, (row) => row.copyWith(content: 'edited'));
 
         expect(raises, 0);
         expect(log, isEmpty);
@@ -832,6 +855,38 @@ void main() {
         expect(told, 0);
       },
     );
+
+    test('pinned anew while its message was looked for keeps the new '
+        'one', () async {
+      final row = message(1);
+      await store(row);
+      conversations.applyBoxPin(
+        chat,
+        BoxPin(at: base, senderId: bob, wireId: row.wireId),
+      );
+      final unpinned = BoxPin(at: base.add(const Duration(minutes: 1)));
+      conversations.onPinRead = () => rows.takePin(chat, unpinned);
+
+      await rows.mergeStored(chat);
+
+      expect(pin()?.pinned, isFalse);
+      expect(onBanner(), isNull);
+    });
+
+    test('whose account signed out while its message was looked for is not '
+        'put on the chat of the next one', () async {
+      final row = message(1);
+      await store(row);
+      conversations.applyBoxPin(
+        chat,
+        BoxPin(at: base, senderId: bob, wireId: row.wireId),
+      );
+      conversations.onPinRead = conversations.clearAll;
+
+      await rows.mergeStored(chat);
+
+      expect(pin(), isNull);
+    });
   });
 
   group('a delete for everyone', () {
@@ -974,6 +1029,82 @@ void main() {
         ],
         ['{error: Bad state: disk full}'],
       );
+    });
+  });
+
+  group('a countdown that starts while another change of the row is on its way '
+      'stays, in the chat and in the record (program §10 row 23):', () {
+    Future<void> expectCounting(MessageModel row) async {
+      expect(shown(row)?.expiresAt, isNotNull);
+      if (cached(row) case final copy?) expect(copy.expiresAt, isNotNull);
+      expect((await recordOf(row))?['ttlFrom'], isA<int>());
+    }
+
+    test('the chat is opened with messages waiting and the switch off, which '
+        'marks them read', () async {
+      receipts(on: false);
+      final waiting = [for (var n = 1; n <= 3; n++) message(n, ttl: 60)];
+      for (final row in waiting) {
+        await store(row);
+      }
+
+      await rows.mergeStored(chat);
+      await settle();
+
+      for (final row in waiting) {
+        await expectCounting(row);
+        expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.read);
+        expect((await recordOf(row))?['tick'], 'read');
+      }
+    });
+
+    test('an edit arrives', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+
+      final edited = edit(row, 'new');
+      rows.startCountdowns(chat);
+      await edited;
+
+      expect(shown(row)?.content, 'new');
+      await expectCounting(row);
+    });
+
+    test('a reaction arrives', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+
+      final reacted = react(row, '👍');
+      rows.startCountdowns(chat);
+      await reacted;
+
+      expect(shown(row)?.reactions, {
+        '👍': [bob],
+      });
+      await expectCounting(row);
+    });
+
+    test('the message it quotes is deleted for everyone', () async {
+      final quoted = message(1, from: own, text: 'secret');
+      final replies = [
+        for (var n = 2; n <= 3; n++) message(n, ttl: 60, quoting: quoted),
+      ];
+      for (final row in replies) {
+        await store(row);
+      }
+      showChat(replies);
+      // The words left the chat; the replies' records are written one by one.
+      encryption.onStore = () => rows.startCountdowns(chat);
+
+      await rows.deleteForEveryone(chat, wireOf(quoted));
+      await settle();
+
+      for (final row in replies) {
+        expect(shown(row)?.replyTo?.content, '');
+        await expectCounting(row);
+      }
     });
   });
 

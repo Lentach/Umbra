@@ -107,11 +107,13 @@ extension MessagingBoxReceipts on MessagingProvider {
         );
         continue;
       }
-      if (_deliveryStatusRank(target.deliveryStatus) >=
-          _deliveryStatusRank(to)) {
-        continue;
-      }
-      await _chatRows.replace(target.copyWith(deliveryStatus: to));
+      await _chatRows.change(
+        target,
+        (row) =>
+            _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
+            ? null
+            : row.copyWith(deliveryStatus: to),
+      );
     }
   }
 }

@@ -26,7 +26,8 @@ extension MessagingBoxActions on MessagingProvider {
     final after = on ? emoji : (before == emoji ? null : before);
     if (after == before) return true;
     _chatRows.show(
-      target.copyWith(reactions: reactorSet(target.reactions, own, after)),
+      target,
+      (row) => row.copyWith(reactions: reactorSet(row.reactions, own, after)),
     );
     final sent = (await _actions.send(
       target.conversationId,
@@ -36,16 +37,16 @@ extension MessagingBoxActions on MessagingProvider {
       emoji: emoji,
       on: on,
     )).stands;
-    // The row as it is NOW: another reaction may have landed meanwhile.
-    final current = await _chatRows.held(wire, target.conversationId);
-    if (current != null) {
-      final settled = current.copyWith(
-        reactions: reactorSet(current.reactions, own, sent ? after : before),
+    // Looked for again: another reaction may have landed meanwhile.
+    final found = await _chatRows.held(wire, target.conversationId);
+    if (found != null) {
+      MessageModel settled(MessageModel row) => row.copyWith(
+        reactions: reactorSet(row.reactions, own, sent ? after : before),
       );
       if (sent) {
-        await _chatRows.replace(settled);
+        await _chatRows.change(found, settled);
       } else {
-        _chatRows.show(settled);
+        _chatRows.show(found, settled);
       }
     }
     return sent;
@@ -92,14 +93,17 @@ extension MessagingBoxActions on MessagingProvider {
       return;
     }
     if (ours) _pendingEdits.remove(original.id);
-    final current = await _chatRows.held(wire, original.conversationId);
-    final lastEdit = current?.editedAt;
-    // Last writer wins here too (E19b): an older edit whose frames settled
-    // after a newer one must not overwrite it, as it cannot on the peers.
-    // Equal is THIS edit: `editMessage` already showed it at [at].
-    if (current != null && (lastEdit == null || !at.isBefore(lastEdit))) {
-      await _chatRows.replace(current.copyWith(content: content, editedAt: at));
-    }
+    final found = await _chatRows.held(wire, original.conversationId);
+    if (found == null) return;
+    await _chatRows.change(found, (row) {
+      // Last writer wins here too (E19b): an older edit whose frames settled
+      // after a newer one must not overwrite it, as it cannot on the peers.
+      // Equal is THIS edit: `editMessage` already showed it at [at].
+      final lastEdit = row.editedAt;
+      return lastEdit != null && at.isBefore(lastEdit)
+          ? null
+          : row.copyWith(content: content, editedAt: at);
+    });
   }
 
   /// Delete-for-everyone of our box message [messageId] (E19c): nothing is

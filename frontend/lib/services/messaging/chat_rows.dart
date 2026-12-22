@@ -24,6 +24,10 @@ import 'signal_sender.dart';
 import 'stored_records.dart';
 import 'timeline.dart';
 
+/// A change of a held row: the row as it is in the turn it is written, and
+/// what becomes of it; null leaves it.
+typedef RowChange = MessageModel? Function(MessageModel row);
+
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
 /// forgets which seen marks this session wrote. A same-account reconnect, a
 /// disconnect and a dispose keep them.
@@ -50,13 +54,15 @@ abstract interface class ChatRows {
   /// 46), only in this chat (E19b), and never one deleted here.
   Future<MessageModel?> held(WireKey wire, int conversationId);
 
-  /// Shows [updated], a held box row an action changed, wherever it is
-  /// displayed; RAM only.
-  void show(MessageModel updated);
+  /// Shows [found], a held box row, as [to] changes it, wherever it is
+  /// displayed; RAM only. [found] says which row, never what to write: the
+  /// caller looked it up before an `await`, and a countdown, an edit or a tick
+  /// can have changed the row since (program §10 row 23).
+  void show(MessageModel found, RowChange to);
 
   /// [show], then its record, the copy a restart reads (E19d). Neither, for a
   /// message deleted here meanwhile.
-  Future<void> replace(MessageModel updated);
+  Future<void> change(MessageModel found, RowChange to);
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -311,8 +317,18 @@ final class BoxChatRows implements ChatRows {
     );
   }
 
+  /// Row [id] of [conversationId] as this device holds it in RAM at this
+  /// moment.
+  MessageModel? _inRam(int id, int conversationId) =>
+      _timeline.heldWhere(conversationId, (m) => m.id == id);
+
   @override
-  void show(MessageModel updated) {
+  void show(MessageModel found, RowChange to) => _show(found, to);
+
+  /// [show]; the row it left, null when [to] left it alone.
+  MessageModel? _show(MessageModel found, RowChange to) {
+    final updated = to(_inRam(found.id, found.conversationId) ?? found);
+    if (updated == null) return null;
     _timeline.replaceEverywhere(updated);
     _rows.cacheDecryption(updated.id, updated);
     if (_chats.lastMessage(updated.conversationId)?.id == updated.id) {
@@ -320,17 +336,18 @@ final class BoxChatRows implements ChatRows {
     }
     reEnrichQuotes();
     changed.raise();
+    return updated;
   }
 
   @override
-  Future<void> replace(MessageModel updated) async {
-    // A3-SVC-C-2: [updated] was built from a record read before an await, and
+  Future<void> change(MessageModel found, RowChange to) async {
+    // A3-SVC-C-2: [found] may come from a record read before an await, and
     // a removal of this message can land in that gap (its purge already took
     // its snapshot of pending saves). Saving now would rewrite the WHOLE
     // record of a deleted message, so the removal wins.
-    if (_timeline.isDeleted(updated.id)) return;
-    show(updated);
-    await _records.persist(updated);
+    if (_timeline.isDeleted(found.id)) return;
+    final updated = _show(found, to);
+    if (updated != null) await _records.persist(updated);
   }
 
   @override
@@ -416,31 +433,34 @@ final class BoxChatRows implements ChatRows {
     switch (take.type) {
       case E2eEnvelope.typeEdit:
         final content = take.content;
-        final lastEdit = target.editedAt;
-        if (target.messageType != MessageType.text) {
-          dropped('not_text');
-        } else if (content.trim().isEmpty ||
-            !isMessageWithinByteLimit(content)) {
-          dropped('content');
-        } else if (!at.isBefore(target.createdAt.add(kMessageEditWindow))) {
-          dropped('window');
-        } else if (lastEdit != null && !at.isAfter(lastEdit)) {
-          dropped('stale');
-        } else {
-          await replace(target.copyWith(content: content, editedAt: at));
-        }
+        await change(target, (row) {
+          final lastEdit = row.editedAt;
+          if (row.messageType != MessageType.text) {
+            dropped('not_text');
+          } else if (content.trim().isEmpty ||
+              !isMessageWithinByteLimit(content)) {
+            dropped('content');
+          } else if (!at.isBefore(row.createdAt.add(kMessageEditWindow))) {
+            dropped('window');
+          } else if (lastEdit != null && !at.isAfter(lastEdit)) {
+            dropped('stale');
+          } else {
+            return row.copyWith(content: content, editedAt: at);
+          }
+          return null;
+        });
       case E2eEnvelope.typeReact:
         final actor = take.actor;
-        final before = reactionOf(target.reactions, actor);
         final emoji = take.emoji!;
-        final after = take.on! ? emoji : (before == emoji ? null : before);
-        if (after != before) {
-          await replace(
-            target.copyWith(
-              reactions: reactorSet(target.reactions, actor, after),
-            ),
-          );
-        }
+        await change(target, (row) {
+          final before = reactionOf(row.reactions, actor);
+          final after = take.on! ? emoji : (before == emoji ? null : before);
+          return after == before
+              ? null
+              : row.copyWith(
+                  reactions: reactorSet(row.reactions, actor, after),
+                );
+        });
       case E2eEnvelope.typePin:
         final applied = takePin(
           target.conversationId,
@@ -526,7 +546,9 @@ final class BoxChatRows implements ChatRows {
     final shownId = _chats.chat(conversationId)?.pinnedMessageId;
     if (shownId != null && isLocalMessageId(shownId)) return;
     final target = await held(wire, conversationId);
-    if (target == null) return;
+    // Pinned anew or unpinned meanwhile: that one stands (E19b).
+    final current = _chats.boxPinOf(conversationId);
+    if (target == null || current == null || current.supersedes(pin)) return;
     _chats.applyBoxPin(conversationId, pin, shown: target);
   }
 
@@ -590,13 +612,15 @@ final class BoxChatRows implements ChatRows {
           !quotes(ReplyToPreview.fromJson(raw))) {
         continue;
       }
-      // As in [replace]: the snapshot above and every earlier persist are
-      // awaits a removal of this reply can land in (its purge already took
-      // its own snapshot), and a write now would rewrite the WHOLE record of
-      // a deleted message. Checked here, with no await before the write.
+      // As in [change]: the snapshot above and every earlier persist are
+      // awaits a removal or a change of this reply can land in (a purge
+      // already took its own snapshot), and a write now would rewrite the
+      // WHOLE record of a deleted message, or an older state of the row.
+      // Asked here, with no await before the write.
       if (_timeline.isDeleted(id)) continue;
       final row =
-          shown[id] ?? _records.rowOf(id, conversationId, record, conversation);
+          _inRam(id, conversationId) ??
+          _records.rowOf(id, conversationId, record, conversation);
       if (row == null || row.replyTo == null) continue;
       await _records.persist(
         quotes(row.replyTo) ? cleared(row) : row,
@@ -745,14 +769,14 @@ final class BoxChatRows implements ChatRows {
     List<String> wires,
   ) async {
     for (final wire in wires) {
-      // Not quite the row as it is NOW: a row in RAM is taken before this
-      // `await` gives up the turn, and what changes it in that gap (a
-      // countdown starting) is written over below (program §10 row 23).
-      final row = await held((senderId: peer, wireId: wire), conversationId);
-      if (row == null || row.deliveryStatus == MessageDeliveryStatus.read) {
-        continue;
-      }
-      await replace(row.copyWith(deliveryStatus: MessageDeliveryStatus.read));
+      final found = await held((senderId: peer, wireId: wire), conversationId);
+      if (found == null) continue;
+      await change(
+        found,
+        (row) => row.deliveryStatus == MessageDeliveryStatus.read
+            ? null
+            : row.copyWith(deliveryStatus: MessageDeliveryStatus.read),
+      );
     }
   }
 
