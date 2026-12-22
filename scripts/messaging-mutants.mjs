@@ -1940,7 +1940,7 @@ const MUTANTS = [
   {
     id: 'NC5', pr: '2.4-0', file: `${PART}box.dart`, what: "a friend's read also waits for our own devices' (the reversed nesting)",
     find: '      () => _consumeBox(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
-    replace: '      () => _runDecryptSerialized(\n        own!,\n        () => _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        ),\n      ),\n', tests: CHAINS,
+    replace: '      () => _runDecryptSerialized(\n        own!,\n        () => _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        ),\n      ),\n', tests: ORDER,
   },
   {
     id: 'NC6', pr: '2.4-0', file: `${PART}box_relay.dart`, what: "a relayed message is queued behind our own devices' reads, its own among them (it never ends)",
@@ -1954,6 +1954,11 @@ const MUTANTS = [
     id: 'NC8', pr: '2.4-0', file: `${PART}first_contact_receive.dart`, what: 'a crossing request is noted one await late (a send of ours failing meanwhile retires its queue)',
     find: '    final done = Completer<void>();\n    _crossingsInFlight[user] = done.future;\n',
     replace: '    final done = Completer<void>();\n    await null;\n    _crossingsInFlight[user] = done.future;\n', tests: FIRST_CONTACT,
+  },
+  {
+    id: 'NC9', pr: '2.4-0', file: `${PART}box.dart`, what: "a friend's read waits for a read of our own devices still running",
+    find: '      () => _consumeBox(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
+    replace: '      () async {\n        await _decryptChainBySender[own];\n        return _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        );\n      },\n', tests: CHAINS,
   },
   // PR 2.4-0: a fresh connect. The app runs `clearAll` right before it, so in
   // the app each of these lines clears what is already clear.

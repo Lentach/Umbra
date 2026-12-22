@@ -53,9 +53,10 @@ void main() {
   int rekeysAsked() =>
       shell.emitted.where((event) => event == 'requestSessionRebuild').length;
 
+  var oldViews = 0;
+
   /// Bob's message written while his device still held our device list 2 (ours
   /// is 3).
-  var oldViews = 0;
   Future<void> underOldList() async {
     await shell.offer(
       shell.inboundOf(
