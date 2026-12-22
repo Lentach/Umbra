@@ -273,6 +273,7 @@ class MessagingProvider extends ChangeNotifier {
     box: _boxLinks,
     frames: _frames,
     seals: _seals,
+    chains: _chains,
   );
 
   /// The daily `alive` between this account's own devices, and whom of them

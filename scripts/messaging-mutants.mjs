@@ -765,11 +765,11 @@ const READS = [
   ground('SR11', RELAY, SR_TESTS, "our other device shows the message as from another of the friend's devices",
     '      device: origin,\n', '      device: _signal.ownDeviceId,\n'),
   ground('SR12', RELAY, SR_TESTS, 'a relay builds a session, and spends a pre-key, at the moment of the message',
-    '        if (!await _frames.sessionUsable(own, device)) {\n', '        if (!await _frames.sessionUsable(own, device) && device < 0) {\n'),
+    '        if (!usable) {\n', '        if (!usable && device < 0) {\n'),
   ground('SR13', RELAY, SR_TESTS, 'a device that does not read is sealed to with every message',
     '        if (!_frames.admit(own, device)) {\n', '        if (!_frames.admit(own, device) && device < 0) {\n'),
   ground('SR14', RELAY, SR_TESTS, 'a device with no session spends the one try its full queue gets',
-    '        if (!await _frames.sessionUsable(own, device)) {\n', '        if (_frames.isPaused(own, device) && !_frames.admit(own, device)) {\n          continue;\n        }\n        if (!await _frames.sessionUsable(own, device)) {\n'),
+    '        final usable = await _frames.sessionUsable(own, device);\n', '        if (_frames.isPaused(own, device) && !_frames.admit(own, device)) {\n          continue;\n        }\n        final usable = await _frames.sessionUsable(own, device);\n'),
   ground('SR15', RELAY, SR_TESTS, 'a frame longer than the box takes is handed over',
     '        } else if (frame.signal.length > BoxFrame.maxSignalBytes) {\n', '        } else if (frame.signal.isEmpty) {\n'),
   ground('SR16', RELAY, SR_TESTS, 'a relay wakes our closed device with a card that has no message',
@@ -848,6 +848,35 @@ const READS = [
     '    outbox: _outbox,\n  )..changed.listen(notifyListeners);\n\n  /// A friend', '    outbox: _outbox,\n  );\n\n  /// A friend'),
   ground('SA30', MP, ALIVE_TESTS, 'the shell does not hear the alive frames: the unlink line stays after Keep',
     '    seals: _seals,\n  )..changed.listen(notifyListeners);\n', '    seals: _seals,\n  );\n'),
+];
+
+// Row 27: a box read that outlived its session. "Its own chains" in RO04 to
+// RO07 is a decrypt nobody asks: fresh chains never saw the session end.
+const OUTLIVED_TESTS = [`${T}messaging_shell_outlived_reads_test.dart`];
+const ro = (id, file, what, find, replace, tests = OUTLIVED_TESTS) => ({ id, pr: 'row 27', file, what, find, replace, tests });
+const OUTLIVED = [
+  ro('RO01', CHAINS_FILE, 'a read whose session ended during its decrypt is given the text',
+    '    return stale ? _outlived() : came;\n', '    return came;\n', CH_TESTS),
+  ro('RO02', CHAINS_FILE, 'a read whose session ended during its decrypt is told that it failed',
+    '      return stale ? _outlived() : StepFailed(e);\n', '      return StepFailed(e);\n', CH_TESTS),
+  ro('RO03', CHAINS_FILE, 'a frame of the last account is decrypted under the one signed in now',
+    '    if (stale) return _outlived();\n', '', [...CH_TESTS, ...OUTLIVED_TESTS]),
+  ro('RO04', `${PART}box.dart`, "a friend's message: its decrypt is asked through its own chains",
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO05', `${PART}box_friend_read.dart`, "a friend's queue on the request queue: the same",
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO06', `${PART}box_sibling_read.dart`, "a frame of our other device: the same",
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO07', `${PART}first_contact_receive.dart`, 'a request that crossed ours: the same',
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO08', `${PART}box.dart`, "a read that outlived its session takes the other account's replay row with it, and is finished",
+    '    if (!finished || _chains.stale) return false;\n', '    if (!finished) return false;\n'),
+  ro('RO09', `${PART}box_store.dart`, "a second copy is confirmed to the friend in the other account's name",
+    '      if (_chains.stale) return false;\n      if (tombstone != null) {\n', '      if (tombstone != null) {\n'),
+  ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
+    '    if (_chains.stale) return;\n    final addressed', '    final addressed', [...SR_TESTS, ...OUTLIVED_TESTS]),
+  ro('RO11', RELAY, 'a relay is sealed by the account signed in meanwhile',
+    '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
@@ -2633,6 +2662,7 @@ const MUTANTS = [
   ...DEVICE_MODULES,
   ...CHAT_ROWS,
   ...READS,
+  ...OUTLIVED,
 ];
 
 function git(...args) {

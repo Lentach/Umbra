@@ -8,11 +8,8 @@ extension MessagingBoxSiblingRead on MessagingProvider {
   /// Reads a delivery from sibling [BoxInboxEntry.senderDeviceId] (its
   /// `queue_handoff` on our request or self-queue, its ack, or — part B — a
   /// sent copy on our self-queue). Same contract as [MessagingBox.consumeBoxEntry].
-  Future<bool> _consumeSiblingBox(BoxInboxEntry entry, String signal) async {
-    final finished = await _readSiblingBox(entry, signal);
-    if (finished) await _encryptionProvider?.removeRawReplay(entry.localId);
-    return finished;
-  }
+  Future<bool> _consumeSiblingBox(BoxInboxEntry entry, String signal) async =>
+      _endRead(entry.localId, finished: await _readSiblingBox(entry, signal));
 
   Future<bool> _readSiblingBox(BoxInboxEntry entry, String signal) async {
     final enc = _encryptionProvider;
@@ -90,23 +87,28 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     }
 
     final String plaintext;
-    try {
-      plaintext = await enc.decrypt(
+    switch (await _chains.step(
+      () => enc.decrypt(
         entry.peerUserId,
         signal,
         messageId: entry.localId,
         deviceId: device,
-      );
-    } on Object catch (e) {
-      final decision = _siblingDecryptFailed(msg, e);
-      // The peer policy asks a peer to re-key; a sibling is re-keyed from
-      // OUR side: a fresh handoff is a PreKey message it can read, and what
-      // it sends next is under a session we hold.
-      if (decision.rule == DecryptionFailureRule.noSession && viaSelf) {
-        await link.rekeySibling(device);
-      }
-      return !heldIfUnreadable ||
-          decision.retryAction == DecryptionRetryAction.none;
+      ),
+    )) {
+      case ReadOutlived():
+        return false;
+      case StepFailed(:final error):
+        final decision = _siblingDecryptFailed(msg, error);
+        // The peer policy asks a peer to re-key; a sibling is re-keyed from
+        // OUR side: a fresh handoff is a PreKey message it can read, and what
+        // it sends next is under a session we hold.
+        if (decision.rule == DecryptionFailureRule.noSession && viaSelf) {
+          await link.rekeySibling(device);
+        }
+        return !heldIfUnreadable ||
+            decision.retryAction == DecryptionRetryAction.none;
+      case StepDone(:final value):
+        plaintext = value;
     }
     link.rekeyAnswered(device);
     // Decisions 101 B / 103: any frame from a sibling that decrypts on our

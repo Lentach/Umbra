@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
@@ -7,6 +8,7 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/read_chains.dart';
 import 'package:fireplace/services/messaging/sibling_relay.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -17,11 +19,19 @@ import '../../support/box_send_fakes.dart';
 import '../../support/contact_seed.dart';
 import '../../support/device_module_fakes.dart';
 
-/// [DeviceEncryption] with devices whose seal always fails.
+/// [DeviceEncryption] with devices whose seal always fails, and a look for a
+/// session that can take its time.
 class _RelayEncryption extends DeviceEncryption {
   _RelayEncryption(super.store);
 
   final Set<int> broken = {};
+  Completer<void>? sessionHold;
+
+  @override
+  Future<bool> hasSessionWith(int peerUserId, {int deviceId = 1}) async {
+    await sessionHold?.future;
+    return super.hasSessionWith(peerUserId, deviceId: deviceId);
+  }
 
   @override
   Future<String> encrypt(
@@ -66,6 +76,7 @@ void main() {
   const phone = 4;
 
   late SiblingRelay relay;
+  late ReadChains chains;
   late _RelayEncryption encryption;
   late DeviceBox box;
   late _RelayFriendLink link;
@@ -92,6 +103,7 @@ void main() {
       box: ground.box,
       frames: ground.frames,
       seals: ground.seals,
+      chains: chains = ZonedReadChains(),
     );
     E2eDiagLog.clear();
     await E2ePersistentDiag.clear();
@@ -308,6 +320,32 @@ void main() {
       encryption.sessions.add((own, tablet));
       await at(kBoxPauseFirstProbeWait, () => message(to: [1]));
       expect(sentTo(), [laptop, tablet, laptop]);
+    });
+  });
+
+  group('a read whose session ended (program §10 row 27)', () {
+    test('sends nothing on: the devices here are those of the account signed '
+        'in now', () async {
+      await chains.run(bob, () async {
+        chains.reset(ReadReset.signOut);
+        await message(to: [1]);
+      });
+
+      expect(encryption.encryptCalls, isEmpty);
+      expect(sentTo(), isEmpty);
+    });
+
+    test('while a session with our device was looked for seals nothing for '
+        'it', () async {
+      final looked = encryption.sessionHold = Completer<void>();
+      await chains.run(bob, () => message(to: [1]));
+
+      chains.reset(ReadReset.signOut);
+      looked.complete();
+      await settle();
+
+      expect(encryption.encryptCalls, isEmpty);
+      expect(sentTo(), isEmpty);
     });
   });
 

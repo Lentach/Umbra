@@ -117,17 +117,22 @@ extension MessagingFirstContactReceive on MessagingProvider {
     }
     final String plaintext;
     String? sessionIdentity;
-    try {
-      plaintext = await enc.decrypt(
+    switch (await _chains.step(
+      () => enc.decrypt(
         user,
         signal,
         messageId: entry.localId,
         deviceId: device,
         onIdentity: (identity) => sessionIdentity = identity,
-      );
-    } on Object catch (e) {
-      refused('decrypt_${e.runtimeType}');
-      return true;
+      ),
+    )) {
+      case ReadOutlived():
+        return false;
+      case StepFailed(:final error):
+        refused('decrypt_${error.runtimeType}');
+        return true;
+      case StepDone(:final value):
+        plaintext = value;
     }
     final offered = E2eEnvelope.parseFriendRequest(plaintext);
     await _profile.refreshIfStale();
@@ -226,7 +231,8 @@ extension MessagingFirstContactReceive on MessagingProvider {
     }
     // We accepted on another device. A request this device kept too is
     // opened as there; with none, the pass covers the account's devices.
-    final offered = MessagingFirstContact._boxPending(record, ContactState.pendingIn)
+    final offered =
+        MessagingFirstContact._boxPending(record, ContactState.pendingIn)
         ? (await _openKept(enc, record!, list)).offered
         : const <int, ({String sid, String sealPub, E2eProfile? profile})>{};
     if (!MessagingFirstContact._boxPending(record, ContactState.pendingIn) &&

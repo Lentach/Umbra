@@ -192,6 +192,11 @@ extension MessagingBoxStore on MessagingProvider {
       // E19c/E19g), or by this device alone (deleted for me, a cleared chat,
       // its timer, retention). Either way the copy is dropped.
       final tombstone = await enc.boxTombstoneOf(wire);
+      final held = tombstone == null
+          ? await enc.wireHeldByOther(wire, decrypted.id)
+          : null;
+      // A confirmation owed below is owed by the account signed in now.
+      if (_chains.stale) return false;
       if (tombstone != null) {
         e2eFlowLog('BOX_TOMBSTONED', {
           'msgId': decrypted.id,
@@ -203,7 +208,6 @@ extension MessagingBoxStore on MessagingProvider {
         if (tombstone == BoxTombstone.local) _signalSender.owe(decrypted);
         return true;
       }
-      final held = await enc.wireHeldByOther(wire, decrypted.id);
       if (held == null) return false;
       if (held) {
         e2eFlowLog('BOX_DUPLICATE', {'msgId': decrypted.id});
