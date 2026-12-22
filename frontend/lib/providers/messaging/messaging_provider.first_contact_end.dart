@@ -36,7 +36,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
       final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());
       for (final MapEntry(key: device, value: to)
           in outbox.addressesFor(userId).entries) {
-        final sealed = await _sealFriend(userId, device, to, goodbye);
+        final sealed = await _seals.friendAt(userId, device, to, goodbye);
         // No message in a goodbye: quiet, no wake (decision 91). A closed
         // gate drops it: the old queue is dead, the record still ends here.
         final sent =
@@ -161,7 +161,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
         try {
           // The account-delete goodbye is exempt from the journal clause
           // only.
-          (:frame, :permit) = await _sealFriend(
+          (:frame, :permit) = await _seals.friendAt(
             userId,
             device,
             to,

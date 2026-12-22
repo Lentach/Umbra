@@ -22,7 +22,7 @@ extension MessagingFirstContactRelay on MessagingProvider {
       var taken = false;
       if (to != null) {
         try {
-          final frame = await encryptForOwnDevice(device, json);
+          final frame = await _seals.own(device, json);
           // A relay carries no message: stored quiet, it never wakes our
           // closed device with an empty card (decision 91).
           taken =
@@ -57,7 +57,7 @@ extension MessagingFirstContactRelay on MessagingProvider {
   Future<({List<int> devices, Map<int, ContactOutbound> addresses})?>
   _siblingTargets() async {
     final outbox = _boxLinks.outbox;
-    final mine = await ownLiveDevices();
+    final mine = await _lists.ownLive();
     if (outbox == null || mine == null) return null;
     return (
       devices: [

@@ -4,9 +4,8 @@ part of '../messaging_provider.dart';
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
 /// The friend side of the box read, out of [MessagingBox]: a friend's
-/// `queue_handoff` on our public request queue, the device lists a friend's
-/// frame is checked against, and what this device encrypts for a friend's
-/// device.
+/// `queue_handoff` on our public request queue, and the names under which
+/// the box session asks [DeviceLists] and [DeviceSeals] about a friend.
 extension MessagingBoxFriendRead on MessagingProvider {
   /// Reads a friend's frame from our public request queue (item 5, E20c):
   /// only its `queue_handoff` is taken. Same finishing contract as
@@ -54,7 +53,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // judged here before anything below — the liveness check then reads
     // the adopted list. Under a DAK the server never served, the one
     // lookup of E50a decides instead.
-    final revokedSome = await _adoptCarriedList(user, entry.carriedList);
+    final revokedSome = await _lists.adoptCarried(user, entry.carriedList);
     try {
       return await _readFriendHandoff(link, enc, entry, signal, refused);
     } finally {
@@ -95,7 +94,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     }
     // Only a device the friend's VERIFIED list names live is ever given an
     // answer (E2); a list that cannot be verified now refuses too.
-    if (!await _friendDeviceIsLive(user, device)) {
+    if (!await _lists.friendDeviceIsLive(user, device)) {
       refused('not_live');
       return true;
     }
@@ -138,158 +137,6 @@ extension MessagingBoxFriendRead on MessagingProvider {
       device,
       plaintext,
       learnedUnder: _frameIdentity(signal, sessionIdentity),
-    );
-  }
-
-  /// Whether friend [userId]'s VERIFIED list names [deviceId] live: the held
-  /// list, else one lookup. False when it cannot be verified. A
-  /// friend is never looked up here (E114e): its lookup is a search that
-  /// spends one-time pre-keys and names the pair (E15h), and this runs on
-  /// frame reads — a frame never times a lookup.
-  Future<bool> _friendDeviceIsLive(int userId, int deviceId) async {
-    final enc = _encryptionProvider;
-    if (enc == null) return false;
-    try {
-      final held = enc.cachedDeviceList(userId);
-      if (held == null &&
-          (enc.listIsByHandle(userId) || _boxOnlyPeer(userId))) {
-        return false;
-      }
-      final list = held ?? await enc.getVerifiedDeviceList(userId);
-      return list.isLiveDevice(deviceId);
-    } on Object {
-      return false;
-    }
-  }
-
-  /// Adopts the device list friend [userId]'s device carried ([json]: the
-  /// authorization record) — outside Signal on a request-queue handoff, or
-  /// a `list_update` inside it (slice (e), E50a/E50b). A list that moved
-  /// re-reads what the box derives from it: this connect's entry for the
-  /// user and the session pre-build ([refreshBoxDeviceLists]). Never a
-  /// server lookup unless the DAK is not the one the server served. True
-  /// when a device the held list named live no longer is (a revoke: the
-  /// caller runs the handoff pass, which rotates our queue, E50e).
-  Future<bool> _adoptCarriedList(int userId, Object? json) async {
-    final enc = _encryptionProvider;
-    if (enc == null || json == null) return false;
-    Object? auth = json;
-    if (json is String) {
-      try {
-        auth = jsonDecode(json);
-      } on FormatException {
-        auth = null;
-      }
-    }
-    final before = enc.cachedDeviceList(userId)?.liveDeviceIds ?? const [];
-    final outcome = await enc.adoptCarriedDeviceList(userId, auth);
-    e2eFlowLog('BOX_LIST_CARRIED', {'peer': userId, 'outcome': outcome.name});
-    if (outcome != CarriedListOutcome.adopted &&
-        outcome != CarriedListOutcome.refetched) {
-      return false;
-    }
-    _boxLists.invalidate(userId);
-    refreshBoxDeviceLists();
-    final after = enc.cachedDeviceList(userId)?.liveDeviceIds ?? const [];
-    return before.any((d) => !after.contains(d));
-  }
-
-  /// The device ids friend [userId]'s HELD verified list names revoked —
-  /// what the box's handoff pass rotates our queue away from (slice (e),
-  /// E50e). Never a lookup: a list not held names nothing.
-  Future<Set<int>?> friendRevokedDevices(int userId) async {
-    final list = _encryptionProvider?.cachedDeviceList(userId);
-    if (list == null) return null;
-    return {
-      for (final d in list.devices)
-        if (d.revokedAtMs != null) d.deviceId,
-    };
-  }
-
-  /// This account's device list as its authorization record — what a
-  /// request-queue handoff carries (decision 50). Null when not enrolled or
-  /// not verifiable now. The own list names only the caller.
-  Future<Map<String, dynamic>?> ownDeviceList() async {
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    if (enc == null || own == null || !enc.isE2EReady) return null;
-    try {
-      final list =
-          enc.cachedDeviceList(own) ?? await enc.getVerifiedDeviceList(own);
-      return list.authorization;
-    } on Object {
-      return null;
-    }
-  }
-
-  /// E50d: the own list was just verified; when it no longer names live a
-  /// device the last fully announced own list did (a revoke), this
-  /// surviving device sends it to every live device of every friend it
-  /// holds an address for, and records it once the box took every frame
-  /// (else the next connect's own lookup tries again). A list that only
-  /// ADDED devices is recorded unsent: the new device's own handoff carries
-  /// it (decision 50). The first list this device ever sees is recorded as
-  /// the baseline.
-  Future<void> _announceOwnListIfRevoked() async {
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    final link = _boxLinks.friends;
-    if (enc == null || own == null || link == null || _announcingOwnList) {
-      return;
-    }
-    final list = enc.cachedDeviceList(own);
-    final version = list?.version;
-    final auth = list?.authorization;
-    if (list == null || version == null || auth == null) return;
-    // A device the list no longer names live is not a survivor.
-    if (!enc.ownDeviceIdConfirmed || !list.isLiveDevice(enc.ownDeviceId)) {
-      return;
-    }
-    final live = list.liveDeviceIds;
-    final last = enc.announcedOwnList;
-    if (last != null && last.version >= version) return;
-    final revoked = last != null && last.live.any((d) => !live.contains(d));
-    if (!revoked) {
-      await enc.recordAnnouncedOwnList(version, live);
-      return;
-    }
-    _announcingOwnList = true;
-    try {
-      if (await link.announceOwnList(auth)) {
-        await enc.recordAnnouncedOwnList(version, live);
-      }
-    } finally {
-      _announcingOwnList = false;
-    }
-  }
-
-  /// E50f: friend [peer]'s box frame from [device] shows its view of OUR
-  /// list, [claimedVersion], older than ours: answered with our list into
-  /// that device's queue — once per device and own version this session —
-  /// so it stops addressing a device we revoked, or learns one we linked,
-  /// without asking the server.
-  void _answerStaleView(int peer, int device, int? claimedVersion) {
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    final link = _boxLinks.friends;
-    if (enc == null || own == null || link == null || claimedVersion == null) {
-      return;
-    }
-    final ours = enc.cachedDeviceList(own);
-    final version = ours?.version;
-    final auth = ours?.authorization;
-    if (version == null || auth == null || claimedVersion >= version) return;
-    if (!_staleViewsAnswered.add('$peer:$device:$version')) return;
-    unawaited(
-      link.sendListUpdate(peer, device, auth).then((sent) {
-        e2eFlowLog('BOX_LIST_UPDATE_ANSWERED', {
-          'peer': peer,
-          'device': device,
-          'sent': sent,
-        });
-        // Not taken: the next frame from that device may ask again.
-        if (!sent) _staleViewsAnswered.remove('$peer:$device:$version');
-      }),
     );
   }
 
@@ -363,109 +210,19 @@ extension MessagingBoxFriendRead on MessagingProvider {
   String? _frameIdentity(String signal, String? sessionIdentity) =>
       preKeyIdentityOf(signal) ?? sessionIdentity;
 
-  /// Encrypts [json] for friend [userId]'s [deviceId] and frames it as from
-  /// THIS device — the [FriendEncrypt] the box's friend handoff uses (the
-  /// box asks only for friends). Null when it cannot now: E2E not ready, a
-  /// device the friend's VERIFIED list does not name live (a list says which
-  /// devices exist, never who is handed our queue, E2), or no session could
-  /// be built. [fresh] (a re-key) rebuilds the
-  /// session from the device's bundle first, so the frame is a PreKey
-  /// message. Runs at connect or in answer to an inbound frame, never timed
-  /// by a send (decision 21).
+  /// [DeviceSeals.friend], as the box's friend handoff asks it.
   Future<BoxFrame?> encryptForFriend(
     int userId,
     int deviceId,
     String json, {
     bool fresh = false,
     FriendPermit? permit,
-  }) async {
-    final enc = _encryptionProvider;
-    if (enc == null || !enc.isE2EReady) return null;
-    // Fails closed: the caller takes the permit BEFORE any await of its own
-    // (the gate: a calm hold, an unjudged journal, a stale address all
-    // refuse it) and carries it to the write. None taken seals nothing.
-    if (permit == null) {
-      e2eFlowLog('BOX_FRIEND_NO_PERMIT', {'peer': userId, 'device': deviceId});
-      return null;
-    }
-    if (!await _friendDeviceIsLive(userId, deviceId)) {
-      e2eFlowLog('BOX_FRIEND_NOT_LIVE', {'peer': userId, 'device': deviceId});
-      return null;
-    }
-    return _sealOnSession(
-      userId,
-      deviceId,
-      json,
-      fresh: fresh,
-      admit: permit.admitsSession,
-    );
-  }
-
-  Future<BoxFrame?> _sealOnSession(
-    int userId,
-    int deviceId,
-    String json, {
-    required bool fresh,
-    required bool Function(String? remoteIdentity) admit,
-  }) async {
-    final enc = _encryptionProvider;
-    if (enc == null) return null;
-    try {
-      // A session built where there was NONE, or a re-key's fresh one, makes
-      // this device the one that asked: that device's own PreKey answer may
-      // replace it (two friends starting, or re-keying each other, at once)
-      // and is read for a while. Without it for a re-key, two devices that
-      // re-key each other at once refuse each other for good. Accepted
-      // residual (owner, decision 49): a revoked device of the friend can
-      // provoke our re-key and replace that device's session in the window.
-      final started =
-          fresh || !await enc.hasSessionWith(userId, deviceId: deviceId);
-      if (fresh) enc.markSessionRebuild(userId, deviceId: deviceId);
-      await enc.ensureSession(userId, deviceId: deviceId);
-      // A frame to a friend's device says whether this device relays
-      // (decision 101 A, E101b).
-      final frame = BoxFrame.fromSignalCiphertext(
-        await enc.encrypt(
-          userId,
-          E2eEnvelope.toFriend(json, relays: _frames.vouchesRelay),
-          deviceId: deviceId,
-          admit: admit,
-        ),
-        senderDeviceId: enc.ownDeviceId,
-      );
-      if (started && frame != null) {
-        _boxLinks.friends?.friendSessionStarted(userId, deviceId);
-      }
-      return frame;
-    } on Object catch (e) {
-      e2eFlowLog('BOX_FRIEND_ENCRYPT_FAILED', {
-        'peer': userId,
-        'device': deviceId,
-        'error': e.runtimeType.toString(),
-      });
-      return null;
-    }
-  }
+  }) => _seals.friend(userId, deviceId, json, fresh: fresh, permit: permit);
 
   /// [FrameSender.permitFor] for a test that calls [encryptForFriend]
   /// itself.
   @visibleForTesting
   FriendPermit? friendPermitForTest(int userId) => _frames.permitFor(userId);
-
-  /// Takes a permit for friend [user]'s [device] at [to], BEFORE Signal
-  /// seals [json] under it: a closed gate seals nothing and moves no ratchet.
-  Future<({BoxFrame? frame, FriendPermit? permit})> _sealFriend(
-    int user,
-    int device,
-    ContactOutbound to,
-    String json, {
-    bool exemptJournal = false,
-  }) async {
-    final permit = _frames.permitFor(user, to: [to], goodbye: exemptJournal);
-    if (permit == null) return (frame: null, permit: null);
-    final frame = await encryptForFriend(user, device, json, permit: permit);
-    return (frame: frame, permit: permit);
-  }
 
   /// [BoxOutbox.deliver] for a friend's queue, under [permit] when the outbox
   /// is the box session (a stand-in outbox has no gate).
@@ -482,70 +239,27 @@ extension MessagingBoxFriendRead on MessagingProvider {
     return outbox.deliver(to, body, mode: mode);
   }
 
-  /// The device ids friend [userId]'s VERIFIED list names live — the
-  /// [FriendLiveDevices] the box's friend handoff hands to; null when it
-  /// cannot be verified now.
-  Future<Set<int>?> friendLiveDevices(int userId) async {
-    final enc = _encryptionProvider;
-    if (enc == null || !enc.isE2EReady) return null;
-    try {
-      final list =
-          enc.cachedDeviceList(userId) ??
-          await enc.getVerifiedDeviceList(userId);
-      return list.liveDeviceIds.toSet();
-    } on Object {
-      return null;
-    }
-  }
+  /// [DeviceLists.friendLive], as the box's friend handoff asks it.
+  Future<Set<int>?> friendLiveDevices(int userId) => _lists.friendLive(userId);
 
-  /// [friendLiveDevices] from the HELD list only: never a fetch (the
-  /// upgrade one-shot's quiet pass).
-  Future<Set<int>?> cachedFriendLiveDevices(int userId) async {
-    final enc = _encryptionProvider;
-    if (enc == null || !enc.isE2EReady) return null;
-    return enc.cachedDeviceList(userId)?.liveDeviceIds.toSet();
-  }
+  /// [DeviceLists.cachedFriendLive], as the upgrade's quiet pass asks it.
+  Future<Set<int>?> cachedFriendLiveDevices(int userId) =>
+      _lists.cachedFriendLive(userId);
 
-  /// Whether a handoff to friend [userId]'s [deviceId] can be sealed with
-  /// NO server fetch: a held list names it live and its session exists and
-  /// needs no rebuild ([encryptForFriend] then asks no list and builds no
-  /// session).
-  Future<bool> friendSessionUsable(int userId, int deviceId) async {
-    final enc = _encryptionProvider;
-    if (enc == null || !enc.isE2EReady) return false;
-    try {
-      final list = enc.cachedDeviceList(userId);
-      return list != null &&
-          list.isLiveDevice(deviceId) &&
-          !enc.needsSessionRebuild(userId, deviceId: deviceId) &&
-          await enc.hasSessionWith(userId, deviceId: deviceId);
-    } on Object {
-      return false;
-    }
-  }
+  /// [DeviceLists.friendSessionUsable], as the box's friend handoff asks it.
+  Future<bool> friendSessionUsable(int userId, int deviceId) =>
+      _lists.friendSessionUsable(userId, deviceId);
 
-  /// Whether the chat with [peerUserId] shows the "older app" notice (owner
-  /// decision 48): this device is on the box, [peerUserId] is a friend, and
-  /// its messages cannot go out because some live device of the
-  /// friend has handed us no queue — the peer half of [FrameSender.route]'s rule,
-  /// read from the same record and list. Never blocks a send.
-  bool boxFriendPending(int peerUserId) {
-    final link = _boxLinks.friends;
-    if (link == null || _boxLinks.outbox == null || !link.onBox) return false;
-    if (link.contactOf(peerUserId)?.state != ContactState.friend) return false;
-    return !_boxCoversPeer(peerUserId);
-  }
+  /// [DeviceLists.friendRevoked], as the box's handoff pass asks it.
+  Future<Set<int>?> friendRevokedDevices(int userId) =>
+      _lists.friendRevoked(userId);
 
-  /// Whether [peerUserId] is box-covered now, synchronously: the peer half
-  /// of [FrameSender.route]'s rule on the list held, whatever the box's state. With
-  /// no list held, any address counts — covered as far as we know, as
-  /// [FrameSender.route] fails closed on a list it cannot verify.
-  bool _boxCoversPeer(int peerUserId) {
-    final addresses = _boxLinks.outbox?.addressesFor(peerUserId) ?? const {};
-    if (addresses.isEmpty) return false;
-    final list = _encryptionProvider?.cachedDeviceList(peerUserId);
-    return list == null || boxCoversLive(list.liveDeviceIds, addresses);
-  }
+  /// [DeviceLists.ownList], as a request-queue handoff carries it.
+  Future<Map<String, dynamic>?> ownDeviceList() => _lists.ownList();
+
+  /// Whether the chat with [peerUserId] shows the "older app" notice
+  /// ([DeviceLists.friendPending]).
+  bool boxFriendPending(int peerUserId) => _lists.friendPending(peerUserId);
 
   /// This device is on the box now (its request queue was published): the
   /// decision-48 notice may show in a chat already on screen, and an

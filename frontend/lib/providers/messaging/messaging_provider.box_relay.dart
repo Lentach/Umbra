@@ -149,7 +149,7 @@ extension MessagingBoxRelay on MessagingProvider {
         // seal moved its chain, and the relay is that sibling's only route.
         final BoxFrame? frame;
         try {
-          frame = await encryptForOwnDevice(device, json);
+          frame = await _seals.own(device, json);
         } on Object {
           failed(device, 'encrypt');
           continue;

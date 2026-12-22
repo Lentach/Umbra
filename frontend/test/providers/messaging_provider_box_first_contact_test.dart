@@ -2222,7 +2222,7 @@ void main() {
     () => expectRoutedByLookupAlone(listsHeld: true),
   );
 
-  // Mutation: `_friendDeviceIsLive` looks the friend up again (the by-handle
+  // Mutation: `friendDeviceIsLive` looks the friend up again (the by-handle
   // lookup restored).
   test(
     'a handoff read from a friend whose list this device does not hold is '

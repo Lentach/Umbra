@@ -25,7 +25,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
     final timer = jsonEncode(E2eEnvelope.buildTimer(ttl: seconds, sentAt: at));
     for (final MapEntry(key: device, value: to)
         in outbox.addressesFor(peerUserId).entries) {
-      final sealed = await _sealFriend(peerUserId, device, to, timer);
+      final sealed = await _seals.friendAt(peerUserId, device, to, timer);
       // A setting, not a message: quiet, no wake (decision 91). A closed gate
       // leaves it unsent and OWED: the pump sends the current timer once
       // when the gate opens.

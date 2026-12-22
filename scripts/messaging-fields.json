@@ -17,7 +17,9 @@
       "_profile",
       "_calmHolds",
       "_timeline",
-      "_outbox"
+      "_outbox",
+      "_lists",
+      "_seals"
     ],
     "wiring": [
       "_api",
@@ -32,9 +34,6 @@
     "state": [
       "_identityResetRebuildNotified",
       "_rebuildRequestedPeers",
-      "_announcingOwnList",
-      "_staleViewsAnswered",
-      "_boxLists",
       "_decryptChainBySender",
       "_tempIdMint",
       "_replyingToMessage",

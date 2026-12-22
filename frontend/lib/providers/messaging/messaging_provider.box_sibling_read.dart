@@ -2,8 +2,8 @@ part of '../messaging_provider.dart';
 
 /// The sibling side of the box read, out of [MessagingBox]: a delivery from
 /// another device of this account (its `queue_handoff`, its ack, a sent
-/// copy on our self-queue), and what this device encrypts for one of its
-/// own.
+/// copy on our self-queue), and the names under which the box session asks
+/// [DeviceSeals] and [DeviceLists] about our own devices.
 extension MessagingBoxSiblingRead on MessagingProvider {
   /// Reads a delivery from sibling [BoxInboxEntry.senderDeviceId] (its
   /// `queue_handoff` on our request or self-queue, its ack, or — part B — a
@@ -66,18 +66,14 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     // that names it REVOKED is a verdict, finished at once — that device
     // keeps its sid for our self-queue until the rotation deletes it (E6);
     // only an ABSENT one waits, since our list may be stale.
-    if (!await _originDeviceIsLive(msg)) {
-      final revoked =
-          enc
-              .cachedDeviceList(entry.peerUserId)
-              ?.devices
-              .any((d) => d.deviceId == device && d.revokedAtMs != null) ??
-          false;
-      if (revoked) {
+    switch (await _lists.judgeOrigin(msg)) {
+      case OriginVerdict.live:
+        break;
+      case OriginVerdict.revoked:
         e2eFlowLog('BOX_SIBLING_REVOKED_ORIGIN', {'device': device});
         return true;
-      }
-      return !heldIfUnreadable;
+      case OriginVerdict.undecided:
+        return !heldIfUnreadable;
     }
     // Decision 37 (O6): a device's frame names its sender, which nothing
     // authenticates, and a revoked sibling still holds the account identity.
@@ -365,71 +361,13 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     return decision;
   }
 
-  /// Encrypts [json] for this account's own device [deviceId] and frames it
-  /// as from THIS device — the [OwnDeviceEncrypt] the box's sibling swap
-  /// uses, and the ack path above. Null when it cannot now (E2E not ready,
-  /// no session could be built) and for any device the own VERIFIED list
-  /// does not name live, this one included: the server's `ownRequestQueues`
-  /// says which siblings exist, but it must never decide who is handed our
-  /// self-queue — rotation (decision 27) depends on a revoked or phantom
-  /// device never holding it.
-  ///
-  /// [fresh] (a re-key, decision 37): the session is REBUILT from the
-  /// sibling's bundle first — [EncryptionProvider.ensureSession]'s rebuild,
-  /// which builds over the record, so libsignal archives the current state
-  /// and what the sibling already sent on it still reads — and the frame is
-  /// a PreKey message.
+  /// [DeviceSeals.own], as the box's sibling swap asks it.
   Future<BoxFrame?> encryptForOwnDevice(
     int deviceId,
     String json, {
     bool fresh = false,
-  }) async {
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    if (enc == null || own == null || !enc.isE2EReady) return null;
-    try {
-      final verified =
-          enc.cachedDeviceList(own) ?? await enc.getVerifiedDeviceList(own);
-      if (deviceId == enc.ownDeviceId || !verified.isLiveDevice(deviceId)) {
-        e2eFlowLog('BOX_SIBLING_NOT_LIVE', {'device': deviceId});
-        return null;
-      }
-      if (fresh) enc.markSessionRebuild(own, deviceId: deviceId);
-      await enc.ensureSession(own, deviceId: deviceId);
-      return BoxFrame.fromSignalCiphertext(
-        await enc.encrypt(own, json, deviceId: deviceId),
-        senderDeviceId: enc.ownDeviceId,
-      );
-    } on Object catch (e) {
-      e2eFlowLog('BOX_SIBLING_ENCRYPT_FAILED', {
-        'device': deviceId,
-        'error': e.runtimeType.toString(),
-      });
-      return null;
-    }
-  }
+  }) => _seals.own(deviceId, json, fresh: fresh);
 
-  /// This device's id and the device ids the own VERIFIED list names live —
-  /// the [OwnLiveDevices] the box's rotation on revoke (E6/E7) acts on. Null
-  /// when E2E is not ready, the device id is not confirmed by `socketReady`
-  /// (a guess would let this device prune the real one), or the list cannot
-  /// be verified now. Read from the verified cache when held; never tied to
-  /// a send.
-  Future<({int self, Set<int> live})?> ownLiveDevices() async {
-    final enc = _encryptionProvider;
-    final own = _account.userId;
-    if (enc == null ||
-        own == null ||
-        !enc.isE2EReady ||
-        !enc.ownDeviceIdConfirmed) {
-      return null;
-    }
-    try {
-      final verified =
-          enc.cachedDeviceList(own) ?? await enc.getVerifiedDeviceList(own);
-      return (self: enc.ownDeviceId, live: verified.liveDeviceIds.toSet());
-    } on Object {
-      return null;
-    }
-  }
+  /// [DeviceLists.ownLive], as the box's rotation on revoke asks it.
+  Future<({int self, Set<int> live})?> ownLiveDevices() => _lists.ownLive();
 }

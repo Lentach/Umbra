@@ -203,7 +203,7 @@ extension MessagingBoxStore on MessagingProvider {
     // re-keys us back, and the pair converges (decision 49).
     final friendLink = _boxLinks.friends;
     if (friendLink != null &&
-        _boxOnlyPeer(msg.senderId) &&
+        _lists.isBoxOnly(msg.senderId) &&
         (decision.rule == DecryptionFailureRule.noSession ||
             decision.rule == DecryptionFailureRule.badMac)) {
       unawaited(friendLink.rekeyFriend(msg.senderId, msg.originDeviceId ?? 1));

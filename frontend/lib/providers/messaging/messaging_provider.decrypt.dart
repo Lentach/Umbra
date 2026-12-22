@@ -6,8 +6,8 @@ part of '../messaging_provider.dart';
 // the call sits in a ChangeNotifier subclass body, not an extension) don't apply.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// Decrypt-failure policy, the accept gate, the sender's device-list claim and
-/// the persisted-plaintext record of a box message.
+/// Decrypt-failure policy, the row a decrypted box envelope makes, and the
+/// requests that a peer re-key.
 extension MessagingDecrypt on MessagingProvider {
   bool _isDuplicateDecryptError(Object e) =>
       e.toString().contains('DuplicateMessageException');
@@ -58,140 +58,6 @@ extension MessagingDecrypt on MessagingProvider {
     }
   }
 
-  /// Is the device that PRODUCED this ciphertext still live in the sender's
-  /// verified device list (spec §12 amendments (e)/(xxvii))?
-  ///
-  /// Fail-closed, but only on VERIFIED data, and never with a terminal verdict:
-  /// a refused row is never stamped `[Decryption failed]`. Nothing failed
-  /// here — we either refused a revoked sender or do not yet know.
-  ///
-  /// Never times a lookup of a list it holds: a box frame must not name the
-  /// pair to the server at the moment it is read (E50f). A list held by NO
-  /// verified copy is asked once; a failed lookup refuses device ≥ 2 and
-  /// accepts device 1 (§5.5 refuses to revoke a primary at all).
-  Future<bool> _originDeviceIsLive(MessageModel m) async {
-    final enc = _encryptionProvider;
-    if (enc == null) return false;
-    final originDeviceId = m.originDeviceId ?? 1;
-    final cached = enc.cachedDeviceList(m.senderId);
-    if (cached != null) {
-      if (cached.isLiveDevice(originDeviceId)) return true;
-      e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
-        'msgId': m.id,
-        'senderId': m.senderId,
-        'originDeviceId': originDeviceId,
-        'listVersion': cached.version,
-      });
-      return false;
-    }
-    // No verified list held for this sender yet: one lookup rather than
-    // deferring the row. A box peer's list is kept, so this runs only for a
-    // list never kept (the first start after upgrading) or dropped since — a
-    // named residual of E50f, since nothing re-offers a held box frame once
-    // the connect refresh lands.
-    try {
-      final fetched = await enc.getVerifiedDeviceList(m.senderId);
-      if (fetched.isLiveDevice(originDeviceId)) return true;
-      e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
-        'msgId': m.id,
-        'senderId': m.senderId,
-        'originDeviceId': originDeviceId,
-        'listVersion': fetched.version,
-      });
-      return false;
-    } catch (e) {
-      // The lookup itself failed (timeout, no TOFU identity, bad chain — the
-      // fail-closed contract of `getVerifiedDeviceList`). Device 1 keeps its
-      // pre-multi-device behaviour and is read: refusing it would let one
-      // broken lookup silence every chat of a single-device account.
-      // `originDeviceId >= 2` exists only under multi-device, so a row we
-      // cannot verify is withheld.
-      if (originDeviceId == 1) {
-        e2eFlowLog('ACCEPT_GATE_LIST_UNAVAILABLE_DEVICE1', {
-          'msgId': m.id,
-          'senderId': m.senderId,
-          'error': e.toString(),
-        });
-        return true;
-      }
-      e2eFlowLog('DECRYPT_WITHHELD_NO_LIST', {
-        'msgId': m.id,
-        'senderId': m.senderId,
-        'originDeviceId': originDeviceId,
-        'error': e.toString(),
-      });
-      return false;
-    }
-  }
-
-  /// Reacts to the claim a box frame from [boxDevice] of [senderId] makes
-  /// about the device lists it was addressed from (spec §12 (xv)/(xvi), E50f).
-  ///
-  /// Deliberately modest: a view of OUR list older than ours is answered with
-  /// our list into that device's queue, and a durable diagnostic is kept when
-  /// our OWN verified data confirms the sender is frozen. A claim by itself
-  /// never changes trust, never blocks a send, never raises the identity
-  /// surface (I7), and never times a lookup: a lookup timed by a box frame
-  /// would name the pair; the sender's own announcements carry its list
-  /// (decision 51).
-  void _evaluateSenderListInfo(
-    int senderId,
-    Object? rawClaim, {
-    required int boxDevice,
-  }) {
-    final enc = _encryptionProvider;
-    final me = _account.userId;
-    if (enc == null || me == null || senderId == me) return;
-    final claim = SenderListInfo.fromJson(rawClaim);
-    if (claim == null) return;
-    _answerStaleView(senderId, boxDevice, claim.peerVersion);
-
-    final ourPeerView = enc.cachedDeviceList(senderId);
-    final ourOwnView = enc.cachedDeviceList(me);
-    final outcome = SenderListInfoChecker.evaluate(
-      claim: claim,
-      ourVersionOfPeer: ourPeerView?.version,
-      ourHashOfPeer: ourPeerView?.listHash,
-      ourOwnVersion: ourOwnView?.version,
-      ourOwnHash: ourOwnView?.listHash,
-    );
-
-    switch (outcome) {
-      case SenderListInfoOutcome.consistent:
-      case SenderListInfoOutcome.ownDevicesSyncing:
-        break;
-      case SenderListInfoOutcome.refreshPeerList:
-        e2eFlowLog('SENDER_LIST_INFO_NEWER_ON_BOX', {
-          'senderId': senderId,
-          'claimedVersion': claim.ownVersion,
-        });
-      case SenderListInfoOutcome.peerListFrozen:
-        // Our OWN verified data disagrees with what the sender claims about its
-        // own list. That is a real inconsistency between two signed views — but
-        // the claimed version and hash are peer-controlled and NOT DAK-signed,
-        // so the durable record is DEDUPED per sender. The ring holds 80 entries
-        // and evicts oldest-first, so recording one row per message would let a
-        // peer forging a mismatch on every message evict every other piece of
-        // forensic evidence (`CONTENT_KEY_LOST`, `OWN_IDENTITY_REPLACED`, …).
-        // One surviving row per peer is all an operator needs; the flow log
-        // (ring-only, not durable) keeps the per-message detail.
-        E2ePersistentDiag.recordDeduped(
-          'SENDER_LIST_INFO_FROZEN',
-          {
-            'senderId': senderId,
-            'claimedVersion': claim.ownVersion,
-            'ourVersion': ourPeerView?.version,
-          },
-          matchAll: ['senderId: $senderId,'],
-        );
-        e2eFlowLog('SENDER_LIST_INFO_FROZEN', {
-          'senderId': senderId,
-          'claimedVersion': claim.ownVersion,
-          'ourVersion': ourPeerView?.version,
-        });
-    }
-  }
-
   /// [msg] carrying the decrypted [parsed] box envelope. Also evaluates the
   /// sender's `senderListInfo` claim (§5.2 layer 2): every decrypt path that
   /// reads an envelope must, or a stale-list signal is silently lost.
@@ -203,7 +69,7 @@ extension MessagingDecrypt on MessagingProvider {
   MessageModel _withEnvelope(MessageModel msg, E2eEnvelopeFields parsed) {
     // A bare claim NEVER alarms and NEVER changes trust (I7) — it can only
     // make us answer.
-    _evaluateSenderListInfo(
+    _lists.heardClaim(
       msg.senderId,
       parsed.senderListInfo,
       boxDevice: msg.originDeviceId ?? 1,
@@ -244,7 +110,7 @@ extension MessagingDecrypt on MessagingProvider {
   void _requestSessionRebuildForPeer(int peerId, {required String trigger}) {
     // A friendship made over the box (owner decision 52): the server does
     // not know the pair, and `requestSessionRebuild` would name it.
-    if (_boxOnlyPeer(peerId)) {
+    if (_lists.isBoxOnly(peerId)) {
       e2eFlowLog('SESSION_RESET_SKIPPED', {
         'peerId': peerId,
         'trigger': trigger,
@@ -284,7 +150,7 @@ extension MessagingDecrypt on MessagingProvider {
   void _askPeerToRekey(DecryptionFailureDecision decision, int senderId) {
     if (!decision.notifyPeerRebuild) return;
     if (decision.rule == DecryptionFailureRule.identityReset) {
-      if (!_boxOnlyPeer(senderId) &&
+      if (!_lists.isBoxOnly(senderId) &&
           _identityResetRebuildNotified.add(senderId)) {
         // Identity reset: tell the peer to re-key on their next send. No
         // local state is touched (there is none to protect — the old

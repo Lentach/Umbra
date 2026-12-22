@@ -647,9 +647,9 @@ void main() {
                 'un-enrolled account that is the synthesized device 1',
           );
 
-          // User -> peer: `_originDeviceIsLive`
-          // (`messaging_provider.decrypt.dart`) refuses an origin the list does
-          // not contain, so the peer would withhold every message otherwise.
+          // User -> peer: `DeviceLists.judgeOrigin` holds back an origin the
+          // list does not contain, so the peer would withhold every message
+          // otherwise.
           expect(
             verified.isLiveDevice(1),
             isTrue,

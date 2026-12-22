@@ -16,7 +16,6 @@ import '../models/message_model.dart';
 import '../models/profile_photo.dart';
 import '../services/api_service.dart';
 import '../services/box/box_catch_up.dart';
-import '../services/box/box_device_list_refresh.dart';
 import '../services/box/box_first_contact.dart';
 import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
@@ -31,7 +30,6 @@ import '../services/box_hidden_notifier.dart';
 import '../services/contacts/contact_record.dart';
 import '../services/contacts/contact_store.dart';
 import '../services/device_list/device_list_cache.dart';
-import '../services/device_list/sender_list_info.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/action_sender.dart';
@@ -40,6 +38,8 @@ import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
+import '../services/messaging/device_lists.dart';
+import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/message_outbox.dart';
@@ -180,135 +180,55 @@ class MessagingProvider extends ChangeNotifier {
   /// gate closes on it (the red key-change bar never does).
   bool hasCalmHold(int peerId) => _calmHolds.containsKey(peerId);
 
-  /// A revoke announcement is running (E50d): one at a time.
-  bool _announcingOwnList = false;
+  /// Every device list the box code reads or moves, and this connect's
+  /// lookups of them. The shell runs what waited for a list.
+  late final DeviceLists _lists =
+      BoxDeviceLists(
+          account: _account,
+          signal: _signal,
+          source: _signal,
+          box: _boxLinks,
+          chats: _chats,
+        )
+        ..ready.listen(_onListsReady)
+        ..refreshed.listen(_onListsRefreshed);
 
-  /// `peer:device:ownVersion` this session already answered with our list
-  /// because its frame showed a stale view of it (E50f).
-  final Set<String> _staleViewsAnswered = {};
-
-  /// This connect's lookups of every device list a box send reads (decision
-  /// 21): each box-covered peer's, plus the account's own once any peer is
-  /// covered — each followed by the session pre-build for that user's
-  /// box-covered devices (decision 38). Run by [refreshBoxDeviceLists], only
-  /// awaited by a box send. Reset on every connect and on logout.
-  ///
-  /// Decision 51: a peer's list is asked of the server only when none is
-  /// held, or when this device was off the box longer than the box TTL (an
-  /// announcement may have expired unread, E50c); otherwise the held one —
-  /// kept across restarts, moved by E2E announcements — stands. The own
-  /// list is looked up every time (it names only the caller) and is what
-  /// a revoke announcement is decided on (E50d).
-  late final BoxDeviceListRefresh _boxLists = BoxDeviceListRefresh(
-    users: () {
-      final covered =
-          _boxLinks.outbox?.coveredPeers().toList() ?? const <int>[];
-      final own = _account.userId;
-      return [if (covered.isNotEmpty && own != null) own, ...covered];
-    },
-    // The OWN list is asked by id (it names only the caller). A covered
-    // peer is always a friend, whose list is the one held or one handle
-    // lookup (decision 114, E114a): never named to the server by id.
-    fetch: (user) async {
-      final enc = _encryptionProvider;
-      if (enc == null) throw StateError('no encryption provider');
-      if (user == _account.userId) {
-        await enc.getVerifiedDeviceList(user, forceRefresh: true);
-        _markBoxListsReady(enc);
-        unawaited(_announceOwnListIfRevoked());
-        return;
-      }
-      try {
-        await enc.getVerifiedDeviceList(
-          user,
-          forceRefresh: enc.peerListOwedByServer(user),
-        );
-      } finally {
-        // Every answer — a refused list throws but still counts as answered
-        // (E50c) — may be the last owed one that lets the stamp be written.
-        _markBoxListsReady(enc);
-      }
-    },
-    prebuild: _prebuildBoxSessions,
-    // A chat shown before this connect's lookups landed had no route for
-    // its read receipt (slice (g), E61d). The own photo's weekly upload and
-    // the frames it owes (decision 138) wait for the same sessions.
-    onReady: (_) {
-      _reportShownBoxChatRead();
-      unawaited(syncOwnPhoto());
-      // A confirmation the box or the gate refused earlier may go now.
-      _signalSender.retryOwed();
-      // The lists a send reads are verified: what waited for them may go.
-      kickSendPumps();
-    },
+  /// The frames whose seal may build a session: handoffs, sibling copies,
+  /// first contact.
+  late final DeviceSeals _seals = SignalDeviceSeals(
+    account: _account,
+    signal: _signal,
+    source: _signal,
+    box: _boxLinks,
+    frames: _frames,
+    lists: _lists,
   );
 
-  /// The session pre-build for [user] (decision 38, E38a), run by the box
-  /// list refresh right after it verified [user]'s list — at a connect, a
-  /// list change or a backoff retry, never at a send: every box-covered
-  /// live device on that list with no usable session gets
-  /// [EncryptionProvider.ensureSession], which fetches its pre-key bundle.
-  /// Box-covered means a peer device the contact record holds an address
-  /// for or, for our own account, a sibling with a self-queue address; this
-  /// device is never one. One device at a time; every device is tried, then
-  /// the first failure is rethrown so the refresh retries on its backoff.
-  Future<void> _prebuildBoxSessions(int user) async {
-    final enc = _encryptionProvider;
-    final outbox = _boxLinks.outbox;
-    final own = _account.userId;
-    if (enc == null || outbox == null || own == null) return;
-    final list = enc.cachedDeviceList(user);
-    // Dropped since the lookup: the invalidation started the next pass.
-    if (list == null) throw StateError('device list dropped');
-    final addressed = user == own
-        ? outbox.siblingAddresses()
-        : outbox.addressesFor(user);
-    (Object, StackTrace)? failure;
-    for (final device in list.liveDeviceIds) {
-      if (user == own && device == enc.ownDeviceId) continue;
-      if (!addressed.containsKey(device)) continue;
-      if (await _frames.sessionUsable(user, device)) continue;
-      e2eFlowLog('BOX_SESSION_PREBUILD', {'userId': user, 'device': device});
-      try {
-        await enc.ensureSession(user, deviceId: device);
-      } on Object catch (e, st) {
-        e2eFlowLog('BOX_SESSION_PREBUILD_FAILED', {
-          'userId': user,
-          'device': device,
-          'error': e.runtimeType.toString(),
-        });
-        failure ??= (e, st);
-      }
-    }
-    if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
+  /// A user's lookup and pre-build went through. A chat shown before this
+  /// connect's lookups landed had no route for its read receipt (slice (g),
+  /// E61d). The own photo's weekly upload and the frames it owes (decision
+  /// 138) wait for the same sessions.
+  void _onListsReady() {
+    _reportShownBoxChatRead();
+    unawaited(syncOwnPhoto());
+    // A confirmation the box or the gate refused earlier may go now.
+    _signalSender.retryOwed();
+    // The lists a send reads are verified: what waited for them may go.
+    kickSendPumps();
   }
 
-  /// E50c's "box-ready" stamp, written only while this device is on the box
-  /// (its request queue is published): an account socket that keeps
-  /// reconnecting while the box stays unreachable must not keep the stamp
-  /// fresh.
-  void _markBoxListsReady(EncryptionProvider enc) {
-    if (_boxLinks.friends?.onBox ?? false) {
-      enc.markBoxListsReady(_boxLinks.outbox?.coveredPeers() ?? const <int>[]);
-    }
-  }
-
-  /// Looks up every device list a box send reads, unless this connect
-  /// already verified it. Called when E2E or the account socket becomes
-  /// ready and when the contact store opens late — never by a send
-  /// (decision 21). A lookup before E2E is ready fails locally, emits
-  /// nothing, and is looked up again when E2E-ready calls this.
-  ///
-  /// Every box frame a device still owes is sent again now (E19l,
-  /// [resendOwedFrames]).
-  void refreshBoxDeviceLists() {
-    _boxLists.refresh();
+  /// A pass over the lists was started: every box frame a device still owes
+  /// is sent again now (E19l, [resendOwedFrames]).
+  void _onListsRefreshed() {
     resendOwedFrames();
     // Decision 103: the daily `alive` to each live sibling.
     unawaited(_siblingAlivePass());
     // Decision 102: an absence that just ended asks a sibling to catch up.
     unawaited(catchUpTick());
   }
+
+  /// [DeviceLists.refresh], for the wiring layer.
+  void refreshBoxDeviceLists() => _lists.refresh();
 
   /// The box connection turned ready (its first connect or a reconnect of
   /// its own): every box frame a device still owes — actions and messages —
@@ -319,7 +239,7 @@ class MessagingProvider extends ChangeNotifier {
   /// identity change, the own account's `deviceListChanged`): a box send
   /// that reads it waits for a fresh lookup.
   void onDeviceListInvalidated(int userId) {
-    _boxLists.invalidate(userId);
+    _lists.invalidate(userId);
     // The own list moved (a link, a revoke): the unlink line is re-judged.
     if (userId == _account.userId) unawaited(_siblingAlivePass());
   }
@@ -407,15 +327,14 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Routes, seals and hands over the frames of every box send, and keeps
   /// the pause of the devices whose queue is full (E93a). It waits on this
-  /// connect's device-list lookups ([_boxLists]), which the shell still
-  /// builds.
+  /// connect's device-list lookups ([_lists]).
   late final FrameSender _frames = FrameSender(
     account: _account,
     signal: _signal,
     chats: _chats,
     holds: _calmHolds,
     box: _boxLinks,
-    lists: _boxLists,
+    lists: _lists,
   );
 
   /// Receipts and typing of the box chats: the arrival confirmations owed,
@@ -447,16 +366,15 @@ class MessagingProvider extends ChangeNotifier {
   );
 
   /// The sending half of the own profile photo (decision 138): its change,
-  /// the weekly upload and the `profile` frames still owed. The three seals
-  /// are still this class's (sibling sync and first contact share them).
+  /// the weekly upload and the `profile` frames still owed.
   late final BoxProfileSync _profile = BoxProfileSync(
     account: _account,
     signal: _signal,
     box: _boxLinks,
     frames: _frames,
-    sealOwn: encryptForOwnDevice,
-    ownDevices: ownLiveDevices,
-    sealFriend: _sealFriend,
+    sealOwn: _seals.own,
+    ownDevices: _lists.ownLive,
+    sealFriend: _seals.friendAt,
   );
 
   /// Every message this device sends, from its first attempt to the box
@@ -883,10 +801,9 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
-      _staleViewsAnswered.clear();
+      _lists.reset(ListReset.freshConnect);
       _boxSeenMarked.clear();
       _identityResetRebuildNotified.clear();
       _rebuildRequestedPeers.clear();
@@ -910,7 +827,7 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _boxLists.reset();
+      _lists.reset(ListReset.reconnect);
       _outbox.reset(OutboxReset.reconnect);
     }
 
@@ -939,8 +856,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxHeld.clear();
     _calmHolds.clear();
     _profile.reset(ProfileReset.signOut);
-    _boxLists.reset();
-    _staleViewsAnswered.clear();
+    _lists.reset(ListReset.signOut);
     _boxSeenMarked.clear();
     // Before the user id is nulled: the signed-out account's kept copies are
     // named by it (decision 104).
@@ -988,7 +904,7 @@ class MessagingProvider extends ChangeNotifier {
     // disposed ChangeNotifier.
     onDisconnect();
     _signalSender.reset(SignalReset.dispose);
-    _boxLists.reset();
+    _lists.reset(ListReset.dispose);
     _owed.reset(SendReset.dispose);
     _frames.reset(SendReset.dispose);
     boxCatchUp.reset();
