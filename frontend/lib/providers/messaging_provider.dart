@@ -273,6 +273,12 @@ class MessagingProvider extends ChangeNotifier {
   ReadChains get readChainsForTest => _chains;
   @visibleForTesting
   ArrivalAlerts get alertsForTest => _alerts;
+  @visibleForTesting
+  ForeignHolds get holdsForTest => _holds;
+  @visibleForTesting
+  SiblingRelay get relayForTest => _relay;
+  @visibleForTesting
+  SiblingAlive get aliveForTest => _alive;
 
   /// Serializes box reads per sender so Signal ratchet order is preserved.
   final Map<int, Future<void>> _decryptChainBySender = {};
