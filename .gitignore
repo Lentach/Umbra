@@ -64,15 +64,10 @@ frontend/android/key.properties
 
 
 # Local working artifacts — specs, plans, scratch (kept on disk, not in repo)
-# Session summaries ARE COMMITTED. This repo is PRIVATE (verified 2026-07-27 via
-# `gh repo view --json isPrivate` -> true; docs previously claimed "public", which was
-# wrong). Keeping dated summaries local meant a fresh clone or a second machine saw
-# nothing newer than 2026-07-22. The pre-commit secret scan still runs on them — keep
-# credentials and third-party PII out regardless of visibility.
+# The agents' diary is a private repo beside this one (../umbra-notes); its old folder stays out.
+.cursor/
 docs/superpowers/
 .planning/
-# Session baton (umbra-session-end step 6 / umbra-session-start): per-worktree, disposable.
-.cursor/session-summaries/NEXT*.md
 .tmp/
 # Ad-hoc drive/QA scratch: screenshots, probe pages, throwaway notes. Never a
 # release artifact — `git add -A` swept 51 of these into a staged release once.

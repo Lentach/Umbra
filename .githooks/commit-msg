@@ -1,3 +1,13 @@
 #!/bin/sh
 # The commit text is as public as the files.
-grep -av '^#' "$1" | sh "$(dirname "$0")/names-check.sh"
+fail=0
+text="$(git rev-parse --absolute-git-dir)/commit-text.md" # the address rule looks at documents only
+grep -av '^#' "$1" > "$text"
+sh "$(dirname "$0")/names-check.sh" < "$text" || fail=1
+if command -v gitleaks >/dev/null 2>&1 &&
+  ! gitleaks dir "$text" --redact -c "$(dirname "$0")/addresses.toml" >/dev/null 2>&1; then
+  echo "BLOCKED: a network address in the commit text. Leave it out."
+  fail=1
+fi
+rm -f "$text"
+exit $fail

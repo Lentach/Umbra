@@ -102,8 +102,9 @@ wording of the root rule pointed users straight at the key-destroying action (#1
 ## §9 Cursor removal and the domain-doc layout
 
 Cursor is no longer used: `.cursor/rules/` was removed 2026-09-14 (its one unique file became
-`.omp/rules/production-vm-deploy.md`). `.cursor/session-summaries/` is unrelated to Cursor and
-stays.
+`.omp/rules/production-vm-deploy.md`). The agents' diary moved out of `.cursor/session-summaries/`
+to the private repo `Lentach/umbra-notes` on 2026-12-22; a path with that folder in an older document
+means the file of the same name in `../umbra-notes/`.
 
 Multi-context layout: `CONTEXT-MAP.md` at the root (778 B, tracked) points to `backend/CONTEXT.md`
 and `frontend/CONTEXT.md`; system-wide ADRs would go in `docs/adr/`, context-scoped ones in

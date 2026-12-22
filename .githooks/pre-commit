@@ -42,29 +42,21 @@ else
 fi
 
 # --- Gate 2: context budget --------------------------------------------------
-# scripts/verify-context-budget.mjs, on the STAGED tree: root/tier CLAUDE.md byte
-# caps, LATEST.md ≤5 entries × ≤1000 chars and no blockquote banner, new dated
-# summaries ≤8 KB with the four required sections. Limits are a ratchet set just
-# above the 2026-09-10 post-migration sizes — raise one deliberately, with the
-# reason in the commit message, never by trimming a fresh summary. History of
-# the 2026-08-14 word-budget removal: docs/agents/workflow-2.0.md §4.
-# Falls back to the bare 5-entry count on a machine without node.
-LATEST=.cursor/session-summaries/LATEST.md
-if command -v node >/dev/null 2>&1 && [ -f scripts/verify-context-budget.mjs ]; then
-  if ! node scripts/verify-context-budget.mjs; then
-    fail=1
-  fi
-elif git diff --cached --name-only | grep -qx "$LATEST"; then
-  n=$(git show ":$LATEST" 2>/dev/null | grep -cE '^\*\*Date:\*\*' || echo 0)
-  if [ "$n" -gt 5 ]; then
-    echo "BLOCKED: $LATEST has $n dated entries (cap 5). Put yours on top, delete the oldest."
-    fail=1
-  fi
+# scripts/verify-context-budget.mjs, on the STAGED tree: byte caps of AGENTS.md and the
+# root/tier CLAUDE.md. Limits are a ratchet: raise one deliberately, with the reason in the
+# commit message. The diary has its own check in its own repo (../umbra-notes/check.mjs).
+if command -v node >/dev/null 2>&1 && ! node scripts/verify-context-budget.mjs; then
+  fail=1
 fi
 
 # --- Gate 3: people ----------------------------------------------------------
 # This repo is public: no names of users and no network addresses in what is added.
 # New lines only (file names too, through the "+++" lines); old places are left alone.
+# The diary is private: an old branch must not bring its folder back.
+if git diff --cached --name-only --diff-filter=ACMR | grep '^\.cursor/session-summaries/'; then
+  echo "BLOCKED: the diary lives in the private repo ../umbra-notes."
+  fail=1
+fi
 if ! git diff --cached -U0 | grep -a '^+' | sh .githooks/names-check.sh; then
   fail=1
 fi

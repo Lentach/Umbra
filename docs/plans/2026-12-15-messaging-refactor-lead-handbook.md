@@ -24,7 +24,7 @@ Answer these from the files before any work on the program, each with the file t
 | How the code works today, with `file:line`; the device script | `docs/architecture/messaging.md` (§10 is the script) |
 | The five claims, coverage, outside patterns | `2026-12-15-messaging-refactor-research.md` |
 | Raw research: 11 code maps, 9 designs, 2 reviews, helper notes | `messaging-refactor-archive/` (start with its `README.md`: the trust table) |
-| What each session did and verified | `.cursor/session-summaries/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md`, `2026-12-16-release1-pr-2.1-1.md`, `2026-12-17-release1-pr-2.1-2.md`, `2026-12-17-release1-pr-2.1-3.md`, `2026-12-17-release1-review-0.2.129.md` |
+| What each session did and verified | `../umbra-notes/2026-12-15-messaging-refactor-phase0-s1.md`, `2026-12-16-messaging-refactor-step-2.0.md`, `2026-12-16-messaging-baseline-0.2.128.md`, `2026-12-16-baseline-f1-f2-fix.md`, `2026-12-16-knowledge-handoff.md`, `2026-12-16-release1-pr-2.1-0.md`, `2026-12-16-release1-pr-2.1-1.md`, `2026-12-17-release1-pr-2.1-2.md`, `2026-12-17-release1-pr-2.1-3.md`, `2026-12-17-release1-review-0.2.129.md` |
 | Standing warnings | `docs/agents/traps.md`: groups Tests, E2E, Android / push, Deploy / CI, Agent tooling |
 | The lead's scratch notes and the scripts' outputs (about 5 MB) | gitignored `.planning/messaging-refactor/` in the main checkout; `lead-notes.md` there |
 | The full conversation of the sessions so far | OMP (every session up to 2026-12-21, and the 2026-12-22 one): `session://` (lists past sessions of this project), `history://<agent>` for a helper. Claude Code (from 2026-12-21): `~/.claude/projects/<the checkout path with dashes>/<session id>.jsonl`, helpers under `<session id>/subagents/` |
@@ -63,7 +63,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 - **Module-test fakes come from a support file that never imports the provider** (`test/support/box_send_fakes.dart`, program §3.1); `box_send_harness.dart` re-exports it so no existing test changes.
 - **`dart format <directory>` reformats files you never touched** (it rewrote `timeline.dart` in 2.1-3): format the files you edited, or `git checkout --` the strays.
 - **Docs.** Every owner decision goes into program doc §2.1 the same day. No doc line over about 700 characters (the read tool cuts at 768). `gh --body-file` cannot read `/tmp`: use a path under the repo.
-- **Claude Code (since 2026-12-21; findings: `.cursor/session-summaries/2026-12-21-claude-code-tooling.md`).**
+- **Claude Code (since 2026-12-21; findings: `../umbra-notes/2026-12-21-claude-code-tooling.md`).**
   - Path rules (`.claude/rules/`) and the tier files load from the directory the session was started in. For work in a PR worktree, start `claude` inside that worktree, or name the tier file and the area docs by absolute path in every brief.
   - The Agent tool's own worktree isolation cuts a new branch from the default branch, not from the PR branch: make worktrees with `git worktree add` as above.
   - A shell command in the foreground ends at 10 minutes. Run the mutant ledger, a full `flutter test` and a long wait as a background command that writes a log, and read the log when it ends.
@@ -112,7 +112,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 6. The owner
 
-- He is not a programmer and he is afraid of regressions: messages exist only on devices. A god-class refactor was dropped by him once (2026-09-19; `.cursor/session-summaries/2026-09-19-refactor-dropped-d10-closed.md`).
+- He is not a programmer and he is afraid of regressions: messages exist only on devices. A god-class refactor was dropped by him once (2026-09-19; `../umbra-notes/2026-09-19-refactor-dropped-d10-closed.md`).
 - Answer him verdict first, in plain words, with numbers as proof. No jargon, no menu of technical options: ask only what only he can decide, in one short form with the recommended answer preselected.
 - He answers in a few words. Record them verbatim (program doc §2.1) and act on the plain meaning.
 - **The overseer (since 2026-12-22, program §2.1 item 54).** A Claude Code session he asked to watch the refactor, not an omp one: what he tells it is in `~/.claude/projects/`, never in `session://` (a new session every time; ids in program §2.1 items 55, 58 and 61). Mailbox, gitignored: `.planning/oversight/to-lead.md` (its notes), `from-lead.md` (your answers).

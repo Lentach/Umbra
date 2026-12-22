@@ -16,7 +16,7 @@ trust boundary — do not touch it.
 
 When the user taps the chat composer ("Type a message…") on iOS:
 1. The keyboard animates in.
-2. For **<1 second**, the whole page visibly **jumps/flips** — the AppBar ("goonboy")
+2. For **<1 second**, the whole page visibly **jumps/flips** — the AppBar (the friend's name)
    scrolls off the top, a white/blank band fills the upper half, content is shoved down.
 3. It then **snaps back** to the correct layout (composer above keyboard, AppBar visible).
 

@@ -21,7 +21,7 @@ select 'pairs='||(select count(*) from p)||' accounts='||(select count(*) from u
 SQL
 ```
 
-11-04: 25 pairs, 23 accounts, 2 without a contact backup (benz93, jarekk: waived by 119). `blocked_users` 0 rows, `msgs/` 4.6 MB (2 files).
+11-04: 25 pairs, 23 accounts, 2 without a contact backup (waived by 119). `blocked_users` 0 rows, `msgs/` 4.6 MB (2 files).
 
 ## Release
 

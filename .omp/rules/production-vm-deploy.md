@@ -5,6 +5,7 @@ description: Use when deploying to the production OVH VPS (51.68.138.13), SSH ub
 # Production server deploy (OVH VPS)
 
 **URL:** https://fireplace.ignorelist.com
+**The address needs one login by the owner at FreeDNS every six months** (a free subdomain goes to sleep without it). Last 2026-12-22, next from 2027-05-22, limit about 2027-06-22
 **Server:** OVH VPS-1 `vps-53b896a3` @ `51.68.138.13` (Warszawa, 2 vCore/4 GB + 2G swap, Ubuntu 24.04). SSH: `ssh ubuntu@51.68.138.13` (ed25519 key, key-only, passwordless sudo). Migrated from GCP 2026-07-08; the GCP project is **fully decommissioned** (2026-07-14: instance, disk, 14 snapshots, static IP `fireplace-ip` all deleted; project `fireplace-489903` empty) — `gcloud` paths in older docs are historical.
 
 Deploy is **split**: small servers cannot build the Flutter web bundle (dart2js OOMs), so

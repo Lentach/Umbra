@@ -3001,7 +3001,7 @@ that is the designed outcome).
     existing account is offered a phrase it may already hold. Live: register → shell → offer →
     Później → line on Czaty → X → line gone → Settings → phrase → line stays gone after relogin.
     **Clause 4 — the line and the offer ask for a PHRASE, not a BLOB (field defect, 2026-09-09,
-    hours after 0.2.34 went live).** User `goonboy` (id 48) enrolled a phrase on 2026-09-02 —
+    hours after 0.2.34 went live).** A user (K) enrolled a phrase on 2026-09-02 —
     before (lxxviii) — so his `recovery_keys` row has a verifier and NO `backupBlob`;
     `hasIdentityBackup` is `false` for him, the Czaty line told him to "secure the account", and
     the screen showed twelve NEW words with no hint that confirming them would replace the ones

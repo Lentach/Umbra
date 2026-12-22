@@ -5,12 +5,12 @@ description: End-of-task handoff for Umbra/Fireplace — write the dated session
 
 # Umbra session end
 
-The handoff is three files with three lifetimes, plus a disposable baton for the next session. `.githooks/pre-commit` runs `scripts/verify-context-budget.mjs` and REFUSES the commit if any cap below is broken — this skill is the path to a green commit, not a suggestion.
+The handoff is three files with three lifetimes, plus a disposable baton for the next session. The summary and LATEST live in the private repo `../umbra-notes` (`Lentach/umbra-notes`, beside this folder); its hook runs `check.mjs` and REFUSES the commit if any cap below is broken — this skill is the path to a green commit, not a suggestion.
 
 - **Staying in the same conversation?** OMP `/handoff [focus]` compacts it in place; nothing here is needed.
 - **Handing to a fresh agent mid-task (context full, nothing to commit)?** Do step 6 only.
 
-## 1. Dated summary — `.cursor/session-summaries/YYYY-MM-DD-<slug>.md` (≤ 8 000 bytes hard, aim ≤ 6 KB)
+## 1. Dated summary — `../umbra-notes/YYYY-MM-DD-<slug>.md` (≤ 8 000 bytes hard, aim ≤ 6 KB)
 
 Exact template (the four `##` headings are checked by the hook on NEW files):
 
@@ -43,7 +43,7 @@ Exact template (the four `##` headings are checked by the hook on NEW files):
 - Traps: one line each, ALSO appended to docs/agents/traps.md (step 2).
 ```
 
-**People:** no user name, account number, network address, or who is friends with whom, in any of these files; write A, B, C. The hook knows only the names on its list, so a new one is on you.
+**People:** the diary is private, everything else is public. In `traps.md`, docs, commits, issues and PRs: no user name, account number, network address, or who is friends with whom; write A, B, C. The hook knows only the names in `../umbra-notes/people.txt`: add a new one there. Passwords and PINs go nowhere, not into the diary either.
 
 Investigation narrative, dead ends, and long evidence go to `.planning/<task>/findings.md` (multi-session work) or the task's design doc — never the summary. If the file is over the cap, move detail out; never raise the cap. No line over ~700 chars: the read tool cuts at 768 and whatever sits past the cut is lost to the next agent — split long bullets into sub-bullets.
 
@@ -57,7 +57,7 @@ For every trap in step 1, append ONE line under the matching `##` group (Compose
 
 Standing warnings live here and nowhere else. Never put them in LATEST.
 
-## 3. LATEST — `.cursor/session-summaries/LATEST.md`
+## 3. LATEST — `../umbra-notes/LATEST.md`
 
 - Update the single **DEPLOY STATE** line only if a deploy happened (version · short SHA · CI run id · smoke result per tier).
 - Put a new entry on TOP, ≤ 900 chars (hook hard-fails at 1 000): `**Date:** YYYY-MM-DD — **<verdict sentence>.** <2–4 sentences: what shipped, proof, what is open>. ➡ \`YYYY-MM-DD-<slug>.md\`.`
@@ -81,8 +81,10 @@ Skip it for a session that changed no knowledge (a pure version bump, a typo).
 ## 4. Gate, then commit
 
 ```bash
-node scripts/verify-context-budget.mjs --worktree   # fast local check
-git add <files> && git commit                        # pre-commit re-runs it on the staged tree
+node scripts/verify-context-budget.mjs --worktree   # this repo: size of the rule files
+git add <files> && git commit
+cd ../umbra-notes && node check.mjs --worktree       # the diary: summary, LATEST
+git add <the two files> && git commit && git push    # its hook re-runs the check on the staged files
 ```
 
 If it blocks: the message names the file and the cap. Move content, do not trim evidence and do not `--no-verify`.
@@ -91,7 +93,7 @@ If it blocks: the message names the file and the cap. Move content, do not trim 
 
 Root `CLAUDE.md` §1: commit and `git push` together (the VM deploys via `git pull`); a non-master worktree pushes only its own branch. Confirm the push landed (`git status -sb` shows no ahead count). Then check CI on the last CODE commit (the summary's CI line is about that sha — the handoff commit carrying the summary is docs-only): `gh api repos/Lentach/Umbra/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'` — never `gh run list`. Green = every `ci.yml` job listed with `success`; only CodeQL (or nothing) = NOT RUN (`gh pr view <n> --json mergeable` says why; a conflicting PR gets no run). If CI is not green, or the result changes the next action, amend the summary's CI line and Notes in a follow-up commit and push it BEFORE step 6 — never leave it only in the baton.
 
-## 6. Baton — `.cursor/session-summaries/NEXT.md` (gitignored, one per worktree)
+## 6. Baton — `.planning/NEXT.md` (gitignored, one per worktree)
 
 Write it last, after the final push, so `HEAD` is that pushed SHA (mid-task: the current SHA, uncommitted paths listed). Format: `.claude/skills/umbra-session-start/SKILL.md` § The baton. Overwrite any previous `NEXT.md`. No concrete next action → write none; the next session falls back to LATEST. The baton adds NO facts of its own: it COPIES the summary's Next action and Open (step 1), because the baton is gitignored and the next start overwrites `NEXT.consumed.md`.
 

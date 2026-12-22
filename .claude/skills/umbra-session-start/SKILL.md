@@ -11,18 +11,19 @@ Picks up work from **files**, in a new session, harness or worktree. It does not
 
 ```bash
 git fetch -q && git status -sb && git log -1 --format='%h %s'
+git -C ../umbra-notes pull -q --ff-only    # the diary, a private repo beside this folder
 ```
 
 Every worktree (`git worktree list`) has its own baton. Never read another worktree's.
 
-## 2. Read the baton — `.cursor/session-summaries/NEXT.md`
+## 2. Read the baton — `.planning/NEXT.md`
 
 - **Present:** read it whole, then compare it with step 1.
   - Different branch → stop and ask.
   - HEAD moved → `git log --oneline <baton HEAD>..HEAD`; say what landed since.
   - `Uncommitted` disagrees with `git status` → say so; the shared worktree may hold someone else's edits.
   - Top `**Date:**` entry of `LATEST.md` links a different dated summary than the baton's `**Summary:**` line → a later session ended without a baton; treat the baton as stale and use the fallback.
-- **Missing or stale:** take the top `**Date:**` entry of `.cursor/session-summaries/LATEST.md` and the dated summary it links. Its `## Notes for next session` carries the next action, CI state and open items; follow any `.planning/…` path it names there (gitignored: it may be gone on another machine). Step 3 then runs with the summary in the baton's place: its `Key files` for `Read first`, and the traps groups matching its area.
+- **Missing or stale:** take the top `**Date:**` entry of `../umbra-notes/LATEST.md` and the dated summary it links. Its `## Notes for next session` carries the next action, CI state and open items; follow any `.planning/…` path it names there (gitignored: it may be gone on another machine). Step 3 then runs with the summary in the baton's place: its `Key files` for `Read first`, and the traps groups matching its area.
 
 ## 3. Load the area — only what the next action needs
 

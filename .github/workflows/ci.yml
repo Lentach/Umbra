@@ -9,7 +9,7 @@ name: CI
 # is exactly why every job started failing in 2s with `steps: []`. 609 of those
 # minutes were spent on commits that changed ONLY prose. 583 of the 609 came
 # from commits touching NO CLAUDE.md at all - almost all of them session
-# summaries under `.cursor/session-summaries/`.
+# summaries (now in the private repo `umbra-notes`).
 #
 # CLAUDE.md is deliberately NOT ignored. `scripts/verify-claude-*-test-counts.mjs`
 # gate the test counts written in those files; skipping CI on a CLAUDE.md edit
