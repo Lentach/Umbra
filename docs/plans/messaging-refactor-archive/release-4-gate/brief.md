@@ -1,14 +1,12 @@
 # Release-4 design gate (step 2.4, the receive side): shared brief
 
-**Before handing this out:** once the row-15 fix is merged, the lead re-bases this brief on that commit (the sha here and in §7 rule 11, moved line numbers, §2's numbers, §4 point 4).
-
-**Written:** 2026-12-21 by the lead, on master `34f93474` (app code = `ca30e7a9`, web 0.2.134 live). Repo: `C:/Users/olek2/Desktop/fireplace`. Line numbers are that tree's; `MP` = `frontend/lib/providers/messaging_provider.dart`, `P/x` = `frontend/lib/providers/messaging/messaging_provider.x.dart`.
+**Written:** 2026-12-21 by the lead; re-based 2026-12-22 on master `155b2d36` (web 0.2.134, `ca30e7a9`, plus the row-15 fix #388, merged and not released). Repo: `C:/Users/olek2/Desktop/fireplace`. Line numbers are that tree's; `MP` = `frontend/lib/providers/messaging_provider.dart`, `P/x` = `frontend/lib/providers/messaging/messaging_provider.x.dart`.
 
 You are ONE of two independent designers. Do not coordinate; you will not see the other. You design, you do not build: **no edit to any repo file**. Your final answer IS your design (Markdown, the sections of §8); the lead saves it here as `design-<YourName>.md`. First line of your answer: the model you run on and the context you were given.
 
 ## 1. Read first (whole)
 
-- `docs/plans/2026-12-15-messaging-refactor-program.md` §2, §2.1, §3, §5, §10 (rules, owner decisions, lock, defect candidates; rows 6, 14 and 15 sit in this code).
+- `docs/plans/2026-12-15-messaging-refactor-program.md` §2, §2.1, §3, §5, §10 (rules, owner decisions, lock, defect candidates; rows 6, 14, 15 (fixed) and 16 (open) sit in this code).
 - `docs/plans/2026-12-15-messaging-refactor-plan.md` §2 (shape, rules 1-7), §3 (steps 2.1-2.3 as built; 2.4 and 2.5), §4 (numbers), §5 (risk rows 1-4, 6, 8, 9, 13).
 - `docs/plans/2026-12-15-messaging-refactor-lead-handbook.md` §2-§4.
 - `docs/plans/2026-12-20-messaging-refactor-release3-design.md`: the format the synthesis will take.
@@ -21,9 +19,9 @@ You are ONE of two independent designers. Do not coordinate; you will not see th
 
 Plan §3: `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the incoming profile frames, the decrypt chains, the device-list refresh and its callbacks.
 
-| Number | Now (measured on `34f93474`) | Target when 2.4 ends |
+| Number | Now (measured on `155b2d36`) | Target when 2.4 ends |
 |---|---|---|
-| L library lines | 7,844 | ≤ 5,000 (−2,844) |
+| L library lines | 7,849 | ≤ 5,000 (−2,849) |
 | S state fields | 21 | falls; 2.5 ends at about 15, UI and composer only |
 | W wiring fields | 8 | never up |
 | M module references | 13 | rises only with the logic that uses the data (plan §4) |
@@ -32,7 +30,7 @@ Plan §3: `InboundReader` and what it needs: store-and-show with the stale-sessi
 
 - PR budget: 5. Test-only PRs do not count (owner item 5).
 - "The stale-session guard owned by one module" is part of the target, not a wish.
-- L was 7,815 at the end of 2.3; #386 added 29.
+- L was 7,815 at the end of 2.3; #386 added 29, #388 added 5.
 - 2.5 must then reach L ≤ 2,000, so code this step leaves behind without a reason is 2.5's problem. Say what you leave and why.
 
 ## 3. The code in play
@@ -46,7 +44,7 @@ Plan §3: `InboundReader` and what it needs: store-and-show with the stale-sessi
 | `P/box_store` | 380 | all: extras, quote, countdown, failure policy, store-and-show |
 | `P/decrypt` | 303 | all: failure classes, accept gate, list claims, `_withEnvelope`, re-key requests |
 | `P/box_receipts` | 225 | all but the two typing forwards (128-143) and `onBoxReadsIdle` (19) |
-| `P/box_relay` | 317 | 190-316 the relayed READ; 12-188 the relay SENDING (2.5) |
+| `P/box_relay` | 322 | 190-321 the relayed READ; 12-188 the relay SENDING (2.5) |
 | `P/profile` | 94 | 43-93 |
 | `P/events` | 154 | 94-153 `_deleteMessageLocally`, `_maybeUpdateLastEdited` |
 | `P/history` | 120 | 92-119 `_addMessageToState` |
@@ -85,12 +83,12 @@ Plan §3: `InboundReader` and what it needs: store-and-show with the stale-sessi
    `_boxPending` and `_boxChatOf` (`P/first_contact:25,34`) are pure and can be library functions.
 2. **And 2.5 code calls back into the reader:** `_runDecryptSerialized` (`P/first_contact_accept:168`), `_frameIdentity` and `_friendDeviceIsLive` (`P/first_contact_receive:114,153`), `_applyParkedBoxActions` and `_prefetchBoxMedia` (`P/box_sync:385,387`), `_boxLists.readyFor` (`P/box_alive:87`, `P/box_sync:61`), `_clearCalmHold` (`P/first_contact_end:86`), `refreshBoxDeviceLists` (`P/first_contact_accept:263`), the seals. No import cycle, no second copy.
 3. **Three chains, two nestings.** `BoxInbox._reads` (one per box session), then the per-sender chain, then the per-device session lock in the encryption layer.
-   - The per-sender chain is taken own account → friend in TWO places: the relayed read (`P/box_relay:246`) and a sibling's copy of an accept (`P/box_sibling_read:192` → `P/first_contact_receive:222` → `_openKept`). The doc comment at `MP:707-720` names one caller of `_openKept` only.
+   - The per-sender chain is taken own account → friend in TWO places: the relayed read (`P/box_relay:251`) and a sibling's copy of an accept (`P/box_sibling_read:192` → `P/first_contact_receive:222` → `_openKept`). The doc comment at `MP:707-720` names one caller of `_openKept` only.
    - Friend → own must never exist: it would deadlock. The nested order is pinned by a test BEFORE anything moves (plan §3).
-4. **The stale-session guard has a hole.** `_runDecryptSerialized` takes the epoch when a read is QUEUED (`MP:728`), a nested one included. An own-account read still running after a sign-out queues the friend part under the NEW epoch, and `_boxReadStale` then answers "fresh".
-   - Shown by a throwaway unit test on 2026-12-21: account 1's relayed message, its decrypt held across `clearAll` and a sign-in as account 7, was stored and shown under account 7 and the read answered "finished". The same message read directly was refused, as designed.
-   - The owner decided (2026-12-22) that it is fixed in its own PR BEFORE this step (`repro-row15.md`). The structural PRs then keep the fixed behaviour. Design the guard so that the epoch rule lives in one place.
-   - Only `_storeBoxMessage` and `_announceHeld` ask the guard. Actions, receipts, tombstones, profile frames, goodbyes and the holds do not. Do not widen it: list it.
+4. **The stale-session guard: one hole closed, one open.** `_runDecryptSerialized` takes the epoch when a read is QUEUED (`MP:728`), a nested one included. An own-account read still running after a sign-out would queue the friend part under the NEW epoch, and `_boxReadStale` would then answer "fresh".
+   - **Row 15, closed by #388** (`repro-row15.md`): `_takeRelayed` asks `_boxReadStale` before it looks up the friend or queues (`P/box_relay:207`), with no await between the check and the queueing. A nested read inheriting the outer epoch through the zone was rejected there; read why before proposing it. The structural PRs keep the fixed behaviour, that no-await rule included. Design the guard so that the epoch rule lives in one place.
+   - **Row 16, open, code reading only:** `_takeFirstContactCopy` (`P/first_contact_receive:166-238`) takes the current link and account AFTER the outer decrypt (`:167-169`) with no epoch check, so account 1's contact could become a friend of the account signed in now. It writes through `asked` (`:209`, `:225`), `_befriendServed` (`:234`) and `_dropBoxRequest` (`:173`). The file is 2.5's, the read that calls it is this step's. Say where your guard would close it, whether the fix goes before, inside or after your cut (always its own behavioural PR with a failing test first, never inside a structural one), and which PR would make it harder if it came first.
+   - Askers today: `_storeBoxMessage` (`P/box_store:299,305`), `_announceHeld` (`P/box:577`) and `_takeRelayed`. Actions (a relayed one too, if the switch lands after that check), receipts, tombstones, profile frames, goodbyes, handoffs, first-contact copies and the holds do not ask. Do not widen it: list it.
 5. **One synchronous show path with an exact order.** `_storeBoxMessage` (`P/box_store:294-337`): stale check → RAM copy → persist → read-back → stale check → hold unsaved BEFORE the show → show → card → owe the receipt → prefetch → park. `_showBoxMessage` (`:347-379`) → `_addMessageToState` (`P/history:92`) → `markConversationRead` (`P/actions:26`) → countdowns, read receipt, seen mark, and THEN the notification.
    - `markConversationRead` is also an entry point of the UI (`main_shell.dart:195`) and of `getMessages`. Where does the shown-chat logic live so that both reach the same object?
    - `_addMessageToState` has an own-row twin inlined in the outbox (`_showSent`, debt of release-3 design §3). Say whether 2.4 makes them one.
@@ -129,7 +127,7 @@ Given in your task, deliberately opposite to the other designer's. Design honest
 8. The fixed entry points stay by name, `consumeBoxEntry(entry, peer)` included. `connection_provider_labelled_wiring_test.dart` pins by regex `messaging.kickSendPumps`, `messaging.cachedFriendLiveDevices` and `messaging.friendSessionUsable`. The wiring into `BoxSession` changes in phase 3, not here.
 9. A box frame never times a server lookup (E50f, E114e); a foreign PreKey frame is never decrypted (decision 143). Neither may gain an exception by a move.
 10. Composer-facing members and the composer test are untouched. Defects you find are listed as §10 candidates, never fixed.
-11. Every claim cites a `file:line` YOU opened on `34f93474`.
+11. Every claim cites a `file:line` YOU opened on `155b2d36`.
 
 ## 8. What your design must contain (≤ 320 lines, plain English)
 
@@ -142,8 +140,8 @@ Given in your task, deliberately opposite to the other designer's. Design honest
 7. **Still reaching the shell at merge**, per PR.
 8. **Notifications**: every one in the moved code and how its place is kept.
 9. **Numbers** per PR: ΔL, ΔS, ΔW, ΔP, ΔM and how you counted. Is L ≤ 5,000 reached, and does 2.5's 2,000 stay reachable?
-10. **Mutants** (≥ 10 per PR, ≥ 20 for the reader): the fault and the test that goes red. Include: each chain dropped, each nesting reversed, the epoch taken at run time instead of at queue time, each accept-gate branch, the unsaved row held AFTER the show, the receipt owed for a message deleted for everyone.
-11. **Existing ledger ids to re-point:** at least M04 M05 M07, N02 N03 N11 N13 N14 N15, O03 O07, U08-U10, E04 E08 E09, F101. Check the ids anchored on the reset lists in `MP`.
+10. **Mutants** (≥ 10 per PR, ≥ 20 for the reader): the fault and the test that goes red. Include: each chain dropped, each nesting reversed, the epoch taken at run time instead of at queue time, each accept-gate branch, the unsaved row held AFTER the show, an await placed between the relayed read's stale check and its queueing, the receipt owed for a message deleted for everyone.
+11. **Existing ledger ids to re-point:** at least M04 M05 M07, N02 N03 N11 N13 N14 N15, O03 O07, U08-U10, E04 E08 E09, F101, Z01. Check the ids anchored on the reset lists in `MP`.
 12. **Risks** on a device, the test that catches each, and **your verdict on your constraint**: would you choose this design without it?
 
 End with a "Facts" section: verified `file:line` facts the plan, this brief or the maps get wrong. The lead and two reviewers re-open them.
@@ -154,5 +152,6 @@ Script steps 1, 3-7, 11-17 of `docs/architecture/messaging.md` §10 are receive-
 
 ## 10. For the owner, at the gate (not before)
 
-1. **The hole of §4 point 4: ANSWERED 2026-12-22, fix it first** (program §2.1 item 47), in its own small PR before the receive side moves.
-2. **Go for release 4** with the chosen design.
+1. **Row 15: ANSWERED 2026-12-22**, fixed first and merged (program §2.1 items 47-48); it ships with release 4.
+2. **Row 16:** when it is fixed, with the lead's recommendation from the designs.
+3. **Go for release 4** with the chosen design.
