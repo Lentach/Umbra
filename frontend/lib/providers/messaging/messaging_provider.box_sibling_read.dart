@@ -152,7 +152,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         final chat = _sentCopyChat(link, msg, parsed);
         final conversationId = chat.conversationId;
         if (conversationId == null) return chat.finished;
-        return _takeBoxAction(
+        return _chatRows.takeAction(
           parsed,
           plaintext,
           actor: msg.senderId,

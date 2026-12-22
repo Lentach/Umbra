@@ -382,9 +382,9 @@ extension MessagingBoxSync on MessagingProvider {
         continue;
       }
       stored.add(row);
-      _prefetchBoxMedia(row, now);
+      _chatRows.prefetch(row, now);
       try {
-        await _applyParkedBoxActions(row);
+        await _chatRows.applyParked(row);
       } on Object catch (e) {
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
@@ -428,7 +428,7 @@ extension MessagingBoxSync on MessagingProvider {
       ..seedBoxUnread(unread);
     final viewing =
         _effectiveActiveConversationId ?? _timeline.openConversationId;
-    if (newest.containsKey(viewing)) await _mergeLocalBoxRows(viewing);
+    if (newest.containsKey(viewing)) await _chatRows.mergeStored(viewing);
   }
 
   /// An imported reply's quote, re-pointed at this device's copy: the

@@ -323,9 +323,9 @@ extension MessagingBoxStore on MessagingProvider {
     if (stored) {
       _timeline.releaseUnsaved(msg.id);
       _signalSender.owe(msg);
-      _prefetchBoxMedia(msg, receivedAt);
+      _chatRows.prefetch(msg, receivedAt);
       try {
-        await _applyParkedBoxActions(msg);
+        await _chatRows.applyParked(msg);
       } on Object catch (e) {
         // Stored all the same: the message is finished, its actions lost.
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
@@ -366,7 +366,7 @@ extension MessagingBoxStore on MessagingProvider {
       _conversationsProvider?.postHiddenArrivalCard(msg.conversationId);
     }
     // Shown: a disappearing one starts counting now (decision 41).
-    if (inView) _startBoxCountdowns(msg.conversationId);
+    if (inView) _chatRows.startCountdowns(msg.conversationId);
     if (inView) _updateCacheIfWarm(msg.conversationId);
     // Owner decision 11: a sound only for the chat on screen; any other
     // chat gets its badge and nothing else. A sibling's sent copy is ours:

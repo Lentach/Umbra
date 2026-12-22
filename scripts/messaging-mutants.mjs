@@ -740,7 +740,7 @@ const MUTANTS = [
   },
   {
     id: 'N13', pr: '2.0-4', file: `${PART}box_receipts.dart`, what: 'a receipt received moves no row',
-    find: '      await _replaceBoxRow(target.copyWith(deliveryStatus: to));\n',
+    find: '      await _chatRows.replace(target.copyWith(deliveryStatus: to));\n',
     replace: '',
     tests: NOTIFY,
   },
@@ -764,14 +764,14 @@ const MUTANTS = [
   },
   {
     id: 'N17', pr: '2.0-4', file: `${PART}history.dart`, what: 'opening a chat does not notify for its installed rows',
-    find: '    _reEnrichAllReplyQuotes();\n    notifyListeners();\n    _updateCache(conversationId);\n  }\n',
-    replace: '    _reEnrichAllReplyQuotes();\n    _updateCache(conversationId);\n  }\n',
+    find: '    _chatRows.reEnrichQuotes();\n    notifyListeners();\n    _updateCache(conversationId);\n  }\n',
+    replace: '    _chatRows.reEnrichQuotes();\n    _updateCache(conversationId);\n  }\n',
     tests: NOTIFY,
   },
   {
     id: 'N18', pr: '2.0-4', file: `${PART}history.dart`, what: 'opening a chat: the cache is written BEFORE the notification instead of after',
-    find: '    _reEnrichAllReplyQuotes();\n    notifyListeners();\n    _updateCache(conversationId);\n  }\n',
-    replace: '    _reEnrichAllReplyQuotes();\n    _updateCache(conversationId);\n    notifyListeners();\n  }\n',
+    find: '    _chatRows.reEnrichQuotes();\n    notifyListeners();\n    _updateCache(conversationId);\n  }\n',
+    replace: '    _chatRows.reEnrichQuotes();\n    _updateCache(conversationId);\n    notifyListeners();\n  }\n',
     tests: NOTIFY,
   },
   {
@@ -2073,9 +2073,9 @@ const MUTANTS = [
   },
   // PR 2.4-0: a fresh connect. The app runs `clearAll` right before it, so in
   // the app each of these lines clears what is already clear.
-  cell('RC01', 'a fresh connect keeps the failed device-list lookup and its retry', '', '      _lists.reset(ListReset.freshConnect);', '      _boxSeenMarked.clear();\n'),
+  cell('RC01', 'a fresh connect keeps the failed device-list lookup and its retry', '', '      _lists.reset(ListReset.freshConnect);', '      _chatRows.reset(RowsReset.freshConnect);\n'),
   { id: 'RC02', pr: '2.4-0', file: MP, what: 'a fresh connect keeps which old views of our list were answered', find: '      _lists.reset(ListReset.freshConnect);\n', replace: '      _lists.reset(ListReset.reconnect);\n', tests: READ_RESETS },
-  cell('RC03', 'a fresh connect keeps the seen marks written', '', '      _boxSeenMarked.clear();', '      _identityReset'),
+  cell('RC03', 'a fresh connect keeps the seen marks written', '', '      _chatRows.reset(RowsReset.freshConnect);', '      _identityReset'),
   cell('RC04', 'a fresh connect keeps who was told of the lost identity', '', '      _identityResetRebuildNotified.clear();', '      _rebuild'),
   cell('RC05', 'a fresh connect keeps who was asked to re-key', '', '      _rebuildRequestedPeers.clear();', '      // Fresh'),
   cell('RC06', 'a fresh connect keeps the pings played', 'redelivery stays silent.)\n', '      _pingEffectFiredIds.clear();', '      // Local ids'),
@@ -2086,9 +2086,9 @@ const MUTANTS = [
   cell('RC13', 'a sign-out keeps who was asked to re-key', '', '    _rebuildRequestedPeers.clear();', '    _pingEffectFiredIds.clear();\n    _boxSession'),
   cell('RC14', 'a sign-out keeps the pings played', '', '    _pingEffectFiredIds.clear();', '    _boxSessionEpoch++;\n'),
   cell('RC15', 'a sign-out keeps the marks of held frames', '', '    _boxHeld.clear();', '    _calmHolds.clear();\n    _profile'),
-  cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.signOut);', '    _boxSeenMarked.clear();\n'),
+  cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.signOut);', '    _chatRows.reset(RowsReset.signOut);\n'),
   { id: 'RC17', pr: '2.4-0', file: MP, what: 'a sign-out keeps which old views of our list were answered', find: '    _lists.reset(ListReset.signOut);\n', replace: '    _lists.reset(ListReset.reconnect);\n', tests: READ_RESETS },
-  cell('RC18', 'a sign-out keeps the seen marks written', '', '    _boxSeenMarked.clear();', '    // Before'),
+  cell('RC18', 'a sign-out keeps the seen marks written', '', '    _chatRows.reset(RowsReset.signOut);', '    // Before'),
   cell('RC19', 'a sign-out keeps which siblings were answered', '', '    boxCatchUp.reset();', '    _account.userId = null;\n', SYNC_TESTS),
   // PR 2.4-0: a same-account reconnect, and a dispose.
   { id: 'RC21', pr: '2.4-0', file: MP, what: 'a reconnect keeps the failed device-list lookup and its retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _lists.reset(ListReset.reconnect);\n', ''), tests: LISTS },

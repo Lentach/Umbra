@@ -19,7 +19,8 @@
       "_timeline",
       "_outbox",
       "_lists",
-      "_seals"
+      "_seals",
+      "_chatRows"
     ],
     "wiring": [
       "_api",

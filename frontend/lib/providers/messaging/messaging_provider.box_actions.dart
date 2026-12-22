@@ -442,7 +442,7 @@ extension MessagingBoxActions on MessagingProvider {
     final before = _reactionOf(target.reactions, own);
     final after = on ? emoji : (before == emoji ? null : before);
     if (after == before) return true;
-    _showBoxRow(
+    _chatRows.show(
       target.copyWith(reactions: _reactorSet(target.reactions, own, after)),
     );
     final sent = (await _actions.send(
@@ -454,15 +454,15 @@ extension MessagingBoxActions on MessagingProvider {
       on: on,
     )).stands;
     // The row as it is NOW: another reaction may have landed meanwhile.
-    final current = await _heldBoxTarget(wire, target.conversationId);
+    final current = await _chatRows.held(wire, target.conversationId);
     if (current != null) {
       final settled = current.copyWith(
         reactions: _reactorSet(current.reactions, own, sent ? after : before),
       );
       if (sent) {
-        await _replaceBoxRow(settled);
+        await _chatRows.replace(settled);
       } else {
-        _showBoxRow(settled);
+        _chatRows.show(settled);
       }
     }
     return sent;
@@ -509,13 +509,13 @@ extension MessagingBoxActions on MessagingProvider {
       return;
     }
     if (ours) _pendingEdits.remove(original.id);
-    final current = await _heldBoxTarget(wire, original.conversationId);
+    final current = await _chatRows.held(wire, original.conversationId);
     final lastEdit = current?.editedAt;
     // Last writer wins here too (E19b): an older edit whose frames settled
     // after a newer one must not overwrite it, as it cannot on the peers.
     // Equal is THIS edit: `editMessage` already showed it at [at].
     if (current != null && (lastEdit == null || !at.isBefore(lastEdit))) {
-      await _replaceBoxRow(current.copyWith(content: content, editedAt: at));
+      await _chatRows.replace(current.copyWith(content: content, editedAt: at));
     }
   }
 
@@ -553,7 +553,7 @@ extension MessagingBoxActions on MessagingProvider {
     final removal = delivery == ActionDelivery.peerTook
         ? await _boxMediaRemoval(target)
         : null;
-    await _applyBoxDelete(target.conversationId, wire);
+    await _chatRows.deleteForEveryone(target.conversationId, wire);
     if (removal != null) unawaited(removal());
   }
 
@@ -619,7 +619,7 @@ extension MessagingBoxActions on MessagingProvider {
       on: true,
     )).stands;
     if (!sent ||
-        !_takeBoxPin(
+        !_chatRows.takePin(
           conversationId,
           BoxPin(at: at, senderId: wire.senderId, wireId: wire.wireId),
           shown: target,
@@ -642,7 +642,7 @@ extension MessagingBoxActions on MessagingProvider {
       sentAt: at,
       on: false,
     )).stands;
-    if (!sent || !_takeBoxPin(conversationId, BoxPin(at: at))) {
+    if (!sent || !_chatRows.takePin(conversationId, BoxPin(at: at))) {
       convs.revertOptimisticPin(conversationId);
       if (!sent) _actions.reportFailure(BoxActionFailure.pin);
     }

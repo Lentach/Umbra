@@ -198,7 +198,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     };
     Map<String, Map<String, dynamic>>? kept;
     for (final wireId in receipt.wireIds) {
-      final target = await _heldBoxTarget((
+      final target = await _chatRows.held((
         senderId: own,
         wireId: wireId,
       ), conversationId);
@@ -219,7 +219,7 @@ extension MessagingBoxReceipts on MessagingProvider {
           _deliveryStatusRank(to)) {
         continue;
       }
-      await _replaceBoxRow(target.copyWith(deliveryStatus: to));
+      await _chatRows.replace(target.copyWith(deliveryStatus: to));
     }
   }
 }

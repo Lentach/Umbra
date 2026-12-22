@@ -379,7 +379,7 @@ extension MessagingBox on MessagingProvider {
           E2eEnvelope.typeEdit ||
           E2eEnvelope.typeDelete:
         // The peer's action on a message of this chat (item 4, E19b).
-        final taken = await _takeBoxAction(
+        final taken = await _chatRows.takeAction(
           parsed,
           plaintext,
           actor: msg.senderId,

@@ -48,7 +48,7 @@ extension MessagingHistory on MessagingProvider {
     _installChat(conversationId, _timeline.rows);
     final active = _effectiveActiveConversationId;
     if (active != null) markConversationRead(active);
-    unawaited(_mergeLocalBoxRows(conversationId));
+    unawaited(_chatRows.mergeStored(conversationId));
   }
 
   /// E2E is ready (every connect): the chat on screen reads its stored
@@ -63,7 +63,7 @@ extension MessagingHistory on MessagingProvider {
   Future<void> rereadOpenChat() async {
     final open = _effectiveActiveConversationId;
     if (open == null) return;
-    await _mergeLocalBoxRows(open);
+    await _chatRows.mergeStored(open);
   }
 
   /// Makes [rows] — those of [conversationId] — the open chat's rows, oldest
@@ -78,7 +78,7 @@ extension MessagingHistory on MessagingProvider {
       _editingMessage = null;
     }
     _timeline.openChat(conversationId, rows, DateTime.now());
-    _reEnrichAllReplyQuotes();
+    _chatRows.reEnrichQuotes();
     notifyListeners();
     _updateCache(conversationId);
   }

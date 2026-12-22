@@ -23,7 +23,10 @@ extension MessagingActions on MessagingProvider {
   /// (connection_provider._onSocketReady / _resyncAfterResume /
   /// chat_resume_reassert.dart) and that calls markConversationRead again with
   /// this gate passing.
-  void markConversationRead(int conversationId) {
+  void markConversationRead(int conversationId) =>
+      _chatRows.markRead(conversationId);
+
+  void _markConversationRead(int conversationId) {
     if (_conversationsProvider?.isClientVisible == false) return;
     _startBoxCountdowns(conversationId);
     _sendBoxReadReceipt(conversationId);
@@ -46,7 +49,7 @@ extension MessagingActions on MessagingProvider {
     }
     final conversationId = messageById(messageId)?.conversationId;
     if (conversationId == null) return;
-    _deleteMessageLocally(messageId, conversationId);
+    _chatRows.deleteHere(messageId, conversationId);
   }
 
   /// Optimistically apply a TEXT edit to a sent message, then send it over
@@ -87,7 +90,7 @@ extension MessagingActions on MessagingProvider {
     final editedAt = _wholeMsNow();
     final edited = original.copyWith(content: trimmed, editedAt: editedAt);
     _timeline.replaceFirst((m) => m.id == messageId, (_) => edited);
-    _reEnrichAllReplyQuotes();
+    _chatRows.reEnrichQuotes();
     final lastMessages = _conversationsProvider?.lastMessages;
     if (lastMessages != null &&
         lastMessages[activeConversationId]?.id == messageId) {
@@ -107,7 +110,7 @@ extension MessagingActions on MessagingProvider {
     final original = _pendingEdits.remove(messageId);
     if (original == null) return;
     if (_timeline.replaceFirst((m) => m.id == messageId, (_) => original)) {
-      _reEnrichAllReplyQuotes();
+      _chatRows.reEnrichQuotes();
       _updateCacheIfWarm(original.conversationId);
     }
     // Roll back the persisted plaintext written with the optimistic edit —

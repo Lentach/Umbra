@@ -38,6 +38,7 @@ import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
+import '../services/messaging/chat_rows.dart';
 import '../services/messaging/device_lists.dart';
 import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
@@ -48,6 +49,7 @@ import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/shell_notice.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
@@ -83,6 +85,7 @@ part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.box_sync.dart';
+part 'messaging/messaging_provider.chat_rows_adapter.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
@@ -209,7 +212,7 @@ class MessagingProvider extends ChangeNotifier {
   /// E61d). The own photo's weekly upload and the frames it owes (decision
   /// 138) wait for the same sessions.
   void _onListsReady() {
-    _reportShownBoxChatRead();
+    _chatRows.reportShown();
     unawaited(syncOwnPhoto());
     // A confirmation the box or the gate refused earlier may go now.
     _signalSender.retryOwed();
@@ -396,6 +399,11 @@ class MessagingProvider extends ChangeNotifier {
     sendTimer: sendBoxChatTimer,
     mediaCrypto: MediaCryptoService(),
   )..changed.listen(notifyListeners);
+
+  /// The box messages a chat holds, as they are shown and changed: received
+  /// actions, deletes, the stored rows of the chat on screen, and what being
+  /// shown starts (countdown, read receipt, seen mark).
+  late final ChatRows _chatRows = _ShellChatRows(this);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -717,7 +725,7 @@ class MessagingProvider extends ChangeNotifier {
     _chats.provider = cp;
     // The app is looked at again: the chat on screen is read now (slice
     // (g), E61d).
-    cp.onClientVisible = _reportShownBoxChatRead;
+    cp.onClientVisible = _chatRows.reportShown;
   }
 
   /// Wire the socket emit callback so MessagingProvider can send events
@@ -804,7 +812,7 @@ class MessagingProvider extends ChangeNotifier {
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
       _lists.reset(ListReset.freshConnect);
-      _boxSeenMarked.clear();
+      _chatRows.reset(RowsReset.freshConnect);
       _identityResetRebuildNotified.clear();
       _rebuildRequestedPeers.clear();
       // Fresh connect / user switch: forget which pings already fired.
@@ -857,7 +865,7 @@ class MessagingProvider extends ChangeNotifier {
     _calmHolds.clear();
     _profile.reset(ProfileReset.signOut);
     _lists.reset(ListReset.signOut);
-    _boxSeenMarked.clear();
+    _chatRows.reset(RowsReset.signOut);
     // Before the user id is nulled: the signed-out account's kept copies are
     // named by it (decision 104).
     _outbox.reset(OutboxReset.signOut);
