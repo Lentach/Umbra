@@ -44,7 +44,7 @@ extension MessagingBoxActions on MessagingProvider {
         reactions: reactorSet(row.reactions, own, sent ? after : before),
       );
       if (sent) {
-        await _chatRows.change(found, settled);
+        await _chatRows.update(found, settled);
       } else {
         _chatRows.show(found, settled);
       }
@@ -95,7 +95,7 @@ extension MessagingBoxActions on MessagingProvider {
     if (ours) _pendingEdits.remove(original.id);
     final found = await _chatRows.held(wire, original.conversationId);
     if (found == null) return;
-    await _chatRows.change(found, (row) {
+    await _chatRows.update(found, (row) {
       // Last writer wins here too (E19b): an older edit whose frames settled
       // after a newer one must not overwrite it, as it cannot on the peers.
       // Equal is THIS edit: `editMessage` already showed it at [at].

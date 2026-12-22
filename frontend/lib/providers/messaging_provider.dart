@@ -438,6 +438,7 @@ class MessagingProvider extends ChangeNotifier {
     timeline: _timeline,
     records: _records,
     signals: _signalSender,
+    chains: _chains,
     outbox: _outbox,
   )..changed.listen(notifyListeners);
 

@@ -169,6 +169,7 @@ void main() {
         judged.complete();
 
         expect(await finished, isFalse, reason: 'offered again, not done');
+        expect(shell.encryption.decryptStarted, isEmpty);
         await expectNothingDone(entry);
       });
     });

@@ -107,7 +107,7 @@ extension MessagingBoxReceipts on MessagingProvider {
         );
         continue;
       }
-      await _chatRows.change(
+      await _chatRows.update(
         target,
         (row) =>
             _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)

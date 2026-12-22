@@ -22,6 +22,7 @@ import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/message_outbox.dart';
 import 'package:fireplace/services/messaging/open_chat_timeline.dart';
 import 'package:fireplace/services/messaging/owed_frames.dart';
+import 'package:fireplace/services/messaging/read_chains.dart';
 import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/messaging/signal_sender.dart';
 import 'package:fireplace/services/messaging/stored_records.dart';
@@ -45,6 +46,31 @@ class _RowsEncryption extends ScriptedSendEncryption {
 
   /// Runs once, right after the next record write was asked for.
   void Function()? onStore;
+
+  /// Runs once, after a message was looked up by its wire id and before
+  /// whoever looked goes on.
+  Future<void> Function()? onWireLooked;
+
+  @override
+  Future<int?> wireHolder(WireKey wire) async {
+    final id = await super.wireHolder(wire);
+    final then = onWireLooked;
+    onWireLooked = null;
+    await then?.call();
+    return id;
+  }
+
+  /// The same, after a record was read.
+  Future<void> Function()? onRecordRead;
+
+  @override
+  Future<Map<String, dynamic>?> getDecryptedContent(int messageId) async {
+    final record = await super.getDecryptedContent(messageId);
+    final then = onRecordRead;
+    onRecordRead = null;
+    await then?.call();
+    return record;
+  }
 
   /// While set, a purge waits for it before it removes anything.
   Completer<void>? purgeHold;
@@ -189,6 +215,7 @@ void main() {
   const carolChat = 11;
 
   late ChatRows rows;
+  late ReadChains chains;
   late Timeline timeline;
   late _PinWatcher conversations;
   late _RowsEncryption encryption;
@@ -295,6 +322,7 @@ void main() {
       timeline: timeline,
       records: records,
       signals: signals,
+      chains: chains = ZonedReadChains(),
       outbox: BoxMessageOutbox(
         account: account,
         signal: signal,
@@ -591,7 +619,7 @@ void main() {
         await settle();
         begin();
 
-        await rows.change(row, (row) => row.copyWith(content: 'edited'));
+        await rows.update(row, (row) => row.copyWith(content: 'edited'));
 
         expect(raises, 0);
         expect(log, isEmpty);
@@ -877,15 +905,94 @@ void main() {
         'put on the chat of the next one', () async {
       final row = message(1);
       await store(row);
-      conversations.applyBoxPin(
-        chat,
-        BoxPin(at: base, senderId: bob, wireId: row.wireId),
-      );
-      conversations.onPinRead = conversations.clearAll;
+      conversations
+        ..applyBoxPin(
+          chat,
+          BoxPin(at: base, senderId: bob, wireId: row.wireId),
+        )
+        ..onPinRead = conversations.clearAll;
 
       await rows.mergeStored(chat);
 
       expect(pin(), isNull);
+
+      // The next account's own pin in that chat, older than the first one's.
+      final older = BoxPin(
+        at: base.subtract(const Duration(days: 1)),
+        senderId: carol,
+        wireId: 'wire-theirs',
+      );
+      conversations
+        ..applyBoxPin(
+          chat,
+          BoxPin(at: base, senderId: bob, wireId: row.wireId),
+        )
+        ..onPinRead = () => conversations.applyBoxPin(chat, older);
+
+      await rows.mergeStored(chat);
+
+      expect(pin()?.wire, older.wire);
+    });
+  });
+
+  group('an action whose message was being looked up when another account '
+      'signed in, which holds a message of its own under that local id, leaves '
+      'that one alone (program §10 row 27):', () {
+    late MessageModel mine;
+    late MessageModel theirs;
+
+    /// The other account signs in, its message in the chat on screen.
+    Future<void> signIn() async {
+      chains.reset(ReadReset.signOut);
+      await encryption.store.initialize(
+        own + 1,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+      await store(theirs);
+      showChat([theirs]);
+    }
+
+    /// Bob's edit or delete of [mine], in a read of his.
+    Future<void> read(Future<void> Function() action) =>
+        chains.run(bob, action);
+
+    setUp(() async {
+      mine = message(1);
+      theirs = message(1, wire: 'wire-theirs', text: 'theirs');
+      await store(mine);
+    });
+
+    <String, void Function()>{
+      'its id found': () => encryption.onWireLooked = signIn,
+      'its record read': () => encryption.onRecordRead = signIn,
+    }.forEach((moment, hold) {
+      test('an edit, $moment', () async {
+        hold();
+
+        await read(() => edit(mine, 'new'));
+
+        expect((await recordOf(theirs))?['content'], 'theirs');
+        expect(shown(theirs)?.content, 'theirs');
+      });
+
+      test('a delete for everyone, $moment', () async {
+        hold();
+
+        await read(() => act(E2eEnvelope.typeDelete, mine));
+
+        expect((await recordOf(theirs))?['content'], 'theirs');
+        expect(shown(theirs), isNotNull);
+      });
+    });
+
+    test('and an edit that finds no message does not wait with its words in '
+        "the other account's park", () async {
+      encryption.onWireLooked = signIn;
+
+      await read(() => edit(message(9), 'words'));
+
+      expect(await parkedFor(message(9)), 0);
     });
   });
 

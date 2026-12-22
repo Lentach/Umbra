@@ -334,7 +334,8 @@ extension MessagingBoxSync on MessagingProvider {
   /// History, so nothing rings: no card, no sound, no delivered receipt;
   /// the chat list takes each chat's newest and the badge what this device
   /// has not seen (decision 73), and the chat on screen merges its rows.
-  /// Null when it cannot tell what it holds or get ids: nothing written.
+  /// Null when it cannot tell what it holds or get ids: nothing written. Null
+  /// too when its session ended meanwhile: the rest waits for the next offer.
   Future<int?> _importCatchUp(int user, List<BoxCatchUpRecord> records) async {
     final enc = _encryptionProvider;
     final convs = _conversationsProvider;
@@ -375,6 +376,9 @@ extension MessagingBoxSync on MessagingProvider {
       final row = rebuilt.copyWith(
         replyTo: await _catchUpQuote(rebuilt.replyTo, moved),
       );
+      // The store may be another account's by now, and the ids are ours: a
+      // record there under one of them would be lost (program §10 row 27).
+      if (_chains.stale) return null;
       enc.cacheDecryption(id, row);
       await _records.persist(row);
       if (await enc.recordExists(id) != true) {
@@ -389,6 +393,7 @@ extension MessagingBoxSync on MessagingProvider {
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
       }
     }
+    if (_chains.stale) return null;
     if (stored.isNotEmpty &&
         !_account.disposed &&
         convs == _conversationsProvider) {

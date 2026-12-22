@@ -18,15 +18,16 @@ import 'box_link_slot.dart';
 import 'chat_directory.dart';
 import 'flow_log.dart';
 import 'message_outbox.dart';
+import 'read_chains.dart';
 import 'shell_notice.dart';
 import 'signal_port.dart';
 import 'signal_sender.dart';
 import 'stored_records.dart';
 import 'timeline.dart';
 
-/// A change of a held row: the row as it is in the turn it is written, and
-/// what becomes of it; null leaves it.
-typedef RowChange = MessageModel? Function(MessageModel row);
+/// What becomes of a held row, given the row as it is in the turn it is
+/// written; null leaves it.
+typedef RowUpdate = MessageModel? Function(MessageModel row);
 
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
 /// forgets which seen marks this session wrote. A same-account reconnect, a
@@ -55,14 +56,15 @@ abstract interface class ChatRows {
   Future<MessageModel?> held(WireKey wire, int conversationId);
 
   /// Shows [found], a held box row, as [to] changes it, wherever it is
-  /// displayed; RAM only. [found] says which row, never what to write: the
-  /// caller looked it up before an `await`, and a countdown, an edit or a tick
-  /// can have changed the row since (program §10 row 23).
-  void show(MessageModel found, RowChange to);
+  /// displayed; RAM only. While the row is in RAM, [found] only says which one:
+  /// the caller looked it up before an `await`, and a countdown, an edit or a
+  /// tick can have changed it since (program §10 row 23). A row held in its
+  /// record alone is changed as it was found.
+  void show(MessageModel found, RowUpdate to);
 
   /// [show], then its record, the copy a restart reads (E19d). Neither, for a
   /// message deleted here meanwhile.
-  Future<void> change(MessageModel found, RowChange to);
+  Future<void> update(MessageModel found, RowUpdate to);
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -254,6 +256,7 @@ final class BoxChatRows implements ChatRows {
     required Timeline timeline,
     required StoredRecords records,
     required SignalSender signals,
+    required ReadChains chains,
     required MessageOutbox outbox,
   }) : _account = account,
        _rows = rows,
@@ -263,6 +266,7 @@ final class BoxChatRows implements ChatRows {
        _timeline = timeline,
        _records = records,
        _signals = signals,
+       _chains = chains,
        _outbox = outbox;
 
   final AccountView _account;
@@ -273,6 +277,7 @@ final class BoxChatRows implements ChatRows {
   final Timeline _timeline;
   final StoredRecords _records;
   final SignalSender _signals;
+  final ReadChains _chains;
   final MessageOutbox _outbox;
 
   @override
@@ -309,12 +314,18 @@ final class BoxChatRows implements ChatRows {
         record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
       return null;
     }
-    return _records.rowOf(
+    final row = _records.rowOf(
       id,
       conversationId,
       record,
       _chats.chat(conversationId),
     );
+    // What the caller does next (an edit, a delete) cannot be undone, and local
+    // ids restart per account. Over a sign-in between the two looks this is
+    // another message's record; over one after the second, a row of the account
+    // that left (program §10 row 27).
+    if (row == null || _chains.stale || !names(row)) return null;
+    return row;
   }
 
   /// Row [id] of [conversationId] as this device holds it in RAM at this
@@ -323,10 +334,10 @@ final class BoxChatRows implements ChatRows {
       _timeline.heldWhere(conversationId, (m) => m.id == id);
 
   @override
-  void show(MessageModel found, RowChange to) => _show(found, to);
+  void show(MessageModel found, RowUpdate to) => _show(found, to);
 
   /// [show]; the row it left, null when [to] left it alone.
-  MessageModel? _show(MessageModel found, RowChange to) {
+  MessageModel? _show(MessageModel found, RowUpdate to) {
     final updated = to(_inRam(found.id, found.conversationId) ?? found);
     if (updated == null) return null;
     _timeline.replaceEverywhere(updated);
@@ -340,7 +351,7 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  Future<void> change(MessageModel found, RowChange to) async {
+  Future<void> update(MessageModel found, RowUpdate to) async {
     // A3-SVC-C-2: [found] may come from a record read before an await, and
     // a removal of this message can land in that gap (its purge already took
     // its snapshot of pending saves). Saving now would rewrite the WHOLE
@@ -433,7 +444,7 @@ final class BoxChatRows implements ChatRows {
     switch (take.type) {
       case E2eEnvelope.typeEdit:
         final content = take.content;
-        await change(target, (row) {
+        await update(target, (row) {
           final lastEdit = row.editedAt;
           if (row.messageType != MessageType.text) {
             dropped('not_text');
@@ -452,7 +463,7 @@ final class BoxChatRows implements ChatRows {
       case E2eEnvelope.typeReact:
         final actor = take.actor;
         final emoji = take.emoji!;
-        await change(target, (row) {
+        await update(target, (row) {
           final before = reactionOf(row.reactions, actor);
           final after = take.on! ? emoji : (before == emoji ? null : before);
           return after == before
@@ -494,6 +505,8 @@ final class BoxChatRows implements ChatRows {
       e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
       return;
     }
+    // Its words wait in the store of the account they were sent to, or nowhere.
+    if (_chains.stale) return;
     await _rows.parkBoxAction(
       conversationId,
       wire,
@@ -546,9 +559,11 @@ final class BoxChatRows implements ChatRows {
     final shownId = _chats.chat(conversationId)?.pinnedMessageId;
     if (shownId != null && isLocalMessageId(shownId)) return;
     final target = await held(wire, conversationId);
-    // Pinned anew or unpinned meanwhile: that one stands (E19b).
+    // Pinned anew or unpinned meanwhile: that one stands (E19b), and so does
+    // what the chat of an account signed in since has.
     final current = _chats.boxPinOf(conversationId);
-    if (target == null || current == null || current.supersedes(pin)) return;
+    final same = current?.at == pin.at && current?.wire == wire;
+    if (target == null || !same) return;
     _chats.applyBoxPin(conversationId, pin, shown: target);
   }
 
@@ -612,7 +627,7 @@ final class BoxChatRows implements ChatRows {
           !quotes(ReplyToPreview.fromJson(raw))) {
         continue;
       }
-      // As in [change]: the snapshot above and every earlier persist are
+      // As in [update]: the snapshot above and every earlier persist are
       // awaits a removal or a change of this reply can land in (a purge
       // already took its own snapshot), and a write now would rewrite the
       // WHOLE record of a deleted message, or an older state of the row.
@@ -771,7 +786,7 @@ final class BoxChatRows implements ChatRows {
     for (final wire in wires) {
       final found = await held((senderId: peer, wireId: wire), conversationId);
       if (found == null) continue;
-      await change(
+      await update(
         found,
         (row) => row.deliveryStatus == MessageDeliveryStatus.read
             ? null

@@ -346,9 +346,9 @@ const CHAT_ROWS = [
   cr('CR06', "an older build's record is a target",
     '    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {\n', '    if (id == null || _timeline.isDeleted(id)) {\n'),
   cr('CR07', "an action finds another chat's record",
-    '    if (record == null ||\n        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n      return null;\n    }\n    return _records.rowOf(\n', '    if (record == null) {\n      return null;\n    }\n    return _records.rowOf(\n'),
+    '    if (record == null ||\n        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n      return null;\n    }\n    final row = _records.rowOf(\n', '    if (record == null) {\n      return null;\n    }\n    final row = _records.rowOf(\n'),
   cr('CR08', "a message found in its record has lost its sender's name",
-    '      record,\n      _chats.chat(conversationId),\n    );\n  }\n', '      record,\n      null,\n    );\n  }\n'),
+    '      record,\n      _chats.chat(conversationId),\n    );\n', '      record,\n      null,\n    );\n'),
   cr('CR09', 'an action changes the record and nothing on screen',
     '    _timeline.replaceEverywhere(updated);\n', ''),
   cr('CR10', 'the quotes of an edited message keep its old words',
@@ -550,6 +550,7 @@ const CHAT_ROWS = [
 
 // Rows 23 and 24: a row is changed as it is when it is written, never written
 // back as it was found; and the error of a failed purge ends where it is noted.
+// RW07 to RW09 are row 27's: an action over a sign-in.
 const rw = (id, pr, what, find, replace) => ({ id, pr, file: ROWS_FILE, what, find, replace, tests: CR_TESTS });
 const WRITTEN_BACK = [
   rw('RW01', 'row 24', 'the error of a failed purge that answers a value escapes unhandled',
@@ -560,11 +561,17 @@ const WRITTEN_BACK = [
   rw('RW03', 'row 23', 'a row is written back as it was found: a countdown started meanwhile is gone',
     '    final updated = to(_inRam(found.id, found.conversationId) ?? found);\n', '    final updated = to(found);\n'),
   rw('RW04', 'row 23', 'a pin looked up is put back over a newer one',
-    '    if (target == null || current == null || current.supersedes(pin)) return;\n', '    if (target == null || current == null) return;\n'),
-  rw('RW05', 'row 23', 'a pin looked up is put on the chat of the account signed in meanwhile',
-    '    if (target == null || current == null || current.supersedes(pin)) return;\n', '    if (target == null || (current?.supersedes(pin) ?? false)) return;\n'),
+    '    final same = current?.at == pin.at && current?.wire == wire;\n', '    final same = current != null;\n'),
+  rw('RW05', 'row 23', 'a pin looked up is put on the chat of the account signed in meanwhile, over an older one',
+    '    final same = current?.at == pin.at && current?.wire == wire;\n', '    final same = current != null && !current.supersedes(pin);\n'),
   rw('RW06', 'row 23', "a reply's record is written as the reply was before the scan of the records",
     '          _inRam(id, conversationId) ??\n', '          shown[id] ??\n'),
+  rw('RW07', 'row 27', "an action looked up over a sign-in takes the other account's message of that local id",
+    '    if (row == null || _chains.stale || !names(row)) return null;\n', '    if (row == null || _chains.stale) return null;\n'),
+  rw('RW08', 'row 27', "an action whose message was found before the sign-in is done to the other account's",
+    '    if (row == null || _chains.stale || !names(row)) return null;\n', '    if (row == null || !names(row)) return null;\n'),
+  rw('RW09', 'row 27', "an edit read over a sign-in waits, with its words, in the other account's store",
+    '    if (_chains.stale) return;\n    await _rows.parkBoxAction(\n', '    await _rows.parkBoxAction(\n'),
 ];
 
 // PR 2.4-3: the read chains, the alerts, the holds, the relay and the alive
@@ -894,6 +901,10 @@ const OUTLIVED = [
     '      if (_chains.stale) return false;\n      if (tombstone != null) {\n', '      if (tombstone != null) {\n'),
   ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
     '    if (_chains.stale) return;\n    final addressed', '    final addressed', [...SR_TESTS, ...OUTLIVED_TESTS]),
+  ro('RO12', `${PART}box_sync.dart`, "the rest of an import goes into the other account's store",
+    '      if (_chains.stale) return null;\n      enc.cacheDecryption(id, row);\n', '      enc.cacheDecryption(id, row);\n', SYNC_TESTS),
+  ro('RO13', `${PART}box_sync.dart`, "an import is shown in the other account's chat list",
+    '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&\n', '    if (stored.isNotEmpty &&\n', SYNC_TESTS),
   ro('RO11', RELAY, 'a relay is sealed by the account signed in meanwhile',
     '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
 ];
