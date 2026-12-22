@@ -149,7 +149,7 @@ All the same class: a read started under one account finishes after another sign
 
 | | One release | Split |
 |---|---|---|
-| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and #394, `a70228ce` for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59). Complete, its gate passed on 2026-12-22 (`messaging-refactor-archive/release-4a/drive.md`), not released |
+| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and #394, `a70228ce` for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59). Complete, its gate passed on 2026-12-22 (`messaging-refactor-archive/release-4a/drive.md`); live on the web since 2026-12-22 as 0.2.135 (`f355feae`), the Android app still owed |
 | 4b | – | 2.4-4, plus the spare if used |
 | Cap of five PRs | broken (six or seven) | kept, but for that one PR |
 | Undo | all or nothing | the PR of about 1,600 lines can be undone alone |

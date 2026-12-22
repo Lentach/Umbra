@@ -57,7 +57,7 @@ via `${VAR:?}`). This is intentional — see NODE_ENV note below.
 ## Frontend deploy (on the dev PC)
 
 ```powershell
-cd C:\Users\Lentach\Desktop\fireplace ; git pull ; .\deploy-web.ps1
+cd $HOME\Desktop\fireplace ; git pull ; .\deploy-web.ps1
 ```
 
 `deploy-web.ps1` builds `flutter build web --release` with `BASE_URL`, `GIT_COMMIT`, `BUILD_TIME`,
@@ -257,7 +257,7 @@ all of `/contact*`. Fastify + SQLite + web-push, one Docker container.
   instead of rotting in `backup.log`.
 - **Offsite (legacy GCS):** `BACKUP_GCS_BUCKET=gs://…` (gsutil/gcloud) still works but was built for the
   GCP-era VM; on OVH it would need a service-account key on disk. Prefer rclone (R2).
-- **E2E-safe:** dumps hold only ciphertext messages + PUBLIC keys + metadata + bcrypt hashes;
+- **E2E-safe:** dumps hold only ciphertext messages + PUBLIC keys + metadata + password hashes;
   Signal private keys are device-only, never in the DB — a dump cannot decrypt messages. Still
   sensitive (metadata + hashes) → keep private / encrypt / lock down the bucket.
 - **Restore (DB):** `./restore-db.sh ~/fireplace-backups/chatdb-<ts>.dump[.gpg]` (stops backend,
