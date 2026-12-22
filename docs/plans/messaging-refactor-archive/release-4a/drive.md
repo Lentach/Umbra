@@ -1,6 +1,6 @@
 # Release 4a: review and device drive (the gate), 2026-12-22
 
-The gate of release 4a (program §2.1 items 53 and 59): everything between the live web `ca30e7a9` (0.2.134) and `a70228ce`. That is #388 (row 15), #389 (rows 16, 17), #391 (`DeviceLists`, `DeviceSeals`), #392 (`ChatRows`), #393 (`ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`), #394 (rows 23, 24, 27), and outside the app #387 (smoke dependencies) and #390 (tests only). No change to the backend, `frontend/web/`, `frontend/android/` or the pubspec. **Nothing was released by this drive, and no phone was touched.**
+The gate of release 4a (program §2.1 items 53 and 59): everything between the live web `ca30e7a9` (0.2.134) and `a70228ce`. That is #388 (row 15), #389 (rows 16, 17), #391 (`DeviceLists`, `DeviceSeals`), #392 (`ChatRows`), #393 (`ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`), #394 (rows 23, 24, 27), and outside the app #387 (smoke dependencies) and #390 (tests only). No change to the backend, `frontend/web/`, `frontend/android/` or the pubspec. **No phone was touched.** Released afterwards, on the owner's word, as web 0.2.135 (program §2.1 item 62).
 
 ## Code review (three Opus 5.6 `reviewer` agents, diff `ca30e7a9..a70228ce`)
 
@@ -66,7 +66,7 @@ Web A on 4a, the emulator on 0.2.132, later a third device on 0.2.134 linked to 
 | 17 | Muted chat, emulator at home: no new card (`when=` unchanged; the control just before made one) | as release 3 |
 | 18 | See above | none |
 | 19 | Six logs: `SEND_DUPLICATE_BLOCKED`, `BOX_UNKNOWN_TYPE`, `DECRYPT_REFUSED_REVOKED_ORIGIN`, `BOX_RETRY_NO_ROUTE`, `BOX_HELD`, `BOX_DECRYPT_FAILED`: 0 | none |
-| 20 | At the deploy | |
+| 20 | After the deploy of web 0.2.135 (`f355feae`, 2026-12-22 21:06:30Z): 0 lines with "error" or "exception" in ten minutes, health ok. A quiet time with no client connected: weak proof | – |
 
 Arrival sound (Android, chat on screen): the system's audio log shows a player started in the second the text came, on 4a (21:08:36) and on 0.2.132 (21:28:21).
 
@@ -127,7 +127,6 @@ No down script is needed: the way back is the web bundle of `ca30e7a9`. With it 
 - **The account switch while messages arrive on Android.** Driven on web only. No platform branch changed in that code; it belongs to the APK's gate.
 - **Any real phone, the test Samsung included.** The script asks for the Samsung before every release (`docs/architecture/messaging.md` §10); it was not attached, and the owner had said to ask before a phone is used. They were told that no phone and no iPhone was tested and released the web (program §2.1 item 62).
 - **The iPhone.** Not verified, as in every release so far.
-- Step 20 (server log watch): at the deploy.
 - Restore from the 12 words, account deletion, the reset ceremony: not in the range.
 
 ## Recipes

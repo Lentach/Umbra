@@ -156,7 +156,19 @@ All the same class: a read started under one account finishes after another sign
 | Fixes reach users | after all four moves | after three |
 | Cost | one round of device drives | two |
 
-- **The order after 4a is open** (2026-12-22): catch-up and first contact before the reader is proposed, with the cure of rows 19 to 22 and 33 before both. It would change this section and §3 "2.4-4". The owner decides; 2.4-4 does not start before that.
+- **The order after 4a is open: PROPOSED 2026-12-22, the owner decides** (it changes program items 50, 53 and 61). 2.4-4 does not start before that. Lead and overseer agree on (a) to (d):
+
+| Step | What | Release |
+|---|---|---|
+| (a) | One cure for one cause, an account switch under running work: §10 rows 19 to 22 and 33. A design question first, then the fix, failing tests first | 4b |
+| (b) | Catch-up (`P/box_sync`), then first contact (six files): two modules, a design round of their own | 4b |
+| (c) | The reader (2.4-4) ALONE, so it can be undone alone (the "Undo" row above) | its own |
+| (d) | The rest of 2.5 | the next |
+
+  - **Why the reader last:** it is then handed two finished modules and calls them. The six routes, the result types that carry them, `storeHandoff` and the double owner of `friendDevicesChanged` (§3 "2.4-4") are never written. Checked in the code: catch-up calls nothing in the reader's files, first contact calls `_deliverFriend` and `_frameIdentity` there. "Two finished modules" was this round's own fallback, turned down for the PR budget only (§1).
+  - **What it costs:** one more round of device drives, a design round for (b), and part of a design that passed two reviews. `_readFirstContact` keeps a decrypt of its own, so first contact needs `ReadChains` and must hand its "finished" to whoever calls `_endRead`.
+  - **Row 26** (a device goes deaf in silence): the owner put it after release 5 (item 61). Neither (b) nor (c) touches its files, but (a) does: row 22 and row 26 are both in `queue_keys.dart`. So right after (a), as a PR of its own, not beside it. Row 25 has no such tie.
+  - **#376's Android part** (item 50, "right after release 4, before 2.5"): ask the owner again, (b) is 2.5 code.
 - 4a is a state worth shipping: the shell still reads, over finished modules, and nothing calls up.
 - #376's Android part (owner item 50) is read as after **4b**, with step 2.4 whole. He said it before the split existed: confirm it with him when 4a ships.
 
