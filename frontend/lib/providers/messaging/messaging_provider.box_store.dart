@@ -228,14 +228,6 @@ extension MessagingBoxStore on MessagingProvider {
     return stored;
   }
 
-  /// True inside a box read queued before the last `clearAll` or fresh
-  /// connect ([_runDecryptSerialized]): local ids restart at the same base
-  /// per account, so its result must not land in the session now running.
-  bool get _boxReadStale {
-    final queuedIn = Zone.current[_boxReadEpochKey];
-    return queuedIn != null && queuedIn != _boxSessionEpoch;
-  }
-
   /// Stores [msg]'s plaintext and shows it. True only once the record is
   /// PROVEN on disk (read back from the store, not the write's word — the
   /// save path swallows a refused commit): the entry leaves the journal only

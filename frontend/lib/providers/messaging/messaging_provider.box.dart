@@ -1,13 +1,11 @@
 part of '../messaging_provider.dart';
-// This part IS MessagingProvider: the protected members it calls are its own.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
 /// Box deliveries (metadata-privacy PR3.1 slice (b)): the ONE dispatcher. A
 /// journaled delivery is decrypted here, NOW — unlike a server row, nothing
 /// can serve its ciphertext again — and routed on the envelope's `t`.
 ///
-/// The send side lives in [MessageOutbox]. The B3 hold of a foreign friend
-/// frame ([_holdForeignFrame], [_holdBehindForeignFrame]) stays here.
+/// The send side lives in [MessageOutbox], the hold of a friend frame under a
+/// foreign key (plan B3) in [ForeignHolds].
 extension MessagingBox on MessagingProvider {
   /// Reads one journaled delivery from [peer]. True when finished with it —
   /// stored and shown, a duplicate, or refused for good; false to be offered
@@ -387,243 +385,11 @@ extension MessagingBox on MessagingProvider {
     }
   }
 
-  /// PreKey frame [msg] is not foreign: its mark goes, and a calm hold of the
-  /// key it carries. Answers whether it had been held as a re-mint.
-  bool _settleHeld(MessageModel msg) {
-    final remint = _boxHeld.remove(msg.id) ?? false;
-    // Only a frame of the key that WAITS calmly settles that hold (the
-    // anchor reached it); a frame of the pinned key leaves it alone.
-    if (_calmHolds[msg.senderId]?.identity ==
-        preKeyIdentityOf(msg.encryptedContent!)) {
-      _calmHolds.remove(msg.senderId);
-      // Settled: the row is no longer waiting for the tap.
-      kickSendPump(msg.senderId);
-    }
-    return remint;
-  }
-
-  /// A friend's PreKey frame under a FOREIGN identity (never decrypted).
-  /// Unparseable: finished, never held (S5). Eligible (warnings OFF, friend
-  /// not verified, anchor pinned, a held list saying NOT enrolled, and no
-  /// other key already waiting): the CALM hold — no network, no red bar, no
-  /// candidate; the line is tappable. Anything else: today's visible hold.
-  Future<bool> _holdForeign(
-    MessageModel msg,
-    EncryptionProvider enc,
-    ContactRecord? peer, {
-    required bool remint,
-    required DateTime receivedAt,
-  }) async {
-    if (peer != null && peer.state != ContactState.friend) {
-      return _dropHeld(msg);
-    }
-    final identity = preKeyIdentityOf(msg.encryptedContent!);
-    if (identity == null) {
-      e2eFlowLog('BOX_FOREIGN_FRAME_UNPARSEABLE', {'peer': msg.senderId});
-      return true;
-    }
-    final held = _calmHolds[msg.senderId];
-    if ((held == null || held.identity == identity) &&
-        await enc.calmHoldEligible(msg.senderId)) {
-      // One object per peer, updated in place: a tap in flight holds it, and
-      // a replaced one would leave that tap's answer with nothing to settle.
-      if (held == null) {
-        _calmHolds[msg.senderId] = CalmHold(
-          identity: identity,
-          device: msg.originDeviceId ?? 1,
-          firstReceivedAt: receivedAt,
-          ciphertext: msg.encryptedContent!,
-          state: CalmHoldState.waiting,
-        );
-      } else if (receivedAt.isBefore(held.firstReceivedAt)) {
-        held.firstReceivedAt = receivedAt;
-      }
-      final fresh = !_boxHeld.containsKey(msg.id);
-      _boxHeld[msg.id] = remint;
-      enc.holdCalm(msg.senderId);
-      if (fresh) {
-        e2eFlowLog('BOX_FOREIGN_IDENTITY_CALM', {
-          'peer': msg.senderId,
-          'device': msg.originDeviceId ?? 1,
-        });
-      }
-      notifyListeners();
-      await _announceHeld(msg, receivedAt);
-      return false;
-    }
-    // The calm hold goes only AFTER the red hold is set: it closes the gate
-    // for the await in between (review 3, P3-1). The red bar holds nothing:
-    // what waited for the calm line goes out to the pinned identity's queue.
-    final held2 = await _holdForeignFrame(
-      msg,
-      enc,
-      peer,
-      remint: remint,
-      receivedAt: receivedAt,
-    );
-    if (_calmHolds.remove(msg.senderId) != null) kickSendPump(msg.senderId);
-    return held2;
-  }
-
   /// What a calm hold of [peerId] shows, or null when none waits.
   CalmHoldState? calmHoldState(int peerId) => _holds.stateOf(peerId);
 
   /// The tap on [peerId]'s calm line ([ForeignHolds.confirm]).
   Future<void> confirmCalmHold(int peerId) => _holds.confirm(peerId);
-
-  /// The tap on a calm hold (a person's act): confirms the waiting key from a
-  /// fresh served bundle. Single flight: a second tap while it runs is
-  /// ignored. Confirmed -> the held frames drain; refused -> the visible hold;
-  /// transient -> the line stays and is tappable again.
-  Future<void> _confirmCalmHold(int peerId) async {
-    final hold = _calmHolds[peerId];
-    final enc = _encryptionProvider;
-    if (hold == null || enc == null) return;
-    if (hold.state == CalmHoldState.checking) return;
-    hold.state = CalmHoldState.checking;
-    notifyListeners();
-    // Verified or warnings ON since the hold began: the visible hold, and
-    // no request at all (a lookup spends one of the friend's pre-keys).
-    if (!await enc.calmHoldEligible(peerId)) {
-      if (!identical(_calmHolds[peerId], hold)) return;
-      await enc.holdForeignFrame(peerId, hold.ciphertext);
-      if (identical(_calmHolds[peerId], hold)) {
-        _calmHolds.remove(peerId);
-        kickSendPump(peerId);
-      }
-      notifyListeners();
-      return;
-    }
-    final result = await enc.confirmCalmKey(
-      peerId,
-      hold.device,
-      hold.identity,
-      noteAtMs: hold.firstReceivedAt.millisecondsSinceEpoch - 1,
-    );
-    if (!identical(_calmHolds[peerId], hold)) return;
-    switch (result) {
-      case CalmConfirm.confirmed:
-        // The hold ends, but the friend's handoff is not read yet: until it
-        // is, the address is still the old queue, which the gate sees as
-        // stale (its tag is not the pinned identity), so sends keep waiting.
-        _calmHolds.remove(peerId);
-      case CalmConfirm.refused:
-        // The red hold takes over. It holds nothing: the pinned identity is
-        // unchanged, so what waited for the calm line goes out to its queue
-        // (the kick), as on 0.2.111.
-        await enc.holdForeignFrame(peerId, hold.ciphertext);
-        if (identical(_calmHolds[peerId], hold)) {
-          _calmHolds.remove(peerId);
-          kickSendPump(peerId);
-        }
-      case CalmConfirm.transient:
-        hold.state = CalmHoldState.failed;
-    }
-    notifyListeners();
-    if (result == CalmConfirm.confirmed) {
-      // The hold is over. The held frames are read again (unawaited, exactly
-      // as the red acknowledge does): the friend's handoff in them names the
-      // queue its new install reads. Nothing waits for that read: what was
-      // refused waits as a persisted row, and the pump sends it when the
-      // handoff is STORED (or any other state change opens the gate).
-      enc.drainReleasedFrames(peerId).ignore();
-      kickSendPump(peerId);
-    }
-  }
-
-  /// Holds friend frame [msg] (a PreKey message under a foreign identity)
-  /// until the user decides (plan B3, decision 143): returns false, so the
-  /// journal row stays unconsumed — it is acked already, never pruned
-  /// unconsumed, and not bound by [kBoxRedeliveryWindow] — and the next
-  /// offer (a connect, E2E ready, or the accept) judges it again. Returns at
-  /// once: nothing here waits for the user, so no read queued behind it
-  /// stalls. A peer this account no longer calls a friend has its frame
-  /// finished (unfriend and block discard what was held).
-  Future<bool> _holdForeignFrame(
-    MessageModel msg,
-    EncryptionProvider enc,
-    ContactRecord? peer, {
-    required bool remint,
-    required DateTime receivedAt,
-  }) async {
-    if (peer != null && peer.state != ContactState.friend) {
-      return _dropHeld(msg);
-    }
-    await enc.holdForeignFrame(msg.senderId, msg.encryptedContent!);
-    final fresh = !_boxHeld.containsKey(msg.id);
-    _boxHeld[msg.id] = remint;
-    if (fresh) _logBoxHeld(msg);
-    await _announceHeld(msg, receivedAt);
-    return false;
-  }
-
-  /// A held frame of a friend tells the person it is there (decision 161):
-  /// what a normal message does, minus its content — the card, the unread
-  /// mark, the sound for the chat on screen. The chat row's time moves to the
-  /// frame's arrival on EVERY offer (RAM, so a restart restores it); the rest
-  /// happens ONCE per frame: the journal row's mark is claimed BEFORE
-  /// anything is announced, so a re-offer or a restart (the hold itself is
-  /// RAM only) says nothing and a crash never says it twice. No chat yet
-  /// ([MessageModel.conversationId] 0): the native card only. Never reads,
-  /// looks up or sends anything.
-  Future<void> _announceHeld(MessageModel msg, DateTime receivedAt) async {
-    // A read queued before a sign-out or a fresh connect sets nothing.
-    if (_chains.stale) return;
-    final convs = _conversationsProvider;
-    final chat = msg.conversationId;
-    if (chat != 0) convs?.noteHeldArrival(chat, receivedAt);
-    final store = convs?.contactStore;
-    if (store == null || msg.senderId == _account.userId) return;
-    if (!await store.claimHeldAnnouncement(msg.id)) return;
-    final muted = convs?.isChatMuted(chat) ?? false;
-    if (!muted) _alerts.nativeCard();
-    if (chat == 0) return;
-    // A chat deleted on this device comes back with its next message
-    // (owner decision 52), a held one included.
-    convs?.revealChat(chat);
-    if (chat != _effectiveActiveConversationId) {
-      convs?.incrementUnreadCount(chat, boxId: msg.id);
-    }
-    convs?.postHiddenArrivalCard(chat);
-    if (chat ==
-        (_effectiveActiveConversationId ?? _timeline.openConversationId)) {
-      _alerts.sound();
-    }
-  }
-
-  Future<bool> _holdBehindForeignFrame(
-    MessageModel msg,
-    ContactRecord? peer,
-  ) async {
-    if (peer != null && peer.state != ContactState.friend) {
-      return _dropHeld(msg);
-    }
-    if (!_boxHeld.containsKey(msg.id)) {
-      _boxHeld[msg.id] = false;
-      _logBoxHeld(msg);
-    }
-    return false;
-  }
-
-  bool _dropHeld(MessageModel msg) {
-    _boxHeld.remove(msg.id);
-    _clearCalmHold(msg.senderId);
-    e2eFlowLog('BOX_HELD_DISCARDED', {
-      'peer': msg.senderId,
-      'device': msg.originDeviceId ?? 1,
-    });
-    return true;
-  }
-
-  /// The friendship with [peerId] ended: a calm line and the marks that keep
-  /// its frames held go with it.
-  void _clearCalmHold(int peerId) {
-    if (_calmHolds.remove(peerId) != null) {
-      unawaited(_outbox.endFriend(peerId, const []));
-      _encryptionProvider?.releaseCalm(peerId);
-      notifyListeners();
-    }
-  }
 
   /// [peerId] stops being a friend (unfriend, block, their goodbye): a calm
   /// line goes with it, and what waited to be sent becomes ordinary failed
@@ -634,14 +400,5 @@ extension MessagingBox on MessagingProvider {
   }) {
     _holds.end(peerId);
     unawaited(_outbox.endFriend(peerId, conversationIds));
-  }
-
-  /// Once per held frame per run (the caller's `_boxHeld` mark): peer and
-  /// device only, never key material or content.
-  void _logBoxHeld(MessageModel msg) {
-    e2eFlowLog('BOX_FOREIGN_IDENTITY_HELD', {
-      'peer': msg.senderId,
-      'device': msg.originDeviceId ?? 1,
-    });
   }
 }

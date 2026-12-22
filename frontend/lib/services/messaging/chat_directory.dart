@@ -5,12 +5,13 @@ import '../../models/message_model.dart';
 import '../../providers/conversation_helpers.dart' as conv_helpers;
 import '../../providers/conversations_provider.dart';
 import '../contacts/contact_record.dart' show BoxPin;
+import '../contacts/contact_store.dart';
 
 /// The chat list as a messaging module reads it: which chat this device
 /// holds with a person, with whom a chat is, the chat itself, the chat on
-/// screen and whether the app is; and the two writes a module makes, a chat's
-/// last message and its E2E pin. A port: the module never reaches the
-/// provider behind it.
+/// screen and whether the app is; and what a module writes there: a chat's
+/// last message, its E2E pin, and that something arrived in it. A port: the
+/// module never reaches the provider behind it.
 abstract interface class ChatDirectory {
   /// Whether the chat list is wired yet; until it is, no chat is known and
   /// nothing is written.
@@ -42,6 +43,30 @@ abstract interface class ChatDirectory {
   /// [pin] is the E2E pin of chat [conversationId] from now on, showing
   /// [shown]; the caller decided that it wins ([BoxPin.supersedes]).
   void applyBoxPin(int conversationId, BoxPin pin, {MessageModel? shown});
+
+  /// Whether the person muted chat [conversationId].
+  bool isMuted(int conversationId);
+
+  /// A frame of chat [conversationId] that is held unread arrived at
+  /// [receivedAt]: the chat moves in the list, forward only.
+  void noteHeldArrival(int conversationId, DateTime receivedAt);
+
+  /// The one announcement of held frame [localId] (decision 161): true for the
+  /// call that marked its journal row, false when it is not to be announced
+  /// (again). Null while the account's contact store is not there.
+  Future<bool>? claimHeldAnnouncement(int localId);
+
+  /// Something arrived in chat [conversationId]: it shows again if it was
+  /// deleted on this device (owner decision 52).
+  void revealChat(int conversationId);
+
+  /// Message [boxId] is one more unread one in chat [conversationId]; counted
+  /// once.
+  void incrementUnreadCount(int conversationId, {required int boxId});
+
+  /// Something arrived in chat [conversationId] while the page is hidden: the
+  /// web page asks for its card (decision 76). Nothing while it is visible.
+  void postHiddenArrivalCard(int conversationId);
 
   /// Chat [conversationId] as this device holds it; null when it holds none.
   ConversationModel? chat(int conversationId);
@@ -94,6 +119,29 @@ final class ConversationsChatDirectory implements ChatDirectory {
   @override
   void applyBoxPin(int conversationId, BoxPin pin, {MessageModel? shown}) =>
       provider?.applyBoxPin(conversationId, pin, shown: shown);
+
+  @override
+  bool isMuted(int conversationId) =>
+      provider?.isChatMuted(conversationId) ?? false;
+
+  @override
+  void noteHeldArrival(int conversationId, DateTime receivedAt) =>
+      provider?.noteHeldArrival(conversationId, receivedAt);
+
+  @override
+  Future<bool>? claimHeldAnnouncement(int localId) =>
+      provider?.contactStore?.claimHeldAnnouncement(localId);
+
+  @override
+  void revealChat(int conversationId) => provider?.revealChat(conversationId);
+
+  @override
+  void incrementUnreadCount(int conversationId, {required int boxId}) =>
+      provider?.incrementUnreadCount(conversationId, boxId: boxId);
+
+  @override
+  void postHiddenArrivalCard(int conversationId) =>
+      provider?.postHiddenArrivalCard(conversationId);
 
   @override
   ConversationModel? chat(int conversationId) =>

@@ -1,4 +1,3 @@
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/messaging/arrival_alerts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,9 +12,8 @@ void main() {
   late ArrivalAlerts alerts;
 
   setUp(() {
-    final provider = MessagingProvider();
-    addTearDown(provider.dispose);
-    alerts = provider.alertsForTest;
+    alerts = DeviceArrivalAlerts();
+    addTearDown(alerts.dispose);
   });
 
   test("a friend's ping shows until it is played, once however often the box "

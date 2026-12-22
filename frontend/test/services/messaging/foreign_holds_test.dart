@@ -4,17 +4,29 @@ import 'dart:convert';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart' show CalmConfirm;
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/api_service.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box_hidden_notifier.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/arrival_alerts.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
 import 'package:fireplace/services/messaging/foreign_holds.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/message_outbox.dart';
+import 'package:fireplace/services/messaging/open_chat_timeline.dart';
+import 'package:fireplace/services/messaging/owed_frames.dart';
 import 'package:fireplace/services/messaging/read_chains.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/services/messaging/signal_sender.dart';
+import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -210,28 +222,68 @@ void main() {
     ]);
     final box = _PumpedBox(log)..addresses[bob] = {device: boxAddress(device)};
     var minute = 0;
-    final provider = MessagingProvider()
-      ..setConversationsProvider(chats)
-      ..setEncryptionProvider(encryption)
-      ..setCurrentUserId(own)
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..boxHiddenNotifier = BoxHiddenNotifier(
+    final alerts = DeviceArrivalAlerts()
+      ..enableSoundForTest(on: false)
+      ..hiddenNotifier = BoxHiddenNotifier(
         isHidden: () => true,
         post: () async => log.add('card'),
         // Moves on at every look: the notifier's own window hides none.
         now: () => arrived.add(Duration(minutes: minute++)),
-      )
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
-    addTearDown(provider.dispose);
-    holds = provider.holdsForTest;
-    chains = provider.readChainsForTest;
-    view = provider.setActiveConversationIdForTest;
-    open = (c) async {
-      provider.getMessages(c);
-      await settle();
-    };
-    sounds = () => provider.incomingSoundRequestsForTest;
-    provider.addListener(
+      );
+    addTearDown(alerts.dispose);
+    final account = AccountScope()..userId = own;
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final directory = ConversationsChatDirectory()..provider = chats;
+    final links = BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: null);
+    final timeline = OpenChatTimeline();
+    final calm = CalmHolds();
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: directory,
+      holds: calm,
+      box: links,
+      lists: BoxDeviceListRefresh(users: () => const [], fetch: (_) async {}),
+    );
+    chains = ZonedReadChains();
+    holds = BoxForeignHolds(
+      account: account,
+      keys: signal,
+      chats: directory,
+      timeline: timeline,
+      calm: calm,
+      chains: chains,
+      alerts: alerts,
+      outbox: BoxMessageOutbox(
+        account: account,
+        signal: signal,
+        rows: signal,
+        box: links,
+        chats: directory,
+        timeline: timeline,
+        frames: frames,
+        owed: OwedFrameLadder(account: account, box: links, frames: frames),
+        signals: SignalSender(
+          account: account,
+          frames: frames,
+          box: links,
+          owed: signal,
+        ),
+        api: ApiService(baseUrl: 'http://localhost:3000'),
+        records: BoxStoredRecords(
+          account: account,
+          signal: signal,
+          rows: signal,
+          chats: directory,
+        ),
+        sendTimer: (peer, seconds, at) async {},
+        mediaCrypto: ReversingMediaCrypto(),
+      ),
+    );
+    view = (c) => directory.activeConversationIdOverride = c;
+    open = (c) async => timeline.openChat(c, const [], DateTime.now());
+    sounds = () => alerts.soundRequestsForTest;
+    holds.changed.listen(
       () => log.add('drawn: ${holds.stateOf(bob)?.name ?? 'no line'}'),
     );
     view(otherChat);

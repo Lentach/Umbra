@@ -1,3 +1,5 @@
+import 'dart:async';
+
 /// Which reset of the shell reaches the read chains ([ReadChains.reset]). A
 /// same-account reconnect, a disconnect and a dispose keep them.
 enum ReadReset {
@@ -39,4 +41,43 @@ abstract interface class ReadChains {
 
   /// The shell's reset of [kind].
   void reset(ReadReset kind);
+}
+
+/// [ReadChains] in this process: a chain of futures per sender, and the
+/// session's number carried by the zone a read runs in. Nothing here is kept
+/// across a restart: the journal offers every unfinished delivery again.
+final class ZonedReadChains implements ReadChains {
+  /// The zone key a read carries its session under.
+  final Object _sessionKey = Object();
+
+  /// The end of the last read queued per sender; it never fails.
+  final Map<int, Future<void>> _tails = {};
+
+  /// The session running now: each [reset] starts another.
+  int _session = 0;
+
+  @override
+  Future<T> run<T>(int sender, Future<T> Function() read) {
+    final previous = _tails[sender] ?? Future<void>.value();
+    // Taken when the read is QUEUED: one that starts after a sign-out and a
+    // new sign-in still belongs to the old session.
+    final session = _session;
+    final result = previous.then(
+      (_) => runZoned(read, zoneValues: {_sessionKey: session}),
+    );
+    _tails[sender] = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  @override
+  bool get stale {
+    final queuedIn = Zone.current[_sessionKey];
+    return queuedIn != null && queuedIn != _session;
+  }
+
+  @override
+  void reset(ReadReset kind) {
+    if (kind == ReadReset.signOut) _tails.clear();
+    _session++;
+  }
 }

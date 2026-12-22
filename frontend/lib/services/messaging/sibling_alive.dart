@@ -1,4 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+
+import '../../utils/e2e_envelope.dart';
+import '../box/box_wire.dart';
+import 'account_scope.dart';
+import 'box_link_slot.dart';
+import 'device_lists.dart';
+import 'device_seals.dart';
+import 'flow_log.dart';
+import 'frame_sender.dart';
 import 'shell_notice.dart';
+import 'signal_port.dart';
 
 /// A sibling the primary asks to unlink (decision 101 B), named as the
 /// Devices screen names it.
@@ -39,4 +51,146 @@ abstract interface class SiblingAlive {
   /// again on the next pass. Never builds a session (E38b's rule for a box
   /// frame): a sibling with none waits for the connect's pre-build.
   Future<void> pass();
+}
+
+/// [SiblingAlive] on the account's sibling clock ([BoxLinkSource.alive]: when
+/// each was heard, what each is owed, the person's "Keep") and its own list
+/// ([DeviceLists], [SignalPort]). Holds no state.
+final class QuietSiblingAlive implements SiblingAlive {
+  QuietSiblingAlive({
+    required AccountView account,
+    required SignalPort signal,
+    required BoxLinkSource box,
+    required DeviceLists lists,
+    required FrameSender frames,
+    required DeviceSeals seals,
+  }) : _account = account,
+       _signal = signal,
+       _box = box,
+       _lists = lists,
+       _frames = frames,
+       _seals = seals;
+
+  final AccountView _account;
+  final SignalPort _signal;
+  final BoxLinkSource _box;
+  final DeviceLists _lists;
+  final FrameSender _frames;
+  final DeviceSeals _seals;
+
+  @override
+  final ShellNotice changed = ShellNotice();
+
+  @override
+  DateTime? lastHeard(int device) => _box.alive?.heardAt(device);
+
+  @override
+  SiblingToUnlink? get toUnlink {
+    final alive = _box.alive;
+    final own = _account.userId;
+    if (alive == null || own == null) return null;
+    if (!_signal.isE2EReady || !_signal.ownDeviceIdConfirmed) return null;
+    final list = _signal.cachedDeviceList(own);
+    if (list == null || !list.enrolled) return null;
+    final id = alive.unlinkDue(
+      self: _signal.ownDeviceId,
+      live: list.liveDeviceIds,
+    );
+    if (id == null) return null;
+    final entry = list.devices.firstWhere((d) => d.deviceId == id);
+    return (
+      deviceId: id,
+      name: entry.name ?? '${entry.platform} · #${entry.deviceId}',
+    );
+  }
+
+  @override
+  Future<void> keep(int device) async {
+    final alive = _box.alive;
+    if (alive == null) return;
+    await alive.keep(device);
+    if (!_account.disposed) changed.raise();
+  }
+
+  @override
+  void heard(int device) {
+    final alive = _box.alive;
+    if (alive == null) return;
+    final asked = toUnlink?.deviceId == device;
+    unawaited(
+      alive.heard(device).then((moved) {
+        if (moved && asked && !_account.disposed) changed.raise();
+      }),
+    );
+  }
+
+  @override
+  void readsRelays(int device) {
+    final alive = _box.alive;
+    if (alive == null) return;
+    if (alive.allReadRelays([device])) return;
+    alive.readsRelays(device).ignore();
+  }
+
+  @override
+  Future<void> pass() async {
+    final alive = _box.alive;
+    final outbox = _box.outbox;
+    final own = _account.userId;
+    if (alive == null || outbox == null || own == null || !_signal.isWired) {
+      return;
+    }
+    if (!alive.beginPass()) return;
+    final before = toUnlink;
+    try {
+      // This connect's own lookup, when the refresh runs one: never a second.
+      try {
+        await _lists.readyFor(own);
+      } on Object {
+        // Looked up below, or the pass ends there.
+      }
+      final mine = await _lists.ownLive();
+      if (mine == null || _account.disposed) return;
+      final siblings = {
+        for (final d in mine.live)
+          if (d != mine.self) d,
+      };
+      if (!await alive.known(siblings)) return;
+      final addresses = outbox.siblingAddresses();
+      final json = jsonEncode(E2eEnvelope.buildAlive());
+      for (final device in alive.aliveDue(siblings)) {
+        final to = addresses[device];
+        if (to == null || _account.disposed) continue;
+        // A paused sibling (E93a) is not read; an `alive` is never worth its
+        // probe: sealing it would move that chain for nothing (2000-step cap).
+        if (_frames.isPaused(own, device)) continue;
+        try {
+          if (!await _frames.sessionUsable(own, device)) continue;
+          final frame = await _seals.own(device, json);
+          if (frame == null) continue;
+          final outcome = await outbox.deliver(
+            to,
+            frame.encode(),
+            mode: BoxSendMode.quiet,
+          );
+          e2eFlowLog('BOX_SIBLING_ALIVE', {
+            'device': device,
+            'outcome': outcome.name,
+          });
+          _frames.noteAnswer(own, device, outcome);
+          // A full queue is owed nothing more today: the pause is RAM only,
+          // and a retry at every connect would seal one step each time.
+          if (outcome.takenOrFull) await alive.aliveSent(device);
+        } on Object catch (e) {
+          e2eFlowLog('BOX_SIBLING_ALIVE_FAILED', {
+            'device': device,
+            'error': e.runtimeType.toString(),
+          });
+        }
+      }
+    } finally {
+      alive.endPass();
+      if (!_account.disposed && toUnlink != before) changed.raise();
+    }
+  }
 }

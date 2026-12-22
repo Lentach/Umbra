@@ -2,14 +2,20 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:fireplace/models/message_model.dart';
-import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_device_pause.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/device_lists.dart';
+import 'package:fireplace/services/messaging/device_seals.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/sibling_relay.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
@@ -83,13 +89,41 @@ void main() {
         for (final d in [tablet, laptop, revoked]) d: boxAddress(d),
       });
     link = _RelayFriendLink();
-    final provider = MessagingProvider()
-      ..setConversationsProvider(ConversationsProvider()..setCurrentUserId(own))
-      ..setEncryptionProvider(encryption)
-      ..setCurrentUserId(own)
-      ..boxLinks.attach(BoxLinks(outbox: box, friends: link), alive: null);
-    addTearDown(provider.dispose);
-    relay = provider.relayForTest;
+    final account = AccountScope()..userId = own;
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final chats = ConversationsChatDirectory();
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, friends: link), alive: null);
+    final lists = BoxDeviceLists(
+      account: account,
+      signal: signal,
+      source: signal,
+      box: links,
+      chats: chats,
+    );
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: chats,
+      holds: CalmHolds(),
+      box: links,
+      lists: lists,
+    );
+    final seals = SignalDeviceSeals(
+      account: account,
+      signal: signal,
+      source: signal,
+      box: links,
+      frames: frames,
+      lists: lists,
+    );
+    relay = BoxSiblingRelay(
+      account: account,
+      signal: signal,
+      box: links,
+      frames: frames,
+      seals: seals,
+    );
     E2eDiagLog.clear();
     await E2ePersistentDiag.clear();
   });

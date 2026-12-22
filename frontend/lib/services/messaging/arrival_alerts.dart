@@ -1,3 +1,8 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+import '../box_hidden_notifier.dart';
+import '../incoming_message_sound_service.dart';
+
 /// Which reset of the shell reaches the alerts ([ArrivalAlerts.reset]). A
 /// same-account reconnect keeps them on purpose: what the box hands over again
 /// after it must stay silent.
@@ -38,4 +43,64 @@ abstract interface class ArrivalAlerts {
 
   /// The shell is gone: the sound player goes.
   void dispose();
+
+  /// Posts the [nativeCard]; replaced in tests.
+  BoxHiddenNotifier get hiddenNotifier;
+  set hiddenNotifier(BoxHiddenNotifier notifier);
+
+  /// Whether [sound] is heard: a test has no audio plugin.
+  @visibleForTesting
+  void enableSoundForTest({required bool on});
+
+  /// How many times [sound] was asked for, heard or not.
+  @visibleForTesting
+  int get soundRequestsForTest;
+}
+
+/// [ArrivalAlerts] of this device: its sound player and its native card.
+final class DeviceArrivalAlerts implements ArrivalAlerts {
+  final IncomingMessageSoundService _sound = IncomingMessageSoundService();
+
+  @override
+  BoxHiddenNotifier hiddenNotifier = BoxHiddenNotifier();
+
+  @override
+  bool get pingShowing => _pingShowing;
+  bool _pingShowing = false;
+
+  /// The pings whose effect was shown already, by message id. RAM only: it
+  /// silences what the box hands over again, not a ping of an earlier run.
+  final Set<int> _pingsShown = {};
+
+  @override
+  void sound() => _sound.play().ignore();
+
+  @override
+  void nativeCard() => hiddenNotifier.notifyIfHidden().ignore();
+
+  @override
+  void pingArrived(int id) {
+    if (_pingsShown.add(id)) _pingShowing = true;
+  }
+
+  @override
+  void showPing() => _pingShowing = true;
+
+  @override
+  void clearPing() => _pingShowing = false;
+
+  @override
+  void reset(AlertReset kind) {
+    if (kind == AlertReset.signOut) _pingShowing = false;
+    _pingsShown.clear();
+  }
+
+  @override
+  void dispose() => _sound.dispose();
+
+  @override
+  void enableSoundForTest({required bool on}) => _sound.setEnabledForTest(on);
+
+  @override
+  int get soundRequestsForTest => _sound.requests;
 }

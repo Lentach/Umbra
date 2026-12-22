@@ -15,11 +15,13 @@ import 'signal_port.dart';
 /// never do that (E38b): they seal through the frame sender.
 abstract interface class DeviceSeals {
   /// Encrypts [json] for this account's own [device] and frames it as from
-  /// THIS device. Null when it cannot now (E2E not ready, no session could be
-  /// built) and for any device the own VERIFIED list does not name live, this
-  /// one included: the server's `ownRequestQueues` says which siblings exist,
-  /// but it must never decide who is handed our self-queue — rotation
-  /// (decision 27) depends on a revoked or phantom device never holding it.
+  /// THIS device. Null for every failure, never a throw — E2E not ready, no
+  /// session could be built, Signal threw: the relay counts on it, whose frames
+  /// sealed before must still go. Null, too, for any device the own VERIFIED
+  /// list does not name live, this one included: the server's
+  /// `ownRequestQueues` says which siblings exist, but it must never decide who
+  /// is handed our self-queue — rotation (decision 27) depends on a revoked or
+  /// phantom device never holding it.
   ///
   /// [fresh] (a re-key, decision 37): the session is REBUILT from the
   /// sibling's bundle first — `EncryptionProvider.ensureSession`'s rebuild,

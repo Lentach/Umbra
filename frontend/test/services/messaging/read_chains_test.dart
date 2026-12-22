@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/messaging/read_chains.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,9 +26,7 @@ void main() {
   }
 
   setUp(() {
-    final provider = MessagingProvider();
-    addTearDown(provider.dispose);
-    chains = provider.readChainsForTest;
+    chains = ZonedReadChains();
     log = [];
   });
 

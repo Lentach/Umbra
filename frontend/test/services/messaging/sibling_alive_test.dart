@@ -1,18 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_sibling_alive.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/device_lists.dart';
+import 'package:fireplace/services/messaging/device_seals.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/sibling_alive.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/box_send_fakes.dart';
@@ -117,16 +122,10 @@ void main() {
   }
 
   setUp(() async {
-    FlutterSecureStorage.setMockInitialValues({});
     store = await openContactStore([], selfId: own);
     now = DateTime.utc(2026, 12, 22, 12);
     presence = _Presence(store: store, now: () => now);
-    final service = EncryptionService();
-    await service.initialize(
-      own,
-      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
-    );
-    encryption = _AliveEncryption(service)
+    encryption = _AliveEncryption(EncryptionService())
       ..lists[own] = ownList(3, [1, laptop, tablet])
       ..lists[bob] = enrolledList([4])
       ..sessions.addAll({(own, laptop), (own, tablet), (bob, 4)});
@@ -137,17 +136,48 @@ void main() {
         laptop: boxAddress(laptop),
         tablet: boxAddress(tablet),
       });
-    final provider = MessagingProvider()
-      ..setConversationsProvider(ConversationsProvider()..setCurrentUserId(own))
-      ..setEncryptionProvider(encryption)
-      ..setCurrentUserId(own)
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: presence);
-    alive = provider.aliveForTest;
+    final account = AccountScope()..userId = own;
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final chats = ConversationsChatDirectory();
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box), alive: presence);
+    final lists = BoxDeviceLists(
+      account: account,
+      signal: signal,
+      source: signal,
+      box: links,
+      chats: chats,
+    );
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: chats,
+      holds: CalmHolds(),
+      box: links,
+      lists: lists,
+    );
+    final seals = SignalDeviceSeals(
+      account: account,
+      signal: signal,
+      source: signal,
+      box: links,
+      frames: frames,
+      lists: lists,
+    );
+    alive = QuietSiblingAlive(
+      account: account,
+      signal: signal,
+      box: links,
+      lists: lists,
+      frames: frames,
+      seals: seals,
+    );
     drawn = [];
-    provider.addListener(() => drawn.add(alive.toUnlink?.deviceId));
-    refresh = provider.refreshBoxDeviceLists;
+    alive.changed.listen(() => drawn.add(alive.toUnlink?.deviceId));
+    refresh = lists.refresh;
     dispose = () {
-      if (!provider.isDisposed) provider.dispose();
+      account.dispose();
+      lists.reset(ListReset.dispose);
     };
   });
 

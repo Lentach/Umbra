@@ -105,6 +105,43 @@ abstract interface class DeviceListSource {
   Future<void> ensureSession(int user, {required int deviceId});
 }
 
+/// What only the holds of frames under an unconfirmed key (`ForeignHolds`)
+/// may ask of the encryption layer: whether such a frame may wait calmly, the
+/// two kinds of hold as that layer keeps them, and the check behind the
+/// person's tap. It fails while the encryption layer is not wired
+/// ([isWired]), except [releaseCalm] (nothing).
+abstract interface class ForeignKeyPort {
+  /// Whether the encryption layer is wired yet.
+  bool get isWired;
+
+  /// Whether a frame of friend [user] under a new key may wait calmly for the
+  /// person's tap (decision 152); the red bar otherwise.
+  Future<bool> calmHoldEligible(int user);
+
+  /// Friend [user]'s frames wait calmly.
+  void holdCalm(int user);
+
+  /// They wait no more and no key was confirmed: the friendship ended.
+  void releaseCalm(int user);
+
+  /// Friend [user]'s frame [ciphertext] is under a key other than his pinned
+  /// one and was not decrypted: the red bar, its key the one to compare.
+  Future<void> holdForeignFrame(int user, String ciphertext);
+
+  /// The person's tap: whether the server's bundle for [deviceId] of friend
+  /// [user] proves [identity], which is then pinned, the change dated
+  /// [noteAtMs]. The one lookup a frame under a new key may cause.
+  Future<CalmConfirm> confirmCalmKey(
+    int user,
+    int deviceId,
+    String identity, {
+    required int noteAtMs,
+  });
+
+  /// The frames a confirmed key let go are read; completes once they are.
+  Future<void> drainReleasedFrames(int user);
+}
+
 /// The account's owed arrival confirmations (`boxowed_v1`, honest ticks), as
 /// the signal sender reads and writes them.
 abstract interface class OwedReceiptStore {
@@ -238,13 +275,18 @@ abstract interface class MessageRows {
   Future<void>? dropBoxOwedOfPeer(int own, int peer);
 }
 
-/// [SignalPort], [DeviceListSource], [OwedReceiptStore] and [MessageRows]
-/// over the app's [EncryptionProvider], once the shell is handed one
-/// ([provider]); the shell holds the provider here and nowhere else. Every
+/// [SignalPort], [DeviceListSource], [ForeignKeyPort], [OwedReceiptStore] and
+/// [MessageRows] over the app's [EncryptionProvider], once the shell is handed
+/// one ([provider]); the shell holds the provider here and nowhere else. Every
 /// member is a plain call that returns the provider's own answer: no
 /// `async`, no extra turn of the event loop.
 final class EncryptionSignalPort
-    implements SignalPort, DeviceListSource, OwedReceiptStore, MessageRows {
+    implements
+        SignalPort,
+        DeviceListSource,
+        ForeignKeyPort,
+        OwedReceiptStore,
+        MessageRows {
   /// The encryption layer; null until the shell is wired.
   EncryptionProvider? provider;
 
@@ -324,6 +366,31 @@ final class EncryptionSignalPort
   @override
   Future<void> ensureSession(int user, {required int deviceId}) =>
       provider!.ensureSession(user, deviceId: deviceId);
+
+  @override
+  Future<bool> calmHoldEligible(int user) => provider!.calmHoldEligible(user);
+
+  @override
+  void holdCalm(int user) => provider!.holdCalm(user);
+
+  @override
+  void releaseCalm(int user) => provider?.releaseCalm(user);
+
+  @override
+  Future<void> holdForeignFrame(int user, String ciphertext) =>
+      provider!.holdForeignFrame(user, ciphertext);
+
+  @override
+  Future<CalmConfirm> confirmCalmKey(
+    int user,
+    int deviceId,
+    String identity, {
+    required int noteAtMs,
+  }) => provider!.confirmCalmKey(user, deviceId, identity, noteAtMs: noteAtMs);
+
+  @override
+  Future<void> drainReleasedFrames(int user) =>
+      provider!.drainReleasedFrames(user);
 
   @override
   Future<Map<int, Map<String, int>>> owedDelivered(int own) =>
