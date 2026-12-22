@@ -60,7 +60,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 - **Commits:** a function module with one field (`_boxSeenMarked`): commit 1 is an adapter over the old functions and that field.
 
 ### 2.4-3: `ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`
-- **Built (2026-12-22).** Measured: L 5,968, S 10, W 7, M 21, P 120, library variables 0. Record: `messaging-refactor-archive/pr-2.4-3/drive.md`.
+- **Merged: #393, `6083cc0d`** (2026-12-22). Measured: L 5,968, S 10, W 7, M 21, P 120, library variables 0. Record: `messaging-refactor-archive/pr-2.4-3/drive.md`.
 - What differs from the text below: `ForeignHolds.stateOf` (the line a chat shows) and `SiblingRelay.noteFriendIn` (a handoff on the request queue) came on top of the signatures; the encryption layer's holds are a port of their own, `ForeignKeyPort`; `ChatDirectory` got six members (what a held frame moves in the chat list, and its one announcement); `P/box_alive` is gone, `P/box_relay` keeps the reading half.
 ```dart
 final class ReadChains {                                    // no dependency at all

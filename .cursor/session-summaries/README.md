@@ -1,12 +1,12 @@
 # Session summaries — how to read this directory
 
-256 dated files plus `LATEST.md` (count verified 2026-08-05). All of them are tracked as of
-2026-07-27.
+The dated files plus `LATEST.md`. All of them are tracked as of 2026-07-27, in a PUBLIC
+repository (below).
 
 ## Read this first
 
 - **`LATEST.md` is the skim layer.** Read it at session start. It holds at most the 5
-  newest entries, ≤2600 words total and ≤700 per entry, enforced by `.githooks/pre-commit`.
+  newest entries, each ≤ 900 characters (`.githooks/pre-commit` refuses more than 1,000).
   It is deliberately compressed — the dated file next to it has the full account.
   **Entries are newest-first and the `**Date:**` line must match that order.** Two agents
   working the same tree on 2026-08-04/05 each prepended an entry and left the block
@@ -22,12 +22,12 @@
 
 ## Two corrections that invalidate old text in here
 
-Both were verified on 2026-07-27 and both contradict things written across many of these
-files. Historical narrative is left intact; the INSTRUCTIONS it implies are void.
+Both contradict things written across many of these files. Historical narrative is left intact; the INSTRUCTIONS it implies are void.
 
-1. **This repo is PRIVATE.** `gh repo view --json isPrivate` → `true`. Numerous summaries
-   assert "the repo is PUBLIC" and reason from it. That was wrong. (The landing-page repo
-   `Lentach/fireplaceWebsite` IS public — that is probably where the belief came from.)
+1. **This repo is PUBLIC** (`gh repo view --json isPrivate` → `false`, 2026-12-22; it was
+   private when this file was first written, 2026-07-27, and said so here until today).
+   Everybody can read a summary the moment it is pushed: no secret, PIN, address or real
+   user data, not even as an example.
 2. **Dated summaries ARE committed.** Until 2026-07-27, `.gitignore` kept everything except
    `LATEST.md` out of git, so anything written after 2026-07-22 existed only on the owner's
    machine. Summaries that tell you not to commit them, to use `git add -f`, or that a
@@ -51,6 +51,6 @@ Required sections (root `CLAUDE.md` §1): `# title`, `**Date:**`, `## What was d
 `## Key files`, `## Verification`, `## Notes for next session`. Write the dated file AND
 add an entry on top of `LATEST.md`, rotating the oldest out past 5.
 
-Keep credentials and third-party PII out. Private is not an excuse; the pre-commit secret
-scan runs on these, and `gitleaks` is NOT installed on the owner's machine, so what
-actually executes is a weaker regex fallback.
+Keep credentials and third-party PII out: the repo is public. The pre-commit secret scan
+runs on these (`gitleaks` on the owner's machine, a weaker regex where it is missing), and
+it knows keys, not names or PINs.

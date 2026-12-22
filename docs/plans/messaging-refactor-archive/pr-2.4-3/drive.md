@@ -1,12 +1,12 @@
 # PR 2.4-3 (`ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`): device drive, 2026-12-22
 
-Two release web builds on staging `:3100` (backend 0.2.128, `059d5786`): the new one of `610ab162` (label `pr243-610ab162`) and master's app code (label `pr242-fee1d9db`, the oracle). After `610ab162` only documents changed. Six clients, each its own Chrome profile in standalone mode, accounts new for this drive: A (device 1 of account A), N (its linked device 2), friends B, D, E, F. A device moved from one build to the other with a restart, on the same data. No phone and no emulator: the moved code has no platform branch but the native card and the sound.
+Two release web builds on staging `:3100` (backend 0.2.128, `059d5786`): the new one of `610ab162` (label `pr243-610ab162`) and master's app code (label `pr242-fee1d9db`, the oracle). After `610ab162` only two test bodies and documents changed. Six clients, each its own Chrome profile in standalone mode, accounts new for this drive: A (device 1 of account A), N (its linked device 2), friends B, D, E, F. A device moved from one build to the other with a restart, on the same data. No phone and no emulator: the moved code has no platform branch but the native card and the sound.
 
 ## How each instant was made
 
 - **A friend with a new key.** B registers, logs in and taps "Później" (not enrolled). `localStorage['flutter.contact_backup_due_<uid>'] = '1'` on its page and a reload: the contact backup goes up (`contact_backups.rev` moves). Then `Storage.clearDataForOrigin {origin, storageTypes: 'all'}` over CDP from `about:blank`, open the app, log in, "Później": a new identity key, the friends back from the backup, and its first frames to A and N are under the new key. Done twice.
 - **A device that is closed:** its Chrome process ended, not `about:blank` (that keeps the old page and its socket alive).
-- **A read that hangs in its decrypt:** the page takes the Web Lock of that Signal session before the app starts (`navigator.locks.request('fireplace-e2e-session-<own id>-<peer id>', …)` in a new-document script), as a second tab of the app busy with the same friend would. Letting the promise go lets the decrypt go on. The first time this instant was driven at all.
+- **A read that hangs in its decrypt:** the page takes the Web Lock of that Signal session before the app starts (`navigator.locks.request('fireplace-e2e-session-<own id>-<peer id>', …)` in a new-document script), as a second tab of the app busy with the same friend would. (For a device of the friend other than 1 the name ends in `-d<device id>`: `EncryptionService._sessionLockName`.) Letting the promise go lets the decrypt go on. The first time this instant was driven at all.
 
 ## Steps
 
@@ -26,7 +26,8 @@ Two release web builds on staging `:3100` (backend 0.2.128, `059d5786`): the new
 - Diagnostic logs: for steps 1, 2 to 4 and 5 to 6 the lines of A (new) and of N or A (old) are the same, in the same order. None refused or failed besides the one of step 7.
 - The new build read what the old one had stored (A, D and N moved to it with their chats, sessions and queues), and the old one what the new one had stored (A went back to it for step 10).
 - After step 8 all six Chromes were killed at once by accident (the harness restarted). A and B came back with everything, on the new and on the old build.
-- Seen on both, not touched here: the chat list previews the message that was READ last, not the newest one (after step 4 N showed B's older text). The server hands a request to re-key to the friend again at its next start (row 27).
+- **Step 7 does not prove `ReadChains.stale`:** that decrypt failed, and `_boxDecryptFailed` never asks the guard, so the step would look the same with the guard broken. Its proof is the shell tests with M05, M11, M12 and Z02 to Z16.
+- Seen on master's build, not touched here: the chat list previews the message that was READ last, not the newest one (after step 4 N showed B's older text; program §10 row 29). The server hands a request to re-key to the friend again at its next start (row 27).
 
 ## Row 27, found in step 7 (program §10)
 
@@ -54,7 +55,7 @@ Nothing was built for it here; the fix is the next PR's (rows 23, 24 and 27), an
 - On `53040095`: 183 faults (137 new, 46 older ones on this code), 180 KILLED, RC27 survives as recorded, F509 and SA05 did not compile (they named a type the moved file does not import). On `610ab162`: those two and 23 more that commit 4 touched, all KILLED.
 - The overseer, in clones of his own on `610ab162`: 188 faults, 187 KILLED, RC27 as recorded.
 - Killed by a hang the fault itself causes, up to the 30 s timeout: M11, M15 and CH11, all on one older shell test (under them the next session's read never starts), and FH37 and SA08. The last commit makes the tests of those two fail at once, checked on the new and on the old code.
-- Full suite on the final code: 5,159 passed, 14 skipped. An earlier run beside the overseer's faults had one red test, `chat_detail_own_chat_test` ("text typed on bob's screen…"). Not this PR: the composer's send button drops a press of more than 300 ms by the wall clock (`trailing_slot.dart`), so a PC that stalls drops a tap. On master's code a 350 ms stall between down and up gives the same red test, 100 ms does not.
+- Full suite on the final code: 5,159 passed, 14 skipped. An earlier run beside the overseer's faults had one red test, `chat_detail_own_chat_test` ("text typed on bob's screen…"). Not this PR: the composer's send button drops a press of more than 300 ms by the wall clock (`trailing_slot.dart`, program §10 row 28), so a PC that stalls drops a tap. On master's code a 350 ms stall between down and up gives the same red test, 100 ms does not.
 
 ## What the older tests noticed (on commit 1, one fault at a time)
 

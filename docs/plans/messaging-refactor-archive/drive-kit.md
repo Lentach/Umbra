@@ -27,6 +27,7 @@ How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the
 - Serve it as a supervised service: `cd frontend/build/web && python -m http.server 8301 --bind 127.0.0.1`. A second account C used a second origin (`:8302`) instead of a private window.
 
 ## 3. Headless Chromium (eval `browser`, JS)
+- **Since 2026-12-22 the web drives use real Chromes, one profile per device, and a file of helpers:** `tools/web-drive-lib.js` (start, attach, log in, link steps, write, read a chat, the diagnostic log, a new key, a hanging decrypt, a clock ahead) with `tools/web-drive-serve.mjs` (which build each origin serves). Worked example with recipes: `pr-2.4-3/drive.md`. The shim below is for a headless page only.
 - The app must believe it runs standalone, or device linking stays off (traps.md "Headless Chromium is not a standalone PWA"). Open the tab like this:
   ```js
   const A = await browser.open({ name: "A", url: "about:blank", app: "chromium" });
