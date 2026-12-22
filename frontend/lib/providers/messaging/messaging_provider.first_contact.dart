@@ -86,7 +86,7 @@ extension MessagingFirstContact on MessagingProvider {
       // A friend, a blocked account: not a first contact.
       return FirstContactSend.failed;
     }
-    final mine = await ownLiveDevices();
+    final mine = await _lists.ownLive();
     if (mine == null) return FirstContactSend.failed;
     final siblingAddresses = outbox.siblingAddresses();
     final siblings = [

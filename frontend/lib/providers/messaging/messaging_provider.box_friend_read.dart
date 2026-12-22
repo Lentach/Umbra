@@ -54,7 +54,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // judged here before anything below — the liveness check then reads
     // the adopted list. Under a DAK the server never served, the one
     // lookup of E50a decides instead.
-    final revokedSome = await _adoptCarriedList(user, entry.carriedList);
+    final revokedSome = await _lists.adoptCarried(user, entry.carriedList);
     try {
       return await _readFriendHandoff(link, enc, entry, signal, refused);
     } finally {
@@ -95,7 +95,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     }
     // Only a device the friend's VERIFIED list names live is ever given an
     // answer (E2); a list that cannot be verified now refuses too.
-    if (!await _friendDeviceIsLive(user, device)) {
+    if (!await _lists.friendDeviceIsLive(user, device)) {
       refused('not_live');
       return true;
     }

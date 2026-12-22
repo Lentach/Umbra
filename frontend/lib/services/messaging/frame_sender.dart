@@ -80,10 +80,10 @@ BoxSendMode? boxFrameMode({required bool message, required bool toPeer}) =>
 /// (E93a). It knows devices and frames, not messages: no message id, no
 /// row, no notifier.
 ///
-/// The device lists it reads are the ones this connect verified (the
-/// shell's device-list refresh, decision 21): a box frame never looks one
-/// up, which would hand the server the pair (the peer's list) or the sender
-/// (the own list) at the moment of the message.
+/// The device lists it reads are the ones this connect verified
+/// ([ListReadiness], decision 21): a box frame never looks one up, which
+/// would hand the server the pair (the peer's list) or the sender (the own
+/// list) at the moment of the message.
 final class FrameSender {
   FrameSender({
     required AccountView account,
@@ -91,7 +91,7 @@ final class FrameSender {
     required ChatDirectory chats,
     required CalmHoldsView holds,
     required BoxLinkSource box,
-    required BoxDeviceListRefresh lists,
+    required ListReadiness lists,
   }) : _account = account,
        _signal = signal,
        _chats = chats,
@@ -104,7 +104,7 @@ final class FrameSender {
   final ChatDirectory _chats;
   final CalmHoldsView _holds;
   final BoxLinkSource _box;
-  final BoxDeviceListRefresh _lists;
+  final ListReadiness _lists;
 
   /// Devices whose box queue is full (E93a): no frame is sealed to them
   /// but a probe now and then, until one is taken or they send to us.

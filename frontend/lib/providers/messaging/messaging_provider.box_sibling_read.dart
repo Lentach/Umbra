@@ -66,18 +66,14 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     // that names it REVOKED is a verdict, finished at once — that device
     // keeps its sid for our self-queue until the rotation deletes it (E6);
     // only an ABSENT one waits, since our list may be stale.
-    if (!await _originDeviceIsLive(msg)) {
-      final revoked =
-          enc
-              .cachedDeviceList(entry.peerUserId)
-              ?.devices
-              .any((d) => d.deviceId == device && d.revokedAtMs != null) ??
-          false;
-      if (revoked) {
+    switch (await _lists.judgeOrigin(msg)) {
+      case OriginVerdict.live:
+        break;
+      case OriginVerdict.revoked:
         e2eFlowLog('BOX_SIBLING_REVOKED_ORIGIN', {'device': device});
         return true;
-      }
-      return !heldIfUnreadable;
+      case OriginVerdict.undecided:
+        return !heldIfUnreadable;
     }
     // Decision 37 (O6): a device's frame names its sender, which nothing
     // authenticates, and a revoked sibling still holds the account identity.

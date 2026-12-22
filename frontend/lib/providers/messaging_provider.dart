@@ -40,6 +40,8 @@ import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
+import '../services/messaging/device_lists.dart';
+import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/message_outbox.dart';
@@ -48,6 +50,7 @@ import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/shell_notice.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
@@ -83,6 +86,7 @@ part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.box_sync.dart';
+part 'messaging/messaging_provider.device_modules.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
@@ -230,18 +234,41 @@ class MessagingProvider extends ChangeNotifier {
       }
     },
     prebuild: _prebuildBoxSessions,
-    // A chat shown before this connect's lookups landed had no route for
-    // its read receipt (slice (g), E61d). The own photo's weekly upload and
-    // the frames it owes (decision 138) wait for the same sessions.
-    onReady: (_) {
-      _reportShownBoxChatRead();
-      unawaited(syncOwnPhoto());
-      // A confirmation the box or the gate refused earlier may go now.
-      _signalSender.retryOwed();
-      // The lists a send reads are verified: what waited for them may go.
-      kickSendPumps();
-    },
+    onReady: (_) => _lists.ready.raise(),
   );
+
+  /// Every device list the box code reads or moves, and this connect's
+  /// lookups of them. The shell runs what waited for a list.
+  late final DeviceLists _lists = _ShellDeviceLists(this)
+    ..ready.listen(_onListsReady)
+    ..refreshed.listen(_onListsRefreshed);
+
+  /// The frames whose seal may build a session: handoffs, sibling copies,
+  /// first contact.
+  late final DeviceSeals _seals = _ShellDeviceSeals(this);
+
+  /// A user's lookup and pre-build went through. A chat shown before this
+  /// connect's lookups landed had no route for its read receipt (slice (g),
+  /// E61d). The own photo's weekly upload and the frames it owes (decision
+  /// 138) wait for the same sessions.
+  void _onListsReady() {
+    _reportShownBoxChatRead();
+    unawaited(syncOwnPhoto());
+    // A confirmation the box or the gate refused earlier may go now.
+    _signalSender.retryOwed();
+    // The lists a send reads are verified: what waited for them may go.
+    kickSendPumps();
+  }
+
+  /// A pass over the lists was started: every box frame a device still owes
+  /// is sent again now (E19l, [resendOwedFrames]).
+  void _onListsRefreshed() {
+    resendOwedFrames();
+    // Decision 103: the daily `alive` to each live sibling.
+    unawaited(_siblingAlivePass());
+    // Decision 102: an absence that just ended asks a sibling to catch up.
+    unawaited(catchUpTick());
+  }
 
   /// The session pre-build for [user] (decision 38, E38a), run by the box
   /// list refresh right after it verified [user]'s list — at a connect, a
@@ -298,17 +325,7 @@ class MessagingProvider extends ChangeNotifier {
   /// ready and when the contact store opens late — never by a send
   /// (decision 21). A lookup before E2E is ready fails locally, emits
   /// nothing, and is looked up again when E2E-ready calls this.
-  ///
-  /// Every box frame a device still owes is sent again now (E19l,
-  /// [resendOwedFrames]).
-  void refreshBoxDeviceLists() {
-    _boxLists.refresh();
-    resendOwedFrames();
-    // Decision 103: the daily `alive` to each live sibling.
-    unawaited(_siblingAlivePass());
-    // Decision 102: an absence that just ended asks a sibling to catch up.
-    unawaited(catchUpTick());
-  }
+  void refreshBoxDeviceLists() => _lists.refresh();
 
   /// The box connection turned ready (its first connect or a reconnect of
   /// its own): every box frame a device still owes — actions and messages —
@@ -319,7 +336,7 @@ class MessagingProvider extends ChangeNotifier {
   /// identity change, the own account's `deviceListChanged`): a box send
   /// that reads it waits for a fresh lookup.
   void onDeviceListInvalidated(int userId) {
-    _boxLists.invalidate(userId);
+    _lists.invalidate(userId);
     // The own list moved (a link, a revoke): the unlink line is re-judged.
     if (userId == _account.userId) unawaited(_siblingAlivePass());
   }
@@ -407,15 +424,14 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Routes, seals and hands over the frames of every box send, and keeps
   /// the pause of the devices whose queue is full (E93a). It waits on this
-  /// connect's device-list lookups ([_boxLists]), which the shell still
-  /// builds.
+  /// connect's device-list lookups ([_lists]).
   late final FrameSender _frames = FrameSender(
     account: _account,
     signal: _signal,
     chats: _chats,
     holds: _calmHolds,
     box: _boxLinks,
-    lists: _boxLists,
+    lists: _lists,
   );
 
   /// Receipts and typing of the box chats: the arrival confirmations owed,
@@ -447,16 +463,15 @@ class MessagingProvider extends ChangeNotifier {
   );
 
   /// The sending half of the own profile photo (decision 138): its change,
-  /// the weekly upload and the `profile` frames still owed. The three seals
-  /// are still this class's (sibling sync and first contact share them).
+  /// the weekly upload and the `profile` frames still owed.
   late final BoxProfileSync _profile = BoxProfileSync(
     account: _account,
     signal: _signal,
     box: _boxLinks,
     frames: _frames,
-    sealOwn: encryptForOwnDevice,
-    ownDevices: ownLiveDevices,
-    sealFriend: _sealFriend,
+    sealOwn: _seals.own,
+    ownDevices: _lists.ownLive,
+    sealFriend: _seals.friendAt,
   );
 
   /// Every message this device sends, from its first attempt to the box
@@ -883,10 +898,9 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _boxLists.reset();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
-      _staleViewsAnswered.clear();
+      _lists.reset(ListReset.freshConnect);
       _boxSeenMarked.clear();
       _identityResetRebuildNotified.clear();
       _rebuildRequestedPeers.clear();
@@ -910,7 +924,7 @@ class MessagingProvider extends ChangeNotifier {
       _replyingToMessage = null;
       _editingMessage = null;
       _pendingEdits.clear();
-      _boxLists.reset();
+      _lists.reset(ListReset.reconnect);
       _outbox.reset(OutboxReset.reconnect);
     }
 
@@ -939,8 +953,7 @@ class MessagingProvider extends ChangeNotifier {
     _boxHeld.clear();
     _calmHolds.clear();
     _profile.reset(ProfileReset.signOut);
-    _boxLists.reset();
-    _staleViewsAnswered.clear();
+    _lists.reset(ListReset.signOut);
     _boxSeenMarked.clear();
     // Before the user id is nulled: the signed-out account's kept copies are
     // named by it (decision 104).
@@ -988,7 +1001,7 @@ class MessagingProvider extends ChangeNotifier {
     // disposed ChangeNotifier.
     onDisconnect();
     _signalSender.reset(SignalReset.dispose);
-    _boxLists.reset();
+    _lists.reset(ListReset.dispose);
     _owed.reset(SendReset.dispose);
     _frames.reset(SendReset.dispose);
     boxCatchUp.reset();

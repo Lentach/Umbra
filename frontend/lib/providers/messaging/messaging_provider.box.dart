@@ -158,23 +158,18 @@ extension MessagingBox on MessagingProvider {
     // device keeps our old queue's sid for 30 d (E50e) and claims any device
     // id. A list naming it REVOKED is a verdict, finished at once; an absent
     // or undecided one waits only while the box could still redeliver it.
-    if (!await _originDeviceIsLive(msg)) {
-      final device = msg.originDeviceId ?? 1;
-      final revoked =
-          enc
-              .cachedDeviceList(msg.senderId)
-              ?.devices
-              .any((d) => d.deviceId == device && d.revokedAtMs != null) ??
-          false;
-      if (revoked) {
+    switch (await _lists.judgeOrigin(msg)) {
+      case OriginVerdict.live:
+        break;
+      case OriginVerdict.revoked:
         e2eFlowLog('BOX_REVOKED_ORIGIN', {
           'peer': msg.senderId,
-          'device': device,
+          'device': msg.originDeviceId ?? 1,
         });
         return true;
-      }
-      return DateTime.now().toUtc().difference(receivedAt) >
-          kBoxRedeliveryWindow;
+      case OriginVerdict.undecided:
+        return DateTime.now().toUtc().difference(receivedAt) >
+            kBoxRedeliveryWindow;
     }
 
     // A friend's device that lost its storage re-minted its identity and
@@ -339,7 +334,7 @@ extension MessagingBox on MessagingProvider {
           e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'msgId': msg.id});
           return true;
         }
-        if (await _adoptCarriedList(msg.senderId, auth)) {
+        if (await _lists.adoptCarried(msg.senderId, auth)) {
           link?.friendDevicesChanged(msg.senderId);
         }
         return true;

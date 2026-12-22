@@ -69,20 +69,35 @@ extension MessagingDecrypt on MessagingProvider {
   /// pair to the server at the moment it is read (E50f). A list held by NO
   /// verified copy is asked once; a failed lookup refuses device ≥ 2 and
   /// accepts device 1 (§5.5 refuses to revoke a primary at all).
-  Future<bool> _originDeviceIsLive(MessageModel m) async {
+  Future<OriginVerdict> _judgeOrigin(MessageModel m) async {
     final enc = _encryptionProvider;
-    if (enc == null) return false;
+    if (enc == null) return OriginVerdict.undecided;
     final originDeviceId = m.originDeviceId ?? 1;
-    final cached = enc.cachedDeviceList(m.senderId);
-    if (cached != null) {
-      if (cached.isLiveDevice(originDeviceId)) return true;
+    // A list naming the device REVOKED is a verdict; an absent device is
+    // only not known yet.
+    OriginVerdict refused(VerifiedDeviceList list) {
       e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
         'msgId': m.id,
         'senderId': m.senderId,
         'originDeviceId': originDeviceId,
-        'listVersion': cached.version,
+        'listVersion': list.version,
       });
-      return false;
+      final revoked =
+          enc
+              .cachedDeviceList(m.senderId)
+              ?.devices
+              .any(
+                (d) => d.deviceId == originDeviceId && d.revokedAtMs != null,
+              ) ??
+          false;
+      return revoked ? OriginVerdict.revoked : OriginVerdict.undecided;
+    }
+
+    final cached = enc.cachedDeviceList(m.senderId);
+    if (cached != null) {
+      return cached.isLiveDevice(originDeviceId)
+          ? OriginVerdict.live
+          : refused(cached);
     }
     // No verified list held for this sender yet: one lookup rather than
     // deferring the row. A box peer's list is kept, so this runs only for a
@@ -91,15 +106,10 @@ extension MessagingDecrypt on MessagingProvider {
     // the connect refresh lands.
     try {
       final fetched = await enc.getVerifiedDeviceList(m.senderId);
-      if (fetched.isLiveDevice(originDeviceId)) return true;
-      e2eFlowLog('DECRYPT_REFUSED_REVOKED_ORIGIN', {
-        'msgId': m.id,
-        'senderId': m.senderId,
-        'originDeviceId': originDeviceId,
-        'listVersion': fetched.version,
-      });
-      return false;
-    } catch (e) {
+      return fetched.isLiveDevice(originDeviceId)
+          ? OriginVerdict.live
+          : refused(fetched);
+    } on Object catch (e) {
       // The lookup itself failed (timeout, no TOFU identity, bad chain — the
       // fail-closed contract of `getVerifiedDeviceList`). Device 1 keeps its
       // pre-multi-device behaviour and is read: refusing it would let one
@@ -112,7 +122,7 @@ extension MessagingDecrypt on MessagingProvider {
           'senderId': m.senderId,
           'error': e.toString(),
         });
-        return true;
+        return OriginVerdict.live;
       }
       e2eFlowLog('DECRYPT_WITHHELD_NO_LIST', {
         'msgId': m.id,
@@ -120,7 +130,7 @@ extension MessagingDecrypt on MessagingProvider {
         'originDeviceId': originDeviceId,
         'error': e.toString(),
       });
-      return false;
+      return OriginVerdict.undecided;
     }
   }
 
@@ -203,7 +213,7 @@ extension MessagingDecrypt on MessagingProvider {
   MessageModel _withEnvelope(MessageModel msg, E2eEnvelopeFields parsed) {
     // A bare claim NEVER alarms and NEVER changes trust (I7) — it can only
     // make us answer.
-    _evaluateSenderListInfo(
+    _lists.heardClaim(
       msg.senderId,
       parsed.senderListInfo,
       boxDevice: msg.originDeviceId ?? 1,
@@ -244,7 +254,7 @@ extension MessagingDecrypt on MessagingProvider {
   void _requestSessionRebuildForPeer(int peerId, {required String trigger}) {
     // A friendship made over the box (owner decision 52): the server does
     // not know the pair, and `requestSessionRebuild` would name it.
-    if (_boxOnlyPeer(peerId)) {
+    if (_lists.isBoxOnly(peerId)) {
       e2eFlowLog('SESSION_RESET_SKIPPED', {
         'peerId': peerId,
         'trigger': trigger,
@@ -284,7 +294,7 @@ extension MessagingDecrypt on MessagingProvider {
   void _askPeerToRekey(DecryptionFailureDecision decision, int senderId) {
     if (!decision.notifyPeerRebuild) return;
     if (decision.rule == DecryptionFailureRule.identityReset) {
-      if (!_boxOnlyPeer(senderId) &&
+      if (!_lists.isBoxOnly(senderId) &&
           _identityResetRebuildNotified.add(senderId)) {
         // Identity reset: tell the peer to re-key on their next send. No
         // local state is touched (there is none to protect — the old

@@ -10,6 +10,15 @@ const List<Duration> kBoxDeviceListRetryDelays = [
   Duration(minutes: 5),
 ];
 
+/// Whether a user's device list was looked up this connect, as a box send
+/// asks it: the send waits for the lookup and never starts one.
+abstract interface class ListReadiness {
+  /// This connect's lookup of [userId]'s list and the session pre-build
+  /// after it — running, done or failed; null when none has started, which
+  /// a send must treat as a failure.
+  Future<void>? readyFor(int userId);
+}
+
 /// Makes sure every device list a box send reads — the covered peers' and
 /// the account's own — is verified this connect (metadata-privacy PR3.1
 /// slice (c), owner decision 21), and ONLY at moments that are not a send:
@@ -28,7 +37,7 @@ const List<Duration> kBoxDeviceListRetryDelays = [
 /// the connect, a list change or this backoff — never with a send, which
 /// fails rather than fetch (E38b). An entry is ready only after both, and
 /// a failed pre-build fails the entry like a failed lookup.
-class BoxDeviceListRefresh {
+class BoxDeviceListRefresh implements ListReadiness {
   BoxDeviceListRefresh({
     required Iterable<int> Function() users,
     required Future<void> Function(int userId) fetch,
@@ -56,9 +65,7 @@ class BoxDeviceListRefresh {
   Timer? _retry;
   int _retries = 0;
 
-  /// This connect's lookup of [userId]'s list and the session pre-build
-  /// after it — running, done or failed; null when none has started, which
-  /// a send must treat as a failure.
+  @override
   Future<void>? readyFor(int userId) => _entries[userId];
 
   /// Looks up every list that has no entry yet or whose last lookup failed.

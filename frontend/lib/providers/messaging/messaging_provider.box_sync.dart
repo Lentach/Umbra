@@ -58,11 +58,11 @@ extension MessagingBoxSync on MessagingProvider {
     if (outbox == null || enc == null || !enc.isE2EReady) return false;
     // This connect's own lookup, when the refresh runs one: never a second.
     try {
-      await _boxLists.readyFor(user);
+      await _lists.readyFor(user);
     } on Object {
       // Looked up below, or the ask waits for the next tick.
     }
-    final mine = await ownLiveDevices();
+    final mine = await _lists.ownLive();
     if (mine == null || _account.disposed) return false;
     final siblings = [
       for (final d in mine.live)
@@ -125,7 +125,7 @@ extension MessagingBoxSync on MessagingProvider {
     final outbox = _boxLinks.outbox;
     if (outbox == null) return BoxSendOutcome.failed;
     try {
-      final frame = await encryptForOwnDevice(device, json);
+      final frame = await _seals.own(device, json);
       if (frame == null) return BoxSendOutcome.failed;
       return await outbox.deliver(
         to,

@@ -84,11 +84,11 @@ extension MessagingBoxAlive on MessagingProvider {
     try {
       // This connect's own lookup, when the refresh runs one: never a second.
       try {
-        await _boxLists.readyFor(own);
+        await _lists.readyFor(own);
       } on Object {
         // Looked up below, or the pass ends there.
       }
-      final mine = await ownLiveDevices();
+      final mine = await _lists.ownLive();
       if (mine == null || _account.disposed) return;
       final siblings = {
         for (final d in mine.live)
@@ -105,7 +105,7 @@ extension MessagingBoxAlive on MessagingProvider {
         if (_frames.isPaused(own, device)) continue;
         try {
           if (!await _frames.sessionUsable(own, device)) continue;
-          final frame = await encryptForOwnDevice(device, json);
+          final frame = await _seals.own(device, json);
           if (frame == null) continue;
           final outcome = await outbox.deliver(
             to,
