@@ -1265,11 +1265,11 @@ void main() {
       // The failure is heard right behind the read's first step: a crossing
       // the read notes only after an await is noted too late.
       final read = alice.session.consumer!;
-      var failed = false;
+      var released = false;
       alice.session.consumer = (entry) {
         final finished = read(entry);
-        if (!failed) link.release();
-        failed = true;
+        if (!released) link.release();
+        released = true;
         return finished;
       };
 

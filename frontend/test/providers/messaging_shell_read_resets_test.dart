@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
@@ -25,7 +27,7 @@ void main() {
   late MessagingShell shell;
 
   setUp(() async {
-    shell = await MessagingShell.start()
+    shell = await MessagingShell.start(user: 7)
       ..friend(bob, chat: chat)
       ..linkSibling();
     await shell.openChat(chat);
@@ -53,12 +55,13 @@ void main() {
 
   /// Bob's message written while his device still held our device list 2 (ours
   /// is 3).
+  var oldViews = 0;
   Future<void> underOldList() async {
     await shell.offer(
       shell.inboundOf(
         E2eEnvelope.build(
           'hello',
-          msgId: 'wire-old-${shell.links.listsSent.length}-${DateTime.now()}',
+          msgId: 'wire-old-000${oldViews++}',
           senderListInfo: const {'peerVersion': 2},
         ),
         from: bob,
@@ -212,6 +215,20 @@ void main() {
 
       expect(shell.links.handoffsTaken, [(bob, 1)]);
     });
+
+    test('leaves a ping still playing', () async {
+      await shell.offer(
+        shell.inboundOf(
+          E2eEnvelope.build('', messageType: 'PING', msgId: 'wire-ping-0003'),
+          from: bob,
+        ),
+      );
+      expect(shell.pingShown, isTrue);
+
+      shell.reconnect();
+
+      expect(shell.pingShown, isTrue);
+    });
   });
 
   test('a sign-out ends a ping still playing', () async {
@@ -239,10 +256,12 @@ void main() {
         test(name, () {
           fakeAsync((clock) {
             MessagingShell? built;
-            MessagingShell.start().then((shell) {
-              shell.encryption.unverifiable.add(bob);
-              built = shell..friend(bob, chat: chat);
-            }).ignore();
+            unawaited(
+              MessagingShell.start(user: 7).then((shell) {
+                shell.encryption.unverifiable.add(bob);
+                built = shell..friend(bob, chat: chat);
+              }),
+            );
             clock.elapse(const Duration(seconds: 1));
             final shell = built!;
             final fetches = shell.encryption.fetches;

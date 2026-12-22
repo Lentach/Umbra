@@ -123,7 +123,7 @@ const UPLOAD_DONE_RAISE = '    )) {\n      changed.raise();\n    }\n    final re
 const MO = ['test/services/messaging/message_outbox_test.dart'];
 const KEPT_PURGE = [`${T}messaging_provider_box_chat_purge_test.dart`];
 // PR 2.4-0 (tests only, before the receive side moves): how the read chains
-// nest, and the receive side's cells of the shell's three reset lists.
+// nest, and the receive side's cells of the shell's reset lists and dispose.
 const CHAINS = [`${T}messaging_shell_read_chains_test.dart`];
 const READ_RESETS = [`${T}messaging_shell_read_resets_test.dart`];
 const INBOX_TESTS = ['test/services/box/box_inbox_test.dart'];
@@ -1985,6 +1985,8 @@ const MUTANTS = [
     id: 'RC27', pr: '2.4-0', file: MP, what: 'a reconnect forgets the pings played', find: RECONNECT_END, replace: inReconnect('_pingEffectFiredIds.clear();'), tests: READ_RESETS,
     survives: 'a ping offered again within the session is already stored, or held unsaved and only stored again: neither path shows it, so neither asks the set',
   },
+  { id: 'RC28', pr: '2.4-0', file: MP, what: "a reconnect forgets that a friend's read still runs", find: RECONNECT_END, replace: inReconnect('_decryptChainBySender.clear();'), tests: CHAINS },
+  { id: 'RC29', pr: '2.4-0', file: MP, what: 'a reconnect ends the ping animation', find: RECONNECT_END, replace: inReconnect('_showPingEffect = false;'), tests: READ_RESETS },
   cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _boxLists.reset();', '    _owed.reset(SendReset.dispose);\n'),
 ];
 

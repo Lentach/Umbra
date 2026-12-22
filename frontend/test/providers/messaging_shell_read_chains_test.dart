@@ -29,7 +29,7 @@ void main() {
 
   setUp(() async {
     ended = [];
-    shell = await MessagingShell.start()
+    shell = await MessagingShell.start(user: 7)
       ..friend(bob, chat: chat)
       ..linkSibling();
     await shell.openChat(chat);
@@ -121,5 +121,22 @@ void main() {
     running.complete();
     await shell.settle(120);
     expect(ended, [direct.localId, copy.localId]);
+  });
+
+  test("a friend's next message still waits for the read running since "
+      'before a same-account reconnect', () async {
+    final first = shell.inbound('first', from: bob);
+    final next = shell.inbound('next', from: bob);
+    final running = hold(first);
+    await offer(first);
+
+    shell.reconnect();
+    await offer(next);
+    expect(shell.encryption.decryptStarted, [first.localId]);
+
+    running.complete();
+    await shell.settle(120);
+    expect(ended, [first.localId, next.localId]);
+    expect(shown(), ['first', 'next']);
   });
 }

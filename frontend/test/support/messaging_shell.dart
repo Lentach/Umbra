@@ -766,7 +766,7 @@ class MessagingShell {
     List<String> wires, {
     required int from,
     int device = 1,
-  }) => _inboundEnvelope(
+  }) => inboundOf(
     E2eEnvelope.buildReceipt(kind, wires),
     from: from,
     device: device,
@@ -780,32 +780,11 @@ class MessagingShell {
     required bool on,
     required int from,
     int device = 1,
-  }) => _inboundEnvelope(
+  }) => inboundOf(
     E2eEnvelope.buildTyping(kind, on: on),
     from: from,
     device: device,
   );
-
-  /// A journaled delivery from friend [from]'s [device] that decrypts to
-  /// [envelope].
-  BoxInboxEntry _inboundEnvelope(
-    Map<String, dynamic> envelope, {
-    required int from,
-    required int device,
-  }) {
-    final id = _nextLocal++;
-    encryption.plaintexts[id] = jsonEncode(envelope);
-    return BoxInboxEntry(
-      rid: 'rid-$from',
-      id: 'm$id',
-      localId: id,
-      peerUserId: from,
-      senderDeviceId: device,
-      signal: '2:AQID',
-      receivedAt: receivedAt,
-      acked: true,
-    );
-  }
 
   // PR 2.4-0
   /// This account's other live device ([linkSibling]).
@@ -840,13 +819,15 @@ class MessagingShell {
     );
   }
 
-  /// A journaled delivery that decrypts to [envelope] (a map, its JSON, or
-  /// an [Exception] its decrypt throws) from [from]'s device 1 — or, when
-  /// [from] is this account, from [siblingDevice] through our self-queue.
+  /// A journaled delivery that decrypts to [envelope] (a map, or an
+  /// [Exception] its decrypt throws) from [from]'s [device], 1 unless said —
+  /// or, when [from] is this account, from [siblingDevice] through our
+  /// self-queue.
   /// [preKey]: it is the first message of a Signal session.
   BoxInboxEntry inboundOf(
     Object envelope, {
     required int from,
+    int device = 1,
     int? localId,
     bool preKey = false,
   }) {
@@ -860,7 +841,7 @@ class MessagingShell {
       id: 'm$id',
       localId: id,
       peerUserId: from,
-      senderDeviceId: own ? siblingDevice : 1,
+      senderDeviceId: own ? siblingDevice : device,
       signal: preKey ? _preKeyFrame : '2:AQID',
       receivedAt: receivedAt,
       acked: true,
