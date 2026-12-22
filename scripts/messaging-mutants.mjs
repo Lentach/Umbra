@@ -122,6 +122,11 @@ const OBX = 'frontend/lib/services/messaging/message_outbox.dart';
 const UPLOAD_DONE_RAISE = '    )) {\n      changed.raise();\n    }\n    final recording = body.recording;\n';
 const MO = ['test/services/messaging/message_outbox_test.dart'];
 const KEPT_PURGE = [`${T}messaging_provider_box_chat_purge_test.dart`];
+// PR 2.4-0 (tests only, before the receive side moves): how the read chains
+// nest, and the receive side's cells of the shell's three reset lists.
+const CHAINS = [`${T}messaging_shell_read_chains_test.dart`];
+const READ_RESETS = [`${T}messaging_shell_read_resets_test.dart`];
+const INBOX_TESTS = ['test/services/box/box_inbox_test.dart'];
 const SO = [`${T}messaging_shell_outbox_test.dart`];
 // `reset`'s switch in OBX (commit 3: the module): one arm's `case` line, and
 // each of its statements. Commit 3 re-points every reset-table mutant (LR,
@@ -204,6 +209,10 @@ const CLEAR_ALL = '  void clearAll() {\n    _timeline.reset(TimelineReset.signOu
 const TIMELINE = 'frontend/lib/services/messaging/open_chat_timeline.dart';
 const ROWS = (scope) => `      case TimelineReset.${scope}:\n        _rows = [];\n`;
 const inReconnect = (line) => RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);', `      ${line}\n      _outbox.reset(OutboxReset.reconnect);`);
+/** One line of a reset list deleted: `before` and `after` are its neighbours, which make the text unique. */
+const cell = (id, what, before, line, after, tests = READ_RESETS) => ({
+  id, pr: '2.4-0', file: MP, what, find: `${before}${line}\n${after}`, replace: `${before}${after}`, tests,
+});
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
@@ -1910,6 +1919,73 @@ const MUTANTS = [
     replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
     tests: MO,
   },
+  // PR 2.4-0: the read chains.
+  {
+    id: 'NC1', pr: '2.4-0', file: `${BOX}box_inbox.dart`, what: 'the inbox starts a read while the one before it runs',
+    find: '    _reads = _reads\n        .then((_) async {', replace: '    _reads = Future<void>.value()\n        .then((_) async {', tests: INBOX_TESTS,
+  },
+  {
+    id: 'NC2', pr: '2.4-0', file: `${PART}box_relay.dart`, what: "a relayed message does not wait for the friend's running read",
+    find: '    return _runDecryptSerialized(\n      user,\n      () => _readRelayed(', replace: '    return Future<bool>.sync(\n      () => _readRelayed(', tests: CHAINS,
+  },
+  {
+    id: 'NC3', pr: '2.4-0', file: `${PART}first_contact_accept.dart`, what: "a kept request is opened beside that account's running read",
+    find: 'await _runDecryptSerialized(\n          userId,\n          () => enc.decrypt(', replace: 'await Future<String>.sync(\n          () => enc.decrypt(', tests: CHAINS,
+  },
+  {
+    id: 'NC4', pr: '2.4-0', file: `${PART}box.dart`, what: "our own devices' deliveries are read side by side",
+    find: '      return _runDecryptSerialized(\n        own,\n        () => _consumeSiblingBox(entry, signal),\n      );\n',
+    replace: '      return runZoned(\n        () => _consumeSiblingBox(entry, signal),\n        zoneValues: {_boxReadEpochKey: _boxSessionEpoch},\n      );\n', tests: CHAINS,
+  },
+  {
+    id: 'NC5', pr: '2.4-0', file: `${PART}box.dart`, what: "a friend's read also waits for our own devices' (the reversed nesting)",
+    find: '      () => _consumeBox(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
+    replace: '      () => _runDecryptSerialized(\n        own!,\n        () => _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        ),\n      ),\n', tests: CHAINS,
+  },
+  {
+    id: 'NC6', pr: '2.4-0', file: `${PART}box_relay.dart`, what: "a relayed message is queued behind our own devices' reads, its own among them (it never ends)",
+    find: '    return _runDecryptSerialized(\n      user,\n      () => _readRelayed(', replace: '    return _runDecryptSerialized(\n      msg.senderId,\n      () => _readRelayed(', tests: CHAINS,
+  },
+  {
+    id: 'NC7', pr: '2.4-0', file: `${PART}first_contact_accept.dart`, what: "a kept request is queued behind our own devices' reads, the copy opening it among them (it never ends)",
+    find: 'await _runDecryptSerialized(\n          userId,\n          () => enc.decrypt(', replace: 'await _runDecryptSerialized(\n          _account.userId!,\n          () => enc.decrypt(', tests: CHAINS,
+  },
+  {
+    id: 'NC8', pr: '2.4-0', file: `${PART}first_contact_receive.dart`, what: 'a crossing request is noted one await late (a send of ours failing meanwhile retires its queue)',
+    find: '    final done = Completer<void>();\n    _crossingsInFlight[user] = done.future;\n',
+    replace: '    final done = Completer<void>();\n    await null;\n    _crossingsInFlight[user] = done.future;\n', tests: FIRST_CONTACT,
+  },
+  // PR 2.4-0: a fresh connect. The app runs `clearAll` right before it, so in
+  // the app each of these lines clears what is already clear.
+  cell('RC01', 'a fresh connect keeps the failed device-list lookup and its retry', '', '      _boxLists.reset();', '      _frames.reset(SendReset.freshConnect);\n'),
+  cell('RC02', 'a fresh connect keeps which old views of our list were answered', '', '      _staleViewsAnswered.clear();', '      _boxSeenMarked'),
+  cell('RC03', 'a fresh connect keeps the seen marks written', '', '      _boxSeenMarked.clear();', '      _identityReset'),
+  cell('RC04', 'a fresh connect keeps who was told of the lost identity', '', '      _identityResetRebuildNotified.clear();', '      _rebuild'),
+  cell('RC05', 'a fresh connect keeps who was asked to re-key', '', '      _rebuildRequestedPeers.clear();', '      // Fresh'),
+  cell('RC06', 'a fresh connect keeps the pings played', 'redelivery stays silent.)\n', '      _pingEffectFiredIds.clear();', '      // Local ids'),
+  cell('RC07', 'a fresh connect keeps the marks of held frames', '', '      _boxHeld.clear();', '      _calmHolds.clear();\n'),
+  // PR 2.4-0: a sign-out.
+  cell('RC11', 'a sign-out keeps the ping animation', '', '    _showPingEffect = false;', '    _decryptChain'),
+  cell('RC12', 'a sign-out keeps who was told of the lost identity', '', '    _identityResetRebuildNotified.clear();', '    _rebuildRequestedPeers.clear();\n    _ping'),
+  cell('RC13', 'a sign-out keeps who was asked to re-key', '', '    _rebuildRequestedPeers.clear();', '    _pingEffectFiredIds.clear();\n    _boxSession'),
+  cell('RC14', 'a sign-out keeps the pings played', '', '    _pingEffectFiredIds.clear();', '    _boxSessionEpoch++;\n'),
+  cell('RC15', 'a sign-out keeps the marks of held frames', '', '    _boxHeld.clear();', '    _calmHolds.clear();\n    _profile'),
+  cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _boxLists.reset();', '    _staleViewsAnswered'),
+  cell('RC17', 'a sign-out keeps which old views of our list were answered', '', '    _staleViewsAnswered.clear();', '    _boxSeenMarked.clear();\n    // Before'),
+  cell('RC18', 'a sign-out keeps the seen marks written', '', '    _boxSeenMarked.clear();', '    // Before'),
+  cell('RC19', 'a sign-out keeps which siblings were answered', '', '    boxCatchUp.reset();', '    _account.userId = null;\n', SYNC_TESTS),
+  // PR 2.4-0: a same-account reconnect, and a dispose.
+  { id: 'RC21', pr: '2.4-0', file: MP, what: 'a reconnect keeps the failed device-list lookup and its retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _boxLists.reset();\n', ''), tests: LISTS },
+  { id: 'RC22', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was asked to re-key', find: RECONNECT_END, replace: inReconnect('_rebuildRequestedPeers.clear();'), tests: READ_RESETS },
+  { id: 'RC23', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was told of the lost identity', find: RECONNECT_END, replace: inReconnect('_identityResetRebuildNotified.clear();'), tests: READ_RESETS },
+  { id: 'RC24', pr: '2.4-0', file: MP, what: 'a reconnect forgets which old views of our list were answered', find: RECONNECT_END, replace: inReconnect('_staleViewsAnswered.clear();'), tests: READ_RESETS },
+  { id: 'RC25', pr: '2.4-0', file: MP, what: "a reconnect forgets that a held frame was a friend's new install", find: RECONNECT_END, replace: inReconnect('_boxHeld.clear();'), tests: READ_RESETS },
+  { id: 'RC26', pr: '2.4-0', file: MP, what: 'a reconnect forgets which siblings were answered', find: RECONNECT_END, replace: inReconnect('boxCatchUp.reset();'), tests: SYNC_TESTS },
+  {
+    id: 'RC27', pr: '2.4-0', file: MP, what: 'a reconnect forgets the pings played', find: RECONNECT_END, replace: inReconnect('_pingEffectFiredIds.clear();'), tests: READ_RESETS,
+    survives: 'a ping offered again within the session is already stored, or held unsaved and only stored again: neither path shows it, so neither asks the set',
+  },
+  cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _boxLists.reset();', '    _owed.reset(SendReset.dispose);\n'),
 ];
 
 function git(...args) {

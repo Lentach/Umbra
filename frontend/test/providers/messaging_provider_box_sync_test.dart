@@ -673,6 +673,33 @@ void main() {
       expect(outbox.uploads, hasLength(1));
       expect(outbox.delivered, hasLength(1));
     });
+
+    test('is still dropped after a same-account reconnect', () async {
+      await holdOne();
+      await ask();
+
+      provider
+        ..onConnect(true)
+        ..setCurrentUserId(1);
+      await ask();
+
+      expect(outbox.delivered, hasLength(1));
+    });
+
+    test('is answered in the session after a sign-out: another life of this '
+        'install, or another account, owes it', () async {
+      await holdOne();
+      await ask();
+      expect(outbox.delivered, hasLength(1));
+
+      provider
+        ..clearAll()
+        ..onConnect(true)
+        ..setCurrentUserId(1);
+      await ask();
+
+      expect(outbox.delivered, hasLength(2));
+    });
   });
 
   group('import', () {

@@ -2,10 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fireplace/models/message_model.dart';
+import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_first_contact.dart';
+import 'package:fireplace/services/box/box_friends.dart';
+import 'package:fireplace/services/box/box_siblings.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/device_list/device_list_cache.dart';
+import 'package:fireplace/services/device_list/device_list_canonical.dart';
+import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/messaging/box_action_failure.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
@@ -334,6 +341,178 @@ class ShellEncryption extends ScriptedSendEncryption {
     }
     return records;
   }
+
+  // PR 2.4-0
+  /// Whether this device minted a new identity in this process.
+  bool identityWasReset = false;
+
+  @override
+  bool get hadIdentityReset => identityWasReset;
+
+  // PR 2.4-0
+  /// Whose key a friend's PreKey frame carries, and whether its device
+  /// minted that key since our session with it.
+  FriendFrameIdentity frameIdentity = FriendFrameIdentity.matches;
+  bool frameFromNewIdentity = false;
+
+  @override
+  Future<FriendFrameIdentity> friendFrameIdentity(
+    int userId,
+    String ciphertext,
+  ) async => frameIdentity;
+
+  @override
+  Future<bool> preKeyFromNewIdentity(
+    int userId,
+    int deviceId,
+    String ciphertext,
+  ) async => frameFromNewIdentity;
+
+  @override
+  Future<bool> calmHoldEligible(int userId) async => false;
+
+  @override
+  Future<void> holdForeignFrame(int userId, String ciphertext) async {}
+
+  @override
+  Future<bool> carriesOwnIdentity(String ciphertext) async => true;
+
+  @override
+  Future<bool> preKeyWouldReplaceSession(
+    int userId,
+    int deviceId,
+    String ciphertext,
+  ) async => false;
+
+  @override
+  Future<VerifiedDeviceList> adoptServedAccount(
+    int userId, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+    bool replaceStaleAnchor = false,
+  }) async => enrolledList([1]);
+
+  // PR 2.4-0
+  /// Every write of a chat's seen mark, as (chat, newest message seen).
+  final List<(int, DateTime)> seenMarks = [];
+
+  @override
+  Future<void> markBoxChatSeen(int conversationId, DateTime upTo) {
+    seenMarks.add((conversationId, upTo));
+    return super.markBoxChatSeen(conversationId, upTo);
+  }
+}
+
+// PR 2.4-0
+/// The links a box session hands over besides the outbox, as far as a read
+/// goes, over the contact records the shell holds.
+class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
+  ShellLinks(this._contacts);
+
+  final Map<int, ContactRecord> _contacts;
+
+  /// Every friend's device our device list was sent to.
+  final List<(int, int)> listsSent = [];
+
+  /// Every friend's device whose handed-over queue was taken.
+  final List<(int, int)> handoffsTaken = [];
+
+  @override
+  late final BoxFirstContact firstContact = _ShellFirstContact(_contacts);
+
+  @override
+  bool get onBox => true;
+
+  @override
+  ContactRecord? contactOf(int userId) => _contacts[userId];
+
+  @override
+  bool awaitingRekeyFrom(int deviceId) => false;
+
+  @override
+  void rekeyAnswered(int deviceId) {}
+
+  @override
+  bool awaitingFriendRekeyFrom(int userId, int deviceId) => false;
+
+  @override
+  void friendRekeyAnswered(int userId, int deviceId) {}
+
+  @override
+  void friendHeard(int userId, int deviceId) {}
+
+  @override
+  Future<void> friendRelays(
+    int userId,
+    int deviceId, {
+    required bool relays,
+  }) async {}
+
+  @override
+  Future<bool> sendListUpdate(
+    int userId,
+    int deviceId,
+    Map<String, dynamic> auth,
+  ) async {
+    listsSent.add((userId, deviceId));
+    return true;
+  }
+
+  @override
+  Future<FriendWrite> takeFriendHandoff(
+    int userId,
+    int deviceId, {
+    required String sid,
+    required String sealPub,
+    required String? learnedUnder,
+  }) async {
+    handoffsTaken.add((userId, deviceId));
+    return FriendWrite.stored;
+  }
+
+  @override
+  Future<FriendWrite> acceptFirstContact(
+    int userId,
+    int deviceId, {
+    required String sid,
+    required String sealPub,
+    required E2eProfile profile,
+    required String? learnedUnder,
+  }) async => FriendWrite.stored;
+
+  @override
+  void firstContactFriend(int userId) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The contact records' side of a first contact: a request becomes a friend.
+class _ShellFirstContact implements BoxFirstContact {
+  _ShellFirstContact(this._contacts);
+
+  final Map<int, ContactRecord> _contacts;
+
+  @override
+  E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
+
+  @override
+  ContactRecord? contactOf(int userId) => _contacts[userId];
+
+  @override
+  Future<bool> befriend(
+    int userId, {
+    FirstContactClaim? profile,
+    ProfilePhotoRef? avatar,
+    List<ContactOutbound>? addresses,
+    Map<int, Map<String, dynamic>>? bundles,
+  }) async {
+    _contacts[userId] = _contacts[userId]!.copyWith(state: ContactState.friend);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// One device with one [MessagingProvider] over fakes of everything below
@@ -628,6 +807,152 @@ class MessagingShell {
     );
   }
 
+  // PR 2.4-0
+  /// This account's other live device ([linkSibling]).
+  static const int siblingDevice = 3;
+
+  /// The queue ids a handed-over queue is named by: any well-formed ones.
+  static final String _queueId = '${'q' * 42}A';
+
+  /// The box session's links besides the outbox, once [linkSibling] ran.
+  late final ShellLinks links = ShellLinks(_contacts);
+
+  /// This account has a second live device, [siblingDevice], and the box
+  /// session's other links are handed over with the outbox.
+  void linkSibling() {
+    encryption.lists[_user!] = VerifiedDeviceList.enrolled(
+      version: 3,
+      listHash: 'H' * 44,
+      authorization: const {'version': 3},
+      devices: [
+        for (final id in const [1, siblingDevice])
+          DeviceListEntry(deviceId: id, platform: 'test', addedAtMs: 0),
+      ],
+    );
+    _provider.boxLinks.attach(
+      BoxLinks(
+        outbox: box,
+        siblings: links,
+        friends: links,
+        firstContact: links,
+      ),
+      alive: null,
+    );
+  }
+
+  /// A journaled delivery that decrypts to [envelope] (a map, its JSON, or
+  /// an [Exception] its decrypt throws) from [from]'s device 1 — or, when
+  /// [from] is this account, from [siblingDevice] through our self-queue.
+  /// [preKey]: it is the first message of a Signal session.
+  BoxInboxEntry inboundOf(
+    Object envelope, {
+    required int from,
+    int? localId,
+    bool preKey = false,
+  }) {
+    final id = localId ?? _nextLocal++;
+    final own = from == _user;
+    encryption.plaintexts[id] = envelope is Map
+        ? jsonEncode(envelope)
+        : envelope;
+    return BoxInboxEntry(
+      rid: own ? 'rid-self' : 'rid-$from',
+      id: 'm$id',
+      localId: id,
+      peerUserId: from,
+      senderDeviceId: own ? siblingDevice : 1,
+      signal: preKey ? _preKeyFrame : '2:AQID',
+      receivedAt: receivedAt,
+      acked: true,
+      viaSelfQueue: own,
+    );
+  }
+
+  /// Our sibling read friend [of]'s message [text] and relays it to us.
+  BoxInboxEntry relayed(String text, {required int of}) => inboundOf(
+    E2eEnvelope.buildRelay(
+      user: of,
+      device: 1,
+      envelope: jsonEncode(
+        E2eEnvelope.build(text, msgId: 'wire-relayed-0001', sentAt: receivedAt),
+      ),
+    ),
+    from: _user!,
+  );
+
+  /// Our sibling's copy of the message [text] it sent to friend [to].
+  BoxInboxEntry siblingSent(String text, {required int to}) => inboundOf(
+    E2eEnvelope.build(
+      text,
+      msgId: 'wire-sibling-0001',
+      sentAt: receivedAt,
+      sentTo: to,
+    ),
+    from: _user!,
+  );
+
+  /// Account [id] asked us over the box and its request is kept here unread.
+  /// The local id of the kept frame.
+  int keptRequest(int id) {
+    final local = _nextLocal++;
+    final E2eProfile profile = (username: 'user$id', tag: '0002', avatar: null);
+    encryption.plaintexts[local] = jsonEncode(
+      E2eEnvelope.buildFriendRequest(
+        sid: _queueId,
+        sealPub: _queueId,
+        profile: profile,
+      ),
+    );
+    _contacts[id] = ContactRecord(
+      userId: id,
+      username: profile.username,
+      tag: profile.tag,
+      state: ContactState.pendingIn,
+      boxOrigin: ContactBoxOrigin(
+        at: receivedAt,
+        kept: [
+          KeptRequest(
+            deviceId: 1,
+            signal: _preKeyFrame,
+            at: receivedAt,
+            localId: local,
+          ),
+        ],
+      ),
+    );
+    return local;
+  }
+
+  /// Our sibling's word that it accepted account [id]'s request.
+  BoxInboxEntry siblingAccepted(int id) => inboundOf(
+    E2eEnvelope.buildFriendRelay(E2eEnvelope.typeFriendAccepted, {
+      'id': id,
+      'username': 'user$id',
+      'tag': '0002',
+      'authorization': null,
+      'devices': [
+        {
+          'deviceId': 1,
+          'bundle': {'identityPublicKey': 'key-$id'},
+        },
+      ],
+    }),
+    from: _user!,
+  );
+
+  /// Friend [from] hands us a queue in the first message of a session this
+  /// device did not ask for.
+  BoxInboxEntry inboundHandoff({required int from, int? localId}) => inboundOf(
+    E2eEnvelope.buildQueueHandoff(sid: _queueId, sealPub: _queueId),
+    from: from,
+    localId: localId,
+    preKey: true,
+  );
+
+  /// Whether the ping animation shows now, and the end of its animation.
+  bool get pingShown => _provider.showPingEffect;
+  void pingPlayed() => _provider.clearPingEffect();
+
   /// Offers [entry] to the provider as the box inbox does, with the contact
   /// record of its sender as the account signed in holds it (none for a
   /// stranger). The answer is the inbox's "finished with it".
@@ -724,3 +1049,11 @@ class MessagingShell {
 
   void dispose() => _provider.dispose();
 }
+
+// PR 2.4-0
+/// A well-formed PreKey message under some identity: what it carries is read
+/// without a decrypt; [ShellEncryption] scripts everything else about it.
+const String _preKeyFrame =
+    '3:MwgBEiEF8XtNDxeg2ODSgZF9WzVljKAMi3o96BhcopC0f2ZzJA8aIQWh/Y/iTdmccK1M'
+    'nZQbohLmkNKukx7hQq+GoBM91A3QOSJCMwohBWZpIX1eQ70M8lhtsgQWqySjribgVuGVTemA'
+    'E6pPRc1DEAAYACIQG37J1whZWDe3BNmtRAH7JZh4RSdyY8BeKAEwAQ==';

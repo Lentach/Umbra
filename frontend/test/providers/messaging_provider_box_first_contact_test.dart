@@ -1252,6 +1252,43 @@ void main() {
     },
   );
 
+  test(
+    'a request of ours that fails in the very step the crossing request '
+    'starts being read waits for it too: nothing is retired',
+    () async {
+      final toBob = bob.searchEntry;
+      final toAlice = alice.searchEntry;
+      final link = _ParkedRequest(alice.session);
+      alice.reader.boxLinks.wire(firstContact: link);
+      final asking = alice.reader.sendBoxFriendRequest(toBob);
+      await link.parked.future;
+      // The failure is heard right behind the read's first step: a crossing
+      // the read notes only after an await is noted too late.
+      final read = alice.session.consumer!;
+      var failed = false;
+      alice.session.consumer = (entry) {
+        final finished = read(entry);
+        if (!failed) link.release();
+        failed = true;
+        return finished;
+      };
+
+      expect(
+        await bob.reader.sendBoxFriendRequest(toAlice),
+        FirstContactSend.sent,
+      );
+      await settleUntil(
+        () =>
+            alice.recordOf(5)?.state == ContactState.friend &&
+            bob.recordOf(1)?.state == ContactState.friend,
+      );
+
+      expect(link.retired, isEmpty);
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(await asking, FirstContactSend.failed);
+    },
+  );
+
   test('an accept whose lookup names another account drops the request '
       'undecrypted', () async {
     await alice.reader.sendBoxFriendRequest(bob.searchEntry);
