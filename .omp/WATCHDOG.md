@@ -6,7 +6,7 @@ Production E2E-encrypted chat: Flutter client, NestJS backend, Postgres. `AGENTS
 - **Public repo** (`Lentach/Umbra`): a secret, token, key, real user data or a non-`<REDACTED>` credential URL in any tracked file, commit message or pasted curl.
 - **Prod**: `docker compose down -v`, `volume rm`, bare `up -d`, or telling a user to clear site data. A prod deploy without green CI on the exact commit (`gh api repos/Lentach/Umbra/commits/master/check-runs`; never `gh run list`).
 - Merging to `master` without the owner's explicit OK in the chat; `git commit --no-verify`; `git revert 0cbf17b`.
-- A composer / attachment-picker change without a green repro AND the owner's explicit OK.
+- A composer / attachment-picker behaviour change without a repro.
 - A hotfix: a symptom patch (special case, swallowed error, retry or timeout hiding a race, hand-copied artifact, workaround on a workaround) instead of a root-cause fix with a check that fails if the bug class returns; a code stopgap without the owner's explicit OK (`CLAUDE.md` §1).
 - Renaming storage or contract identifiers (`FireplaceE2E`, `fireplace-*`, `fireplace_messages`): they address live user data.
 - A change to a wire contract (`docs/contracts/wire.md`) on one tier only.

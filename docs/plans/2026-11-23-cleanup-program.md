@@ -45,7 +45,7 @@ Start with the `umbra-session-start` skill. End every session with `umbra-sessio
   - Persisted keys and wire names are NEVER dead while an old client or old stored data may hold them.
 - **Races:** first write a test that FAILS on the race (fake clock, a controlled `Completer`, interleaved futures, or an integration test on real Postgres). Then fix. Then show the test green. No fix by inspection alone.
 - **Never touch:** migrations already applied; `BOX_ENABLED`; the PEPK keystore; prod data except through the runbooks. Never run `git revert 0cbf17b`.
-  - Composer and attachment-picker changes need a green repro AND the owner's explicit OK (`frontend/docs/composer-media.md`).
+  - Composer and attachment-picker changes need a repro (`frontend/docs/composer-media.md`); the owner's OK is not asked any more (2026-12-22).
 - **Privacy:** metadata-privacy decisions stand. No new log of ids, no new server-side field, no new third-party call without an OWNER decision.
 - **Repo workflow** (root `CLAUDE.md`): worktree `../fireplace-<slug>` per PR, explicit-path staging, version bump inside the release PR, CI via `gh api …/check-runs` only. Code wins over docs: fix the doc in the same commit.
 - **Test pruning:** delete wiring/echo tests only when the behaviour they guard is covered elsewhere, and name that test in the commit. Update the `CLAUDE.md` §3 counts.

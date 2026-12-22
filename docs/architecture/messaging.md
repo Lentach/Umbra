@@ -17,7 +17,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 | `BoxInbox` | `S/box_inbox.dart` | 411 lines | Journal, ack, then offer each frame to a consumer that answers "finished" or "not yet" [lead] |
 | Other box services | `S/` (38 files in all) | 9,389 lines | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
 | `ContactStore` | `services/contacts/contact_store.dart` + 6 parts | 2,358 lines | Persisted contacts, queue keys, the inbox journal (`boxin_v1`) and eight other `e2e_<uid>_box*` row families [map] |
-| Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,678 lines | NOT part of the program (no edits), except the storage half, which moves out after release 5 at its own gate (program §2.1 item 55). Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
+| Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,678 lines | NOT part of the program (no edits), except the storage half, which may move out before the first approved fix that needs it, at its own gate (program §2.1 item 60). Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
 | Backend box | `backend/src/box/**` | | Stores and forwards opaque blobs per queue. Imports nothing from the account code [lead] |
 
 ## 2. Who builds whom
@@ -88,7 +88,7 @@ sequenceDiagram
   - Later awaits ask again: `_consumeBoxMessage` after its two lookups, `_storeBoxMessage` (twice), the forwarding relay at entry and before each seal (`BoxSiblingRelay`), `_announce` of a held frame, `_takeRelayed` before it queues the friend's part (row 15), an action once its message was looked up and before it is parked (`ChatRows.held`, `_park`), an import before each record and before it is shown (`_importCatchUp`).
   - A sibling's copy of a first contact asks at entry and before each thing it would judge or write (`_takeFirstContactCopy`, `_openKept`, `_befriendServed`, `_dropKeptReplays`, `_dropBoxRequest`; row 16); a goodbye at entry and after its queue deletes, which run after the chat's history went (`_takeGoodbye`; row 17). Below them, `BoxSession.endBoxFriendship`, `retireFirstContact` and `_takeHandoff` stop after an await once the contact store belongs to another account; its other writes do not.
   - Opening a kept request (`_openKept`) decrypts too, in a read of our own account or in none; it asks before each frame and its caller after them (row 16).
-  - Not asked: the hold of a frame, judged before its decrypt (row 19); the later awaits of a profile, a handoff and a crossed request (rows 20 to 22) [map].
+  - Not asked: the hold of a frame, judged before its decrypt (row 19); the later awaits of a friend's handoff and a crossed request (row 20); a box session that outlives its store (row 22) [map]. A profile frame needs no question: its write names the account at the call, and `ContactStore` refuses it once that account is closed (`_generation`) [lead].
 - `null` and `blocked` contacts are refused before the decrypt; a `former` contact's frame is decrypted, then dropped [map].
 
 ## 5. Queues and addresses

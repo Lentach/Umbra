@@ -15,7 +15,7 @@ Will:
 Will not:
 - No new feature, no changed wire name, no changed stored name, no changed notification, in phases 2 and 3.
 - No automatic resend (decision 104 stands). Phase 4 brings each reliability change to the owner as a question.
-- No edit to the encryption layer. Message rows stay stored there, reached through one interface. One exception, after release 5 and its own gate: the storage move (§3, program §2.1 item 55).
+- No edit to the encryption layer. Message rows stay stored there, reached through one interface. One exception, only before a fix that needs it and after its own gate: the storage move (§3, program §2.1 item 60).
 - No second box socket.
 
 The honest limit, found by the reviewers: the class is one knot. The first modules out have few dependencies; the middle of the knot (sending a message: attempt, hold, pump, retry, media, sharing four guards) cannot be cut small and moves as ONE large PR. If its proof is not strong enough when its turn comes, the program stops before it, and that is a valid end.
@@ -51,7 +51,7 @@ Rules of the shape:
 4. **Notifications do not move in phases 2 and 3.** All 63 `notifyListeners()` calls keep their place relative to the state writes around them. Where a call sits in code that leaves the shell (profile sync, the outbox, the reader), the module raises a signal and the shell's listener calls `notifyListeners()` at once, in the same stack. The signal is hand-written and has no `try`: `ChangeNotifier` swallows a listener's exception, and one composer test relies on that exception reaching the send path. This needs the owner's reading of his rule (question 3).
 5. **No new hop.** Every adapter is a plain method that returns the old function's `Future`; never `async` around it.
 6. **Ports over the encryption layer.** `SignalPort` (encrypt, decrypt, session and device-list queries) and `MessageRows` (records, unsent copies, tombstones, seen marks, owed receipts). One adapter wraps `EncryptionProvider`. In step 3 of a move the tests build that REAL adapter over the same fakes they use today, so test bodies do not change; in-memory fakes of the ports are used only in additional tests.
-7. **The shell's fixed entry points.** The members the UI and the shell safety tests call stay on the shell through phase 3, by name: `sendMessage` and the media send methods, `retryFailedMessage`, `deleteMessage`, `editMessage`, `getMessages`, `messages`, `cachedMessagesFor`, `messageById`, `consumeBoxEntry`, `kickSendPumps`, `kickSendPump`, `onConnect`, `clearAll`, `onDisconnect`, `setCurrentUserId`, `clearMessages`, `onLocalHistoryWiped`, and the listener methods. Every other public member is deleted as its callers move. Composer-facing members (`sendTypingIndicator`, `sendRecordingVoiceIndicator`, `loadedMessagesForTest`) are not touched without the owner's OK.
+7. **The shell's fixed entry points.** The members the UI and the shell safety tests call stay on the shell through phase 3, by name: `sendMessage` and the media send methods, `retryFailedMessage`, `deleteMessage`, `editMessage`, `getMessages`, `messages`, `cachedMessagesFor`, `messageById`, `consumeBoxEntry`, `kickSendPumps`, `kickSendPump`, `onConnect`, `clearAll`, `onDisconnect`, `setCurrentUserId`, `clearMessages`, `onLocalHistoryWiped`, and the listener methods. Every other public member is deleted as its callers move. Composer-facing members (`sendTypingIndicator`, `sendRecordingVoiceIndicator`, `loadedMessagesForTest`): `frontend/docs/composer-media.md` first, and a repro for every behaviour change (program §2.1 item 61).
 
 ### 2.1 The three hardest seams, each designed three times
 
@@ -154,10 +154,14 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 - Between release 4 and step 2.5: the Android box-crypto part of #376, its own behavioural PR (owner, program §2.1 item 50).
 - 2.5 (as re-cut by the release-4 design: the relay sending, `alive` and the three seals named below move in 2.4 already) sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
-### The storage move: after release 5, before release 6. DESIGN GATE; the owner says yes or no before the first line.
+### Rows 26 and 25 of program §10: right after release 5, before the gate of phase 3 (program §2.1 item 61)
 
-- The message-storage half of `encryption_service.dart` (about 40%, program §9) moves into its own module (program §2.1 item 55). Structural only: no stored name, format, place or write order changes; the cryptography stays.
-- No line target and no PR budget yet: its gate sets them. #329 comes after it, at the phase-4 gate.
+- Two behavioural fixes under the lock, 26 first, the failing test first, in a fresh session. How many PRs, and a release of their own or not: proposed after release 5. The owner gives the merge word.
+
+### The storage move: only before a fix that needs it (program §2.1 item 60). DESIGN GATE per part; the owner says yes or no before the first line.
+
+- The message-storage half of `encryption_service.dart` (about 40%, program §9) may move into modules of its own, box state first, message records second, each with its own gate and release. Asked at the start of phase 4; if no fix needs it, it is closed as "not moved". Structural only: no stored name, format, place or write order changes; the cryptography stays.
+- No line target and no PR budget yet: its gate sets them. #329 does not wait for it.
 
 ### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 (one-page check, program §2.1 item 56) and on the per-account runtime BEFORE release 6.
 
@@ -170,7 +174,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 - **5 Account untangling.** Checked on one page and decided at the phase 3 gate; built last or never. Starting answer: do not build (program §2.1 items 51 and 56).
 - **6 Knowledge.** The architecture doc is kept true by every PR; `traps.md` is pruned at the end with evidence per deleted line; final metrics.
 
-**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), at least 1 for the storage move (set at its gate), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 10 to 14, more if the storage move needs more than one. Step 2.0 is not a release (question 5).
+**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 9 to 13. On top: one for rows 26 and 25 if they get their own (item 61), up to 2 for the storage move if a fix needs it (item 60). Step 2.0 is not a release (question 5).
 
 ## 4. Numbers, targets and the stop rule
 

@@ -1,5 +1,5 @@
 // Helpers of the web drives of the messaging refactor, for OMP's JavaScript eval
-// (grown over PRs 2.4-2 and 2.4-3; see ../pr-2.4-3/drive.md and ../drive-kit.md).
+// (grown over PRs 2.4-2, 2.4-3 and #394; see ../pr-2.4-3/drive.md, ../pr-4a-rows-23-24-27/drive.md and ../drive-kit.md).
 // Staging runs on :3100 (drive-kit §1), web-drive-serve.mjs serves the builds.
 // Load in an eval cell, then go on where the last cell or kernel stopped:
 //   globalThis.DRIVE = { work: '<repo>/.planning/<task>', accounts: '<repo>/.planning/<task>/accounts.json' };
@@ -75,18 +75,22 @@ globalThis.clearOrigin = async (name) => {
 };
 /** The device's Chrome on a page of its origin without the app (the server answers /nothing-here). */
 globalThis.startBlank = async (name) => { spawnChrome(name, 'nothing-here'); await sleep(5000); await attach(name); };
-/** Opens the app with the Signal session [own]-[peer] busy, as a second tab of the app would keep it: the first read of [peer] hangs in its decrypt until `window.__release()`. After [startBlank]. The peer's device 1; another device's lock name ends in -d<device id>. */
-globalThis.openBusy = async (name, own, peer) => {
+/** Opens the app with the Web Lock [lock] held until [release]. After [startBlank]. The script stays with the tab: every later start of it takes the lock again, so end that Chrome ([closeDevice]) before the device is used for anything else. */
+globalThis.openLocked = async (name, lock) => {
   started(name);
   await tabs[name].run(async ({ page }, a) => {
-    await page.evaluateOnNewDocument((lock) => {
+    await page.evaluateOnNewDocument((l) => {
       window.__held = 0;
-      navigator.locks.request(lock, () => { window.__held = Date.now(); return new Promise((r) => { window.__release = r; }); });
-    }, `fireplace-e2e-session-${a.own}-${a.peer}`);
+      navigator.locks.request(l, () => { window.__held = Date.now(); return new Promise((r) => { window.__release = r; }); });
+    }, a.lock);
     await page.goto(a.url);
-  }, { args: [{ own, peer, url: `http://127.0.0.1:${ports[name][1]}/` }] });
+  }, { args: [{ lock, url: `http://127.0.0.1:${ports[name][1]}/` }] });
   await sleep(8000); await sem(name);
 };
+/** The Signal session [own]-[peer] is busy, as a second tab of the app would keep it: the first read of [peer] hangs in its decrypt, and FAILS when another account signed in meanwhile. The peer's device 1; another device's lock name ends in -d<device id>. */
+globalThis.openBusy = (name, own, peer) => openLocked(name, `fireplace-e2e-session-${own}-${peer}`);
+/** The same, but the decrypt ANSWERS after the switch: it is held where it saves the opened text. */
+globalThis.openAnswering = (name, own) => openLocked(name, `fireplace-e2e-raw-replay-${own}`);
 globalThis.release = (name) => tabs[name].evaluate(() => window.__release());
 globalThis.locksOf = (n) => tabs[n].evaluate(async () => { const q = await navigator.locks.query(); return JSON.stringify({ held: q.held.map((l) => l.name), pending: q.pending.map((l) => l.name) }); });
 /** Opens the app with its clock [days] ahead. After [startBlank]. */
@@ -163,7 +167,11 @@ globalThis.say = async (name, text) => {
   await clearField(name); await sleep(150); await insert(name, text); await sleep(450);
   await at(name, 377, 872); await sleep(1100);
 };
-globalThis.rowOf = async (name, text) => (await nodes(name)).filter((x) => ['flt-semantics', 'button', 'group'].includes(x.role) && x.w > 300 && x.y > 60 && x.y < 852 && x.text.includes(text)).at(-1);
+/** The newest row of the open chat with [text]: one that starts with it before one that quotes it. */
+globalThis.rowOf = async (name, text) => {
+  const rows = (await nodes(name)).filter((x) => ['flt-semantics', 'button', 'group'].includes(x.role) && x.w > 300 && x.y > 60 && x.y < 852 && x.text.includes(text));
+  return rows.filter((x) => x.text.replace(/^(Dziś|Wczoraj) /, '').startsWith(text)).at(-1) ?? rows.at(-1);
+};
 globalThis.menu = async (name, text, own) => { const r = await rowOf(name, text); if (!r) throw new Error(`${name}: no row ${text}`); await longPress(name, own ? 340 : 70, r.y + (r.h > 60 ? r.h / 2 - 22 : 0)); };
 globalThis.later = async (n, wait = 4000) => { const l = await find(n, 'Później', { role: 'button', wait }); if (l && l.w > 200) { await at(n, l.x, l.y); await sleep(2500); } };
 globalThis.logIn = async (n, user) => {
@@ -181,6 +189,74 @@ globalThis.sendInvite = async (from, handle) => {
   await backTo(from); await tap(from, 'Kontakty', { role: 'button', after: 1500 }); await tap(from, 'Dodaj kontakt', { role: 'button', after: 1500 });
   await at(from, 214, 154); await sleep(300); await clearField(from); await keys(from, handle);
   await tap(from, 'Znajdź użytkownika', { role: 'button', after: 2500 }); await tap(from, 'Wyślij zaproszenie', { role: 'button', after: 3000 });
+};
+// The steps of #394's drive as functions. tapReceipts, linkDevice and
+// deleteWithRefusedPurge have not run in this form yet, openAnswering only as
+// [openLocked] with that name.
+/** Closes the panel over the composer: while it is open, [say] hits another button. */
+globalThis.closePanel = async (n) => { const c = await composer(n); if (c && c.y < 850) { await at(n, 27, c.y - 3); await sleep(1000); } };
+/** The open chat's disappearing-messages dialog with 1 minute chosen; then tap 'Ustaw timer' and [closePanel]. */
+globalThis.minuteTimer = async (n) => {
+  if (!(await find(n, 'Ustaw timer', { role: 'button', wait: 500 }))) {
+    if (!(await find(n, 'Znikające wiadomości', { role: 'button', wait: 500 }))) { await at(n, 27, 872); await sleep(1200); }
+    await tap(n, 'Znikające wiadomości', { role: 'button', after: 1200 });
+  }
+  await wheel(n, 36, 257, 739); await sleep(900); print(n, (await find(n, 'Wybrany czas'))?.text);
+};
+/** One tap on the switch "Potwierdzenia odczytu" (off by default). Look at it with [shot]: its state is not in the semantics. */
+globalThis.tapReceipts = async (n) => {
+  await backTo(n); await tap(n, 'Ustawienia', { role: 'button', after: 1200 }); await wheel(n, -3000); await sleep(700);
+  await tap(n, 'Prywatność i bezpieczeństwo', { role: 'button', after: 1500 }); await wheel(n, -3000); await sleep(500);
+  for (let i = 0; i < 8; i++) {
+    const r = (await nodes(n)).find((x) => x.text.startsWith('Potwierdzenia odczytu'));
+    if (r && r.y > 90 && r.y < 800) { await at(n, r.x + 170, r.y); await sleep(900); return; }
+    await wheel(n, 250); await sleep(500);
+  }
+};
+/** Turns device linking on, from the Settings page with the row "Urządzenia" in reach. BEFORE any second login. The twelve words stay in memory. */
+globalThis.enableLinking = async (n) => {
+  await tap(n, 'Urządzenia', { role: 'button', after: 2000 });
+  if (!(await find(n, 'Włącz łączenie', { role: 'button', wait: 2500 }))) { print(n, 'already on'); return; }
+  await tap(n, 'Włącz łączenie', { role: 'button', after: 3500 }); await tap(n, 'Włącz', { role: 'button', exact: true, after: 3500 });
+  await tap(n, 'Wygeneruj klucz odzyskiwania', { role: 'button', after: 3500 });
+  await hookClip(n); await tap(n, 'Kopiuj słowa', { role: 'button', after: 900 });
+  const words = ((await clip(n)) ?? '').trim().split(/\s+/);
+  await tap(n, 'Zapisałem/am', { role: 'button', after: 2500 });
+  for (let i = 0; i < 5; i++) {
+    const ask = await find(n, 'Wpisz słowo nr', { wait: 2500 }); if (!ask) break;
+    const f = (await nodes(n)).find((x) => x.role === 'input'); await at(n, f.x, f.y); await sleep(300);
+    await clearField(n); await keys(n, words[Number(ask.text.match(/nr (\d+)/)[1]) - 1]); await sleep(300);
+    await tap(n, 'Potwierdź', { role: 'button', exact: true, after: 2500 });
+  }
+  await sleep(3000); await look(n, 14);
+};
+/** Links the new device [fresh] to [main], which stands on its page "Urządzenia" with linking on. */
+globalThis.linkDevice = async (main, fresh) => {
+  users[fresh] = users[main]; uid[fresh] = uid[main];
+  await open(fresh); await logIn(fresh, users[main]); await sleep(2500);
+  await hookClip(fresh); await tap(fresh, 'Skopiuj kod', { role: 'button', after: 900 }); const code = await clip(fresh);
+  await tap(main, 'Połącz urządzenie', { role: 'button', after: 2000 }); await tap(main, 'Wpisz kod ręcznie', { role: 'button', after: 1500 });
+  const f = (await nodes(main)).filter((x) => x.role === 'input').at(-1); await at(main, f.x, f.y); await sleep(300); await insert(main, code); await sleep(700);
+  await tap(main, 'Dalej', { role: 'button', after: 5000 });
+  const [a, b] = await Promise.all([main, fresh].map(async (n) => (await nodes(n)).map((x) => x.text).find((t) => t.startsWith('Kod bezpieczeństwa'))));
+  print(main, a, '|', fresh, b); if (!a || a !== b) throw new Error('the two codes differ');
+  await tap(main, 'Zatwierdź', { role: 'button', exact: true, after: 9000 }); await sem(fresh);
+};
+/** Deletes the row [text] "for me" while the purge's lock refuses; what the page throws meanwhile. */
+globalThis.deleteWithRefusedPurge = async (n, text, own) => {
+  await menu(n, text, own); await tap(n, 'Usuń', { role: 'button', exact: true, after: 1200 });
+  const b = await find(n, 'Usuń u mnie', { role: 'button' });
+  return tabs[n].run(async ({ page }, a) => {
+    const errors = []; const thrown = (e) => errors.push(String(e?.message ?? e)); const logged = (m) => { if (m.type() === 'error') errors.push(m.text()); };
+    page.on('pageerror', thrown); page.on('console', logged);
+    await page.evaluate(() => {
+      const real = navigator.locks.request.bind(navigator.locks); window.__refused = 0; window.__restore = () => { navigator.locks.request = real; };
+      navigator.locks.request = (name, ...x) => { if (!String(name).includes('purge-backlog')) return real(name, ...x); window.__refused++; return Promise.reject(new DOMException('refused by the drive', 'InvalidStateError')); };
+    });
+    await page.mouse.click(a.x, a.y); await new Promise((r) => setTimeout(r, 3000));
+    const refused = await page.evaluate(() => { window.__restore(); return window.__refused; });
+    page.off('pageerror', thrown); page.off('console', logged); return { refused, errors };
+  }, { args: [{ x: b.x, y: b.y }] });
 };
 globalThis.accept = async (n) => { await backTo(n); await tap(n, 'Kontakty', { role: 'button', after: 1500 }); await tap(n, '1 zaproszenie oczekuje', { role: 'button', after: 1500 }); await tap(n, 'Zaakceptuj', { role: 'button', after: 3000 }); };
 /** Every name like [prefix]NN in the open chat, scrolling up through it. */

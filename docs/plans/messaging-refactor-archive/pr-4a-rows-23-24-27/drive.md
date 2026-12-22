@@ -74,3 +74,4 @@ Full suite on the same app code and tests: 5,203 passed, 14 skipped, none red. A
 - An answer to a text carries its words in the quote: a helper that looks for a row by its words finds the answer. Look for a row that STARTS with them.
 - A new shared guard makes older faults survive. Run every fault of the files touched, not only the changed ones.
 - 17 starts in 40 minutes, never more than 10 in 15; no device went deaf (row 26).
+- The steps above are functions of `../tools/web-drive-lib.js` now: `openBusy`, `openAnswering`, `enableLinking`, `linkDevice`, `minuteTimer`, `tapReceipts`, `deleteWithRefusedPurge`.

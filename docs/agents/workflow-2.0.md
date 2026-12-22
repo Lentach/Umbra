@@ -102,7 +102,7 @@ Principle: **the always-on file holds only rules that change a decision on every
 |---|---|---|
 | §5 E2E & local storage (6,579) | `frontend/docs/e2e-invariants.md` | rule glob `frontend/lib/services/e2e*/**`, `**/signal*/**`, `**/key_*`, `**/identity*` |
 | §10 Passcode lock (5,870) | `frontend/docs/passcode.md` | rule glob `**/passcode*/**`, `**/lock_*` |
-| §7 Composer/media (3,000) | `frontend/docs/composer.md` | rule glob `**/chat_input_bar*`, `**/composer*`, `**/attach*`, `**/media*` — and this is where the *"nothing ships in the composer without a green repro and owner OK"* rule lives, next to the code it guards |
+| §7 Composer/media (3,000) | `frontend/docs/composer.md` | rule glob `**/chat_input_bar*`, `**/composer*`, `**/attach*`, `**/media*` — and this is where the composer rule lives, next to the code it guards (a repro for every behaviour change; the owner's OK is not asked any more, 2026-09-19 and 2026-12-22) |
 | §6 Messaging contracts (2,132) | stays (cross-cutting for any chat screen) | |
 | §1 Commands (1,563) | trim to the commands; the E2E harness ratchet-order essay → `frontend/docs/e2e-harness.md` | |
 
