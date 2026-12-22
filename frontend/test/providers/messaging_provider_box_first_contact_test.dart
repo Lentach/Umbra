@@ -2589,8 +2589,9 @@ void main() {
     });
 
     /// Runs [end] on Alice's session and lets the box answer its first
-    /// queue delete only once account 7, [holding] Bob, has the store and
-    /// the session is disposed, as a sign-in of another account does it.
+    /// queue delete only once account 7, [holding] Bob, has the store. The
+    /// session is NOT disposed: one that retires a revoked device outlives
+    /// the logout by up to `kRetireWait`.
     Future<void> switchDuringQueueDelete(
       Future<void> Function() end,
       ContactRecord holding,
@@ -2608,7 +2609,6 @@ void main() {
       final delete = await asked.future;
       await signInAs7(holding: holding);
       delete.answer({'ok': true});
-      alice.session.dispose();
       await ending;
     }
 

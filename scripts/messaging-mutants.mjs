@@ -357,14 +357,14 @@ const MUTANTS = [
   {
     id: 'Z18', pr: 'row 17', file: `${BOX}box_session.dart`,
     what: "a retired contact's session drops another account's request",
-    find: "      deleted = await _keys.retireInbound(userId, queue) && deleted;\n      // The one store may be open for another account by now.\n      if (_disposed) return;\n",
+    find: "      deleted = await _keys.retireInbound(userId, queue) && deleted;\n      // The one store may be open for another account by now.\n      if (_store.userId != owner) return;\n",
     replace: "      deleted = await _keys.retireInbound(userId, queue) && deleted;\n",
     tests: FIRST_CONTACT,
   },
   {
     id: 'Z19', pr: 'row 17', file: `${BOX}box_session.dart`,
     what: "an ended friendship's session ends another account's",
-    find: "      await _keys.retireInbound(userId, queue);\n      // The one store may be open for another account by now.\n      if (_disposed) return;\n",
+    find: "      await _keys.retireInbound(userId, queue);\n      // The one store may be open for another account by now.\n      if (_store.userId != owner) return;\n",
     replace: "      await _keys.retireInbound(userId, queue);\n",
     tests: FIRST_CONTACT,
   },

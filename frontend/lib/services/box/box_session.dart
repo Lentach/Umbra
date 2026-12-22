@@ -893,11 +893,12 @@ class BoxSession
   @override
   Future<void> retireFirstContact(int userId) async {
     if (_disposed) return;
+    final owner = _store.userId;
     var deleted = true;
     for (final queue in [...?_store.byUserId(userId)?.queues]) {
       deleted = await _keys.retireInbound(userId, queue) && deleted;
       // The one store may be open for another account by now.
-      if (_disposed) return;
+      if (_store.userId != owner) return;
     }
     // A queue the box did not delete keeps its record — the record is the
     // only holder of that queue's auth key — hidden, and the next expiry
@@ -915,10 +916,11 @@ class BoxSession
     // Each queue the box confirmed deleted leaves the record
     // (`retireInbound`); one it did not stays, since the record holds its
     // only auth key, and the next expiry pass deletes it (review).
+    final owner = _store.userId;
     for (final queue in [...?_store.byUserId(userId)?.queues]) {
       await _keys.retireInbound(userId, queue);
       // The one store may be open for another account by now.
-      if (_disposed) return;
+      if (_store.userId != owner) return;
     }
     if (!block && (_store.byUserId(userId)?.queues.isEmpty ?? true)) {
       if (_store.byUserId(userId) != null) await _store.remove(userId);
