@@ -15,7 +15,7 @@ Will:
 Will not:
 - No new feature, no changed wire name, no changed stored name, no changed notification, in phases 2 and 3.
 - No automatic resend (decision 104 stands). Phase 4 brings each reliability change to the owner as a question.
-- No edit to the encryption layer. Message rows stay stored there, reached through one interface.
+- No edit to the encryption layer. Message rows stay stored there, reached through one interface. One exception, after release 5 and its own gate: the storage move (§3, program §2.1 item 55).
 - No second box socket.
 
 The honest limit, found by the reviewers: the class is one knot. The first modules out have few dependencies; the middle of the knot (sending a message: attempt, hold, pump, retry, media, sharing four guards) cannot be cut small and moves as ONE large PR. If its proof is not strong enough when its turn comes, the program stops before it, and that is a valid end.
@@ -78,7 +78,7 @@ Nine independent designs were written against the code, three per seam, each und
 - three more calls (`fetchPreKeyBundle`, the device list, one rebuild request) are sent from inside `EncryptionProvider` (`encryption_provider.dart:733,1741,3215,4520`) and stay there;
 - the server files a request queue under the login token's device: a wire and backend change that no client interface hides;
 - something other than the account socket would have to confirm that a device is not revoked before it subscribes (issue #206).
-The owner decides on phase 5 BEFORE phase 3 is built (program doc §4): the phase 5 design and that decision are part of the phase 3 design gate.
+The owner decides on phase 5 BEFORE phase 3 is built (program doc §4): a one-page check, not a full design (program §2.1 item 56), and that decision are part of the phase 3 design gate.
 
 ## 3. Steps, PRs and releases
 
@@ -154,7 +154,12 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 - Between release 4 and step 2.5: the Android box-crypto part of #376, its own behavioural PR (owner, program §2.1 item 50).
 - 2.5 (as re-cut by the release-4 design: the relay sending, `alive` and the three seals named below move in 2.4 already) sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
-### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 and on the per-account runtime BEFORE release 6.
+### The storage move: after release 5, before release 6. DESIGN GATE; the owner says yes or no before the first line.
+
+- The message-storage half of `encryption_service.dart` (about 40%, program §9) moves into its own module (program §2.1 item 55). Structural only: no stored name, format, place or write order changes; the cryptography stays.
+- No line target and no PR budget yet: its gate sets them. #329 comes after it, at the phase-4 gate.
+
+### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 (one-page check, program §2.1 item 56) and on the per-account runtime BEFORE release 6.
 
 - 3.1 `AccountDirectory`; `BoxReader` and `BoxSessionListener` as constructor ports. The test that pins wiring by a regex over source text is replaced by a behaviour test, under the mutant ledger.
 - 3.2 `BoxPeerCrypto`, `BoxPeerLists`, `BoxWriteHolds`; a per-account scope object that owns the session, the media fetcher and the three ways a session ends; the upward import removed.
@@ -162,10 +167,10 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 ### Phases 4, 5, 6
 
 - **4 Reliability.** A design doc first, with evidence per item, then one owner question per behaviour change. Candidates: program doc §10. The two that can lose contact silently: the first-contact request that is never re-sent, and a friend's queue that is never replaced.
-- **5 Account untangling.** Designed and decided at the phase 3 gate; built last or never. The owner leans towards never (program §2.1 item 51).
+- **5 Account untangling.** Checked on one page and decided at the phase 3 gate; built last or never. Starting answer: do not build (program §2.1 items 51 and 56).
 - **6 Knowledge.** The architecture doc is kept true by every PR; `traps.md` is pruned at the end with evidence per deleted line; final metrics.
 
-**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 9 to 13. Step 2.0 is not a release (question 5).
+**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), at least 1 for the storage move (set at its gate), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 10 to 14, more if the storage move needs more than one. Step 2.0 is not a release (question 5).
 
 ## 4. Numbers, targets and the stop rule
 

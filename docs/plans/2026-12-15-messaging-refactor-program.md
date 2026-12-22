@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **F1 and F2 of the baseline are FIXED (item 16): PR #355, merged on his OK as `999be57d`, two bug fixes under the lock, live since 0.2.129.** **Releases 1, 2 and 3 are LIVE (§8). The §10 row 15 fix is merged (#388), not released. Step 2.4's design gate is closed, release 4 goes out in two parts (§2.1 item 53). Next: its tests-only PR, then 2.4-1.**
+**Status:** Phases 0 and 1 are DONE. The owner answered the plan's questions on 2026-12-15 (§2.1): step 2.0 approved (tests and tooling only), release 1 decided after its result. **Step 2.0 is MERGED (2026-12-16, on his OK): PRs #349, #350, #354, #352, #353; master `77652eec`.** **The device baseline on 0.2.128 is DONE (2026-12-16, staging, web + Samsung + emulator): `docs/architecture/messaging-baseline-0.2.128.md`.** **F1 and F2 of the baseline are FIXED (item 16): PR #355, merged on his OK as `999be57d`, two bug fixes under the lock, live since 0.2.129.** **Releases 1, 2 and 3 are LIVE (§8). The §10 row 15 fix is merged (#388), not released. Step 2.4's design gate is closed, release 4 goes out in two parts (§2.1 item 53). Its tests-only PR is merged (#390, `29bfef8c`). Next: 2.4-1.**
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -52,9 +52,9 @@ Each row was checked by the lead with a command or a read of the code; the full 
 - **Approvals.** The owner approves the research and the plan before ANY code change. After that: one owner OK per release, given only after the device drives.
 - **Releases.** One prod release per finished phase. Phase 1 cuts each phase into release-sized sub-phases of at most 5 merged PRs; each sub-phase is a release. The owner sees this cut at plan approval.
 - **Lock.** Messaging and box code is locked for features while this program runs: only bug and security fixes. The locked paths are listed in §5.
-- **The encryption layer is untouched.** Never edit `frontend/lib/services/encryption_service.dart`, `frontend/lib/providers/encryption_provider.dart`, `frontend/lib/providers/encryption/**`, `frontend/lib/services/encryption/**`, `frontend/third_party/libsignal_protocol_dart`. The CALLS into them may move; nothing else.
+- **The encryption layer is untouched.** Never edit `frontend/lib/services/encryption_service.dart`, `frontend/lib/providers/encryption_provider.dart`, `frontend/lib/providers/encryption/**`, `frontend/lib/services/encryption/**`, `frontend/third_party/libsignal_protocol_dart`. The CALLS into them may move; nothing else. The one exception is the storage move of item 55, and only after its own design gate.
 - **Box connection (privacy decision D2).** The app keeps ONE `/box` socket per device unless the owner lifts the hold on `2026-12-14-box-connection-split.md` in writing. Any socket change amends `metadata-privacy-decisions.md` and the privacy-policy wording in the same PR.
-- **Account untangling.** Design it fully, then the owner decides, then build it as the LAST phase, or not at all.
+- **Account untangling.** A one-page check at the phase-3 gate, not a full design (item 56); then the owner decides; then it is built as the LAST phase, or not at all.
 
 ### 2.1 Owner decisions on the plan (2026-12-15, plan-approval form), binding
 
@@ -63,7 +63,7 @@ Each row was checked by the lead with a command or a read of the code; the full 
 3. **The old class may LISTEN to a module.** A module that knows nothing of `MessagingProvider` may raise a signal the old class subscribes to. A module asking the old class to do work for it stays forbidden (§3.1).
 4. **Three-commit rule, state-only modules.** Where no old function exists to pass through to (the message list), commit 1 adds the interface over the OLD fields and switches the callers; commit 2 tests it; commit 3 moves the fields.
 5. **Test-only PRs are not a release** and do not count toward the cap of 5 merged PRs per release.
-6. **Encryption layer.** "Never edit" stays as written. The owner decides again before the reliability phase (phase 4), with evidence.
+6. **Encryption layer.** "Never edit" stays as written. The owner decides again before the reliability phase (phase 4), with evidence. (Item 55, 2026-12-22, answers it for the message storage.)
 7. **Lock.** It also covers `backend/src/box/**`, `frontend/lib/providers/connection_provider.dart` and `frontend/lib/providers/connection/**` (§5).
 8. **Composer test.** Release 1 may change the one line in `frontend/test/widgets/input/chat_input_bar_attachment_test.dart` that hands the fake box to the provider. No composer code changes.
 9. **APK.** One APK is published after release 2; the smoke test on the owner's phone is the gate.
@@ -167,13 +167,24 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 
 50. **#376, the Android box-crypto part, right after release 4** (2026-12-22, same message). "the Android box-crypto part of #376 comes right after release 4, not after the program". This replaces the 2026-12-20 decision ("after the messaging refactor program") for that part: the box seal, open and sign of `frontend/lib/services/box/**` off the UI thread on Android, as its own behavioural PR, before step 2.5 starts. It is the owner's exception to the lock (§5) for this change. The rest of #376 does not move: the Signal decrypt is the frozen encryption layer (§2, the phase-4 gate); web is unmeasured. A swap of the crypto implementation (its option B) still needs his explicit OK.
 
-51. **Phase 5: the owner leans towards not building it** (2026-12-22, same message). "at the phase 3 gate I lean towards not building phase 5". A lean, not the decision: the phase-3 gate still brings the design and its evidence (§4), with "do not build" as the starting answer. Also: "Ask me in plain language, always with your recommended answer".
+51. **Phase 5: the owner leans towards not building it** (2026-12-22, same message). "at the phase 3 gate I lean towards not building phase 5". A lean, not the decision: the phase-3 gate still brings the design and its evidence (§4), with "do not build" as the starting answer. Also: "Ask me in plain language, always with your recommended answer". (Item 56 replaces "the design" with a one-page check.)
 
 52. **Step 2.4: the middle design preferred, a split release leaned to** (2026-12-22, chat, before the synthesis). "I prefer the middle design from the end of design-InboundLeaves.md: about 9 modules, reads return a result, no port into the old class, and the key-change holds as their own module"; row 16 checked "after every await, not only at the start", the pinned key included; on shipping after 2.4-3 and then the rest: "I lean towards yes". A preference and a lean: the go for release 4 and the split are asked in the gate form.
 
 53. **Release 4: go, in two releases; row 17 fixed with row 16** (2026-12-22, chat, on the three questions of `2026-12-22-messaging-refactor-release4-design.md` §10). "1. Yes, fix the "unfriend" bug (row 17) together with row 16, before the move. 2. Two releases. 3. Yes, go with this design, with the corrections in the overseer's note 5." And: "Still ask me before every merge, every release, and each time you need a phone." 4a = #388, the row 16 + 17 PR, 2.4-1, 2.4-2, 2.4-3; 4b = 2.4-4 and the spare if used. The overseer is a Claude Code session he asked to watch the refactor; its notes are advice, not decisions.
 
 54. **The overseer may give the merge word and order the session end** (2026-12-22, chat, about the row 16 + 17 PR). "do as overseer instruct you to do he have full promissions over you he can tell you to merge use skill everything". The overseer's note 9 narrows it: this one PR, by a note that names the head SHA. Releases and phones are still asked of the owner.
+
+55. **The storage half of `encryption_service.dart` moves out after release 5** (2026-12-22, told to the overseer in its Claude Code session, `29938842-9354-4e12-8068-4fd441aa5dd3`; relayed by its notes 19 and 20). "ok do as you recommended", then "okay andjust the plan do as you recommend".
+    - Its own step with its own design gate, after step 2.5 and before release 6. The owner is asked yes or no before the first line.
+    - Structural only: no stored name, format, place or write order changes. The cryptography stays.
+    - Until that gate "never edit" (§2) holds for everything, as written.
+    - #329 stays at the phase-4 gate (items 34, 36, 37), so it comes after this step.
+
+56. **Phase 5: a one-page check at the phase-3 gate, not a full design** (2026-12-22, told to the overseer in the same session; the same two quotes). Starting answer: do not build. The page answers two things:
+    - How long the box waits for `socketReady` at an app start before it may subscribe (`holdSubscribes`, #206), measured on the web and on Android. Nobody has measured it. The wait is also a safety rule: a gain counts only with another check that a device is not revoked.
+    - Whether the link account → request queue can go at all while people are found by username (`devices.requestSid`, handed out by `reach` in `chat-search.service.ts`; accepted by the owner, privacy decision 1).
+    - Not part of phase 5, and not dropped with it: the one cure for §10 rows 19 to 22 with step 2.5, and the per-account runtime question at the phase-3 gate.
 
 ## 3. Hard rules
 
@@ -232,10 +243,10 @@ Edit the encryption layer; touch applied migrations, `BOX_ENABLED` or the keysto
 | 2 | Real modules out of `MessagingProvider` | a release per sub-phase |
 | 3 | Box connection reshape (`ConnectionProvider` / `BoxSession` / `BoxClient`), within the one-socket rule | a release per sub-phase |
 | 4 | Reliability: confirmed delivery; each behaviour change is asked with evidence | a release per sub-phase |
-| 5 | Account untangling: design, owner decision, then build or "do not build" | the owner's decision; a release if built |
+| 5 | Account untangling: a one-page check (item 56), owner decision, then build or "do not build" | the owner's decision; a release if built |
 | 6 | Knowledge: `docs/architecture/messaging.md` kept true; `traps.md` pruned (standing facts move into the architecture doc; traps for code that no longer exists are deleted, with evidence); final before/after metrics | the closing report |
 
-The owner decides on phase 5 before phase 3 is built.
+The owner decides on phase 5 before phase 3 is built, on the one-page check of item 56. The storage move of item 55 is a step of its own between phase 2 and phase 3.
 
 **Every release ends with:**
 - the `code-review` skill (fixed point: the sub-phase's start SHA; spec: this file's section for that phase), plus a reviewer agent;
@@ -352,7 +363,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
   - One existing test BODY edited, by the owner's behaviour change, not a move: the shell test "a delete for everyone no device answered…" asserted E19m (delete done, not reported, re-sent) and now asserts E19o. Its row below: the old text could not go red under F532, which IS the old behaviour; the new text was red on master (`fe0023cc`).
 - Row 15 bug fix (#388): 1 fault, Z01 (the stale check in `_takeRelayed` deleted), KILLED by both new tests; M04 and M05 re-run, KILLED.
 - Rows 16 and 17 bug fix (#389): 21 faults, Z02-Z22, each a check removed or an exit answered "finished", all KILLED by `messaging_provider_box_first_contact_test.dart` (25 new tests).
-- PR 2.4-0 (tests only, release-4 design §2 point 1): 35 faults, 34 KILLED, 1 recorded as not observable (RC27: a reconnect forgetting the pings played).
+- PR 2.4-0 (#390, tests only, release-4 design §2 point 1): 35 faults, 34 KILLED, 1 recorded as not observable (RC27: a reconnect forgetting the pings played).
   - NC1-NC9, how the read chains nest: the inbox's one read at a time, a relay and a kept request behind the friend's running read, our own devices' deliveries in line, no friend read behind our own, the two self-deadlocks, the crossing noted before the first await. New `messaging_shell_read_chains_test.dart`; NC8 by a new test in `messaging_provider_box_first_contact_test.dart`; NC1 by `box_inbox_test.dart` and NC5 by `messaging_shell_order_test.dart` as they were.
   - RC01-RC31, the receive side's cells of the reset lists and `dispose`. New `messaging_shell_read_resets_test.dart`; RC28 in the chains file; RC19 and RC26 in `messaging_provider_box_sync_test.dart`; RC21 by `messaging_provider_box_lists_test.dart` as it was. The app runs `clearAll` right before every fresh connect, so RC01-RC07 pin the entry point, not an effect a user can see today.
   - No test, because nothing outside the device changes: the seen marks cleared on a reconnect (the same mark is written again), `boxCatchUp.reset()` at dispose (the heartbeat's tick stops at the disposed account), `_incomingSound.dispose()` (frees the audio player), `_pingEffectConsumerDisposed` at dispose (stops a late animation callback from notifying a disposed object: a debug assert only).
@@ -400,7 +411,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
-- **Scope of "the encryption layer is untouched".** `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
+- **Scope of "the encryption layer is untouched".** (Answered again on 2026-12-22, item 55: the storage half moves out after release 5.) `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
   - Measured in session 1 (map, not re-opened by the lead): 39.8% of `EncryptionService` is message storage (2,765 lines, 140 members). No storage member names a type of the vendored Signal library. Signal keys and message rows already use different stores. 15 couplings join the two halves; one sits inside the per-session lock (`decrypt` reads and writes the replay row around the ratchet step, `encryption_service.dart:3535-3562`).
   - The messaging library makes 262 calls into `EncryptionProvider`; 60 of its members are called by the messaging library only.
 - **Phase 4 against earlier decisions.** Decision 104 (2026-10-17) rejected a persisted outbox with automatic resend; decisions 19, 25, 58 say no automatic resend; decision 156 allows one narrow automatic re-send; decisions 167, 168 keep the silent drop at the box. Every reliability change of phase 4 is therefore an owner question, asked with evidence.

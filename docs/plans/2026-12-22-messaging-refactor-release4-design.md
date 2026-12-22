@@ -30,11 +30,11 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 
 ## 2. Before anything moves
 
-1. **Tests only** (outside the budget):
+1. **Tests only** (outside the budget). **Merged: #390, `29bfef8c`** (program §7, "PR 2.4-0"; what got no test and why is there):
    - the nested chain order: Deep §5 point 3 (a) to (d), and Leaves' NC1 (`BoxInbox._reads` not chained; Deep's NC1 is another fault). Each fails by a bounded pump count, never by hanging;
-   - every reset cell with no fault today, MP:937 and MP:939 included, by `clearAll` then **reconnect** (a fresh connect hides the fault);
+   - every reset cell with no fault today, MP:937 and MP:939 included, by `clearAll` then **reconnect** (a fresh connect hides the fault). Correction made in the PR: that fits the sign-out lines only; the fresh-connect lines need `onConnect(false)` with no `clearAll` before it;
    - the crossing is registered before the first await (`P/first_contact_receive:81-91`): a send of ours failing meanwhile must wait.
-2. **Rows 16 and 17 in ONE behavioural PR** (owner items 49 and 53). Both reproduced; see §7.
+2. **Rows 16 and 17 in ONE behavioural PR** (owner items 49 and 53). **Merged: #389, `a49a8b12`.** Both reproduced; see §7.
 
 ## 3. The PRs
 
