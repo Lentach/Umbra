@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
@@ -19,6 +20,8 @@ import 'package:fireplace/services/device_list/device_authority_engine.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
+import 'package:fireplace/services/encryption/prekey_identity.dart';
+import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
@@ -72,6 +75,7 @@ class _Enc extends EncryptionProvider {
     int deviceId = 1,
     void Function(String? remoteIdentity)? onIdentity,
   }) async {
+    decryptedFrom.add(senderId);
     final gate = decryptGate;
     if (gate != null) {
       decryptGate = null;
@@ -108,6 +112,44 @@ class _Enc extends EncryptionProvider {
   final Set<int> extraChanged = {};
   VerifiedDeviceList? servedList;
 
+  /// Every sender a decrypt was asked for, in order.
+  final List<int> decryptedFrom = [];
+
+  /// Every raw replay row a caller asked to remove, in order.
+  final List<int> replaysRemoved = [];
+
+  /// Runs once, when the next raw replay row was removed.
+  Future<void> Function()? onReplayRemoved;
+
+  @override
+  Future<void> removeRawReplay(int messageId) async {
+    replaysRemoved.add(messageId);
+    await super.removeRawReplay(messageId);
+    final then = onReplayRemoved;
+    onReplayRemoved = null;
+    await then?.call();
+  }
+
+  /// Runs once, when the next friend frame's identity was judged and before
+  /// its caller goes on.
+  Future<void> Function()? onFrameJudged;
+
+  @override
+  Future<FriendFrameIdentity> friendFrameIdentity(
+    int userId,
+    String ciphertext,
+  ) async {
+    final verdict = await super.friendFrameIdentity(userId, ciphertext);
+    final then = onFrameJudged;
+    onFrameJudged = null;
+    await then?.call();
+    return verdict;
+  }
+
+  /// Runs once, when the next served account was adopted and before its
+  /// caller goes on.
+  Future<void> Function()? onAdopted;
+
   @override
   Future<VerifiedDeviceList> adoptServedAccount(
     int userId, {
@@ -121,6 +163,9 @@ class _Enc extends EncryptionProvider {
       authorization: authorization,
       replaceStaleAnchor: replaceStaleAnchor,
     );
+    final then = onAdopted;
+    onAdopted = null;
+    await then?.call();
     return servedList ?? real;
   }
 
@@ -550,6 +595,119 @@ class _ParkedRequest extends _RetireSpy {
     await _gate.future;
     return BoxRequestSend.failed;
   }
+}
+
+/// The first-contact link, running a test's switch after the contact write,
+/// the handed-over queue or the ended friendship, before its caller goes on.
+class _SwitchingLink extends _RetireSpy {
+  _SwitchingLink(
+    super._inner, {
+    this.afterContactWrite,
+    this.afterQueueTaken,
+    this.afterEnded,
+  });
+
+  Future<void> Function()? afterContactWrite;
+  Future<void> Function()? afterQueueTaken;
+  Future<void> Function()? afterEnded;
+
+  @override
+  Future<void> endBoxFriendship(int userId, {required bool block}) async {
+    await super.endBoxFriendship(userId, block: block);
+    await afterEnded?.call();
+  }
+
+  final List<int> queuesTakenFrom = [];
+
+  @override
+  late final BoxFirstContact firstContact = _SwitchingContacts(
+    super.firstContact,
+    () async => afterContactWrite?.call(),
+  );
+
+  @override
+  Future<FriendWrite> acceptFirstContact(
+    int userId,
+    int deviceId, {
+    required String sid,
+    required String sealPub,
+    required E2eProfile profile,
+    required String? learnedUnder,
+  }) async {
+    queuesTakenFrom.add(deviceId);
+    await afterQueueTaken?.call();
+    return FriendWrite.stored;
+  }
+}
+
+class _SwitchingContacts implements BoxFirstContact {
+  _SwitchingContacts(this._inner, this._then);
+
+  final BoxFirstContact _inner;
+  final Future<void> Function() _then;
+
+  @override
+  E2eProfile? get ownProfile => _inner.ownProfile;
+
+  @override
+  ContactRecord? contactOf(int userId) => _inner.contactOf(userId);
+
+  @override
+  Future<bool> decline(int userId) async {
+    final done = await _inner.decline(userId);
+    await _then();
+    return done;
+  }
+
+  @override
+  Future<bool> asked({
+    required int userId,
+    required FirstContactClaim profile,
+    required List<ContactOutbound> addresses,
+    Map<int, Map<String, dynamic>> bundles = const {},
+  }) async {
+    // The switch first: the store then refuses the write (false).
+    await _then();
+    return false;
+  }
+
+  @override
+  Future<bool> befriend(
+    int userId, {
+    FirstContactClaim? profile,
+    ProfilePhotoRef? avatar,
+    List<ContactOutbound>? addresses,
+    Map<int, Map<String, dynamic>>? bundles,
+  }) async {
+    final done = await _inner.befriend(
+      userId,
+      profile: profile,
+      avatar: avatar,
+      addresses: addresses,
+      bundles: bundles,
+    );
+    await _then();
+    return done;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Own-photo upkeep that runs [onRefresh] while its caller waits.
+class _SlowPhotos implements ProfilePhotos {
+  _SlowPhotos(this.onRefresh);
+
+  final Future<void> Function() onRefresh;
+
+  @override
+  Future<ProfilePhotoOutcome?> refreshIfDue() async {
+    await onRefresh();
+    return null;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> settle() async {
@@ -2064,4 +2222,433 @@ void main() {
       expect(refused(), isTrue, reason: 'the read ended at the liveness check');
     },
   );
+
+  /// Program §10 row 16: Alice's device 3 made a first contact and its copy
+  /// is still being read here when account 1 signs out and account 7 signs
+  /// in. What the read writes then would land in account 7's contacts.
+  group('a sibling copy still being read when another account signs in', () {
+    setUp(() {
+      alice.enc
+        ..ownId = 1
+        ..ownLive = [1, 3];
+    });
+
+    Future<bool> read(Map<String, dynamic> copy) {
+      alice.enc.plaintextOf = jsonEncode(copy);
+      return alice.reader.consumeBoxEntry(
+        BoxInboxEntry(
+          rid: 'self-rid',
+          id: 'copy',
+          localId: 9500,
+          peerUserId: 1,
+          senderDeviceId: 3,
+          signal: '2:AQID',
+          receivedAt: DateTime.now().toUtc(),
+          acked: true,
+          viaSelfQueue: true,
+        ),
+        null,
+      );
+    }
+
+    /// The same install under account 7: the one contact store re-opened,
+    /// the box wired again. [holding] is what 7 already knows of Bob.
+    Future<void> signInAs7({ContactRecord? holding}) async {
+      alice.reader.clearAll();
+      alice.enc.clearAll();
+      await alice.store.open(7);
+      await alice.store.setSelf(
+        UserModel(id: 7, username: 'grace', tag: '0007'),
+      );
+      if (holding != null) await alice.store.update(5, (_) => holding);
+      await alice.enc.initializeE2E(7);
+      alice.chats.setCurrentUserId(7);
+      alice.reader
+        ..setCurrentUserId(7)
+        ..onConnect(false);
+    }
+
+    /// Reads [copy] with the switch landing inside its own decrypt.
+    Future<bool> readAcrossSwitch(
+      Map<String, dynamic> copy, {
+      ContactRecord? holding,
+    }) async {
+      final gate = Completer<void>();
+      alice.enc.decryptGate = gate;
+      final finished = read(copy);
+      await alice.enc.decryptParked.future;
+      await signInAs7(holding: holding);
+      gate.complete();
+      final result = await finished;
+      await settle();
+      return result;
+    }
+
+    Map<String, dynamic> relayed(String type) => E2eEnvelope.buildFriendRelay(
+      type,
+      FirstContactPeer.fromSearchEntry(bob.searchEntry)!.toSiblingJson(),
+    );
+
+    ContactRecord bobAsks7() => ContactRecord(
+      userId: 5,
+      username: 'bob',
+      tag: '0005',
+      state: ContactState.pendingIn,
+      boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
+    );
+
+    test('of an accept befriends nobody there and pins no key', () async {
+      final finished = await readAcrossSwitch(
+        relayed(E2eEnvelope.typeFriendAccepted),
+      );
+
+      expect(alice.recordOf(5)?.state, isNull);
+      expect(await alice.enc.getPeerIdentityFingerprint(5), isNull);
+      expect(finished, isFalse, reason: 'it waits for its own account');
+    });
+
+    test('of a request asks nobody there', () async {
+      final finished = await readAcrossSwitch(
+        relayed(E2eEnvelope.typeFriendRequestSent),
+      );
+
+      expect(alice.recordOf(5)?.state, isNull);
+      expect(finished, isFalse);
+    });
+
+    test('of a decline leaves the request that account holds', () async {
+      final finished = await readAcrossSwitch(
+        E2eEnvelope.buildFriendDeclined(5),
+        holding: bobAsks7(),
+      );
+
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+      expect(finished, isFalse);
+    });
+
+    test('writes nothing when the switch lands while the served account is '
+        'adopted', () async {
+      alice.enc.onAdopted = signInAs7;
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendAccepted));
+      await settle();
+
+      expect(alice.recordOf(5)?.state, isNull);
+      expect(finished, isFalse);
+    });
+
+    test('is not finished by a refusal the other account caused', () async {
+      alice.enc.onAdopted = () async {
+        await signInAs7();
+        throw const DeviceListVerificationException(
+          5,
+          'served_identity_mismatch',
+        );
+      };
+
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isFalse);
+    });
+
+    test('befriends nobody when the switch lands while a kept request is '
+        'opened', () async {
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      expect(alice.recordOf(5)?.boxOrigin?.kept, hasLength(1));
+      final gate = Completer<void>();
+      alice.enc.onAdopted = () async => alice.enc.decryptGate = gate;
+
+      final finished = read(relayed(E2eEnvelope.typeFriendAccepted));
+      await alice.enc.decryptParked.future;
+      await signInAs7(holding: bobAsks7());
+      gate.complete();
+
+      final result = await finished;
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+      expect(result, isFalse);
+    });
+
+    test('befriends nobody when the switch lands while the own photo is '
+        'refreshed', () async {
+      alice.reader.boxLinks.wire(
+        profilePhotos: _SlowPhotos(() => signInAs7(holding: bobAsks7())),
+      );
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendAccepted));
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+      expect(finished, isFalse);
+    });
+
+    /// Bob's request, kept here from [devices] of his, and the queue every
+    /// kept frame offers once it is opened.
+    Future<void> keepBobsRequest(List<int> devices) async {
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      await alice.store.update(5, (current) {
+        final origin = current!.boxOrigin!;
+        final kept = origin.kept.single;
+        return current.copyWith(
+          boxOrigin: ContactBoxOrigin(
+            at: origin.at,
+            addresses: origin.addresses,
+            bundles: origin.bundles,
+            kept: [
+              for (final device in devices)
+                KeptRequest(
+                  deviceId: device,
+                  signal: kept.signal,
+                  at: kept.at,
+                  localId: kept.localId,
+                  claim: kept.claim,
+                ),
+            ],
+          ),
+        );
+      });
+      alice.enc.servedList = VerifiedDeviceList.enrolled(
+        version: 1,
+        listHash: 'H' * 44,
+        devices: [
+          for (final device in devices)
+            DeviceListEntry(deviceId: device, platform: 'test', addedAtMs: 0),
+        ],
+      );
+      final offered = jsonEncode(
+        E2eEnvelope.buildFriendRequest(
+          sid: boxB64(List.filled(32, 1)),
+          sealPub: boxB64(List.filled(32, 2)),
+          profile: bob.session.firstContact.ownProfile!,
+        ),
+      );
+      alice.enc.onAdopted = () async => alice.enc.plaintextOf = offered;
+    }
+
+    test('opens no kept request under that account', () async {
+      await keepBobsRequest([1]);
+      alice.enc
+        ..decryptedFrom.clear()
+        ..onFrameJudged = () => signInAs7(holding: bobAsks7());
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendAccepted));
+
+      expect(alice.enc.decryptedFrom, [1], reason: 'the copy itself only');
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+      expect(finished, isFalse);
+    });
+
+    test('takes no queue when the switch lands once the friend is '
+        'written', () async {
+      await keepBobsRequest([1]);
+      final link = _SwitchingLink(
+        alice.session,
+        afterContactWrite: signInAs7,
+      );
+      alice.reader.boxLinks.wire(firstContact: link);
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendAccepted));
+
+      expect(link.queuesTakenFrom, isEmpty);
+      expect(finished, isFalse);
+    });
+
+    test('takes no further queue, and tells no friendship, when the switch '
+        'lands between two', () async {
+      await keepBobsRequest([1, 2]);
+      final link = _SwitchingLink(alice.session, afterQueueTaken: signInAs7);
+      alice.reader.boxLinks.wire(firstContact: link);
+      final told = <int>[];
+      alice.reader.onBoxFriendshipMade = (user, {required outgoing}) =>
+          told.add(user);
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendAccepted));
+
+      expect(link.queuesTakenFrom, [1]);
+      expect(told, isEmpty);
+      expect(finished, isFalse);
+    });
+
+    test('of a decline deletes no queue that account uses with the same '
+        'person', () async {
+      alice.enc.ownLive = null; // befriend() runs no device 3
+      await befriend();
+      alice.enc.ownLive = [1, 3];
+      final friend = alice.recordOf(5)!;
+      expect(friend.queues, isNotEmpty);
+      await alice.store.update(
+        5,
+        (current) => current!.copyWith(state: ContactState.pendingIn),
+      );
+      final link = _SwitchingLink(
+        alice.session,
+        afterContactWrite: () => signInAs7(holding: friend),
+      );
+      alice.reader.boxLinks.wire(firstContact: link);
+
+      final finished = await read(E2eEnvelope.buildFriendDeclined(5));
+
+      expect(link.retired, isEmpty);
+      expect(finished, isFalse);
+    });
+
+    for (final type in [
+      E2eEnvelope.typeFriendAccepted,
+      E2eEnvelope.typeFriendRequestSent,
+    ]) {
+      test('waits for its own account when the switch refuses the contact '
+          'write ($type)', () async {
+        alice.reader.boxLinks.wire(
+          firstContact: _SwitchingLink(
+            alice.session,
+            afterContactWrite: signInAs7,
+          ),
+        );
+
+        expect(await read(relayed(type)), isFalse);
+      });
+    }
+
+    test('tells no friendship when the switch lands while the kept replays '
+        'go', () async {
+      await keepBobsRequest([1]);
+      alice.reader.boxLinks.wire(firstContact: _SwitchingLink(alice.session));
+      alice.enc.onReplayRemoved = signInAs7;
+      final told = <int>[];
+      alice.reader.onBoxFriendshipMade = (user, {required outgoing}) =>
+          told.add(user);
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendAccepted));
+
+      expect(alice.store.userId, 7, reason: 'the switch did land');
+      expect(told, isEmpty);
+      expect(finished, isFalse);
+    });
+
+    test('stops removing replay rows once the switch landed', () async {
+      await keepBobsRequest([1, 2]);
+      alice.reader.boxLinks.wire(firstContact: _SwitchingLink(alice.session));
+      alice.enc
+        ..replaysRemoved.clear()
+        ..onReplayRemoved = signInAs7;
+
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isFalse);
+
+      expect(alice.enc.replaysRemoved, hasLength(1));
+    });
+
+    /// Alice and Bob are friends with a message in the chat; her device 3
+    /// exists only from here on. Returns her record of him.
+    Future<ContactRecord> friendsWithHistory() async {
+      alice.enc.ownLive = null;
+      await befriend();
+      await bob.sendText(1, 'words of account 1');
+      await settle();
+      alice.enc.ownLive = [1, 3];
+      expect(await alice.textsFrom(5), ['words of account 1']);
+      return alice.recordOf(5)!;
+    }
+
+    test('of a goodbye ends no friendship there (program row 17)', () async {
+      final friend = await friendsWithHistory();
+      final ended = <int>[];
+      alice.reader.onBoxFriendshipEnded = ended.add;
+
+      final finished = await readAcrossSwitch(
+        E2eEnvelope.buildGoodbye(sentTo: 5),
+        holding: friend,
+      );
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(ended, isEmpty, reason: 'its chat and history stay');
+      expect(_queuesDeletedBy(alice), isEmpty);
+      expect(finished, isFalse);
+    });
+
+    test('of a goodbye keeps that chat, and leaves no history of its own '
+        'account, when the switch lands while the queues are deleted', () async {
+      final friend = await friendsWithHistory();
+      final ended = <int>[];
+      alice.reader
+        ..onBoxFriendshipEnded = ended.add
+        ..boxLinks.wire(
+          firstContact: _SwitchingLink(
+            alice.session,
+            afterEnded: () => signInAs7(holding: friend),
+          ),
+        );
+
+      final finished = await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(ended, isEmpty);
+      expect(finished, isFalse);
+      alice.enc.clearAll();
+      await alice.enc.initializeE2E(1);
+      expect(
+        await alice.enc.localMessageRecords(localConversationIdFor(5)),
+        isEmpty,
+      );
+    });
+
+    /// Runs [end] on Alice's session and lets the box answer its first
+    /// queue delete only once account 7, [holding] Bob, has the store and
+    /// the session is disposed, as a sign-in of another account does it.
+    Future<void> switchDuringQueueDelete(
+      Future<void> Function() end,
+      ContactRecord holding,
+    ) async {
+      final inner = box.sockets.respond!;
+      final asked = Completer<EmittedFrame>();
+      box.sockets.respond = (socket, f) {
+        if (f.event != 'deleteQueue' || asked.isCompleted) {
+          return inner(socket, f);
+        }
+        asked.complete(f);
+        return null;
+      };
+      final ending = end();
+      final delete = await asked.future;
+      await signInAs7(holding: holding);
+      delete.answer({'ok': true});
+      alice.session.dispose();
+      await ending;
+    }
+
+    test("the session ends no other account's friendship after its queue "
+        'delete', () async {
+      final friend = await friendsWithHistory();
+      final other = friend.copyWith(queues: const []);
+
+      await switchDuringQueueDelete(
+        () => alice.session.endBoxFriendship(5, block: false),
+        other,
+      );
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    test("the session drops no other account's request after its queue "
+        'delete', () async {
+      await friendsWithHistory();
+
+      await switchDuringQueueDelete(
+        () => alice.session.retireFirstContact(5),
+        bobAsks7(),
+      );
+
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+    });
+
+    test('with no switch, a request and a decline do their work', () async {
+      expect(await read(relayed(E2eEnvelope.typeFriendRequestSent)), isTrue);
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+      await alice.store.update(5, (_) => bobAsks7());
+
+      expect(await read(E2eEnvelope.buildFriendDeclined(5)), isTrue);
+      expect(alice.recordOf(5), isNull);
+    });
+
+    test('with no switch, the same accept makes the friend', () async {
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isTrue);
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+  });
 }

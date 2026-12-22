@@ -111,6 +111,8 @@ extension MessagingFirstContactAccept on MessagingProvider {
     ContactRecord record,
   ) async {
     for (final kept in record.boxOrigin?.kept ?? const <KeptRequest>[]) {
+      // Local ids restart per account: the next one could be another's.
+      if (_boxReadStale) return;
       final id = kept.localId;
       if (id != null) await enc.removeRawReplay(id);
     }
@@ -162,6 +164,9 @@ extension MessagingFirstContactAccept on MessagingProvider {
         });
         continue;
       }
+      // Queued below, the decrypt takes the epoch of THIS moment: no await
+      // may come between this check and it.
+      if (_boxReadStale) return (offered: offered, failed: true);
       try {
         // Replayed under the delivery's local id: an accept that fails after
         // this point reads the same plaintext again (review).
@@ -191,13 +196,16 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// has it (name, addresses, bundles; the photo as the request's
   /// authenticated profile states it, decision 55), and each device's
   /// [offered] queue is taken — stored, acked, ours handed back with our
-  /// profile — before the pass covers its other devices.
+  /// profile — before the pass covers its other devices. False too for a
+  /// sibling's copy whose session ended meanwhile ([_boxReadStale]; a user's
+  /// accept runs in no read, so it never is).
   Future<bool> _befriendServed(
     BoxFirstContactLink link,
     FirstContactPeer peer,
     Map<int, ({String sid, String sealPub, E2eProfile? profile})> offered,
   ) async {
     await _profile.refreshIfStale();
+    if (_boxReadStale) return false;
     final me = link.firstContact.ownProfile;
     if (me == null) return false;
     final theirs = _newestPhoto(offered.values.map((o) => o.profile?.avatar));
@@ -210,6 +218,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     )) {
       return false;
     }
+    if (_boxReadStale) return false;
     if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);
     for (final MapEntry(key: device, value: queue) in offered.entries) {
       await link.acceptFirstContact(
@@ -222,6 +231,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
         // carries (`_openKept` read only frames under it).
         learnedUnder: peer.identityKey,
       );
+      if (_boxReadStale) return false;
     }
     link.firstContactFriend(peer.userId);
     return true;
@@ -247,6 +257,8 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// hidden for the next expiry pass (the record holds its only auth key).
   Future<bool> _dropBoxRequest(BoxFirstContactLink link, int userId) async {
     if (!await link.firstContact.decline(userId)) return false;
+    // The contact below may be another account's by now, its queue in use.
+    if (_boxReadStale) return false;
     if (link.firstContact.contactOf(userId)?.queues.isNotEmpty ?? false) {
       await link.retireFirstContact(userId);
     }

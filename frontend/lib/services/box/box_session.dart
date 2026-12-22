@@ -896,6 +896,8 @@ class BoxSession
     var deleted = true;
     for (final queue in [...?_store.byUserId(userId)?.queues]) {
       deleted = await _keys.retireInbound(userId, queue) && deleted;
+      // The one store may be open for another account by now.
+      if (_disposed) return;
     }
     // A queue the box did not delete keeps its record — the record is the
     // only holder of that queue's auth key — hidden, and the next expiry
@@ -915,6 +917,8 @@ class BoxSession
     // only auth key, and the next expiry pass deletes it (review).
     for (final queue in [...?_store.byUserId(userId)?.queues]) {
       await _keys.retireInbound(userId, queue);
+      // The one store may be open for another account by now.
+      if (_disposed) return;
     }
     if (!block && (_store.byUserId(userId)?.queues.isEmpty ?? true)) {
       if (_store.byUserId(userId) != null) await _store.remove(userId);
