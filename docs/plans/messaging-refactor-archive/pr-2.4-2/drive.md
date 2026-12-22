@@ -54,6 +54,14 @@ Receipts off (the default). A sends two 1-minute messages to a chat that is not 
 - The final test bodies with commit 2's `setUp` (the old code behind the adapter): 41 of 41 green. CR17, CR30, CR35, CR38, CR51, CR54, CR56, CR65 and CR100-CR106, with their old anchors: all KILLED there.
 - On `066ab04e`: 125 faults (106 new, 19 older ones on this code), 124 KILLED, CR99 survives as recorded; none by a timeout (the longest run took 10 s, a test times out at 30 s). The overseer ran 118 of them in clones of his own: the same result.
 
+- The first run of those bodies on the old code had one red test ("is dated no later than it came"): not a difference in the code, the test took both times from the clock, and Windows steps it by up to 15 ms. It gives both times itself now.
+
+## What the older tests noticed (on commit 1, one fault at a time)
+
+48 of 118 planned faults were run against `test/providers`, `test/services/messaging` and `main_shell_unlock_marks_read_test.dart`, 1,656 tests; then the PC ran out of memory and the run was ended.
+- **Noticed by none (24):** a row under a server's id, one of any sender or one deleted here is found (CR01, CR03-CR05); a found row without its sender's name (CR08); quotes, chat list and cache after an edit (CR10, CR11, CR13); an unreadable action offered again (CR16); a clock ahead (CR17); a blank edit, two edits of one time (CR21, CR25); another person's reaction taken off, a repeated one written (CR26, CR27); early actions on a known or deleted message, one parked while its message lands, one on the row as it was, a damaged one (CR30, CR31, CR33, CR34, CR37, CR106); the pin found again at each open, or not over a server's id (CR39, no fault recorded for the second); the tombstone last, an unsaved row kept (CR41, CR42).
+- **Noticed (24):** the other chat's row, a server's record (CR02, CR06, CR07); a change not shown, not stored, or over a delete (CR09, CR14, CR15); delete and edit by the wrong person (CR18, CR19); the edit rules (CR20, CR22-CR24); one reaction per person (CR28); a stranger's target, another chat's record (CR29, CR32); order and end of the park (CR35, CR36); the newest pin (CR38); no tombstone, quotes kept (CR40, CR43); and four with no fault of their own here: an unpin that needs its target, a label in an edit, the actor taken for the peer, a pin that shows nothing.
+
 ## Recipes
 
 - Text into the composer: click it, `page.keyboard.sendCharacter(<whole text>)`, click the button named "Wyślij". Typed key by key only the first letter arrives: the field is rebuilt after it.

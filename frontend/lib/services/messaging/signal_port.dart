@@ -158,9 +158,9 @@ abstract interface class MessageRows {
 
   /// [msg], a reply, quoting its message as it is held now, when that one is
   /// among [rows]: the words [cacheDecryption] holds for it, else the row's
-  /// own. A quote that still says "encrypted" is filled from that cache alone.
-  /// [msg] itself when nothing changes; the rows alone answer while the
-  /// encryption layer is not wired.
+  /// own. A quote of a message NOT among them that still says "encrypted" is
+  /// filled from that cache, else named by its type. [msg] itself when nothing
+  /// changes; the rows alone answer while the encryption layer is not wired.
   MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows);
 
   /// The one message whose record holds [wire]; null when none or more than
