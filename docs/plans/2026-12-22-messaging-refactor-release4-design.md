@@ -31,7 +31,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 ## 2. Before anything moves
 
 1. **Tests only** (outside the budget):
-   - the nested chain order: Deep §5 point 3 (a) to (d), and NC1 (`BoxInbox._reads` not chained). Each fails by a bounded pump count, never by hanging;
+   - the nested chain order: Deep §5 point 3 (a) to (d), and Leaves' NC1 (`BoxInbox._reads` not chained; Deep's NC1 is another fault). Each fails by a bounded pump count, never by hanging;
    - every reset cell with no fault today, MP:937 and MP:939 included, by `clearAll` then **reconnect** (a fresh connect hides the fault);
    - the crossing is registered before the first await (`P/first_contact_receive:81-91`): a send of ours failing meanwhile must wait.
 2. **Rows 16 and 17 in ONE behavioural PR** (owner items 49 and 53). Both reproduced; see §7.
@@ -127,14 +127,14 @@ All the same class: a read started under one account finishes after another sign
 
 | # | Hole | Evidence | Where it goes |
 |---|---|---|---|
-| Row 16 | An accept, request or decline copy writes into the new account's contacts, and pins a key there | **Reproduced**, failing tests in `messaging_provider_box_first_contact_test.dart` | Its own PR, before 2.4-1 |
-| Row 17 | A goodbye deletes the new account's friendship with the same person, its queue and the chat's history | **Reproduced**, same file | The same PR as row 16 |
+| Row 16 | An accept, request or decline copy writes into the new account's contacts, and pins a key there | **Reproduced**, failing tests in `messaging_provider_box_first_contact_test.dart` | #389, merged `a49a8b12` |
+| Row 17 | A goodbye deletes the new account's friendship with the same person, its queue and the chat's history | **Reproduced**, same file | The same PR as row 16: #389, merged `a49a8b12` |
 | Row 18 | `adoptServedAccount` pins the key before its own account check, if the switch lands in its anchor read; and a switch inside the decrypt itself saves the text under the new account or nowhere, so that frame can be lost | First half **reproduced** by a throwaway probe, second by reading | Frozen encryption layer: one owner question at the phase-4 gate, with #329 |
-| Row 19 | `_announceHeld` marks a chat unread, or shows its card, in the new account | Two reviewers and the overseer, by reading | After release 4, behavioural |
-| Row 20 | `_befriendOnHandoff`, and a person's own accept, across a switch | One reviewer, by reading | With 2.5's first contact |
+| Row 19 | `_announceHeld` marks a chat unread, or shows its card, in the new account | Two reviewers and the overseer, by reading | With rows 20-22, unless it is wanted sooner: its own one-line behavioural PR after release 4 |
+| Rows 20-22 | A crossed request, a friend's handoff, a person's own accept or unfriend; and every write of a box session that outlives its store | By reading | One cure for the one cause, with 2.5 |
 
 - **Where the row 16 fix checks:** at entry; after `adoptServedAccount`, its refusal included; before each kept request is opened; at each `asked`, where a stale read answers "not finished"; in `_befriendServed` after `refreshIfStale`, after the friend is written and after each queue; between kept replays; before the "accepted" effects.
-- **Row 17's second gap:** `_takeGoodbye` awaited the network before it removed the chat. The fix destroys the read's own history first, then deletes the queues, then checks. `BoxSession` stops after an await once disposed, so it cannot end another account's friendship either.
+- **Row 17's second gap:** `_takeGoodbye` awaited the network before it removed the chat. The fix destroys the read's own history first, then deletes the queues, then checks. `BoxSession` stops after an await once the store belongs to another account, so it cannot end that account's friendship either. Evidence and recipes: `messaging-refactor-archive/release-4-gate/repro-row16-17.md`.
 
 ## 8. One release or two
 

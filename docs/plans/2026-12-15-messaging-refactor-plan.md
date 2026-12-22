@@ -152,7 +152,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 
 - 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the incoming profile frames (`_takeFriendProfile`, `_takeOwnProfile`, `_afterProfileChange`, left in `messaging_provider.profile.dart` by 2.2-3 with their two notifications), the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
 - Between release 4 and step 2.5: the Android box-crypto part of #376, its own behavioural PR (owner, program §2.1 item 50).
-- 2.5 sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
+- 2.5 (as re-cut by the release-4 design: the relay sending, `alive` and the three seals named below move in 2.4 already) sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
 ### Phase 3: wiring. Releases 6 and 7. DESIGN GATE: the owner decides on phase 5 and on the per-account runtime BEFORE release 6.
 
@@ -165,7 +165,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 - **5 Account untangling.** Designed and decided at the phase 3 gate; built last or never. The owner leans towards never (program §2.1 item 51).
 - **6 Knowledge.** The architecture doc is kept true by every PR; `traps.md` is pruned at the end with evidence per deleted line; final metrics.
 
-**Releases:** 5 for phase 2, 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 8 to 12. Step 2.0 is not a release (question 5).
+**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 9 to 13. Step 2.0 is not a release (question 5).
 
 ## 4. Numbers, targets and the stop rule
 
