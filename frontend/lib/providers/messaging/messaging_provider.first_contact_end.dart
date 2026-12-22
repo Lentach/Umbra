@@ -60,17 +60,27 @@ extension MessagingFirstContactEnd on MessagingProvider {
 
   /// A `goodbye` read from [userId] — a friend the box carries, whoever made
   /// the friendship (decision 107) — or a sibling's copy of ours: the same
-  /// local end, with no goodbye sent.
+  /// local end, with no goodbye sent. A read that outlived its session
+  /// ([_boxReadStale]) ends nothing: the friend below would be another
+  /// account's.
   Future<bool> _takeGoodbye(int userId, {required bool block}) async {
+    if (_boxReadStale) return false;
     final link = _boxLinks.firstContact;
     if (link == null) return false;
-    if (!(link.firstContact.contactOf(userId)?.onBoxRoute ?? false)) {
+    final record = link.firstContact.contactOf(userId);
+    if (!(record?.onBoxRoute ?? false)) {
       // This device holds no route for that account: a goodbye cannot reach
       // it without a queue, so one that did is not from a friend of ours.
       _firstContactLog('BOX_GOODBYE_IGNORED', userId);
       return true;
     }
+    // The history first, while this account is surely the one signed in: the
+    // queues below are deleted over the network, and after an account switch
+    // there the record may be gone and nothing would name this chat again.
+    final chat = MessagingFirstContact._boxChatOf(record);
+    if (chat != null) _purgeConversationsLocally([chat]);
     await link.endBoxFriendship(userId, block: block);
+    if (_boxReadStale) return false;
     // The chat goes, and its history with it, while its row still names the
     // peer: a list refresh first would drop the row and leave the history
     // on disk for a later friendship to show again (review).

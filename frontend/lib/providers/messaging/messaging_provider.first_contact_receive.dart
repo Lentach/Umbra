@@ -163,7 +163,12 @@ extension MessagingFirstContactReceive on MessagingProvider {
   /// A sibling's copy of a first contact, read from our self-queue:
   /// `friend_request_sent` (we asked), `friend_accepted` (we accepted),
   /// `friend_declined` (we declined).
+  ///
+  /// The link and the contacts below answer for the account signed in at
+  /// that moment, so a read that outlived its session ([_boxReadStale])
+  /// stops, unfinished, before each thing it would judge or write.
   Future<bool> _takeFirstContactCopy(String type, String plaintext) async {
+    if (_boxReadStale) return false;
     final link = _boxLinks.firstContact;
     final enc = _encryptionProvider;
     final own = _account.userId;
@@ -173,7 +178,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       if (to != null && await _dropBoxRequest(link, to)) {
         onBoxContactsChanged?.call();
       }
-      return true;
+      return !_boxReadStale;
     }
     final peer = FirstContactPeer.fromSearchEntry(
       E2eEnvelope.relayedPeer(plaintext),
@@ -196,6 +201,8 @@ extension MessagingFirstContactReceive on MessagingProvider {
         authorization: peer.authorization,
       );
     } on DeviceListVerificationException catch (e) {
+      // The key another account pinned refuses nothing of ours.
+      if (_boxReadStale) return false;
       _firstContactLog('BOX_SIBLING_COPY_REFUSED', userId, {
         'why': 'served_list',
         'reason': e.reason,
@@ -205,6 +212,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       // Nothing decided: the copy is offered again (self-queue only).
       return false;
     }
+    if (_boxReadStale) return false;
     if (type == E2eEnvelope.typeFriendRequestSent) {
       if (await link.firstContact.asked(
         userId: userId,
@@ -214,7 +222,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       )) {
         onBoxContactsChanged?.call();
       }
-      return true;
+      return !_boxReadStale;
     }
     // We accepted on another device. A request this device kept too is
     // opened as there; with none, the pass covers the account's devices.
@@ -229,10 +237,11 @@ extension MessagingFirstContactReceive on MessagingProvider {
           bundles: peer.servedBundles,
         )) {
       // A request the server carries, a blocked account: not ours to make.
-      return true;
+      return !_boxReadStale;
     }
     if (!await _befriendServed(link, peer, offered)) return false;
     if (record != null) await _dropKeptReplays(enc, record);
+    if (_boxReadStale) return false;
     _afterBoxFriendship(userId, outgoing: false);
     return true;
   }
