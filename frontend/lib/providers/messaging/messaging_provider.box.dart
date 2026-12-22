@@ -9,16 +9,6 @@ part of '../messaging_provider.dart';
 /// The send side lives in [MessageOutbox]. The B3 hold of a foreign friend
 /// frame ([_holdForeignFrame], [_holdBehindForeignFrame]) stays here.
 extension MessagingBox on MessagingProvider {
-  /// Whether [peerUserId] is a friend made over the box (owner decision
-  /// 52): the server does not know the pair, so no request naming it
-  /// (`requestSessionRebuild`) is ever made for it.
-  bool _boxOnlyPeer(int peerUserId) =>
-      _boxLinks.friends?.contactOf(peerUserId)?.boxOrigin != null ||
-      _conversationsProvider?.getConversationById(
-            localConversationIdFor(peerUserId),
-          ) !=
-          null;
-
   /// Reads one journaled delivery from [peer]. True when finished with it —
   /// stored and shown, a duplicate, or refused for good; false to be offered
   /// again (`BoxInbox.drain`) because it cannot be read YET.

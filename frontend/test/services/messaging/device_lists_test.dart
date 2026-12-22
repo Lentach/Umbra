@@ -2,15 +2,16 @@ import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
+import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
 import 'package:fireplace/services/messaging/device_lists.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../support/box_links.dart';
 import '../../support/box_send_fakes.dart';
 import '../../support/contact_seed.dart';
 import '../../support/device_module_fakes.dart';
@@ -19,7 +20,7 @@ import '../../support/device_module_fakes.dart';
 /// design §3): what a list says about a frame's origin, when a connect asks
 /// the server, and the lists devices carry to each other (slice (e)). Each
 /// test is red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids
-/// DL01 to DL29).
+/// DL01 to DL38).
 ///
 /// This device is device 1 of account 1. Bob is account 2.
 void main() {
@@ -36,28 +37,23 @@ void main() {
   /// The same lists while the encryption layer is not wired yet.
   late DeviceLists unwired;
 
-  setUp(() async {
-    FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({});
-    final service = EncryptionService();
-    await service.initialize(
-      own,
-      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
-    );
-    encryption = DeviceEncryption(service);
+  setUp(() {
+    encryption = DeviceEncryption(EncryptionService());
     box = DeviceBox();
     link = DeviceFriendLink()
       ..contacts[bob] = contactRecord(bob, 'bob', ContactState.friend);
-    MessagingProvider shell() => MessagingProvider()
-      ..setConversationsProvider(ConversationsProvider()..setCurrentUserId(own))
-      ..setCurrentUserId(own)
-      ..boxLinks.wire(outbox: box, friends: link);
-    final wired = shell()..setEncryptionProvider(encryption);
-    final bare = shell();
-    addTearDown(wired.dispose);
-    addTearDown(bare.dispose);
-    lists = wired.deviceListsForTest;
-    unwired = bare.deviceListsForTest;
+    BoxDeviceLists over(EncryptionSignalPort signal) => BoxDeviceLists(
+      account: AccountScope()..userId = own,
+      signal: signal,
+      source: signal,
+      box: BoxLinkHolder()
+        ..attach(BoxLinks(outbox: box, friends: link), alive: null),
+      chats: ConversationsChatDirectory()
+        ..provider = (ConversationsProvider()..setCurrentUserId(own)),
+    );
+    lists = over(EncryptionSignalPort()..provider = encryption);
+    unwired = over(EncryptionSignalPort());
+    addTearDown(() => lists.reset(ListReset.dispose));
   });
 
   Future<void> settle() async {
@@ -325,6 +321,21 @@ void main() {
       await settle();
       expect(link.updates, hasLength(3));
     });
+  });
+
+  test('a friend that claims an older list of its own than the one we verified '
+      'is recorded once, however often it says so: a forger cannot push other '
+      'evidence out of the record', () {
+    encryption.lists[bob] = deviceList(4, [4]);
+    int rows() => E2ePersistentDiag.entries
+        .where((e) => e.contains('SENDER_LIST_INFO_FROZEN'))
+        .length;
+    final before = rows();
+
+    for (final version in [3, 2, 1]) {
+      lists.heardClaim(bob, {'ownVersion': version}, boxDevice: 4);
+    }
+    expect(rows(), before + 1);
   });
 
   for (final (kind, forgets) in const [

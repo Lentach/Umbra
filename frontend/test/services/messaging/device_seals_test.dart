@@ -1,20 +1,27 @@
-import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
-import 'package:fireplace/services/box/box_friend_gate.dart';
-import 'package:fireplace/services/encryption_service.dart';
-import 'package:fireplace/services/messaging/device_seals.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
 
-import '../../support/box_links.dart';
+import 'package:fireplace/providers/conversations_provider.dart';
+import 'package:fireplace/services/box/box_friend_gate.dart';
+import 'package:fireplace/services/box/box_sibling_alive.dart';
+import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
+import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/device_lists.dart';
+import 'package:fireplace/services/messaging/device_seals.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:flutter_test/flutter_test.dart';
 import '../../support/box_send_fakes.dart';
+import '../../support/contact_seed.dart';
 import '../../support/device_module_fakes.dart';
 
 /// The seals that may build a session (PR 2.4-1 of the messaging refactor,
 /// release-4 design §3): a queue handoff, its ack, a sibling's copy, the
 /// frames of first contact. Each test is red under a recorded mutant
-/// (`scripts/messaging-mutants.mjs`, ids DS01 to DS14).
+/// (`scripts/messaging-mutants.mjs`, ids DS01 to DS16).
 ///
 /// This device is device 1 of account 1, with a live sibling, device 3.
 /// Bob (2), a friend, has the live devices 4 and 5; both accounts revoked a
@@ -30,28 +37,43 @@ void main() {
   late DeviceEncryption encryption;
   late DeviceBox box;
   late DeviceFriendLink link;
+  late BoxLinkHolder links;
   late DeviceSeals seals;
 
-  setUp(() async {
-    FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({});
-    final service = EncryptionService();
-    await service.initialize(
-      own,
-      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
-    );
-    encryption = DeviceEncryption(service)
+  setUp(() {
+    encryption = DeviceEncryption(EncryptionService())
       ..lists[own] = deviceList(3, [1, sibling], revoked: [revoked])
       ..lists[bob] = deviceList(3, [4, 5], revoked: [revoked]);
     box = DeviceBox();
     link = DeviceFriendLink();
-    final shell = MessagingProvider()
-      ..setEncryptionProvider(encryption)
-      ..setConversationsProvider(ConversationsProvider()..setCurrentUserId(own))
-      ..setCurrentUserId(own)
-      ..boxLinks.wire(outbox: box, friends: link);
-    addTearDown(shell.dispose);
-    seals = shell.deviceSealsForTest;
+    final account = AccountScope()..userId = own;
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final chats = ConversationsChatDirectory()
+      ..provider = (ConversationsProvider()..setCurrentUserId(own));
+    links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, friends: link), alive: null);
+    final lists = BoxDeviceLists(
+      account: account,
+      signal: signal,
+      source: signal,
+      box: links,
+      chats: chats,
+    );
+    seals = SignalDeviceSeals(
+      account: account,
+      signal: signal,
+      source: signal,
+      box: links,
+      frames: FrameSender(
+        account: account,
+        signal: signal,
+        chats: chats,
+        holds: CalmHolds(),
+        box: links,
+        lists: lists,
+      ),
+      lists: lists,
+    );
   });
 
   FriendPermit permit() => FriendPermit.ungated(bob);
@@ -140,6 +162,24 @@ void main() {
     await seals.friend(bob, 5, '{}', permit: permit());
     await seals.friend(bob, 4, '{}', fresh: true, permit: permit());
     expect(link.started, [(bob, 5), (bob, 4)]);
+  });
+
+  test('a frame for a friend says that this device relays once every sibling '
+      'reads relays, so the friend may leave a device it cannot reach to us '
+      '(E101b)', () async {
+    Future<Object?> sent() async {
+      final frame = await seals.friend(bob, 4, '{"t":"x"}', permit: permit());
+      return jsonDecode(utf8.decode(frame!.signal));
+    }
+
+    links.attach(
+      BoxLinks(outbox: box, friends: link),
+      alive: BoxSiblingAlive(store: await openContactStore(const [])),
+    );
+    expect(await sent(), {'t': 'x'}, reason: 'the sibling was never heard');
+
+    encryption.lists[own] = deviceList(4, [1], revoked: [sibling]);
+    expect(await sent(), {'t': 'x', 'rl': 1});
   });
 
   test('a seal that fails, or a layer that is not ready, gives no frame and '

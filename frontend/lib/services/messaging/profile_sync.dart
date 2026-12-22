@@ -29,7 +29,7 @@ typedef ProfilePhotoScale = Future<Uint8List?> Function(Uint8List picked);
 
 /// Seals [json] for [device] of friend [user] at [to]: a permit taken from
 /// the box's gate FIRST, then the Signal message under it; no frame (and no
-/// permit) while the gate is closed. The shell's friend sealer.
+/// permit) while the gate is closed (`DeviceSeals.friendAt`).
 typedef FriendSeal =
     Future<({BoxFrame? frame, FriendPermit? permit})> Function(
       int user,
@@ -76,9 +76,8 @@ abstract interface class ProfileSync {
 ///   device this device already has a session with and that is not paused
 ///   (decision 38, E93a): a photo is never worth a pre-key fetch, and a
 ///   device not reached is owed the frame until a connect finds it taken.
-/// * The three seals ([OwnDeviceEncrypt], [OwnLiveDevices], [FriendSeal])
-///   are still the shell's: they move with sibling sync and first contact
-///   (release 5).
+/// * What it seals with is handed to it ([OwnDeviceEncrypt],
+///   [OwnLiveDevices], [FriendSeal]): the device seals and the device lists.
 final class BoxProfileSync implements ProfileSync {
   BoxProfileSync({
     required AccountView account,

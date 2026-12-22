@@ -100,8 +100,8 @@ class CountingPhotos extends ProfilePhotos {
   }
 }
 
-/// The shell's three seals as the profile sync is handed them
-/// (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), over the same
+/// The device seals and the own live devices as the profile sync is handed
+/// them (`DeviceSeals.own` and `friendAt`, `DeviceLists.ownLive`), over the same
 /// account, Signal port and frame sender: a sibling's frame only to a live
 /// own device that is not this one, a friend's only under a permit and to a
 /// device its verified list names live.
@@ -116,7 +116,7 @@ class ProfileSeals {
   final SignalPort signal;
   final FrameSender frames;
 
-  /// `encryptForOwnDevice`.
+  /// `DeviceSeals.own`.
   Future<BoxFrame?> own(int device, String json, {bool fresh = false}) async {
     final self = account.userId;
     if (self == null || !signal.isE2EReady) return null;
@@ -132,7 +132,7 @@ class ProfileSeals {
     );
   }
 
-  /// `ownLiveDevices`.
+  /// `DeviceLists.ownLive`.
   Future<({int self, Set<int> live})?> ownDevices() async {
     final self = account.userId;
     if (self == null || !signal.isE2EReady || !signal.ownDeviceIdConfirmed) {
@@ -143,7 +143,7 @@ class ProfileSeals {
     return (self: signal.ownDeviceId, live: list.liveDeviceIds.toSet());
   }
 
-  /// `_sealFriend`.
+  /// `DeviceSeals.friendAt`.
   Future<({BoxFrame? frame, FriendPermit? permit})> friend(
     int user,
     int device,

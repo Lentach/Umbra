@@ -49,6 +49,59 @@ abstract interface class SignalPort {
   });
 }
 
+/// Whether a box frame may be encrypted to [device] of [user] as things
+/// stand: a session is held and no rebuild of it is pending. A box frame
+/// never builds one (E38b).
+Future<bool> boxSessionUsable(SignalPort signal, int user, int device) async =>
+    !signal.needsSessionRebuild(user, deviceId: device) &&
+    await signal.hasSessionWith(user, deviceId: device);
+
+/// What only the device lists and the device seals may ask of the encryption
+/// layer: a server lookup of a device list, a session built from a pre-key
+/// bundle, and the lists devices carry to each other. Handed to those two
+/// modules and to no sender ([SignalPort]). It fails while the encryption
+/// layer is not wired ([SignalPort.isWired]).
+abstract interface class DeviceListSource {
+  /// [user]'s verified device list: the held one, or the server's answer when
+  /// none is held or [forceRefresh]. Throws when it cannot be verified.
+  Future<VerifiedDeviceList> getVerifiedDeviceList(
+    int user, {
+    bool forceRefresh = false,
+  });
+
+  /// Whether the server must be asked for friend [user]'s list although one
+  /// is held: an announcement may have expired unread (E50c).
+  bool peerListOwedByServer(int user);
+
+  /// Whether [user]'s list comes from a search of its handle, which spends
+  /// one-time pre-keys and names the pair (E15h).
+  bool listIsByHandle(int user);
+
+  /// Every list owed for [peers] was answered while this device is on the
+  /// box: the "box-ready" stamp of E50c moves.
+  void markBoxListsReady(Iterable<int> peers);
+
+  /// Takes the list a device of [user] carried inside E2E (E50a/E50b).
+  Future<CarriedListOutcome> adoptCarriedDeviceList(
+    int user,
+    Object? authorization,
+  );
+
+  /// The own list every friend was last told (E50d); null before the first.
+  ({int version, List<int> live})? get announcedOwnList;
+
+  /// Every friend was told the own list [version], naming [live].
+  Future<void> recordAnnouncedOwnList(int version, List<int> live);
+
+  /// The next [ensureSession] with [deviceId] of [user] builds a new session
+  /// over the held one.
+  void markSessionRebuild(int user, {required int deviceId});
+
+  /// Builds a session with [deviceId] of [user] from its pre-key bundle,
+  /// unless one is held that waits for no rebuild. Throws when it cannot.
+  Future<void> ensureSession(int user, {required int deviceId});
+}
+
 /// The account's owed arrival confirmations (`boxowed_v1`, honest ticks), as
 /// the signal sender reads and writes them.
 abstract interface class OwedReceiptStore {
@@ -136,13 +189,13 @@ abstract interface class MessageRows {
   Future<void>? dropBoxOwedOfPeer(int own, int peer);
 }
 
-/// [SignalPort], [OwedReceiptStore] and [MessageRows] over the app's
-/// [EncryptionProvider], once the shell is handed one ([provider]); the shell
-/// holds the provider here and nowhere else. Every member is a plain call
-/// that returns the provider's own answer: no `async`, no extra turn of the
-/// event loop.
+/// [SignalPort], [DeviceListSource], [OwedReceiptStore] and [MessageRows]
+/// over the app's [EncryptionProvider], once the shell is handed one
+/// ([provider]); the shell holds the provider here and nowhere else. Every
+/// member is a plain call that returns the provider's own answer: no
+/// `async`, no extra turn of the event loop.
 final class EncryptionSignalPort
-    implements SignalPort, OwedReceiptStore, MessageRows {
+    implements SignalPort, DeviceListSource, OwedReceiptStore, MessageRows {
   /// The encryption layer; null until the shell is wired.
   EncryptionProvider? provider;
 
@@ -184,6 +237,44 @@ final class EncryptionSignalPort
     required int deviceId,
     bool Function(String? remoteIdentity)? admit,
   }) => provider!.encrypt(user, plaintext, deviceId: deviceId, admit: admit);
+
+  @override
+  Future<VerifiedDeviceList> getVerifiedDeviceList(
+    int user, {
+    bool forceRefresh = false,
+  }) => provider!.getVerifiedDeviceList(user, forceRefresh: forceRefresh);
+
+  @override
+  bool peerListOwedByServer(int user) => provider!.peerListOwedByServer(user);
+
+  @override
+  bool listIsByHandle(int user) => provider!.listIsByHandle(user);
+
+  @override
+  void markBoxListsReady(Iterable<int> peers) =>
+      provider!.markBoxListsReady(peers);
+
+  @override
+  Future<CarriedListOutcome> adoptCarriedDeviceList(
+    int user,
+    Object? authorization,
+  ) => provider!.adoptCarriedDeviceList(user, authorization);
+
+  @override
+  ({int version, List<int> live})? get announcedOwnList =>
+      provider!.announcedOwnList;
+
+  @override
+  Future<void> recordAnnouncedOwnList(int version, List<int> live) =>
+      provider!.recordAnnouncedOwnList(version, live);
+
+  @override
+  void markSessionRebuild(int user, {required int deviceId}) =>
+      provider!.markSessionRebuild(user, deviceId: deviceId);
+
+  @override
+  Future<void> ensureSession(int user, {required int deviceId}) =>
+      provider!.ensureSession(user, deviceId: deviceId);
 
   @override
   Future<Map<int, Map<String, int>>> owedDelivered(int own) =>

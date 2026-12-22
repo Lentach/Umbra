@@ -440,12 +440,9 @@ final class FrameSender {
   /// ended a pause.
   bool resume(int user, int device) => _pause.resume(user, device);
 
-  /// Whether a box frame may be encrypted to [device] of [user] as things
-  /// stand: a session is held and no rebuild of it is pending. A box frame
-  /// never builds one (E38b).
-  Future<bool> sessionUsable(int user, int device) async =>
-      !_signal.needsSessionRebuild(user, deviceId: device) &&
-      await _signal.hasSessionWith(user, deviceId: device);
+  /// [boxSessionUsable] on this account's Signal layer.
+  Future<bool> sessionUsable(int user, int device) =>
+      boxSessionUsable(_signal, user, device);
 
   /// The pause is RAM only (decision 19): a sign-out and the shell's
   /// dispose forget it, a fresh connect keeps it.
