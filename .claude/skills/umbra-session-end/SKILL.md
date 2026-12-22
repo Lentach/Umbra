@@ -43,6 +43,8 @@ Exact template (the four `##` headings are checked by the hook on NEW files):
 - Traps: one line each, ALSO appended to docs/agents/traps.md (step 2).
 ```
 
+**People:** no user name, account number, network address, or who is friends with whom, in any of these files; write A, B, C. The hook knows only the names on its list, so a new one is on you.
+
 Investigation narrative, dead ends, and long evidence go to `.planning/<task>/findings.md` (multi-session work) or the task's design doc — never the summary. If the file is over the cap, move detail out; never raise the cap. No line over ~700 chars: the read tool cuts at 768 and whatever sits past the cut is lost to the next agent — split long bullets into sub-bullets.
 
 ## 2. Traps — `docs/agents/traps.md`

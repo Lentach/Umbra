@@ -53,4 +53,4 @@ add an entry on top of `LATEST.md`, rotating the oldest out past 5.
 
 Keep credentials and third-party PII out: the repo is public. The pre-commit secret scan
 runs on these (`gitleaks` on the owner's machine, a weaker regex where it is missing), and
-it knows keys, not names or PINs.
+it knows keys, not PINs. A second check stops the names on a private list and network addresses.

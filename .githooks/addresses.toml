@@ -1,0 +1,14 @@
+# Used by pre-commit on staged lines only. NOT in .gitleaks.toml: the scan in CI reads the
+# whole history, and every old hit would need a public entry in .gitleaksignore.
+[[rules]]
+id = "network-address"
+description = "Network address in a document"
+regex = '''(?:^|[^\d.])((?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))(?:[^\d.]|\.\D|\.?$)'''
+secretGroup = 1
+path = '''\.(md|html|txt)$'''
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = [
+  '''^(0|10|127|255|22[4-9]|23\d)\.''', '''^169\.254\.''', '''^192\.168\.''', '''^172\.(1[6-9]|2\d|3[01])\.''',
+  '''^(192\.0\.2|198\.51\.100|203\.0\.113)\.''', '''^51\.68\.138\.13$''', '''^(8\.8\.8\.8|1\.1\.1\.1|1\.2\.3\.4)$''',
+]

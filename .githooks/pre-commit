@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fireplace pre-commit hook. Activate once per clone:  git config core.hooksPath .githooks
 # Bypass in a real emergency with:  git commit --no-verify
-# Two gates: (1) secret scan on staged content, (2) LATEST.md 5-entry cap.
+# Three gates: (1) secret scan on staged content, (2) context budget, (3) people.
 
 set -u
 fail=0
@@ -60,6 +60,19 @@ elif git diff --cached --name-only | grep -qx "$LATEST"; then
     echo "BLOCKED: $LATEST has $n dated entries (cap 5). Put yours on top, delete the oldest."
     fail=1
   fi
+fi
+
+# --- Gate 3: people ----------------------------------------------------------
+# This repo is public: no names of users and no network addresses in what is added.
+# New lines only (file names too, through the "+++" lines); old places are left alone.
+if ! git diff --cached -U0 | grep -a '^+' | sh .githooks/names-check.sh; then
+  fail=1
+fi
+if command -v gitleaks >/dev/null 2>&1 &&
+  ! gitleaks git --staged --redact -c .githooks/addresses.toml >/dev/null 2>&1; then
+  echo "BLOCKED: a network address in a document. Leave it out."
+  gitleaks git --staged --redact -v -c .githooks/addresses.toml 2>&1 | grep -E '^(File|Line):'
+  fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then

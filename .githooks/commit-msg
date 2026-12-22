@@ -1,0 +1,3 @@
+#!/bin/sh
+# The commit text is as public as the files.
+grep -av '^#' "$1" | sh "$(dirname "$0")/names-check.sh"
