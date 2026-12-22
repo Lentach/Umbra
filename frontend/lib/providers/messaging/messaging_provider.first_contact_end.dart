@@ -61,10 +61,10 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// A `goodbye` read from [userId] — a friend the box carries, whoever made
   /// the friendship (decision 107) — or a sibling's copy of ours: the same
   /// local end, with no goodbye sent. A read that outlived its session
-  /// ([_boxReadStale]) ends nothing: the friend below would be another
+  /// ([ReadChains.stale]) ends nothing: the friend below would be another
   /// account's.
   Future<bool> _takeGoodbye(int userId, {required bool block}) async {
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     final link = _boxLinks.firstContact;
     if (link == null) return false;
     final record = link.firstContact.contactOf(userId);
@@ -80,7 +80,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
     final chat = MessagingFirstContact._boxChatOf(record);
     if (chat != null) _purgeConversationsLocally([chat]);
     await link.endBoxFriendship(userId, block: block);
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     // The chat goes, and its history with it, while its row still names the
     // peer: a list refresh first would drop the row and leave the history
     // on disk for a later friendship to show again (review).
@@ -93,7 +93,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// above (or the caller's), never refreshed first.
   void _afterBoxFriendshipEnded(int userId) {
     _firstContactLog('BOX_FRIENDSHIP_ENDED', userId);
-    _clearCalmHold(userId);
+    _holds.end(userId);
     onBoxContactsChanged?.call();
     notifyListeners();
   }

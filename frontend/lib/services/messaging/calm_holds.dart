@@ -20,9 +20,9 @@ class CalmHold {
   CalmHoldState state;
 }
 
-/// The calm holds as a module reads them: whether a friend is held, never
-/// the hold itself, which is changed in place (owner, 2026-12-16: only the
-/// shell holds, ends or clears a hold).
+/// The calm holds as everyone but their owner reads them: whether a friend is
+/// held, never the hold itself, which is changed in place. One module,
+/// `ForeignHolds`, holds, ends and clears them.
 // ignore: one_member_abstracts
 abstract interface class CalmHoldsView {
   /// Whether [peer]'s new-key frame waits for the person's tap.
@@ -39,8 +39,8 @@ abstract interface class CalmHoldsView {
 /// it and later checks it is still the one held (`identical`), so a hold must
 /// never be replaced by an equal copy.
 ///
-/// Written by the shell's box reader, the tap and the resets: a fresh connect
-/// and a sign-out [clear] it, a same-account reconnect keeps it.
+/// Written by `ForeignHolds` alone: a fresh connect and a sign-out [clear] it,
+/// a same-account reconnect keeps it.
 final class CalmHolds implements CalmHoldsView {
   final Map<int, CalmHold> _byPeer = {};
 

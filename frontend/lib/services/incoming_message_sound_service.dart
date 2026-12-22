@@ -3,8 +3,8 @@ import 'package:just_audio/just_audio.dart';
 
 /// Plays the local "incoming message" sound effect.
 ///
-/// Extracted from `MessagingProvider`: owns the lazy [AudioPlayer] and the
-/// enabled flag, and holds no message state — so it can be tested in isolation.
+/// Owns the lazy [AudioPlayer] and the enabled flag, and holds no message
+/// state, so it can be tested in isolation. Asked by `DeviceArrivalAlerts`.
 class IncomingMessageSoundService {
   static const String _asset = 'assets/sounds/incoming_message_long_pop.wav';
 
@@ -18,13 +18,13 @@ class IncomingMessageSoundService {
 
   /// How many times [play] was asked for, enabled or not — what a test can
   /// observe of the "which messages sound" rule. Not `@visibleForTesting`
-  /// for the [setEnabledForTest] reason: the provider's test hook reads it.
+  /// for the [setEnabledForTest] reason: a test hook in `lib` reads it.
   int get requests => _requests;
 
   /// Toggles the incoming-sound effect. Named `...ForTest` because the only
-  /// caller is `MessagingProvider.setIncomingMessageSoundEnabledForTest`, the
-  /// provider's test hook — so it is not annotated `@visibleForTesting`
-  /// (that would flag the provider's own lib-side delegation call).
+  /// caller is a test hook, `DeviceArrivalAlerts.enableSoundForTest` — so it is
+  /// not annotated `@visibleForTesting` (that would flag that hook's own
+  /// delegation call in `lib`).
   void setEnabledForTest(bool enabled) {
     _enabled = enabled;
   }

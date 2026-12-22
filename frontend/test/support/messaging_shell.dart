@@ -370,8 +370,13 @@ class ShellEncryption extends ScriptedSendEncryption {
     String ciphertext,
   ) async => frameFromNewIdentity;
 
+  // PR 2.4-3
+  /// Whether a friend's frame under a new key may wait calmly for the
+  /// person's tap; the red bar otherwise.
+  bool mayWaitCalmly = false;
+
   @override
-  Future<bool> calmHoldEligible(int userId) async => false;
+  Future<bool> calmHoldEligible(int userId) async => mayWaitCalmly;
 
   @override
   Future<void> holdForeignFrame(int userId, String ciphertext) async {}
@@ -739,6 +744,10 @@ class MessagingShell {
   /// 152): what the box reader leaves when it holds one.
   void calmHold(int id) =>
       _provider.seedCalmHoldForTest(id, CalmHoldState.waiting);
+
+  // PR 2.4-3
+  /// What friend [id]'s calm line shows; null when none waits.
+  CalmHoldState? calmLine(int id) => _provider.calmHoldState(id);
 
   // PR 2.0-4
   /// The account's "read receipts and typing" switch, as `ConnectionProvider`

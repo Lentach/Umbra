@@ -112,7 +112,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
   ) async {
     for (final kept in record.boxOrigin?.kept ?? const <KeptRequest>[]) {
       // Local ids restart per account: the next one could be another's.
-      if (_boxReadStale) return;
+      if (_chains.stale) return;
       final id = kept.localId;
       if (id != null) await enc.removeRawReplay(id);
     }
@@ -165,11 +165,11 @@ extension MessagingFirstContactAccept on MessagingProvider {
         continue;
       }
       // The next frame would be opened under the account signed in now.
-      if (_boxReadStale) return (offered: offered, failed: true);
+      if (_chains.stale) return (offered: offered, failed: true);
       try {
         // Replayed under the delivery's local id: an accept that fails after
         // this point reads the same plaintext again (review).
-        final plaintext = await _runDecryptSerialized(
+        final plaintext = await _chains.run(
           userId,
           () => enc.decrypt(
             userId,
@@ -196,7 +196,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// authenticated profile states it, decision 55), and each device's
   /// [offered] queue is taken — stored, acked, ours handed back with our
   /// profile — before the pass covers its other devices. False too for a
-  /// sibling's copy whose session ended meanwhile ([_boxReadStale]; a user's
+  /// sibling's copy whose session ended meanwhile ([ReadChains.stale]; a user's
   /// accept runs in no read, so it never is).
   Future<bool> _befriendServed(
     BoxFirstContactLink link,
@@ -204,7 +204,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     Map<int, ({String sid, String sealPub, E2eProfile? profile})> offered,
   ) async {
     await _profile.refreshIfStale();
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     final me = link.firstContact.ownProfile;
     if (me == null) return false;
     final theirs = _newestPhoto(offered.values.map((o) => o.profile?.avatar));
@@ -217,7 +217,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     )) {
       return false;
     }
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);
     for (final MapEntry(key: device, value: queue) in offered.entries) {
       await link.acceptFirstContact(
@@ -230,7 +230,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
         // carries (`_openKept` read only frames under it).
         learnedUnder: peer.identityKey,
       );
-      if (_boxReadStale) return false;
+      if (_chains.stale) return false;
     }
     link.firstContactFriend(peer.userId);
     return true;
@@ -257,7 +257,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
   Future<bool> _dropBoxRequest(BoxFirstContactLink link, int userId) async {
     if (!await link.firstContact.decline(userId)) return false;
     // The contact below may be another account's by now, its queue in use.
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     if (link.firstContact.contactOf(userId)?.queues.isNotEmpty ?? false) {
       await link.retireFirstContact(userId);
     }

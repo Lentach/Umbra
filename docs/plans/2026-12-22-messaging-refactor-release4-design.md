@@ -15,7 +15,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 | M module references | 13 | 15 | 16 | 21 | **22** | with logic only |
 | Library variables not `const` | 1 | 1 | 1 | 0 | **0** | 0 |
 
-- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320). After 2.4-2: 6,543 (estimate 6,600).
+- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320). After 2.4-2: 6,543 (estimate 6,600). After 2.4-3: 5,968 (estimate 6,040; stop line 6,200).
 - L: `review-GateRules.md` recounted 2.4-1 and 2.4-2; 2.4-3 and 2.4-4 are [INFERENCE] ±120. S, W, M are counted by field name.
 - **Stop line:** L above 6,200 after 2.4-3, or above 4,700 on 2.4-4's branch: report to the owner before going on.
 - L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's.
@@ -60,6 +60,8 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 - **Commits:** a function module with one field (`_boxSeenMarked`): commit 1 is an adapter over the old functions and that field.
 
 ### 2.4-3: `ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`
+- **Built (2026-12-22).** Measured: L 5,968, S 10, W 7, M 21, P 120, library variables 0. Record: `messaging-refactor-archive/pr-2.4-3/drive.md`.
+- What differs from the text below: `ForeignHolds.stateOf` (the line a chat shows) and `SiblingRelay.noteFriendIn` (a handoff on the request queue) came on top of the signatures; the encryption layer's holds are a port of their own, `ForeignKeyPort`; `ChatDirectory` got six members (what a held frame moves in the chat list, and its one announcement); `P/box_alive` is gone, `P/box_relay` keeps the reading half.
 ```dart
 final class ReadChains {                                    // no dependency at all
   Future<T> run<T>(int sender, Future<T> Function() read);  // epoch taken HERE, at queue time
@@ -134,6 +136,7 @@ All the same class: a read started under one account finishes after another sign
 | Row 17 | A goodbye deletes the new account's friendship with the same person, its queue and the chat's history | **Reproduced**, same file | The same PR as row 16: #389, merged `a49a8b12` |
 | Row 18 | `adoptServedAccount` pins the key before its own account check, if the switch lands in its anchor read; and a switch inside the decrypt itself saves the text under the new account or nowhere, so that frame can be lost | First half **reproduced** by a throwaway probe, second by reading | Frozen encryption layer: one owner question at the phase-4 gate, with #329 |
 | Row 19 | `_announceHeld` marks a chat unread, or shows its card, in the new account | Two reviewers and the overseer, by reading | With rows 20-22, unless it is wanted sooner: its own one-line behavioural PR after release 4 |
+| Row 27 | A read that ends and FAILS under the new account asks the friend to re-key in that account's name: the friend and the server learn the person's other account | **Driven** in the drive of 2.4-3, on both builds | The fix PR before the 4a release, with rows 23 and 24 |
 | Rows 20-22 | A crossed request, a friend's handoff, a person's own accept or unfriend; and every write of a box session that outlives its store | By reading | One cure for the one cause, with 2.5 |
 
 - **Where the row 16 fix checks:** at entry; after `adoptServedAccount`, its refusal included; before each kept request is opened; at each `asked`, where a stale read answers "not finished"; in `_befriendServed` after `refreshIfStale`, after the friend is written and after each queue; between kept replays; before the "accepted" effects.
@@ -145,9 +148,9 @@ All the same class: a read started under one account finishes after another sign
 
 | | One release | Split |
 |---|---|---|
-| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: exactly five merged PRs. A sixth is asked of the owner, or 4a ships earlier |
+| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and one more for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59) |
 | 4b | – | 2.4-4, plus the spare if used |
-| Cap of five PRs | broken (six or seven) | kept |
+| Cap of five PRs | broken (six or seven) | kept, but for that one PR |
 | Undo | all or nothing | the PR of about 1,600 lines can be undone alone |
 | Fixes reach users | after all four moves | after three |
 | Cost | one round of device drives | two |

@@ -23,16 +23,17 @@ import '../services/box/box_friends.dart';
 import '../services/box/box_media_frame.dart';
 import '../services/box/box_media_url.dart';
 import '../services/box/box_outbox.dart';
-import '../services/box/box_sibling_alive.dart';
 import '../services/box/box_siblings.dart';
 import '../services/box/box_wire.dart';
 import '../services/box_hidden_notifier.dart';
 import '../services/contacts/contact_record.dart';
 import '../services/contacts/contact_store.dart';
 import '../services/device_list/device_list_cache.dart';
+import '../services/incoming_message_sound_service.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/action_sender.dart';
+import '../services/messaging/arrival_alerts.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
@@ -42,13 +43,17 @@ import '../services/messaging/chat_rows.dart';
 import '../services/messaging/device_lists.dart';
 import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
+import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
+import '../services/messaging/read_chains.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/sibling_alive.dart';
+import '../services/messaging/sibling_relay.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
@@ -56,7 +61,6 @@ import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
-import '../services/incoming_message_sound_service.dart';
 import '../services/link_preview_thumb.dart';
 import '../services/plaintext_record_codec.dart';
 import '../services/profile/profile_photos.dart';
@@ -74,7 +78,6 @@ import 'conversations_provider.dart';
 import 'encryption_provider.dart';
 
 part 'messaging/messaging_provider.box.dart';
-part 'messaging/messaging_provider.box_alive.dart';
 part 'messaging/messaging_provider.box_actions.dart';
 part 'messaging/messaging_provider.box_friend_read.dart';
 part 'messaging/messaging_provider.box_local_rows.dart';
@@ -113,9 +116,6 @@ int _deliveryStatusRank(MessageDeliveryStatus status) {
       return 3;
   }
 }
-
-/// Zone key under which a box read carries the session epoch it was queued in.
-final Object _boxReadEpochKey = Object();
 
 /// MessagingProvider — owns all message state, send/receive handlers,
 /// encryption orchestration, typing/recording indicators, and reactions.
@@ -178,7 +178,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Whether a calm hold is pending for friend [peerId]: the friend write
   /// gate closes on it (the red key-change bar never does).
-  bool hasCalmHold(int peerId) => _calmHolds.containsKey(peerId);
+  bool hasCalmHold(int peerId) => _holds.stateOf(peerId) != null;
 
   /// Every device list the box code reads or moves, and this connect's
   /// lookups of them. The shell runs what waited for a list.
@@ -222,7 +222,7 @@ class MessagingProvider extends ChangeNotifier {
   void _onListsRefreshed() {
     resendOwedFrames();
     // Decision 103: the daily `alive` to each live sibling.
-    unawaited(_siblingAlivePass());
+    unawaited(_alive.pass());
     // Decision 102: an absence that just ended asks a sibling to catch up.
     unawaited(catchUpTick());
   }
@@ -241,11 +241,59 @@ class MessagingProvider extends ChangeNotifier {
   void onDeviceListInvalidated(int userId) {
     _lists.invalidate(userId);
     // The own list moved (a link, a revoke): the unlink line is re-judged.
-    if (userId == _account.userId) unawaited(_siblingAlivePass());
+    if (userId == _account.userId) unawaited(_alive.pass());
   }
 
-  /// Serializes box reads per sender so Signal ratchet order is preserved.
-  final Map<int, Future<void>> _decryptChainBySender = {};
+  /// The box reads in their order per sender, and the session each belongs to.
+  final ReadChains _chains = ZonedReadChains();
+
+  /// What tells the person that something arrived: sound, card, ping effect.
+  final ArrivalAlerts _alerts = DeviceArrivalAlerts(
+    sound: IncomingMessageSoundService(),
+    hiddenNotifier: BoxHiddenNotifier(),
+  );
+
+  /// Friend frames under a key the person has not confirmed, held unread.
+  late final ForeignHolds _holds = BoxForeignHolds(
+    account: _account,
+    keys: _signal,
+    chats: _chats,
+    timeline: _timeline,
+    calm: _calmHolds,
+    chains: _chains,
+    alerts: _alerts,
+    outbox: _outbox,
+  )..changed.listen(notifyListeners);
+
+  /// A friend's message read here, forwarded to the siblings he could not
+  /// address.
+  late final SiblingRelay _relay = BoxSiblingRelay(
+    account: _account,
+    signal: _signal,
+    box: _boxLinks,
+    frames: _frames,
+    seals: _seals,
+  );
+
+  /// The daily `alive` between this account's own devices, and whom of them
+  /// the primary asks to unlink.
+  late final SiblingAlive _alive = QuietSiblingAlive(
+    account: _account,
+    signal: _signal,
+    box: _boxLinks,
+    lists: _lists,
+    frames: _frames,
+    seals: _seals,
+  )..changed.listen(notifyListeners);
+
+  /// [SiblingAlive.lastHeard]. Only tests ask: no screen shows it.
+  DateTime? siblingLastHeardAt(int deviceId) => _alive.lastHeard(deviceId);
+
+  /// [SiblingAlive.toUnlink], for the chat list's line.
+  SiblingToUnlink? get siblingToUnlink => _alive.toUnlink;
+
+  /// [SiblingAlive.keep], for the chat list's line.
+  Future<void> keepSibling(int deviceId) => _alive.keep(deviceId);
 
   // Per-process counter in every tempId: `temp_<millis>_<userId>` alone was
   // shared by two sends started in the same millisecond, and the second was
@@ -276,29 +324,9 @@ class MessagingProvider extends ChangeNotifier {
   /// editedAt to null, so we keep the whole row).
   final Map<int, MessageModel> _pendingEdits = {};
 
-  bool _showPingEffect = false;
-
-  /// Message ids whose ping effect already fired this provider lifetime.
-  /// Transient event-dedup only (NOT a persisted played-ids cache): a
-  /// redelivered box frame for a ping still reaches the reader, so this
-  /// guarantees the effect flips at most once per id. Cleared on
-  /// fresh-connect with the rest of the transient state.
-  final Set<int> _pingEffectFiredIds = {};
-
-  /// Bumped by `clearAll` and a fresh connect. A box read remembers the value
-  /// it was queued under ([_runDecryptSerialized]); a read that finds it moved
-  /// belongs to a signed-out session and writes nothing ([_boxReadStale]).
-  int _boxSessionEpoch = 0;
-
-  /// Friend frames held unread under a foreign identity (plan B3), by local
-  /// id; the value is whether the held PreKey frame was a decision-88 re-mint
-  /// when it was judged — the accept drops the cached list that judgement
-  /// reads, so it is remembered. RAM only: the journal row is the frame, and
-  /// a restart judges it again.
-  final Map<int, bool> _boxHeld = {};
-
   /// Friends whose new-key PreKey frame waits CALMLY for a tap (decision 152,
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
+  /// Written by [_holds] alone; [_frames] reads it.
   final CalmHolds _calmHolds = CalmHolds();
 
   /// The account's box as every reader here sees it; `ConnectionProvider`
@@ -459,16 +487,12 @@ class MessagingProvider extends ChangeNotifier {
   Random get boxOwedRandom => _signalSender.random;
   set boxOwedRandom(Random random) => _signalSender.random = random;
 
-  /// Set in [dispose]; lets the overlay's dispose-scheduled onComplete
-  /// microtask no-op instead of notifying a disposed ChangeNotifier.
-  bool _pingEffectConsumerDisposed = false;
-  final IncomingMessageSoundService _incomingSound =
-      IncomingMessageSoundService();
-
   /// H1 (decision R81): the native app's hidden-arrival card; replaced in
-  /// tests.
+  /// tests. Held by the alerts.
   @visibleForTesting
-  BoxHiddenNotifier boxHiddenNotifier = BoxHiddenNotifier();
+  BoxHiddenNotifier get boxHiddenNotifier => _alerts.hiddenNotifier;
+  set boxHiddenNotifier(BoxHiddenNotifier notifier) =>
+      _alerts.hiddenNotifier = notifier;
 
   /// Decision 102: this device's catch-up state (presence stamp, heartbeat,
   /// the blob's crypto); replaced in tests.
@@ -492,7 +516,7 @@ class MessagingProvider extends ChangeNotifier {
 
   MessageModel? get replyingToMessage => _replyingToMessage;
   MessageModel? get editingMessage => _editingMessage;
-  bool get showPingEffect => _showPingEffect;
+  bool get showPingEffect => _alerts.pingShowing;
   int? get currentUserId => _account.userId;
 
   /// Test-only: seed the cache directly without going through [getMessages].
@@ -504,24 +528,18 @@ class MessagingProvider extends ChangeNotifier {
   /// Test-only: a calm hold of [peerId] in [state] (the screen tests need one
   /// without a real PreKey frame).
   @visibleForTesting
-  void seedCalmHoldForTest(int peerId, CalmHoldState state) {
-    _calmHolds[peerId] = CalmHold(
-      identity: 'seeded-identity',
-      device: 1,
-      firstReceivedAt: DateTime.utc(2026),
-      ciphertext: '3:AAAA',
-      state: state,
-    );
-    notifyListeners();
-  }
+  void seedCalmHoldForTest(int peerId, CalmHoldState state) =>
+      // A test seam forwarding to the module's test seam.
+      // ignore: invalid_use_of_visible_for_testing_member
+      _holds.seedForTest(peerId, state);
 
   /// Test-only: the calm hold of [peerId] ends (the person tapped the line),
   /// without the kick the real confirmation fires.
   @visibleForTesting
-  void clearCalmHoldForTest(int peerId) {
-    _calmHolds.remove(peerId);
-    notifyListeners();
-  }
+  void clearCalmHoldForTest(int peerId) =>
+      // A test seam forwarding to the module's test seam.
+      // ignore: invalid_use_of_visible_for_testing_member
+      _holds.clearForTest(peerId);
 
   /// Test-only: the loaded rows INCLUDING the ones [messages] hides, so a test
   /// can prove a hidden row still exists (I8: a marker never destroys).
@@ -620,41 +638,6 @@ class MessagingProvider extends ChangeNotifier {
     );
   }
 
-  /// Runs [action] after every read queued earlier for [senderId], under
-  /// the session epoch it was queued in ([_boxReadStale]).
-  ///
-  /// Box reads are serialised twice, on different keys:
-  /// - `BoxInbox._reads`: ONE chain per box session for every journaled
-  ///   delivery (an account switch builds a new session, so a read still
-  ///   running in the old inbox can overlap the new one's — the epoch above
-  ///   is what covers that). The three
-  ///   calls in `consumeBoxEntry` and the one in `_takeRelayed` (reached
-  ///   from inside a sibling read) run only inside it, so among themselves
-  ///   this chain orders nothing.
-  /// - this chain, per sender: `_openKept` (accepting a first contact)
-  ///   decrypts from a user action, OUTSIDE `_reads`. It is ordered against
-  ///   that sender's inbox reads only because they take this chain too.
-  ///
-  /// So no call site may drop the wrap: the inbox ones are what `_openKept`
-  /// waits behind, and they get their epoch here.
-  Future<T> _runDecryptSerialized<T>(
-    int senderId,
-    Future<T> Function() action,
-  ) {
-    final previous = _decryptChainBySender[senderId] ?? Future<void>.value();
-    // The epoch is taken when the read is QUEUED: one that starts after a
-    // sign-out and a new sign-in still belongs to the old session.
-    final epoch = _boxSessionEpoch;
-    final result = previous.then(
-      (_) => runZoned(action, zoneValues: {_boxReadEpochKey: epoch}),
-    );
-    _decryptChainBySender[senderId] = result.then<void>(
-      (_) {},
-      onError: (_) {},
-    );
-    return result;
-  }
-
   /// Test-only: set the active conversation ID (replaces ConversationsProvider wiring).
   @visibleForTesting
   void setActiveConversationIdForTest(int? id) {
@@ -665,11 +648,15 @@ class MessagingProvider extends ChangeNotifier {
 
   @visibleForTesting
   void setIncomingMessageSoundEnabledForTest(bool enabled) {
-    _incomingSound.setEnabledForTest(enabled);
+    // A test seam forwarding to the module's test seam.
+    // ignore: invalid_use_of_visible_for_testing_member
+    _alerts.enableSoundForTest(on: enabled);
   }
 
   @visibleForTesting
-  int get incomingSoundRequestsForTest => _incomingSound.requests;
+  // A test seam forwarding to the module's test seam.
+  // ignore: invalid_use_of_visible_for_testing_member
+  int get incomingSoundRequestsForTest => _alerts.soundRequestsForTest;
 
   bool isPartnerTyping(int conversationId) =>
       _signalSender.isPeerTyping(conversationId);
@@ -785,8 +772,8 @@ class MessagingProvider extends ChangeNotifier {
     // May arrive via PingEffectOverlay's dispose-scheduled microtask AFTER
     // this provider was disposed (full app teardown mid-animation) —
     // notifyListeners on a disposed ChangeNotifier is a debug assert.
-    if (_pingEffectConsumerDisposed) return;
-    _showPingEffect = false;
+    if (_account.disposed) return;
+    _alerts.clearPing();
     notifyListeners();
   }
 
@@ -810,13 +797,12 @@ class MessagingProvider extends ChangeNotifier {
       _rebuildRequestedPeers.clear();
       // Fresh connect / user switch: forget which pings already fired.
       // (Reconnect deliberately KEEPS it so resync redelivery stays silent.)
-      _pingEffectFiredIds.clear();
+      _alerts.reset(AlertReset.freshConnect);
       // Local ids restart at the same base for every account: an unsaved
       // row of the previous session must never be stored into this one
       // (the timeline's fresh-connect reset above forgot them).
-      _boxSessionEpoch++;
-      _boxHeld.clear();
-      _calmHolds.clear();
+      _chains.reset(ReadReset.freshConnect);
+      _holds.reset(HoldReset.freshConnect);
       _profile.reset(ProfileReset.freshConnect);
       _outbox.reset(OutboxReset.freshConnect);
     } else {
@@ -848,14 +834,11 @@ class MessagingProvider extends ChangeNotifier {
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
-    _showPingEffect = false;
-    _decryptChainBySender.clear();
     _identityResetRebuildNotified.clear();
     _rebuildRequestedPeers.clear();
-    _pingEffectFiredIds.clear();
-    _boxSessionEpoch++;
-    _boxHeld.clear();
-    _calmHolds.clear();
+    _alerts.reset(AlertReset.signOut);
+    _chains.reset(ReadReset.signOut);
+    _holds.reset(HoldReset.signOut);
     _profile.reset(ProfileReset.signOut);
     _lists.reset(ListReset.signOut);
     _chatRows.reset(RowsReset.signOut);
@@ -898,7 +881,6 @@ class MessagingProvider extends ChangeNotifier {
   @override
   void dispose() {
     _account.dispose();
-    _pingEffectConsumerDisposed = true;
     // Mirror onDisconnect: none of onDisconnect / onConnect / clearAll is
     // guaranteed to run before teardown, so a pending typing / delayed-retry /
     // live-decrypt-retry timer would fire past super.dispose() and notify a
@@ -909,7 +891,7 @@ class MessagingProvider extends ChangeNotifier {
     _owed.reset(SendReset.dispose);
     _frames.reset(SendReset.dispose);
     boxCatchUp.reset();
-    _incomingSound.dispose();
+    _alerts.dispose();
     countdownTickNotifier.dispose();
     _actions.reset(SendReset.dispose);
     super.dispose();

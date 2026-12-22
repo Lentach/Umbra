@@ -3300,7 +3300,7 @@ that is the designed outcome).
     raised no card, no sound and no unread mark while the app process was alive, and the chat row
     kept the time of the last readable message; only a dead process got the generic wake-up card.
     Now the FIRST hold of a frame announces it like a normal message minus its content
-    (`MessagingProvider._announceHeld`): the hidden-app card (Android `BoxHiddenNotifier`, web
+    (`ForeignHolds.hold`): the hidden-app card (Android `BoxHiddenNotifier`, web
     `postHiddenArrivalCard`), the unread mark, the sound for the chat on screen, and a chat deleted
     on this device comes back to the list. The journal row carries the mark (`BoxInboxEntry
     .heldAnnounced`, JSON `held`, claimed under the store lock BEFORE anything is announced), so a

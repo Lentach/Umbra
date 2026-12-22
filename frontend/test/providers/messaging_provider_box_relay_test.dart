@@ -575,7 +575,7 @@ void main() {
       expect(outbox.delivered, isEmpty);
     });
 
-    // Mutation: `_sendRelays` seals to a paused sibling.
+    // Mutation: `BoxSiblingRelay` seals to a paused sibling.
     test(
       'a sibling whose self-queue answered full is paused: the next message '
       'is neither sealed nor relayed to it, while another sibling still '
