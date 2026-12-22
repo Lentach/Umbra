@@ -38,6 +38,7 @@ import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
 import '../services/messaging/calm_holds.dart';
 import '../services/messaging/chat_directory.dart';
+import '../services/messaging/chat_rows.dart';
 import '../services/messaging/device_lists.dart';
 import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
@@ -67,7 +68,6 @@ import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_edit_eligibility.dart';
 import '../utils/message_expiry.dart';
 import '../utils/message_ids.dart';
-import '../utils/message_length.dart';
 import '../utils/reply_preview_helper.dart';
 import 'conversation_helpers.dart' as conv_helpers;
 import 'conversations_provider.dart';
@@ -209,7 +209,7 @@ class MessagingProvider extends ChangeNotifier {
   /// E61d). The own photo's weekly upload and the frames it owes (decision
   /// 138) wait for the same sessions.
   void _onListsReady() {
-    _reportShownBoxChatRead();
+    _chatRows.reportShown();
     unawaited(syncOwnPhoto());
     // A confirmation the box or the gate refused earlier may go now.
     _signalSender.retryOwed();
@@ -397,6 +397,21 @@ class MessagingProvider extends ChangeNotifier {
     mediaCrypto: MediaCryptoService(),
   )..changed.listen(notifyListeners);
 
+  /// The box messages a chat holds, as they are shown and changed: received
+  /// actions, deletes, the stored rows of the chat on screen, and what being
+  /// shown starts (countdown, read receipt, seen mark).
+  late final ChatRows _chatRows = BoxChatRows(
+    account: _account,
+    rows: _signal,
+    owed: _signal,
+    box: _boxLinks,
+    chats: _chats,
+    timeline: _timeline,
+    records: _records,
+    signals: _signalSender,
+    outbox: _outbox,
+  )..changed.listen(notifyListeners);
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
@@ -443,10 +458,6 @@ class MessagingProvider extends ChangeNotifier {
   @visibleForTesting
   Random get boxOwedRandom => _signalSender.random;
   set boxOwedRandom(Random random) => _signalSender.random = random;
-
-  /// Per chat, the seen mark this session last wrote (decision 73, E73a):
-  /// a show that moves nothing writes nothing.
-  final Map<int, int> _boxSeenMarked = {};
 
   /// Set in [dispose]; lets the overlay's dispose-scheduled onComplete
   /// microtask no-op instead of notifying a disposed ChangeNotifier.
@@ -528,16 +539,6 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Loaded row for the open chat (oldest-first), if present.
   MessageModel? messageById(int messageId) => _timeline.rowById(messageId);
-
-  MessageModel _enrichReplyPreview(MessageModel msg) {
-    return enrichMessageReplyPreview(
-      msg,
-      encryption: _encryptionProvider,
-      messagesForLookup: _timeline.rows,
-    );
-  }
-
-  void _reEnrichAllReplyQuotes() => _timeline.updateEach(_enrichReplyPreview);
 
   /// The reply target, only when it was picked in [conversationId]. A message
   /// of another chat is never quoted: the envelope would carry its snippet,
@@ -717,7 +718,7 @@ class MessagingProvider extends ChangeNotifier {
     _chats.provider = cp;
     // The app is looked at again: the chat on screen is read now (slice
     // (g), E61d).
-    cp.onClientVisible = _reportShownBoxChatRead;
+    cp.onClientVisible = _chatRows.reportShown;
   }
 
   /// Wire the socket emit callback so MessagingProvider can send events
@@ -804,7 +805,7 @@ class MessagingProvider extends ChangeNotifier {
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
       _lists.reset(ListReset.freshConnect);
-      _boxSeenMarked.clear();
+      _chatRows.reset(RowsReset.freshConnect);
       _identityResetRebuildNotified.clear();
       _rebuildRequestedPeers.clear();
       // Fresh connect / user switch: forget which pings already fired.
@@ -857,7 +858,7 @@ class MessagingProvider extends ChangeNotifier {
     _calmHolds.clear();
     _profile.reset(ProfileReset.signOut);
     _lists.reset(ListReset.signOut);
-    _boxSeenMarked.clear();
+    _chatRows.reset(RowsReset.signOut);
     // Before the user id is nulled: the signed-out account's kept copies are
     // named by it (decision 104).
     _outbox.reset(OutboxReset.signOut);

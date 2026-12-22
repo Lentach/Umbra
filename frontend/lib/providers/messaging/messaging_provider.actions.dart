@@ -13,22 +13,15 @@ part of '../messaging_provider.dart';
 extension MessagingActions on MessagingProvider {
   /// The chat on screen was read: its disappearing messages start counting
   /// (decision 41), the peer is told when the switch is on (slice (g), E61d),
-  /// and a restart does not count them as unread again (decision 73).
+  /// and a restart does not count them as unread again (decision 73). Nothing
+  /// for a hidden app ([ChatRows.markRead]).
   ///
-  /// Do NOT run from a backgrounded client. A hidden PWA with a mounted
-  /// chat route used to mark every arriving message READ while the user was
-  /// away (field bug, users 48/90, Aug 2026). Fail-open on a missing provider:
-  /// desktop and existing tests keep the old behavior. Recovery marking on
-  /// return is guaranteed because every foreground path re-opens the chat
-  /// (connection_provider._onSocketReady / _resyncAfterResume /
-  /// chat_resume_reassert.dart) and that calls markConversationRead again with
-  /// this gate passing.
-  void markConversationRead(int conversationId) {
-    if (_conversationsProvider?.isClientVisible == false) return;
-    _startBoxCountdowns(conversationId);
-    _sendBoxReadReceipt(conversationId);
-    _markBoxChatSeen(conversationId);
-  }
+  /// Recovery marking on return is guaranteed because every foreground path
+  /// re-opens the chat (connection_provider._onSocketReady /
+  /// _resyncAfterResume / chat_resume_reassert.dart) and that calls
+  /// markConversationRead again with that gate passing.
+  void markConversationRead(int conversationId) =>
+      _chatRows.markRead(conversationId);
 
   /// A chat is cleared on this device alone (owner decision 52): its records
   /// and rows go.
@@ -46,7 +39,7 @@ extension MessagingActions on MessagingProvider {
     }
     final conversationId = messageById(messageId)?.conversationId;
     if (conversationId == null) return;
-    _deleteMessageLocally(messageId, conversationId);
+    _chatRows.deleteHere(messageId, conversationId);
   }
 
   /// Optimistically apply a TEXT edit to a sent message, then send it over
@@ -84,10 +77,10 @@ extension MessagingActions on MessagingProvider {
     _pendingEdits[messageId] = original;
     // A box edit's time is its envelope's `ts`, in whole ms: every device
     // keeps the same `editedAt` for last-writer-wins (E19b).
-    final editedAt = _wholeMsNow();
+    final editedAt = wholeMsNow();
     final edited = original.copyWith(content: trimmed, editedAt: editedAt);
     _timeline.replaceFirst((m) => m.id == messageId, (_) => edited);
-    _reEnrichAllReplyQuotes();
+    _chatRows.reEnrichQuotes();
     final lastMessages = _conversationsProvider?.lastMessages;
     if (lastMessages != null &&
         lastMessages[activeConversationId]?.id == messageId) {
@@ -107,12 +100,12 @@ extension MessagingActions on MessagingProvider {
     final original = _pendingEdits.remove(messageId);
     if (original == null) return;
     if (_timeline.replaceFirst((m) => m.id == messageId, (_) => original)) {
-      _reEnrichAllReplyQuotes();
+      _chatRows.reEnrichQuotes();
       _updateCacheIfWarm(original.conversationId);
     }
     // Roll back the persisted plaintext written with the optimistic edit —
     // unless the message was deleted meanwhile: [original] is a whole record
-    // and its purge already ran (as in [_replaceBoxRow]).
+    // and its purge already ran (as in [ChatRows.replace]).
     if (!_timeline.isDeleted(messageId)) {
       _records.persist(original).ignore();
     }

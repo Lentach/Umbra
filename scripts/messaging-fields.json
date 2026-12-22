@@ -19,7 +19,8 @@
       "_timeline",
       "_outbox",
       "_lists",
-      "_seals"
+      "_seals",
+      "_chatRows"
     ],
     "wiring": [
       "_api",
@@ -44,7 +45,6 @@
       "_boxSessionEpoch",
       "_boxHeld",
       "_crossingsInFlight",
-      "_boxSeenMarked",
       "_pingEffectConsumerDisposed",
       "boxHiddenNotifier",
       "boxCatchUp",

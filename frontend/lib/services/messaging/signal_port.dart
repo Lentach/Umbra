@@ -1,5 +1,6 @@
 import '../../models/message_model.dart';
 import '../../providers/encryption_provider.dart';
+import '../../utils/reply_preview_helper.dart';
 import '../device_list/device_list_cache.dart';
 import '../encryption_service.dart' show WireKey;
 
@@ -154,6 +155,52 @@ abstract interface class MessageRows {
   /// [msg] is message [messageId] as shown, held so a reply can quote it
   /// before its record is read back.
   void cacheDecryption(int messageId, MessageModel msg);
+
+  /// [msg], a reply, quoting its message as it is held now, when that one is
+  /// among [rows]: the words [cacheDecryption] holds for it, else the row's
+  /// own. A quote of a message NOT among them that still says "encrypted" is
+  /// filled from that cache, else named by its type. [msg] itself when nothing
+  /// changes; the rows alone answer while the encryption layer is not wired.
+  MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows);
+
+  /// The one message whose record holds [wire]; null when none or more than
+  /// one does, or that cannot be told. The record itself may be gone.
+  Future<int?>? wireHolder(WireKey wire);
+
+  /// Message [messageId]'s record; null when none is stored.
+  Future<Map<String, dynamic>?>? getDecryptedContent(int messageId);
+
+  /// Destroys the records of [messageIds], once the order to do so is stored:
+  /// an interrupted purge is taken up again on the next `socketReady`.
+  Future<void>? purgeLocalPlaintext(Iterable<int> messageIds);
+
+  /// [wire] was deleted for everyone: a copy that comes later is dropped.
+  Future<void>? addBoxTombstone(WireKey wire);
+
+  /// Whether [wire] was destroyed here, for everyone or on this device alone.
+  Future<bool>? boxTombstoned(WireKey wire);
+
+  /// Keeps [action], received at [receivedAt], until [wire] is stored in
+  /// [conversationId] (item 4, E19k).
+  Future<void>? parkBoxAction(
+    int conversationId,
+    WireKey wire,
+    Map<String, Object?> action, {
+    required DateTime receivedAt,
+  });
+
+  /// The actions kept for [wire] in [conversationId].
+  Future<List<Map<String, dynamic>>>? parkedBoxActions(
+    int conversationId,
+    WireKey wire,
+  );
+
+  /// The actions kept for [wire] in [conversationId] go.
+  Future<void>? dropParkedBoxActions(int conversationId, WireKey wire);
+
+  /// [conversationId] was shown here with its newest box message sent at
+  /// [upTo] (decision 73).
+  Future<void>? markBoxChatSeen(int conversationId, DateTime upTo);
 
   /// Keeps send [tempId] of account [own] that did not go out (decision
   /// 104) as [entry].
@@ -321,6 +368,59 @@ final class EncryptionSignalPort
   @override
   void cacheDecryption(int messageId, MessageModel msg) =>
       provider?.cacheDecryption(messageId, msg);
+
+  @override
+  MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows) =>
+      enrichMessageReplyPreview(
+        msg,
+        encryption: provider,
+        messagesForLookup: rows,
+      );
+
+  @override
+  Future<int?>? wireHolder(WireKey wire) => provider?.wireHolder(wire);
+
+  @override
+  Future<Map<String, dynamic>?>? getDecryptedContent(int messageId) =>
+      provider?.getDecryptedContent(messageId);
+
+  @override
+  Future<void>? purgeLocalPlaintext(Iterable<int> messageIds) =>
+      provider?.purgeLocalPlaintext(messageIds);
+
+  @override
+  Future<void>? addBoxTombstone(WireKey wire) =>
+      provider?.addBoxTombstone(wire);
+
+  @override
+  Future<bool>? boxTombstoned(WireKey wire) => provider?.boxTombstoned(wire);
+
+  @override
+  Future<void>? parkBoxAction(
+    int conversationId,
+    WireKey wire,
+    Map<String, Object?> action, {
+    required DateTime receivedAt,
+  }) => provider?.parkBoxAction(
+    conversationId,
+    wire,
+    action,
+    receivedAt: receivedAt,
+  );
+
+  @override
+  Future<List<Map<String, dynamic>>>? parkedBoxActions(
+    int conversationId,
+    WireKey wire,
+  ) => provider?.parkedBoxActions(conversationId, wire);
+
+  @override
+  Future<void>? dropParkedBoxActions(int conversationId, WireKey wire) =>
+      provider?.dropParkedBoxActions(conversationId, wire);
+
+  @override
+  Future<void>? markBoxChatSeen(int conversationId, DateTime upTo) =>
+      provider?.markBoxChatSeen(conversationId, upTo);
 
   @override
   Future<void>? saveBoxUnsent(

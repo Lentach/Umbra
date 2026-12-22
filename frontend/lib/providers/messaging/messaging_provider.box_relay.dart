@@ -290,7 +290,7 @@ extension MessagingBoxRelay on MessagingProvider {
     if (enc == null) return false;
     if (await enc.recordExists(msg.id) == true) return true;
     if (action) {
-      return _takeBoxAction(
+      return _chatRows.takeAction(
         parsed,
         envelope,
         actor: user,

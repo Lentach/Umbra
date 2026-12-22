@@ -1,11 +1,8 @@
 part of '../messaging_provider.dart';
 
-// Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-
 /// What a read box message becomes, out of [MessagingBox]: its own timer and
-/// quote, its countdown, the failure policy of one that could not be
-/// decrypted, the stored record and the shown row.
+/// quote, the failure policy of one that could not be decrypted, the stored
+/// record and the shown row.
 extension MessagingBoxStore on MessagingProvider {
   /// What only a box message carries (item 3), on [row]: its own timer and
   /// a reply's quote. Never read for a server row, whose timer and quote the
@@ -13,7 +10,7 @@ extension MessagingBoxStore on MessagingProvider {
   ///
   /// Decision 41: our own copy — a sibling's sent copy — counts from the
   /// send, like the sender's; a received one only from the first time this
-  /// device shows it ([_startBoxCountdowns]), with the 1-day unread cap
+  /// device shows it ([ChatRows.startCountdowns]), with the 1-day unread cap
   /// until then.
   Future<MessageModel> _withBoxExtras(
     MessageModel row,
@@ -133,48 +130,6 @@ extension MessagingBoxStore on MessagingProvider {
       ),
       record,
     );
-  }
-
-  /// Starts the countdown of every received box message in
-  /// [conversationId] that has a timer and has not started one (decision
-  /// 41): the first time this device SHOWS it — the chat open and the app
-  /// in the foreground, the moments an old-path read mark is sent. The row
-  /// then goes at now + its timer, and its record is re-stamped with that
-  /// deadline and when it started, so a restart keeps counting.
-  void _startBoxCountdowns(int conversationId) {
-    if (_conversationsProvider?.isClientVisible == false) return;
-    final viewing =
-        _effectiveActiveConversationId ?? _timeline.openConversationId;
-    if (conversationId != viewing) return;
-    final own = _account.userId;
-    // Whole ms: the stored start and the row's deadline must agree.
-    final now = DateTime.fromMillisecondsSinceEpoch(
-      DateTime.now().millisecondsSinceEpoch,
-      isUtc: true,
-    );
-    var started = false;
-    for (var i = 0; i < _timeline.rows.length; i++) {
-      final m = _timeline.rows[i];
-      final ttl = m.disappearAfterSeconds;
-      if (m.conversationId != conversationId ||
-          !isLocalMessageId(m.id) ||
-          m.senderId == own ||
-          ttl == null ||
-          m.expiresAt != null ||
-          isMessageExpired(m, now)) {
-        continue;
-      }
-      final shown = m.copyWith(expiresAt: now.add(Duration(seconds: ttl)));
-      _timeline.replaceAt(i, shown);
-      started = true;
-      _encryptionProvider?.cacheDecryption(shown.id, shown);
-      // An unsaved row's next store must not undo the start.
-      _timeline.patchUnsaved(shown);
-      unawaited(_records.persist(shown));
-    }
-    if (!started) return;
-    _updateCacheIfWarm(conversationId);
-    notifyListeners();
   }
 
   /// The server path's failure policy ([decideDecryptionFailure]) applied to
@@ -304,7 +259,7 @@ extension MessagingBoxStore on MessagingProvider {
     // nowhere, and not finished, so the old account's next offer re-reads it.
     if (_boxReadStale) return false;
     // Held BEFORE it is shown: showing starts its countdown
-    // ([_startBoxCountdowns]), which updates the held row, so the next
+    // ([ChatRows.startCountdowns]), which updates the held row, so the next
     // store keeps the start instead of resetting it to the unread cap.
     if (!stored) _timeline.holdUnsaved(msg);
     if (!alreadyShown) {
@@ -323,9 +278,9 @@ extension MessagingBoxStore on MessagingProvider {
     if (stored) {
       _timeline.releaseUnsaved(msg.id);
       _signalSender.owe(msg);
-      _prefetchBoxMedia(msg, receivedAt);
+      _chatRows.prefetch(msg, receivedAt);
       try {
-        await _applyParkedBoxActions(msg);
+        await _chatRows.applyParked(msg);
       } on Object catch (e) {
         // Stored all the same: the message is finished, its actions lost.
         e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});
@@ -334,14 +289,6 @@ extension MessagingBoxStore on MessagingProvider {
     }
     E2ePersistentDiag.record('BOX_STORE_UNPROVEN', {'msgId': msg.id});
     return false;
-  }
-
-  /// Queues [msg]'s box attachment for download; never awaited.
-  void _prefetchBoxMedia(MessageModel msg, DateTime receivedAt) {
-    final id = boxMediaIdOf(msg.mediaUrl);
-    final user = _account.userId;
-    if (id == null || user == null) return;
-    _boxLinks.media?.prefetch(user, id, receivedAt: receivedAt);
   }
 
   void _showBoxMessage(MessageModel msg) {
@@ -366,7 +313,7 @@ extension MessagingBoxStore on MessagingProvider {
       _conversationsProvider?.postHiddenArrivalCard(msg.conversationId);
     }
     // Shown: a disappearing one starts counting now (decision 41).
-    if (inView) _startBoxCountdowns(msg.conversationId);
+    if (inView) _chatRows.startCountdowns(msg.conversationId);
     if (inView) _updateCacheIfWarm(msg.conversationId);
     // Owner decision 11: a sound only for the chat on screen; any other
     // chat gets its badge and nothing else. A sibling's sent copy is ours:

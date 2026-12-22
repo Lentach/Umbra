@@ -1,429 +1,12 @@
 part of '../messaging_provider.dart';
 
-// Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-
-/// A received react, pin or edit, as live receipt and the park both apply
-/// it (E19b, E19k): the AUTHENTICATED `actor`, the clamped `at`, and per
-/// type the reaction's `emoji` and `on`, a pin's `on`, an edit's `content`.
-typedef _BoxActionTake = ({
-  int actor,
-  String type,
-  DateTime at,
-  String? emoji,
-  bool? on,
-  String content,
-});
-
-/// [take] as the park keeps it ([EncryptionService.parkBoxAction]).
-Map<String, Object?> _parkedJson(_BoxActionTake take) => {
-  'a': take.actor,
-  't': take.type,
-  'ts': take.at.millisecondsSinceEpoch,
-  'e': ?take.emoji,
-  'on': ?take.on,
-  if (take.type == E2eEnvelope.typeEdit) 'c': take.content,
-};
-
-/// A parked action read back; null for one that is not sound.
-_BoxActionTake? _parkedFrom(Map<String, dynamic> json) {
-  final actor = json['a'];
-  final type = json['t'];
-  final ts = json['ts'];
-  final emoji = json['e'];
-  final on = json['on'];
-  final content = json['c'];
-  if (actor is! int || type is! String || ts is! int) return null;
-  final sound = switch (type) {
-    E2eEnvelope.typeReact => emoji is String && on is bool,
-    E2eEnvelope.typePin => on == true,
-    E2eEnvelope.typeEdit => content is String,
-    _ => false,
-  };
-  if (!sound) return null;
-  return (
-    actor: actor,
-    type: type,
-    at: DateTime.fromMillisecondsSinceEpoch(ts, isUtc: true),
-    emoji: emoji is String ? emoji : null,
-    on: on is bool ? on : null,
-    content: content is String ? content : '',
-  );
-}
-
-/// [reactions] with [reactor]'s one reaction set to [emoji], or taken off
-/// every emoji when [emoji] is null — one reaction per user (E19e).
-Map<String, List<int>> _reactorSet(
-  Map<String, List<int>> reactions,
-  int reactor,
-  String? emoji,
-) {
-  final next = <String, List<int>>{};
-  for (final MapEntry(:key, :value) in reactions.entries) {
-    final users = [
-      for (final u in value)
-        if (u != reactor) u,
-    ];
-    if (users.isNotEmpty) next[key] = users;
-  }
-  if (emoji != null) next[emoji] = [...?next[emoji], reactor];
-  return next;
-}
-
-/// The emoji [reactor] reacted with, if any.
-String? _reactionOf(Map<String, List<int>> reactions, int reactor) {
-  for (final MapEntry(:key, :value) in reactions.entries) {
-    if (value.contains(reactor)) return key;
-  }
-  return null;
-}
-
-/// Now, in whole ms: an action's `ts` and the state it leaves here must
-/// agree with what every other device reads from the envelope.
-DateTime _wholeMsNow() => DateTime.fromMillisecondsSinceEpoch(
-  DateTime.now().millisecondsSinceEpoch,
-  isUtc: true,
-);
-
-/// Reactions, pin, edit and delete-for-everyone of a BOX message (item 4,
-/// decisions 45–46, E19a–E19d): each travels as an E2E envelope
-/// `t: react|pin|edit|del` naming its target by `tg: {s, w}` — the sender
-/// and wire id, the one name every device shares for a box message — along
-/// the route a box message takes.
+/// Our own reactions, pins, edits and deletes for everyone of a BOX message
+/// on their way out (item 4, decisions 45-46, E19a-E19d): each travels as an
+/// E2E envelope `t: react|pin|edit|del` naming its target by `tg: {s, w}`,
+/// the sender and wire id, the one name every device shares for a box
+/// message, along the route a box message takes. The row is settled through
+/// [ChatRows], which also takes the actions received.
 extension MessagingBoxActions on MessagingProvider {
-  /// The box message [wire] names in [conversationId]: the open chat's row,
-  /// an unsaved one, a cached one, else rebuilt from its record. Only a
-  /// LOCAL id counts — an old-path row keeps its server events (decision
-  /// 46) — and only in this chat (E19b).
-  Future<MessageModel?> _heldBoxTarget(WireKey wire, int conversationId) async {
-    bool names(MessageModel m) =>
-        m.conversationId == conversationId &&
-        m.senderId == wire.senderId &&
-        m.wireId == wire.wireId &&
-        isLocalMessageId(m.id) &&
-        !_timeline.isDeleted(m.id);
-    final held = _timeline.heldWhere(conversationId, names);
-    if (held != null) return held;
-    final enc = _encryptionProvider;
-    if (enc == null) return null;
-    final id = await enc.wireHolder(wire);
-    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {
-      return null;
-    }
-    final record = await enc.getDecryptedContent(id);
-    if (record == null ||
-        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
-      return null;
-    }
-    return _records.rowOf(
-      id,
-      conversationId,
-      record,
-      _conversationsProvider?.getConversationById(conversationId),
-    );
-  }
-
-  /// Shows [updated] — a held box row an action changed — wherever it is
-  /// displayed; RAM only.
-  void _showBoxRow(MessageModel updated) {
-    _timeline.replaceEverywhere(updated);
-    _encryptionProvider?.cacheDecryption(updated.id, updated);
-    _maybeUpdateLastEdited(updated.conversationId, updated.id, updated);
-    _reEnrichAllReplyQuotes();
-    notifyListeners();
-  }
-
-  /// [_showBoxRow], then its record — the copy a restart reads (E19d).
-  Future<void> _replaceBoxRow(MessageModel updated) async {
-    // A3-SVC-C-2: [updated] was built from a record read before an await, and
-    // a removal of this message can land in that gap (its purge already took
-    // its snapshot of pending saves). Saving now would rewrite the WHOLE
-    // record of a deleted message, so the removal wins.
-    if (_timeline.isDeleted(updated.id)) return;
-    _showBoxRow(updated);
-    await _records.persist(updated);
-  }
-
-  /// One received action (E19b). [actor] is the AUTHENTICATED sender — the
-  /// peer whose session decrypted it, or our own account for a sibling's
-  /// sent copy — [peer] the other party of [conversationId], the chat it
-  /// arrived for; `tg` is resolved only there. Always finished: an action
-  /// that is not the actor's to take is dropped, and a react, pin or edit
-  /// whose target is not held YET is parked until it lands (E19k).
-  Future<bool> _takeBoxAction(
-    E2eEnvelopeFields parsed,
-    String plaintext, {
-    required int actor,
-    required int peer,
-    required int conversationId,
-    required DateTime receivedAt,
-  }) async {
-    final action = E2eEnvelope.parseAction(plaintext);
-    if (action == null) {
-      e2eFlowLog('BOX_ACTION_UNREADABLE', {'t': parsed.type});
-      return true;
-    }
-    // Decision 13: the sender's clock, never past our receive time.
-    final sentAt = parsed.sentAt;
-    final at = sentAt == null || sentAt.isAfter(receivedAt)
-        ? receivedAt
-        : sentAt;
-    final wire = (senderId: action.targetSender, wireId: action.targetWire);
-    void dropped(String why) =>
-        e2eFlowLog('BOX_ACTION_DROPPED', {'t': action.type, 'why': why});
-    final type = action.type;
-    if ((type == E2eEnvelope.typeDelete || type == E2eEnvelope.typeEdit) &&
-        actor != wire.senderId) {
-      dropped('not_sender');
-      return true;
-    }
-    if (type == E2eEnvelope.typeDelete) {
-      await _applyBoxDelete(conversationId, wire);
-      return true;
-    }
-    if (type == E2eEnvelope.typePin && action.on == false) {
-      // An unpin applies whatever it names (E19f).
-      if (!_takeBoxPin(conversationId, BoxPin(at: at))) dropped('stale');
-      return true;
-    }
-    final take = (
-      actor: actor,
-      type: type,
-      at: at,
-      emoji: action.emoji,
-      on: action.on,
-      content: neutralizeSentinelText(parsed.content),
-    );
-    final target = await _heldBoxTarget(wire, conversationId);
-    if (target != null) {
-      await _applyBoxAction(take, target, wire);
-      return true;
-    }
-    await _parkBoxAction(
-      take,
-      wire,
-      conversationId: conversationId,
-      peer: peer,
-      receivedAt: receivedAt,
-    );
-    return true;
-  }
-
-  /// Applies a react, pin or edit [take] to [target], the held box message
-  /// [wire] names — at receipt or from the park, by the same rules (E19b,
-  /// E19c, E19e): an edit TEXT only, from its sender (checked before),
-  /// within 15 min of the send, within decision 18, last writer wins on
-  /// `ts`; one reaction per reactor; a pin into the register.
-  Future<void> _applyBoxAction(
-    _BoxActionTake take,
-    MessageModel target,
-    WireKey wire,
-  ) async {
-    void dropped(String why) =>
-        e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': why});
-    final at = take.at;
-    switch (take.type) {
-      case E2eEnvelope.typeEdit:
-        final content = take.content;
-        final lastEdit = target.editedAt;
-        if (target.messageType != MessageType.text) {
-          dropped('not_text');
-        } else if (content.trim().isEmpty ||
-            !isMessageWithinByteLimit(content)) {
-          dropped('content');
-        } else if (!at.isBefore(target.createdAt.add(kMessageEditWindow))) {
-          dropped('window');
-        } else if (lastEdit != null && !at.isAfter(lastEdit)) {
-          dropped('stale');
-        } else {
-          await _replaceBoxRow(target.copyWith(content: content, editedAt: at));
-        }
-      case E2eEnvelope.typeReact:
-        final actor = take.actor;
-        final before = _reactionOf(target.reactions, actor);
-        final emoji = take.emoji!;
-        final after = take.on! ? emoji : (before == emoji ? null : before);
-        if (after != before) {
-          await _replaceBoxRow(
-            target.copyWith(
-              reactions: _reactorSet(target.reactions, actor, after),
-            ),
-          );
-        }
-      case E2eEnvelope.typePin:
-        final applied = _takeBoxPin(
-          target.conversationId,
-          BoxPin(at: at, senderId: wire.senderId, wireId: wire.wireId),
-          shown: target,
-        );
-        if (!applied) dropped('stale');
-    }
-  }
-
-  /// Parks [take] until its target [wire] is stored in [conversationId]
-  /// (E19k) — unless it can never land here: `s` is neither party of the
-  /// chat, or [wire] is known already, yet not as a box message of this
-  /// chat (a server row — decision 46 —, another chat's, one deleted here)
-  /// or was deleted for everyone.
-  Future<void> _parkBoxAction(
-    _BoxActionTake take,
-    WireKey wire, {
-    required int conversationId,
-    required int peer,
-    required DateTime receivedAt,
-  }) async {
-    final enc = _encryptionProvider;
-    if (enc == null) return;
-    bool names(MessageModel m) =>
-        m.senderId == wire.senderId && m.wireId == wire.wireId;
-    if ((wire.senderId != peer && wire.senderId != _account.userId) ||
-        _timeline.rows.any(names) ||
-        _timeline.cacheAny(conversationId, names) ||
-        await enc.wireHolder(wire) != null ||
-        await enc.boxTombstoned(wire)) {
-      e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
-      return;
-    }
-    await enc.parkBoxAction(
-      conversationId,
-      wire,
-      _parkedJson(take),
-      receivedAt: receivedAt,
-    );
-    e2eFlowLog('BOX_ACTION_PARKED', {'t': take.type});
-    // Stored while this was parked, after its own store read the park:
-    // applied here instead (twice is harmless — each rule is idempotent).
-    final target = await _heldBoxTarget(wire, conversationId);
-    if (target != null) await _applyBoxAction(take, target, wire);
-  }
-
-  /// Applies what was parked for [msg] — a box message just PROVEN stored,
-  /// a peer's or a sibling's sent copy — by the rules of live receipt,
-  /// oldest `ts` first, then drops it (E19k).
-  Future<void> _applyParkedBoxActions(MessageModel msg) async {
-    final enc = _encryptionProvider;
-    final wire = _records.wireKeyOf(msg.senderId, msg.wireId);
-    if (enc == null || wire == null || !isLocalMessageId(msg.id)) return;
-    final conversationId = msg.conversationId;
-    final parked = await enc.parkedBoxActions(conversationId, wire);
-    if (parked.isEmpty) return;
-    final takes = [for (final json in parked) ?_parkedFrom(json)]
-      ..sort((a, b) => a.at.compareTo(b.at));
-    for (final take in takes) {
-      // The row as it is NOW: each action builds on the one before.
-      final target = await _heldBoxTarget(wire, conversationId);
-      if (target == null) break;
-      await _applyBoxAction(take, target, wire);
-    }
-    await enc.dropParkedBoxActions(conversationId, wire);
-  }
-
-  /// Sets [conversationId]'s E2E pin to [next] when it is newer than the one
-  /// held (E19b, the rule in [BoxPin.supersedes]), showing [shown] for a
-  /// pin. False when [next] lost.
-  bool _takeBoxPin(int conversationId, BoxPin next, {MessageModel? shown}) {
-    final convs = _conversationsProvider;
-    if (convs == null || !next.supersedes(convs.boxPinOf(conversationId))) {
-      return false;
-    }
-    convs.applyBoxPin(conversationId, next, shown: shown);
-    return true;
-  }
-
-  /// Shows [conversationId]'s E2E pin once its chat opens: the pin is kept
-  /// by `(s, w)` on the contact record, and the message it names is found
-  /// here, on this device (E19f).
-  Future<void> _resolveBoxPin(int conversationId) async {
-    final convs = _conversationsProvider;
-    final pin = convs?.boxPinOf(conversationId);
-    final wire = pin?.wire;
-    if (convs == null || pin == null || wire == null) return;
-    final shownId = convs.getConversationById(conversationId)?.pinnedMessageId;
-    if (shownId != null && isLocalMessageId(shownId)) return;
-    final target = await _heldBoxTarget(wire, conversationId);
-    if (target == null) return;
-    convs.applyBoxPin(conversationId, pin, shown: target);
-  }
-
-  /// Delete-for-everyone of [wire] in [conversationId] (E19c), on the
-  /// sender's devices and every receiver alike: a tombstone first, so a copy
-  /// arriving later is dropped; then the record, its box media copy and the
-  /// row; every reply's quote words; and a pin naming it.
-  Future<void> _applyBoxDelete(int conversationId, WireKey wire) async {
-    await _encryptionProvider?.addBoxTombstone(wire);
-    final target = await _heldBoxTarget(wire, conversationId);
-    if (target != null) {
-      _timeline.releaseUnsaved(target.id);
-      // The local path of delete-for-me: purge (media copy included via
-      // `onBoxMediaDestroyed`) and drop the row.
-      _deleteMessageLocally(target.id, conversationId);
-    }
-    await _clearBoxQuotes(conversationId, wire);
-    final convs = _conversationsProvider;
-    final pin = convs?.boxPinOf(conversationId);
-    if (convs != null && pin != null && pin.names(wire)) {
-      // Unpinned AT the pin's own time: a copy of that pin arriving again
-      // ties, and a tie keeps it unpinned.
-      convs.applyBoxPin(conversationId, BoxPin(at: pin.at));
-    }
-  }
-
-  /// Takes the words of the quote [wire] out of every reply to it in
-  /// [conversationId] — in RAM and in the records — so a snippet never
-  /// outlives a message deleted for everyone (E19c, the item-3 residual).
-  Future<void> _clearBoxQuotes(int conversationId, WireKey wire) async {
-    bool quotes(ReplyToPreview? r) =>
-        r != null &&
-        r.senderId == wire.senderId &&
-        r.wireId == wire.wireId &&
-        (r.id != 0 || r.content.isNotEmpty);
-    MessageModel cleared(MessageModel m) {
-      final r = m.replyTo!;
-      return m.copyWith(
-        replyTo: ReplyToPreview(
-          id: 0,
-          content: '',
-          senderUsername: r.senderUsername,
-          messageType: r.messageType,
-          wireId: r.wireId,
-          senderId: r.senderId,
-          quotedDisappears: r.quotedDisappears,
-        ),
-      );
-    }
-
-    final shown = _timeline.patchWhere(
-      conversationId,
-      (m) => quotes(m.replyTo),
-      cleared,
-    );
-    if (shown.isNotEmpty) notifyListeners();
-    final enc = _encryptionProvider;
-    if (enc == null) return;
-    final records = await enc.localMessageRecords(conversationId);
-    final conversation = _conversationsProvider?.getConversationById(
-      conversationId,
-    );
-    for (final MapEntry(key: id, value: record) in records.entries) {
-      final raw = record['replyTo'];
-      if (raw is! Map<String, dynamic> ||
-          !quotes(ReplyToPreview.fromJson(raw))) {
-        continue;
-      }
-      // As in [_replaceBoxRow]: the snapshot above and every earlier persist
-      // are awaits a removal of this reply can land in (its purge already took
-      // its own snapshot), and a write now would rewrite the WHOLE record of
-      // a deleted message. Checked here, with no await before the write.
-      if (_timeline.isDeleted(id)) continue;
-      final row =
-          shown[id] ?? _records.rowOf(id, conversationId, record, conversation);
-      if (row == null || row.replyTo == null) continue;
-      await _records.persist(
-        quotes(row.replyTo) ? cleared(row) : row,
-      );
-    }
-  }
-
   /// A reaction of ours on box message [messageId] (E19a/E19d): shown at
   /// once, sent over the box, kept in the record once ANY device took it
   /// (the rest are retried, E19l); taken back when none did. [on] false
@@ -439,30 +22,30 @@ extension MessagingBoxActions on MessagingProvider {
         ? null
         : _records.wireKeyOf(target.senderId, target.wireId);
     if (own == null || target == null || wire == null) return false;
-    final before = _reactionOf(target.reactions, own);
+    final before = reactionOf(target.reactions, own);
     final after = on ? emoji : (before == emoji ? null : before);
     if (after == before) return true;
-    _showBoxRow(
-      target.copyWith(reactions: _reactorSet(target.reactions, own, after)),
+    _chatRows.show(
+      target.copyWith(reactions: reactorSet(target.reactions, own, after)),
     );
     final sent = (await _actions.send(
       target.conversationId,
       E2eEnvelope.typeReact,
       wire,
-      sentAt: _wholeMsNow(),
+      sentAt: wholeMsNow(),
       emoji: emoji,
       on: on,
     )).stands;
     // The row as it is NOW: another reaction may have landed meanwhile.
-    final current = await _heldBoxTarget(wire, target.conversationId);
+    final current = await _chatRows.held(wire, target.conversationId);
     if (current != null) {
       final settled = current.copyWith(
-        reactions: _reactorSet(current.reactions, own, sent ? after : before),
+        reactions: reactorSet(current.reactions, own, sent ? after : before),
       );
       if (sent) {
-        await _replaceBoxRow(settled);
+        await _chatRows.replace(settled);
       } else {
-        _showBoxRow(settled);
+        _chatRows.show(settled);
       }
     }
     return sent;
@@ -509,13 +92,13 @@ extension MessagingBoxActions on MessagingProvider {
       return;
     }
     if (ours) _pendingEdits.remove(original.id);
-    final current = await _heldBoxTarget(wire, original.conversationId);
+    final current = await _chatRows.held(wire, original.conversationId);
     final lastEdit = current?.editedAt;
     // Last writer wins here too (E19b): an older edit whose frames settled
     // after a newer one must not overwrite it, as it cannot on the peers.
     // Equal is THIS edit: `editMessage` already showed it at [at].
     if (current != null && (lastEdit == null || !at.isBefore(lastEdit))) {
-      await _replaceBoxRow(current.copyWith(content: content, editedAt: at));
+      await _chatRows.replace(current.copyWith(content: content, editedAt: at));
     }
   }
 
@@ -539,13 +122,13 @@ extension MessagingBoxActions on MessagingProvider {
       target.conversationId,
       E2eEnvelope.typeDelete,
       wire,
-      sentAt: _wholeMsNow(),
+      sentAt: wholeMsNow(),
     );
     if (!delivery.stands) {
       _actions.reportFailure(BoxActionFailure.delete);
       return;
     }
-    // Read before `_applyBoxDelete`, whose `forget` drops the secret. The
+    // Read before the delete, whose `forget` drops the secret. The
     // local delete never waits on the network. A delete only our own
     // devices took may never reach the friend (E19n): its file is left to
     // the box's 14-day expiry, so the friend never keeps a message without
@@ -553,7 +136,7 @@ extension MessagingBoxActions on MessagingProvider {
     final removal = delivery == ActionDelivery.peerTook
         ? await _boxMediaRemoval(target)
         : null;
-    await _applyBoxDelete(target.conversationId, wire);
+    await _chatRows.deleteForEveryone(target.conversationId, wire);
     if (removal != null) unawaited(removal());
   }
 
@@ -561,8 +144,9 @@ extension MessagingBoxActions on MessagingProvider {
   /// everyone, so it stops being downloadable now rather than at the 14-day
   /// reap. Only the device that uploaded it holds the secret (it is never in
   /// an envelope, sibling copies included), and the delete is best effort: a
-  /// failure leaves the reaper's expiry. Read before `_applyBoxDelete`,
-  /// whose `forget` drops the secret with the copy.
+  /// failure leaves the reaper's expiry. Read before the delete
+  /// ([ChatRows.deleteForEveryone]), whose `forget` drops the secret with the
+  /// copy.
   Future<Future<void> Function()?> _boxMediaRemoval(MessageModel target) async {
     final url = target.mediaUrl;
     final id = url == null ? null : boxMediaIdOf(url);
@@ -609,7 +193,7 @@ extension MessagingBoxActions on MessagingProvider {
       _actions.reportFailure(BoxActionFailure.pin);
       return;
     }
-    final at = _wholeMsNow();
+    final at = wholeMsNow();
     convs.setPinnedPreviewOptimistic(conversationId, messageId, target);
     final sent = (await _actions.send(
       conversationId,
@@ -619,7 +203,7 @@ extension MessagingBoxActions on MessagingProvider {
       on: true,
     )).stands;
     if (!sent ||
-        !_takeBoxPin(
+        !_chatRows.takePin(
           conversationId,
           BoxPin(at: at, senderId: wire.senderId, wireId: wire.wireId),
           shown: target,
@@ -633,7 +217,7 @@ extension MessagingBoxActions on MessagingProvider {
   /// pins.
   Future<void> _unpinOverBox(int conversationId, BoxPin pin) async {
     final convs = _conversationsProvider!;
-    final at = _wholeMsNow();
+    final at = wholeMsNow();
     convs.setUnpinnedOptimistic(conversationId);
     final sent = (await _actions.send(
       conversationId,
@@ -642,7 +226,7 @@ extension MessagingBoxActions on MessagingProvider {
       sentAt: at,
       on: false,
     )).stands;
-    if (!sent || !_takeBoxPin(conversationId, BoxPin(at: at))) {
+    if (!sent || !_chatRows.takePin(conversationId, BoxPin(at: at))) {
       convs.revertOptimisticPin(conversationId);
       if (!sent) _actions.reportFailure(BoxActionFailure.pin);
     }

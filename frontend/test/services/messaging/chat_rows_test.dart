@@ -1,0 +1,1249 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:fireplace/models/message_model.dart';
+import 'package:fireplace/providers/conversations_provider.dart';
+import 'package:fireplace/services/api_service.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
+import 'package:fireplace/services/box/box_frame.dart';
+import 'package:fireplace/services/box/box_media_fetcher.dart';
+import 'package:fireplace/services/box/box_media_url.dart';
+import 'package:fireplace/services/box/box_wire.dart';
+import 'package:fireplace/services/contacts/contact_record.dart';
+import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
+import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/chat_rows.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/message_outbox.dart';
+import 'package:fireplace/services/messaging/open_chat_timeline.dart';
+import 'package:fireplace/services/messaging/owed_frames.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/services/messaging/signal_sender.dart';
+import 'package:fireplace/services/messaging/stored_records.dart';
+import 'package:fireplace/services/messaging/timeline.dart';
+import 'package:fireplace/utils/e2e_envelope.dart';
+import 'package:fireplace/utils/message_ids.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/box_send_fakes.dart';
+import '../../support/chat_seed.dart';
+
+/// The record store with every write the chat rows ask of it in [log], by the
+/// message's number: a purge, a park or the reads behind a merge can be held.
+class _RowsEncryption extends ScriptedSendEncryption {
+  _RowsEncryption(super.store, this.log);
+
+  final List<String> log;
+
+  /// While set, a purge waits for it before it removes anything.
+  Completer<void>? purgeHold;
+
+  /// While set, an action is parked only once it completes.
+  Completer<void>? parkHold;
+
+  /// Every seen mark asked for, as (chat, newest message seen).
+  final List<(int, DateTime)> seen = [];
+
+  @override
+  Future<void> saveDecryptedContent(
+    int messageId,
+    Map<String, dynamic> data, {
+    int? conversationId,
+    DateTime? createdAt,
+    DateTime? expiresAt,
+    int? disappearAfterSeconds,
+    WireKey? wire,
+  }) {
+    log.add('store ${messageId - kFirstLocalMessageId}');
+    return super.saveDecryptedContent(
+      messageId,
+      data,
+      conversationId: conversationId,
+      createdAt: createdAt,
+      expiresAt: expiresAt,
+      disappearAfterSeconds: disappearAfterSeconds,
+      wire: wire,
+    );
+  }
+
+  @override
+  Future<void> addBoxTombstone(WireKey wire) {
+    log.add('tombstone');
+    return super.addBoxTombstone(wire);
+  }
+
+  @override
+  Future<PlaintextPurgeResult> purgeLocalPlaintext(
+    Iterable<int> messageIds, {
+    int? account,
+  }) async {
+    log.add('purge ${messageIds.single - kFirstLocalMessageId}');
+    await purgeHold?.future;
+    return super.purgeLocalPlaintext(messageIds, account: account);
+  }
+
+  @override
+  Future<void> parkBoxAction(
+    int conversationId,
+    WireKey wire,
+    Map<String, Object?> action, {
+    required DateTime receivedAt,
+  }) async {
+    log.add('park');
+    await parkHold?.future;
+    return super.parkBoxAction(
+      conversationId,
+      wire,
+      action,
+      receivedAt: receivedAt,
+    );
+  }
+
+  @override
+  Future<void> markBoxChatSeen(int conversationId, DateTime upTo) {
+    log.add('seen');
+    seen.add((conversationId, upTo));
+    return super.markBoxChatSeen(conversationId, upTo);
+  }
+}
+
+/// The box attachments asked for, as (how, media id, received at).
+class _Media extends Fake implements BoxMediaFetcher {
+  final List<(String, String, DateTime)> asked = [];
+
+  @override
+  void prefetch(
+    int userId,
+    Uint8List id, {
+    required DateTime receivedAt,
+    int? maxBytes,
+    void Function(Uint8List ciphertext)? onKept,
+  }) => asked.add(('now', boxB64(id), receivedAt));
+
+  @override
+  Future<void> prefetchIfMissing(
+    int userId,
+    Uint8List id, {
+    required DateTime receivedAt,
+    int? maxBytes,
+    void Function(Uint8List ciphertext)? onKept,
+  }) async => asked.add(('if missing', boxB64(id), receivedAt));
+
+  @override
+  Future<void> forget(int userId, Uint8List id) async {}
+}
+
+/// The chat rows' rules (PR 2.4-2 of the messaging refactor, release-4 design
+/// §3): which message an action finds, what it may change, what waits in the
+/// park, what a delete takes with it, what a chat being shown starts and which
+/// stored rows join it. Each test is red under a recorded mutant
+/// (`scripts/messaging-mutants.mjs`, ids CR).
+///
+/// This device is device 1 of account 5. Bob (2) has device 4 and chat 10,
+/// Carol (3) has chat 11. A message is named by its number: number 1 is the
+/// first local id.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Not 1: the account id must differ from this device's id (1), or a read
+  // of one where the other belongs passes every test.
+  const own = 5;
+  const bob = 2;
+  const carol = 3;
+  const chat = 10;
+  const carolChat = 11;
+
+  late ChatRows rows;
+  late Timeline timeline;
+  late ConversationsProvider conversations;
+  late _RowsEncryption encryption;
+  late StoredRecords records;
+  late ShellBox box;
+  late _Media media;
+  late List<String> log;
+
+  /// How many times the rows said that something shown changed.
+  var raises = 0;
+
+  /// The person views this chat (null: the chat list names none).
+  late void Function(int? chat) view;
+
+  /// The "read receipts and typing" switch; each look at it is in [log].
+  late void Function({required bool on}) receipts;
+
+  /// [at]'s rows become the open chat's rows, and its cache is warm with them.
+  late void Function(List<MessageModel> all, {int at}) showChat;
+
+  /// The shell is gone.
+  late void Function() dispose;
+
+  /// Five minutes ago, in whole ms: number n was sent n seconds later.
+  late DateTime base;
+
+  Future<void> settle([int turns = 60]) async {
+    for (var i = 0; i < turns; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    final service = EncryptionService();
+    await service.initialize(
+      own,
+      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
+    );
+    await service.markBoxListsReady(DateTime.now().millisecondsSinceEpoch);
+    base = DateTime.fromMillisecondsSinceEpoch(
+      DateTime.now().millisecondsSinceEpoch,
+      isUtc: true,
+    ).subtract(const Duration(minutes: 5));
+    log = [];
+    encryption = _RowsEncryption(service, log)
+      ..lists[bob] = enrolledList([4])
+      ..sessions.add((bob, 4));
+    box = ShellBox()..addresses[bob] = {4: boxAddress(4)};
+    media = _Media();
+    conversations = ConversationsProvider()..setCurrentUserId(own);
+    Map<String, dynamic> between(int id, int friend, String name) => {
+      ...boxSendConversation(),
+      'id': id,
+      'userOne': {'id': own, 'username': 'alice', 'tag': '0005'},
+      'userTwo': {'id': friend, 'username': name, 'tag': '000$friend'},
+    };
+    seedConversations(conversations, [
+      between(chat, bob, 'bob'),
+      between(carolChat, carol, 'carol'),
+    ]);
+    final account = AccountScope()
+      ..userId = own
+      ..token = 'tok';
+    final signal = EncryptionSignalPort()..provider = encryption;
+    final chats = ConversationsChatDirectory()..provider = conversations;
+    records = BoxStoredRecords(
+      account: account,
+      signal: signal,
+      rows: signal,
+      chats: chats,
+    );
+
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, media: media), alive: null);
+    timeline = OpenChatTimeline();
+    final lists = BoxDeviceListRefresh(
+      users: () => [own, ...box.coveredPeers()],
+      fetch: (user) =>
+          encryption.getVerifiedDeviceList(user, forceRefresh: true),
+    )..refresh();
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: chats,
+      holds: CalmHolds(),
+      box: links,
+      lists: lists,
+    );
+    final signals = SignalSender(
+      account: account,
+      frames: frames,
+      box: links,
+      owed: signal,
+    );
+    final owed = OwedFrameLadder(account: account, box: links, frames: frames);
+    rows = BoxChatRows(
+      account: account,
+      rows: signal,
+      owed: signal,
+      box: links,
+      chats: chats,
+      timeline: timeline,
+      records: records,
+      signals: signals,
+      outbox: BoxMessageOutbox(
+        account: account,
+        signal: signal,
+        rows: signal,
+        box: links,
+        chats: chats,
+        timeline: timeline,
+        frames: frames,
+        owed: owed,
+        signals: signals,
+        api: ApiService(baseUrl: 'http://localhost:3000'),
+        records: records,
+        sendTimer: (peer, seconds, at) async {},
+        mediaCrypto: ReversingMediaCrypto(),
+      ),
+    )..changed.listen(() => raises++);
+    view = (c) => chats.activeConversationIdOverride = c;
+    receipts = ({required on}) => signals.receiptsAndTyping = () {
+      log.add('report');
+      return on;
+    };
+    dispose = () {
+      if (account.disposed) return;
+      account.dispose();
+      signals.reset(SignalReset.dispose);
+      lists.reset();
+      owed.reset(SendReset.dispose);
+      frames.reset(SendReset.dispose);
+    };
+
+    showChat = (all, {at = chat}) {
+      final now = DateTime.now();
+      timeline
+        ..openChat(at, all, now)
+        ..cacheChat(at, now);
+    };
+    receipts(on: true);
+    view(chat);
+    showChat([]);
+    await settle();
+    log.clear();
+    raises = 0;
+  });
+
+  tearDown(() async {
+    // A read report may still be on its way.
+    await settle();
+    dispose();
+  });
+
+  /// Message number [n]: Bob's text in his chat unless said otherwise.
+  MessageModel message(
+    int n, {
+    int? id,
+    int from = bob,
+    int at = chat,
+    String text = 'hello',
+    String? wire,
+    int? ttl,
+    DateTime? expiresAt,
+    DateTime? sentAt,
+    MessageModel? quoting,
+    MessageDeliveryStatus status = MessageDeliveryStatus.delivered,
+    MessageType type = MessageType.text,
+    String? mediaUrl,
+  }) => MessageModel(
+    id: id ?? kFirstLocalMessageId + n,
+    content: text,
+    senderId: from,
+    senderUsername: from == bob ? 'bob' : '',
+    conversationId: at,
+    createdAt: sentAt ?? base.add(Duration(seconds: n)),
+    wireId: wire ?? 'wire-000$n',
+    disappearAfterSeconds: ttl,
+    expiresAt: expiresAt,
+    deliveryStatus: status,
+    messageType: type,
+    mediaUrl: mediaUrl,
+    mediaKey: mediaUrl == null ? null : 'key',
+    mediaIv: mediaUrl == null ? null : 'iv',
+    replyTo: quoting == null
+        ? null
+        : ReplyToPreview(
+            id: quoting.id,
+            content: quoting.content,
+            senderUsername: quoting.senderUsername,
+            messageType: quoting.messageType,
+            wireId: quoting.wireId,
+            senderId: quoting.senderId,
+          ),
+  );
+
+  WireKey wireOf(MessageModel m) => (senderId: m.senderId, wireId: m.wireId!);
+
+  Future<void> store(MessageModel m) => records.persist(m);
+
+  Future<Map<String, dynamic>?> recordOf(MessageModel m) =>
+      encryption.store.getDecryptedContent(m.id);
+
+  MessageModel? shown(MessageModel m) => timeline.rowById(m.id);
+
+  MessageModel? cached(MessageModel m) =>
+      timeline.cached(m.conversationId).where((c) => c.id == m.id).firstOrNull;
+
+  /// What was written and asked since here is what a test looks at.
+  void begin() {
+    log.clear();
+    raises = 0;
+  }
+
+  /// [actor] does [type] to the message [target] names, received [cameAt],
+  /// else now.
+  Future<void> act(
+    String type,
+    MessageModel target, {
+    int actor = bob,
+    DateTime? at,
+    DateTime? cameAt,
+    String? emoji,
+    bool? on,
+    String content = '',
+  }) async {
+    final now = cameAt ?? DateTime.now().toUtc();
+    final plaintext = jsonEncode(
+      E2eEnvelope.buildAction(
+        type,
+        targetSender: target.senderId,
+        targetWire: target.wireId!,
+        sentAt: at ?? now,
+        emoji: emoji,
+        on: on,
+        content: content,
+      ),
+    );
+    expect(
+      await rows.takeAction(
+        E2eEnvelope.parse(plaintext),
+        plaintext,
+        actor: actor,
+        peer: bob,
+        conversationId: target.conversationId,
+        receivedAt: now,
+      ),
+      isTrue,
+      reason: 'an action is always finished with',
+    );
+    await settle();
+  }
+
+  Future<void> react(
+    MessageModel target,
+    String emoji, {
+    bool on = true,
+    int actor = bob,
+    DateTime? at,
+  }) => act(
+    E2eEnvelope.typeReact,
+    target,
+    actor: actor,
+    at: at,
+    emoji: emoji,
+    on: on,
+  );
+
+  Future<void> edit(
+    MessageModel target,
+    String content, {
+    DateTime? at,
+    DateTime? cameAt,
+  }) => act(
+    E2eEnvelope.typeEdit,
+    target,
+    at: at,
+    cameAt: cameAt,
+    content: content,
+  );
+
+  Future<int> parkedFor(MessageModel m) async =>
+      (await encryption.store.parkedBoxActions(
+        m.conversationId,
+        wireOf(m),
+      )).length;
+
+  /// The wire ids of each read receipt the box was handed, in order.
+  List<List<String>> reported() => [
+    for (final (_, BoxFrame(:signal)) in box.delivered)
+      if (E2eEnvelope.parseReceipt(utf8.decode(signal)) case final receipt?
+          when receipt.kind == E2eReceiptKind.read)
+        receipt.wireIds,
+  ];
+
+  group('a held message', () {
+    // Where it can be held alone, and how it gets there.
+    <String, Future<void> Function(List<MessageModel> all)>{
+      'among the open rows': (all) async => showChat(all),
+      'unsaved': (all) async => all.forEach(timeline.holdUnsaved),
+      'in the warm cache of its chat': (all) async {
+        showChat(all);
+        showChat([], at: carolChat);
+      },
+      'in its record': (all) async {
+        for (final m in all) {
+          await store(m);
+        }
+      },
+    }.forEach((place, hold) {
+      test('$place is found by its sender AND its wire id, in its own chat '
+          'alone', () async {
+        final ours = message(1, from: own, wire: 'wire-same');
+        final bobs = message(2, wire: 'wire-same');
+        await hold([ours, bobs]);
+
+        final found = await rows.held(wireOf(bobs), chat);
+        expect(found?.id, bobs.id);
+        expect(found?.senderUsername, 'bob');
+        expect((await rows.held(wireOf(ours), chat))?.id, ours.id);
+        expect(await rows.held(wireOf(bobs), carolChat), isNull);
+        expect(
+          await rows.held((senderId: carol, wireId: 'wire-same'), chat),
+          isNull,
+        );
+      });
+    });
+
+    test('under an id that is not local is no target', () async {
+      final row = message(1, id: 77);
+      await store(row);
+      expect(await rows.held(wireOf(row), chat), isNull, reason: 'its record');
+
+      timeline.holdUnsaved(row);
+      expect(await rows.held(wireOf(row), chat), isNull, reason: 'in RAM');
+    });
+
+    test(
+      'is held no more once it is deleted here, whatever still has it',
+      () async {
+        final row = message(1);
+        await store(row);
+        timeline.holdUnsaved(row);
+        encryption.purgeHold = Completer();
+        rows.deleteHere(row.id, chat);
+
+        expect(await rows.held(wireOf(row), chat), isNull, reason: 'in RAM');
+        timeline.releaseUnsaved(row.id);
+        expect(await recordOf(row), isNotNull, reason: 'the purge still runs');
+        expect(
+          await rows.held(wireOf(row), chat),
+          isNull,
+          reason: 'its record',
+        );
+      },
+    );
+  });
+
+  group('a row that changed', () {
+    test('is shown everywhere it is held, in the chat list and in the quotes '
+        'of it, and is not written', () async {
+      final quoted = message(1, text: 'old');
+      final reply = message(2, from: own, quoting: quoted);
+      encryption.cacheDecryption(quoted.id, quoted);
+      showChat([quoted, reply]);
+      conversations.updateLastMessage(chat, quoted);
+      begin();
+
+      rows.show(quoted.copyWith(content: 'new'));
+
+      expect(shown(quoted)?.content, 'new');
+      expect(cached(quoted)?.content, 'new');
+      expect(conversations.lastMessages[chat]?.content, 'new');
+      expect(shown(reply)?.replyTo?.content, 'new');
+      expect(raises, 1);
+      expect(log, isEmpty);
+    });
+
+    test('does not become the last message of its chat when it is an older '
+        'one', () {
+      final row = message(1);
+      final last = message(2);
+      showChat([row, last]);
+      conversations.updateLastMessage(chat, last);
+
+      rows.show(row.copyWith(content: 'new'));
+
+      expect(conversations.lastMessages[chat]?.id, last.id);
+    });
+
+    test(
+      'and was deleted here meanwhile is neither shown nor written',
+      () async {
+        final row = message(1);
+        await store(row);
+        showChat([row]);
+        rows.deleteHere(row.id, chat);
+        await settle();
+        begin();
+
+        await rows.replace(row.copyWith(content: 'edited'));
+
+        expect(raises, 0);
+        expect(log, isEmpty);
+        expect(await recordOf(row), isNull);
+      },
+    );
+  });
+
+  group('a received action', () {
+    test('that names no message is finished with all the same', () async {
+      const plaintext = '{"t":"react"}';
+
+      expect(
+        await rows.takeAction(
+          E2eEnvelope.parse(plaintext),
+          plaintext,
+          actor: bob,
+          peer: bob,
+          conversationId: chat,
+          receivedAt: base,
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+      "that edits or deletes a message is the message's sender's alone",
+      () async {
+        final ours = message(1, from: own);
+        await store(ours);
+        showChat([ours]);
+        begin();
+
+        await edit(ours, 'pwned');
+        await act(E2eEnvelope.typeDelete, ours);
+
+        expect(shown(ours)?.content, 'hello');
+        expect(log, isEmpty);
+      },
+    );
+
+    test(
+      'edits a text within 15 minutes of its send, the newest edit last',
+      () async {
+        final row = message(1, text: 'first');
+        showChat([row]);
+        await edit(row, 'second', at: base.add(const Duration(minutes: 2)));
+        expect(shown(row)?.content, 'second');
+
+        await edit(row, 'older', at: base.add(const Duration(minutes: 1)));
+        await edit(row, 'same time', at: base.add(const Duration(minutes: 2)));
+        await edit(row, '  ', at: base.add(const Duration(minutes: 3)));
+        await edit(row, 'x' * 20000, at: base.add(const Duration(minutes: 3)));
+
+        expect(shown(row)?.content, 'second');
+        expect((await recordOf(row))?['content'], 'second');
+
+        final old = message(
+          2,
+          text: 'first',
+          sentAt: base.subtract(const Duration(minutes: 11)),
+        );
+        final photo = message(
+          3,
+          type: MessageType.image,
+          mediaUrl: boxMediaUrl(boxB64(Uint8List(kBoxMediaIdBytes))),
+          text: '',
+        );
+        showChat([old, photo]);
+        await edit(old, 'too late');
+        await edit(photo, 'a caption');
+
+        expect(shown(old)?.content, 'first');
+        expect(shown(photo)?.content, '');
+      },
+    );
+
+    test('is dated no later than it came, so an edit from a clock that runs '
+        'ahead does not win over the next one', () async {
+      final row = message(1);
+      showChat([row]);
+      final came = base.add(const Duration(minutes: 1));
+
+      await edit(
+        row,
+        'new',
+        at: came.add(const Duration(minutes: 2)),
+        cameAt: came,
+      );
+      expect(shown(row)?.content, 'new');
+      await edit(
+        row,
+        'newer',
+        at: came.add(const Duration(minutes: 1)),
+        cameAt: came.add(const Duration(seconds: 1)),
+      );
+
+      expect(shown(row)?.content, 'newer');
+    });
+
+    test('takes off the reaction it names and no other; one that changes '
+        'nothing writes nothing', () async {
+      final row = message(1);
+      showChat([row]);
+      await react(row, '👍');
+      expect(shown(row)?.reactions, {
+        '👍': [bob],
+      });
+      begin();
+
+      await react(row, '👍');
+      await react(row, '❤️', on: false);
+      expect(shown(row)?.reactions, {
+        '👍': [bob],
+      });
+      expect(log, isEmpty);
+
+      await react(row, '❤️');
+      await react(row, '👍', actor: own);
+      expect(shown(row)?.reactions, {
+        '❤️': [bob],
+        '👍': [own],
+      });
+    });
+  });
+
+  group('an action that comes before its message', () {
+    test('waits, is applied oldest first on the row the last one left, and '
+        'waits no more', () async {
+      final row = message(1, text: 'first');
+      final t = base.add(const Duration(minutes: 1));
+      // Two reactions of one person: only their order says which one stays.
+      await react(row, '👍', at: t.add(const Duration(seconds: 2)));
+      await react(row, '❤️', at: t.add(const Duration(seconds: 1)));
+      await edit(row, 'second', at: t);
+      expect(await parkedFor(row), 3);
+      await store(row);
+      showChat([row]);
+
+      await rows.applyParked(row);
+
+      expect(shown(row)?.content, 'second');
+      expect(shown(row)?.reactions, {
+        '👍': [bob],
+      });
+      expect(await parkedFor(row), 0);
+    });
+
+    test(
+      'that is not sound is passed over, and the others are applied',
+      () async {
+        final row = message(1);
+        await encryption.store.parkBoxAction(chat, wireOf(row), {
+          'a': bob,
+          't': E2eEnvelope.typeReact,
+          'ts': base.millisecondsSinceEpoch,
+        }, receivedAt: DateTime.now());
+        await react(row, '👍');
+        showChat([row]);
+
+        await rows.applyParked(row);
+
+        expect(shown(row)?.reactions, {
+          '👍': [bob],
+        });
+      },
+    );
+
+    test('does not wait for a message that can never land here', () async {
+      final carols = message(1, from: carol);
+      await react(carols, '👍');
+      expect(await parkedFor(carols), 0, reason: 'of neither party');
+
+      final gone = message(2);
+      await rows.deleteForEveryone(chat, wireOf(gone));
+      await react(gone, '👍');
+      expect(await parkedFor(gone), 0, reason: 'deleted for everyone');
+
+      final elsewhere = message(3, at: carolChat);
+      await store(elsewhere);
+      final named = message(3);
+      await react(named, '👍');
+      expect(await parkedFor(named), 0, reason: "another chat's message");
+
+      final old = message(4, id: 77);
+      timeline.addRow(old);
+      await react(old, '👍');
+      expect(await parkedFor(old), 0, reason: 'known, not as a box message');
+      showChat([old]);
+      showChat([], at: carolChat);
+      await react(old, '👍');
+      expect(await parkedFor(old), 0, reason: 'known in the warm cache');
+    });
+
+    test('is applied at once when the message landed while it was being '
+        'parked', () async {
+      final row = message(1);
+      final hold = encryption.parkHold = Completer();
+      final reacting = react(row, '👍');
+      await settle();
+      expect(log, ['park']);
+      showChat([row]);
+      hold.complete();
+      await reacting;
+
+      expect(shown(row)?.reactions, {
+        '👍': [bob],
+      });
+    });
+  });
+
+  group("a chat's pin", () {
+    BoxPin? pin() => conversations.boxPinOf(chat);
+    int? onBanner() => conversations.getConversationById(chat)?.pinnedMessageId;
+
+    Future<void> pinBy(MessageModel target, Duration after) => act(
+      E2eEnvelope.typePin,
+      target,
+      at: base.add(after),
+      on: true,
+    );
+
+    test('shows the message of the newest pin, and an unpin takes it off '
+        'whatever it names', () async {
+      final first = message(1);
+      final second = message(2);
+      showChat([first, second]);
+
+      await pinBy(first, const Duration(minutes: 2));
+      expect(onBanner(), first.id);
+      await pinBy(second, const Duration(minutes: 1));
+      expect(onBanner(), first.id, reason: 'an older pin that came late');
+
+      await act(
+        E2eEnvelope.typePin,
+        message(9),
+        at: base.add(const Duration(minutes: 3)),
+        on: false,
+      );
+      expect(pin()?.pinned, isFalse);
+      expect(onBanner(), isNull);
+    });
+
+    test(
+      'is found among the stored messages once, when they are read',
+      () async {
+        final row = message(1);
+        await store(row);
+        conversations.applyBoxPin(
+          chat,
+          BoxPin(at: base, senderId: bob, wireId: row.wireId),
+        );
+        expect(onBanner(), isNull);
+        await rows.mergeStored(chat);
+        expect(onBanner(), row.id);
+        var told = 0;
+        conversations.addListener(() => told++);
+
+        await rows.mergeStored(chat);
+
+        expect(told, 0);
+      },
+    );
+  });
+
+  group('a delete for everyone', () {
+    test('is noted before anything is removed, and an unsaved row goes with '
+        'it', () async {
+      final row = message(1);
+      await store(row);
+      showChat([row]);
+      timeline.holdUnsaved(row);
+      begin();
+
+      await rows.deleteForEveryone(chat, wireOf(row));
+      await settle();
+
+      expect(log, ['tombstone', 'purge 1']);
+      expect(shown(row), isNull);
+      expect(timeline.unsaved(row.id), isNull);
+      expect(await recordOf(row), isNull);
+    });
+
+    test('of a message this device never held takes its words out of the '
+        'replies to it, shown and stored, and leaves a quote of another '
+        'sender alone', () async {
+      final quoted = message(1, text: 'secret', wire: 'wire-same');
+      final ours = message(2, from: own, text: 'mine', wire: 'wire-same');
+      final reply = message(3, from: own, quoting: quoted);
+      final other = message(4, quoting: ours);
+      final closed = message(5, quoting: quoted);
+      for (final m in [reply, other, closed]) {
+        await store(m);
+      }
+      showChat([reply, other]);
+      begin();
+
+      await rows.deleteForEveryone(chat, wireOf(quoted));
+
+      expect(raises, 1);
+      expect(shown(reply)?.replyTo?.content, '');
+      expect(shown(reply)?.replyTo?.id, 0);
+      expect(shown(other)?.replyTo?.content, 'mine');
+      for (final m in [reply, closed]) {
+        final quote = (await recordOf(m))!['replyTo'] as Map<String, dynamic>;
+        expect(quote['content'], '', reason: '${m.id}');
+      }
+      final kept = (await recordOf(other))!['replyTo'] as Map<String, dynamic>;
+      expect(kept['content'], 'mine');
+    });
+
+    test(
+      'takes the pin of it off at the time of the pin, and no other pin',
+      () async {
+        final row = message(1);
+        final other = message(2);
+        showChat([row, other]);
+        final at = base.add(const Duration(minutes: 1));
+        rows.takePin(
+          chat,
+          BoxPin(at: at, senderId: bob, wireId: row.wireId),
+          shown: row,
+        );
+
+        await rows.deleteForEveryone(chat, wireOf(other));
+        expect(conversations.boxPinOf(chat)?.wire, wireOf(row));
+
+        await rows.deleteForEveryone(chat, wireOf(row));
+        expect(conversations.boxPinOf(chat)?.pinned, isFalse);
+        expect(conversations.boxPinOf(chat)?.at, at);
+        expect(
+          conversations.getConversationById(chat)?.pinnedMessageId,
+          isNull,
+        );
+      },
+    );
+  });
+
+  group('a message deleted here', () {
+    test('leaves the chat list the newest message still held, nothing in an '
+        'empty chat, and its preview when that one was not deleted', () {
+      final first = message(1);
+      final second = message(2);
+      final third = message(3);
+      showChat([first, second, third]);
+      conversations.updateLastMessage(chat, third);
+
+      rows.deleteHere(third.id, chat);
+      expect(conversations.lastMessages[chat]?.id, second.id);
+
+      rows.deleteHere(first.id, chat);
+      expect(conversations.lastMessages[chat]?.id, second.id);
+
+      rows.deleteHere(second.id, chat);
+      expect(conversations.lastMessages, isNot(contains(chat)));
+      expect(timeline.hasCache(chat), isFalse);
+
+      // Carol's chat is not the open one: none of its rows is held here.
+      final newest = message(5, from: carol, at: carolChat);
+      conversations.updateLastMessage(carolChat, newest);
+      rows.deleteHere(kFirstLocalMessageId + 4, carolChat);
+      expect(conversations.lastMessages[carolChat]?.id, newest.id);
+    });
+
+    test(
+      'takes its words out of the replies to it, shown and stored',
+      () async {
+        final quoted = message(1, text: 'secret');
+        final reply = message(2, from: own, quoting: quoted);
+        await store(reply);
+        showChat([quoted, reply]);
+
+        rows.deleteHere(quoted.id, chat);
+        await settle();
+
+        expect(shown(reply)?.replyTo?.content, '');
+        final quote =
+            (await recordOf(reply))!['replyTo'] as Map<String, dynamic>;
+        expect(quote['content'], '');
+      },
+    );
+  });
+
+  group('a chat being shown', () {
+    test(
+      'starts its countdowns, then reports it read, then marks it seen; '
+      'its stored rows, merged in later, are reported and marked first',
+      () async {
+        final row = message(1, ttl: 60);
+        await store(row);
+        showChat([row]);
+        begin();
+
+        rows.markRead(chat);
+        expect(log, ['store 1', 'report', 'seen']);
+        await settle();
+
+        final late = message(2, ttl: 60);
+        await store(late);
+        conversations.applyBoxPin(
+          chat,
+          BoxPin(at: base, senderId: bob, wireId: late.wireId),
+        );
+        begin();
+        conversations.addListener(() {
+          final pinned = conversations
+              .getConversationById(chat)
+              ?.pinnedMessageId;
+          if (pinned != null) log.add('pin');
+        });
+
+        await rows.mergeStored(chat);
+
+        expect(log.take(4), ['report', 'seen', 'store 2', 'pin']);
+        expect(shown(late)?.expiresAt, isNotNull);
+      },
+    );
+
+    test('in a hidden app starts, reports and marks nothing', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+      conversations.setClientVisible(false);
+      begin();
+
+      rows
+        ..markRead(chat)
+        ..reportShown()
+        ..startCountdowns(chat);
+      await rows.mergeStored(chat);
+      await settle();
+
+      expect(shown(row)?.expiresAt, isNull);
+      expect(reported(), isEmpty);
+      expect(encryption.seen, isEmpty);
+    });
+
+    test(
+      'while another chat is on screen starts, reports and marks nothing',
+      () async {
+        final row = message(1, ttl: 60);
+        showChat([row]);
+        view(carolChat);
+        begin();
+
+        rows.markRead(chat);
+        await settle();
+
+        expect(shown(row)?.expiresAt, isNull);
+        expect(reported(), isEmpty);
+        expect(encryption.seen, isEmpty);
+      },
+    );
+
+    test('is the one last opened while the chat list names none', () async {
+      final row = message(1);
+      showChat([row]);
+      view(null);
+
+      rows.reportShown();
+      await settle();
+
+      expect(reported(), [
+        [row.wireId],
+      ]);
+    });
+
+    test('names each message of the friend not reported yet, once, and they '
+        'are read then, here and after a restart', () async {
+      final first = message(1);
+      final read = message(2, status: MessageDeliveryStatus.read);
+      final ours = message(3, from: own);
+      final last = message(4);
+      await store(first);
+      await encryption.store.oweBoxDelivered(own, bob, first.wireId!);
+      showChat([first, read, ours, last]);
+
+      rows
+        ..markRead(chat)
+        ..markRead(chat);
+      await settle();
+
+      expect(reported(), [
+        [first.wireId, last.wireId],
+      ]);
+      expect(shown(first)?.deliveryStatus, MessageDeliveryStatus.read);
+      expect(shown(last)?.deliveryStatus, MessageDeliveryStatus.read);
+      expect((await recordOf(first))?[kBoxTickKey], 'read');
+      expect(await encryption.store.boxOwedDelivered(own), isEmpty);
+    });
+
+    test('reports more than a hundred messages in several receipts, and one no '
+        'device took does not keep the next from going', () async {
+      final all = [for (var n = 1; n <= 101; n++) message(n)];
+      showChat(all);
+      box.refuse.add(4);
+      final firstAnswer = box.hold = Completer<void>();
+      rows.markRead(chat);
+      await settle();
+      final secondAnswer = box.hold = Completer<void>();
+      firstAnswer.complete();
+      await settle();
+      box.refuse.clear();
+      secondAnswer.complete();
+      await settle();
+
+      expect(reported().map((wires) => wires.length), [100, 1]);
+      expect(
+        shown(all.first)?.deliveryStatus,
+        MessageDeliveryStatus.delivered,
+      );
+      expect(shown(all.last)?.deliveryStatus, MessageDeliveryStatus.read);
+    });
+
+    test('whose read receipt no device took names the message again the next '
+        'time', () async {
+      final row = message(1);
+      showChat([row]);
+      box.refuse.add(4);
+      rows.markRead(chat);
+      await settle();
+      expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.delivered);
+      box.refuse.clear();
+
+      rows.markRead(chat);
+      await settle();
+
+      expect(reported(), hasLength(2));
+      expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.read);
+    });
+
+    test(
+      'with the switch off marks its messages read and tells nobody',
+      () async {
+        final row = message(1);
+        showChat([row]);
+        receipts(on: false);
+
+        rows.markRead(chat);
+        await settle();
+
+        expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.read);
+        expect(box.delivered, isEmpty);
+      },
+    );
+
+    test('starts the countdown of a received message once, on the row, its '
+        'cache and its record', () async {
+      final row = message(1, ttl: 60);
+      final ours = message(2, from: own, ttl: 60);
+      final capped = message(
+        3,
+        ttl: 60,
+        sentAt: base.subtract(const Duration(days: 2)),
+      );
+      final running = message(
+        4,
+        ttl: 60,
+        expiresAt: base.add(const Duration(hours: 1)),
+      );
+      await store(row);
+      timeline.holdUnsaved(row);
+      showChat([row, ours, running]);
+      timeline.addRow(capped);
+      begin();
+
+      rows.startCountdowns(chat);
+      final deadline = shown(row)?.expiresAt;
+      await settle();
+
+      expect(deadline, isNotNull);
+      expect(cached(row)?.expiresAt, deadline);
+      expect(timeline.unsaved(row.id)?.expiresAt, deadline);
+      expect((await recordOf(row))?['ttlFrom'], isA<int>());
+      expect(shown(ours)?.expiresAt, isNull);
+      expect(shown(capped)?.expiresAt, isNull);
+      expect(shown(running)?.expiresAt, running.expiresAt);
+      expect(log, ['store 1']);
+      expect(raises, 1);
+
+      rows.startCountdowns(chat);
+      expect(shown(row)?.expiresAt, deadline);
+      expect(raises, 1);
+    });
+
+    test('moves its seen mark to the newest message of the friend, and writes '
+        'it only when it moves', () {
+      final first = message(1);
+      final second = message(2);
+      final ours = message(3, from: own);
+      showChat([first, second, ours]);
+
+      rows
+        ..markRead(chat)
+        ..markRead(chat);
+      expect(encryption.seen, [(chat, second.createdAt)]);
+
+      timeline.addRow(message(4));
+      rows.markRead(chat);
+      expect(encryption.seen, hasLength(2));
+    });
+  });
+
+  group('the stored messages of a chat', () {
+    test('join the rows it holds, each once, without one deleted here or '
+        'expired', () async {
+      final held = message(1, status: MessageDeliveryStatus.read);
+      final stored = message(2, status: MessageDeliveryStatus.read);
+      final deleted = message(3);
+      final expired = message(4, ttl: 60, expiresAt: base);
+      for (final m in [held, stored, deleted, expired]) {
+        await store(m);
+      }
+      showChat([held]);
+      encryption.purgeHold = Completer();
+      rows.deleteHere(deleted.id, chat);
+      begin();
+
+      await rows.mergeStored(chat);
+
+      expect(timeline.rows.map((m) => m.id), [held.id, stored.id]);
+      expect(cached(stored), isNotNull);
+      expect(raises, 1);
+    });
+
+    test('do not join another chat opened while they were read', () async {
+      await store(message(1));
+
+      final merging = rows.mergeStored(chat);
+      view(carolChat);
+      showChat([], at: carolChat);
+      await merging;
+
+      expect(timeline.rows, isEmpty);
+      expect(encryption.seen, isEmpty);
+    });
+
+    test('do not join once the shell is gone', () async {
+      await store(message(1));
+
+      final merging = rows.mergeStored(chat);
+      dispose();
+      raises = 0;
+      await merging;
+
+      expect(raises, 0);
+    });
+
+    test('have the attachment that never arrived asked for again, dated by '
+        'its message; a new one is asked for at once', () async {
+      final id = Uint8List(kBoxMediaIdBytes)..[0] = 7;
+      final photo = message(
+        1,
+        text: '',
+        type: MessageType.image,
+        mediaUrl: boxMediaUrl(boxB64(id)),
+      );
+      await store(photo);
+
+      await rows.mergeStored(chat);
+      expect(media.asked, [('if missing', boxB64(id), photo.createdAt)]);
+
+      final receivedAt = base.add(const Duration(minutes: 1));
+      rows
+        ..prefetch(photo, receivedAt)
+        ..prefetch(message(2), receivedAt);
+      expect(media.asked.skip(1), [('now', boxB64(id), receivedAt)]);
+    });
+  });
+
+  for (final kind in RowsReset.values) {
+    test('a ${kind.name} reset has the seen mark of a chat written again', () {
+      showChat([message(1)]);
+
+      rows
+        ..markRead(chat)
+        ..reset(kind)
+        ..markRead(chat);
+
+      expect(encryption.seen, hasLength(2));
+    });
+  }
+}

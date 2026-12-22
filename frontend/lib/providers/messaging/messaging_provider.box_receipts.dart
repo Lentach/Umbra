@@ -2,11 +2,10 @@ part of '../messaging_provider.dart';
 
 /// Receipts and typing of a box chat as the shell still holds them
 /// (metadata-privacy slice (g), decisions 61–62, E61a–E61f; honest ticks,
-/// 0.2.113): the read report of the chat on screen (which shown messages to
-/// name, and their rows marked `read`) and the receipt and typing frames
-/// taken from a peer. What is sent, owed and shown lives in the signal
-/// sender ([SignalSender]); the inbound side moves with the reader (plan
-/// step 2.4).
+/// 0.2.113): the receipt and typing frames taken from a peer. What is sent,
+/// owed and shown lives in the signal sender ([SignalSender]), the read report
+/// of the chat on screen in [ChatRows]; the inbound side moves with the reader
+/// (plan step 2.4).
 ///
 /// `rcpt d` ("arrived") is ALWAYS sent and honoured, whatever the switch
 /// says. Only the read receipt `rcpt r` and typing follow the device-local
@@ -17,113 +16,6 @@ extension MessagingBoxReceipts on MessagingProvider {
   /// this device took since the last drain end is confirmed to its senders
   /// after one random delay ([SignalSender.onReadsIdle]).
   void onBoxReadsIdle() => _signalSender.onReadsIdle();
-
-  /// This device shows [conversationId] and marks it read: one `rcpt r` to
-  /// the peer naming its box messages shown here that this device has not
-  /// reported read (E61d). Only for the chat on screen with the app in the
-  /// foreground — the moments a box message's countdown starts (decision
-  /// 41). A message is reported once a device took the receipt: its row is
-  /// then `read`, kept in its record, so no later launch names it again;
-  /// one no device took is named again the next time the chat is shown.
-  ///
-  /// With the switch OFF the shown messages are marked `read` here and
-  /// nothing is sent: only a message read while the switch is on is ever
-  /// reported (owner, Signal's rule), so turning it on later names none of
-  /// them.
-  void _sendBoxReadReceipt(int conversationId) {
-    final own = _account.userId;
-    if (own == null) return;
-    final on = receiptsAndTyping();
-    if (_conversationsProvider?.isClientVisible == false) return;
-    final viewing =
-        _effectiveActiveConversationId ?? _timeline.openConversationId;
-    if (conversationId != viewing) return;
-    final conversation = _conversationsProvider?.getConversationById(
-      conversationId,
-    );
-    if (conversation == null) return;
-    final peer = conv_helpers.getOtherUserId(conversation, own);
-    final wires = <String>[];
-    for (final m in _timeline.rows) {
-      final wire = m.wireId;
-      if (wire == null ||
-          m.conversationId != conversationId ||
-          m.senderId != peer ||
-          !isLocalMessageId(m.id) ||
-          m.deliveryStatus == MessageDeliveryStatus.read) {
-        continue;
-      }
-      // In flight or reported: a second show before it settles names it
-      // no second time, and the drain's `rcpt d` leaves it out.
-      if (!on || _signalSender.markReadReported(peer, wire)) {
-        wires.add(wire);
-      }
-    }
-    unawaited(
-      on
-          ? _reportBoxRead(conversationId, peer, wires)
-          : _markBoxRead(conversationId, peer, wires),
-    );
-  }
-
-  /// [_sendBoxReadReceipt] for the chat on screen, if any: its lists became
-  /// ready this connect, or the app is visible again.
-  void _reportShownBoxChatRead() {
-    _sendBoxReadReceipt(
-      _effectiveActiveConversationId ?? _timeline.openConversationId,
-    );
-  }
-
-  /// Sends [wires] as `rcpt r` to [peer]; each frame some device took marks
-  /// its messages `read` in [conversationId] and in their records, and one
-  /// no device took leaves them to the next show.
-  Future<void> _reportBoxRead(
-    int conversationId,
-    int peer,
-    List<String> wires,
-  ) async {
-    for (final chunk in receiptChunks(wires)) {
-      final taken = await _signalSender.send(
-        peer,
-        E2eEnvelope.buildReceipt(E2eReceiptKind.read, chunk),
-        BoxSendMode.quiet,
-      );
-      if (!taken) {
-        for (final wire in chunk) {
-          _signalSender.unmarkReadReported(peer, wire);
-        }
-        continue;
-      }
-      // Read says it arrived: the confirmation owed for them is moot.
-      final own = _account.userId;
-      if (own != null) {
-        await _encryptionProvider?.dropBoxOwedDelivered(own, peer, chunk);
-      }
-      await _markBoxRead(conversationId, peer, chunk);
-    }
-  }
-
-  /// [peer]'s box messages [wires] in [conversationId] become `read`, in RAM
-  /// and in their records, so no later show or launch names them again.
-  Future<void> _markBoxRead(
-    int conversationId,
-    int peer,
-    List<String> wires,
-  ) async {
-    for (final wire in wires) {
-      // The row as it is NOW: its countdown may have started meanwhile.
-      final row = await _heldBoxTarget((
-        senderId: peer,
-        wireId: wire,
-      ), conversationId);
-      if (row == null || row.deliveryStatus == MessageDeliveryStatus.read) {
-        continue;
-      }
-      await _replaceBoxRow(
-        row.copyWith(deliveryStatus: MessageDeliveryStatus.read),
-      );
-    }
-  }
 
   /// The composer changed in [conversationId], a box chat with [peer]
   /// ([SignalSender.typing]).
@@ -198,7 +90,7 @@ extension MessagingBoxReceipts on MessagingProvider {
     };
     Map<String, Map<String, dynamic>>? kept;
     for (final wireId in receipt.wireIds) {
-      final target = await _heldBoxTarget((
+      final target = await _chatRows.held((
         senderId: own,
         wireId: wireId,
       ), conversationId);
@@ -219,7 +111,7 @@ extension MessagingBoxReceipts on MessagingProvider {
           _deliveryStatusRank(to)) {
         continue;
       }
-      await _replaceBoxRow(target.copyWith(deliveryStatus: to));
+      await _chatRows.replace(target.copyWith(deliveryStatus: to));
     }
   }
 }

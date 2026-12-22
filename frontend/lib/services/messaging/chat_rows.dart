@@ -1,0 +1,885 @@
+import 'dart:async';
+
+import '../../models/message_labels.dart';
+import '../../models/message_model.dart';
+import '../../utils/e2e_envelope.dart';
+import '../../utils/e2e_persistent_diag.dart';
+import '../../utils/message_edit_eligibility.dart';
+import '../../utils/message_expiry.dart';
+import '../../utils/message_ids.dart';
+import '../../utils/message_length.dart';
+import '../box/box_media_url.dart';
+import '../box/box_wire.dart';
+import '../contacts/contact_record.dart' show BoxPin;
+import '../encryption_service.dart' show WireKey;
+import '../plaintext_record_codec.dart';
+import 'account_scope.dart';
+import 'box_link_slot.dart';
+import 'chat_directory.dart';
+import 'flow_log.dart';
+import 'message_outbox.dart';
+import 'shell_notice.dart';
+import 'signal_port.dart';
+import 'signal_sender.dart';
+import 'stored_records.dart';
+import 'timeline.dart';
+
+/// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
+/// forgets which seen marks this session wrote. A same-account reconnect, a
+/// disconnect and a dispose keep them.
+enum RowsReset { freshConnect, signOut }
+
+/// The box messages a chat holds on this device, as they are shown and
+/// changed (release-4 design §3 "2.4-2"): a held message found by the name
+/// every device shares for it, what a received action does to it (item 4,
+/// decisions 45-46, E19a-E19k), its removal with every quote and pin of it,
+/// the stored rows merged into the chat on screen, and what a chat being
+/// SHOWN means for its messages: the countdown starts (decision 41), the
+/// peer is told (E61d) and a restart does not count them as unread
+/// (decision 73).
+///
+/// The one frame it sends is the read receipt. A person's own action goes
+/// out through the shell's action wrappers, which settle their row here.
+abstract interface class ChatRows {
+  /// The shell must notify now: a row of a chat changed (plan §2 rule 4).
+  ShellNotice get changed;
+
+  /// The box message [wire] names in [conversationId]: the open chat's row,
+  /// an unsaved one, a cached one, else rebuilt from its record. Only a LOCAL
+  /// id counts (a server-id record of an older build is no target, decision
+  /// 46), only in this chat (E19b), and never one deleted here.
+  Future<MessageModel?> held(WireKey wire, int conversationId);
+
+  /// Shows [updated], a held box row an action changed, wherever it is
+  /// displayed; RAM only.
+  void show(MessageModel updated);
+
+  /// [show], then its record, the copy a restart reads (E19d). Neither, for a
+  /// message deleted here meanwhile.
+  Future<void> replace(MessageModel updated);
+
+  /// Every reply of the open chat quotes its message as it is held now.
+  void reEnrichQuotes();
+
+  /// One received action (E19b). [actor] is the AUTHENTICATED sender (the
+  /// peer whose session decrypted it, or our own account for a sibling's sent
+  /// copy), [peer] the other party of [conversationId], the chat it arrived
+  /// for; its target is resolved only there. Always finished: an action that
+  /// is not the actor's to take is dropped, and a react, pin or edit whose
+  /// target is not held YET is parked until it lands (E19k).
+  Future<bool> takeAction(
+    E2eEnvelopeFields parsed,
+    String plaintext, {
+    required int actor,
+    required int peer,
+    required int conversationId,
+    required DateTime receivedAt,
+  });
+
+  /// Applies what was parked for [msg], a box message just PROVEN stored (a
+  /// peer's or a sibling's sent copy), by the rules of live receipt, oldest
+  /// first, then drops it (E19k).
+  Future<void> applyParked(MessageModel msg);
+
+  /// Sets [conversationId]'s E2E pin to [next] when it is newer than the one
+  /// held (E19b, the rule in [BoxPin.supersedes]), showing [shown] for a pin.
+  /// False when [next] lost, or while no chat list is wired.
+  bool takePin(int conversationId, BoxPin next, {MessageModel? shown});
+
+  /// Delete-for-everyone of [wire] in [conversationId] (E19c), on the
+  /// sender's devices and every receiver alike: a tombstone first, so a copy
+  /// arriving later is dropped; then the record, its box media copy and the
+  /// row; every reply's quote words; and a pin naming it.
+  Future<void> deleteForEveryone(int conversationId, WireKey wire);
+
+  /// Message [messageId] of [conversationId] gone from this device alone:
+  /// delete-for-me, or the local half of [deleteForEveryone].
+  void deleteHere(int messageId, int conversationId);
+
+  /// Queues [msg]'s box attachment for download, received at [receivedAt]
+  /// (E17c); never awaited.
+  void prefetch(MessageModel msg, DateTime receivedAt);
+
+  /// [conversationId] was read: each received message with a timer starts its
+  /// countdown, then the peer is told when the switch is on, then the seen
+  /// mark moves. Only for the chat on screen, and nothing while the app is
+  /// hidden, whatever chat is open: a hidden PWA with a mounted chat route
+  /// used to mark every arriving message READ while the person was away (field
+  /// bug, users 48/90, Aug 2026). With no chat list wired it counts as
+  /// visible.
+  void markRead(int conversationId);
+
+  /// The read report alone, for the chat on screen, if any: its device lists
+  /// became ready this connect, or the app is visible again.
+  void reportShown();
+
+  /// Starts the countdown of every received box message in [conversationId]
+  /// that has a timer and has not started one (decision 41): the first time
+  /// this device SHOWS it, the chat open and the app in the foreground.
+  void startCountdowns(int conversationId);
+
+  /// Adds [conversationId]'s stored box messages to the open chat once its
+  /// first history page has landed, with the sends that did not go out
+  /// (decision 104); one of those that is stored after all loses its kept
+  /// copy, and an attachment that never arrived is asked for again (E17c).
+  /// What the chat holds is shown then: the peer is told, the seen mark moves,
+  /// the countdowns start and the chat's pin finds its message, in THIS order
+  /// (not the one of [markRead]). Nothing when another chat is on screen, or
+  /// the shell is gone, by the time the records are read.
+  Future<void> mergeStored(int conversationId);
+
+  /// The shell's reset of [kind].
+  void reset(RowsReset kind);
+}
+
+/// [reactions] with [reactor]'s one reaction set to [emoji], or taken off
+/// every emoji when [emoji] is null: one reaction per user (E19e).
+Map<String, List<int>> reactorSet(
+  Map<String, List<int>> reactions,
+  int reactor,
+  String? emoji,
+) {
+  final next = <String, List<int>>{};
+  for (final MapEntry(:key, :value) in reactions.entries) {
+    final users = [
+      for (final u in value)
+        if (u != reactor) u,
+    ];
+    if (users.isNotEmpty) next[key] = users;
+  }
+  if (emoji != null) next[emoji] = [...?next[emoji], reactor];
+  return next;
+}
+
+/// The emoji [reactor] reacted with, if any.
+String? reactionOf(Map<String, List<int>> reactions, int reactor) {
+  for (final MapEntry(:key, :value) in reactions.entries) {
+    if (value.contains(reactor)) return key;
+  }
+  return null;
+}
+
+/// Now, in whole ms: an action's `ts` and the state it leaves here must
+/// agree with what every other device reads from the envelope, and a
+/// countdown's stored start with its row's deadline.
+DateTime wholeMsNow() => DateTime.fromMillisecondsSinceEpoch(
+  DateTime.now().millisecondsSinceEpoch,
+  isUtc: true,
+);
+
+/// Starts [purge] without awaiting it: these run from synchronous handlers, so
+/// there is nobody to await them. A failure is noted. Correctness does not
+/// depend on this completing: the durable purge backlog is written before any
+/// store is touched, so whatever fails is retried on the next `socketReady`.
+/// (The error of a purge that answers a value still escapes as an unhandled
+/// one: program §10 row 24.)
+void firePurge(Future<void> purge) {
+  unawaited(
+    purge.catchError((Object error) {
+      E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});
+    }),
+  );
+}
+
+/// A received react, pin or edit, as live receipt and the park both apply it
+/// (E19b, E19k): the AUTHENTICATED `actor`, the clamped `at`, and per type
+/// the reaction's `emoji` and `on`, a pin's `on`, an edit's `content`.
+typedef _ActionTake = ({
+  int actor,
+  String type,
+  DateTime at,
+  String? emoji,
+  bool? on,
+  String content,
+});
+
+/// [take] as the park keeps it ([MessageRows.parkBoxAction]).
+Map<String, Object?> _parkedJson(_ActionTake take) => {
+  'a': take.actor,
+  't': take.type,
+  'ts': take.at.millisecondsSinceEpoch,
+  'e': ?take.emoji,
+  'on': ?take.on,
+  if (take.type == E2eEnvelope.typeEdit) 'c': take.content,
+};
+
+/// A parked action read back; null for one that is not sound.
+_ActionTake? _parkedFrom(Map<String, dynamic> json) {
+  final actor = json['a'];
+  final type = json['t'];
+  final ts = json['ts'];
+  final emoji = json['e'];
+  final on = json['on'];
+  final content = json['c'];
+  if (actor is! int || type is! String || ts is! int) return null;
+  final sound = switch (type) {
+    E2eEnvelope.typeReact => emoji is String && on is bool,
+    E2eEnvelope.typePin => on == true,
+    E2eEnvelope.typeEdit => content is String,
+    _ => false,
+  };
+  if (!sound) return null;
+  return (
+    actor: actor,
+    type: type,
+    at: DateTime.fromMillisecondsSinceEpoch(ts, isUtc: true),
+    emoji: emoji is String ? emoji : null,
+    on: on is bool ? on : null,
+    content: content is String ? content : '',
+  );
+}
+
+/// [ChatRows] over the open chat's rows and caches ([Timeline]), the
+/// account's records ([StoredRecords], [MessageRows]) and the chat list
+/// ([ChatDirectory]: the pin register, the last messages, which chat is on
+/// screen). The sends a chat still waits for come from the outbox, and the
+/// read receipt goes through the signal sender.
+final class BoxChatRows implements ChatRows {
+  BoxChatRows({
+    required AccountView account,
+    required MessageRows rows,
+    required OwedReceiptStore owed,
+    required BoxLinkSource box,
+    required ChatDirectory chats,
+    required Timeline timeline,
+    required StoredRecords records,
+    required SignalSender signals,
+    required MessageOutbox outbox,
+  }) : _account = account,
+       _rows = rows,
+       _owed = owed,
+       _box = box,
+       _chats = chats,
+       _timeline = timeline,
+       _records = records,
+       _signals = signals,
+       _outbox = outbox;
+
+  final AccountView _account;
+  final MessageRows _rows;
+  final OwedReceiptStore _owed;
+  final BoxLinkSource _box;
+  final ChatDirectory _chats;
+  final Timeline _timeline;
+  final StoredRecords _records;
+  final SignalSender _signals;
+  final MessageOutbox _outbox;
+
+  @override
+  final ShellNotice changed = ShellNotice();
+
+  /// Per chat, the seen mark this session last wrote (decision 73, E73a): a
+  /// show that moves nothing writes nothing.
+  final Map<int, int> _seenMarked = {};
+
+  /// The chat on screen: the one the chat list names, else the one last
+  /// opened (the list may lag it briefly).
+  int get _viewing =>
+      _chats.activeConversationId ?? _timeline.openConversationId;
+
+  // ---------- A held row ----------
+
+  @override
+  Future<MessageModel?> held(WireKey wire, int conversationId) async {
+    bool names(MessageModel m) =>
+        m.conversationId == conversationId &&
+        m.senderId == wire.senderId &&
+        m.wireId == wire.wireId &&
+        isLocalMessageId(m.id) &&
+        !_timeline.isDeleted(m.id);
+    final shown = _timeline.heldWhere(conversationId, names);
+    if (shown != null) return shown;
+    if (!_rows.isWired) return null;
+    final id = await _rows.wireHolder(wire);
+    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {
+      return null;
+    }
+    final record = await _rows.getDecryptedContent(id);
+    if (record == null ||
+        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
+      return null;
+    }
+    return _records.rowOf(
+      id,
+      conversationId,
+      record,
+      _chats.chat(conversationId),
+    );
+  }
+
+  @override
+  void show(MessageModel updated) {
+    _timeline.replaceEverywhere(updated);
+    _rows.cacheDecryption(updated.id, updated);
+    if (_chats.lastMessage(updated.conversationId)?.id == updated.id) {
+      _chats.updateLastMessage(updated.conversationId, updated);
+    }
+    reEnrichQuotes();
+    changed.raise();
+  }
+
+  @override
+  Future<void> replace(MessageModel updated) async {
+    // A3-SVC-C-2: [updated] was built from a record read before an await, and
+    // a removal of this message can land in that gap (its purge already took
+    // its snapshot of pending saves). Saving now would rewrite the WHOLE
+    // record of a deleted message, so the removal wins.
+    if (_timeline.isDeleted(updated.id)) return;
+    show(updated);
+    await _records.persist(updated);
+  }
+
+  @override
+  void reEnrichQuotes() => _timeline.updateEach(
+    (row) => _rows.withQuoteAsHeld(row, _timeline.rows),
+  );
+
+  // ---------- Received actions and their park ----------
+
+  @override
+  Future<bool> takeAction(
+    E2eEnvelopeFields parsed,
+    String plaintext, {
+    required int actor,
+    required int peer,
+    required int conversationId,
+    required DateTime receivedAt,
+  }) async {
+    final action = E2eEnvelope.parseAction(plaintext);
+    if (action == null) {
+      e2eFlowLog('BOX_ACTION_UNREADABLE', {'t': parsed.type});
+      return true;
+    }
+    // Decision 13: the sender's clock, never past our receive time.
+    final sentAt = parsed.sentAt;
+    final at = sentAt == null || sentAt.isAfter(receivedAt)
+        ? receivedAt
+        : sentAt;
+    final wire = (senderId: action.targetSender, wireId: action.targetWire);
+    void dropped(String why) =>
+        e2eFlowLog('BOX_ACTION_DROPPED', {'t': action.type, 'why': why});
+    final type = action.type;
+    if ((type == E2eEnvelope.typeDelete || type == E2eEnvelope.typeEdit) &&
+        actor != wire.senderId) {
+      dropped('not_sender');
+      return true;
+    }
+    if (type == E2eEnvelope.typeDelete) {
+      await deleteForEveryone(conversationId, wire);
+      return true;
+    }
+    if (type == E2eEnvelope.typePin && action.on == false) {
+      // An unpin applies whatever it names (E19f).
+      if (!takePin(conversationId, BoxPin(at: at))) dropped('stale');
+      return true;
+    }
+    final take = (
+      actor: actor,
+      type: type,
+      at: at,
+      emoji: action.emoji,
+      on: action.on,
+      content: neutralizeSentinelText(parsed.content),
+    );
+    final target = await held(wire, conversationId);
+    if (target != null) {
+      await _apply(take, target, wire);
+      return true;
+    }
+    await _park(
+      take,
+      wire,
+      conversationId: conversationId,
+      peer: peer,
+      receivedAt: receivedAt,
+    );
+    return true;
+  }
+
+  /// Applies a react, pin or edit [take] to [target], the held box message
+  /// [wire] names, at receipt or from the park, by the same rules (E19b,
+  /// E19c, E19e): an edit TEXT only, from its sender (checked before),
+  /// within 15 min of the send, within decision 18, last writer wins on
+  /// `ts`; one reaction per reactor; a pin into the register.
+  Future<void> _apply(
+    _ActionTake take,
+    MessageModel target,
+    WireKey wire,
+  ) async {
+    void dropped(String why) =>
+        e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': why});
+    final at = take.at;
+    switch (take.type) {
+      case E2eEnvelope.typeEdit:
+        final content = take.content;
+        final lastEdit = target.editedAt;
+        if (target.messageType != MessageType.text) {
+          dropped('not_text');
+        } else if (content.trim().isEmpty ||
+            !isMessageWithinByteLimit(content)) {
+          dropped('content');
+        } else if (!at.isBefore(target.createdAt.add(kMessageEditWindow))) {
+          dropped('window');
+        } else if (lastEdit != null && !at.isAfter(lastEdit)) {
+          dropped('stale');
+        } else {
+          await replace(target.copyWith(content: content, editedAt: at));
+        }
+      case E2eEnvelope.typeReact:
+        final actor = take.actor;
+        final before = reactionOf(target.reactions, actor);
+        final emoji = take.emoji!;
+        final after = take.on! ? emoji : (before == emoji ? null : before);
+        if (after != before) {
+          await replace(
+            target.copyWith(
+              reactions: reactorSet(target.reactions, actor, after),
+            ),
+          );
+        }
+      case E2eEnvelope.typePin:
+        final applied = takePin(
+          target.conversationId,
+          BoxPin(at: at, senderId: wire.senderId, wireId: wire.wireId),
+          shown: target,
+        );
+        if (!applied) dropped('stale');
+    }
+  }
+
+  /// Parks [take] until its target [wire] is stored in [conversationId]
+  /// (E19k), unless it can never land here: its sender is neither party of
+  /// the chat, or [wire] is known already, yet not as a box message of this
+  /// chat (a server row, decision 46, another chat's, one deleted here) or
+  /// was deleted for everyone.
+  Future<void> _park(
+    _ActionTake take,
+    WireKey wire, {
+    required int conversationId,
+    required int peer,
+    required DateTime receivedAt,
+  }) async {
+    if (!_rows.isWired) return;
+    bool names(MessageModel m) =>
+        m.senderId == wire.senderId && m.wireId == wire.wireId;
+    if ((wire.senderId != peer && wire.senderId != _account.userId) ||
+        _timeline.rows.any(names) ||
+        _timeline.cacheAny(conversationId, names) ||
+        await _rows.wireHolder(wire) != null ||
+        await _rows.boxTombstoned(wire) == true) {
+      e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
+      return;
+    }
+    await _rows.parkBoxAction(
+      conversationId,
+      wire,
+      _parkedJson(take),
+      receivedAt: receivedAt,
+    );
+    e2eFlowLog('BOX_ACTION_PARKED', {'t': take.type});
+    // Stored while this was parked, after its own store read the park:
+    // applied here instead (twice is harmless: each rule is idempotent).
+    final target = await held(wire, conversationId);
+    if (target != null) await _apply(take, target, wire);
+  }
+
+  @override
+  Future<void> applyParked(MessageModel msg) async {
+    final wire = _records.wireKeyOf(msg.senderId, msg.wireId);
+    if (!_rows.isWired || wire == null || !isLocalMessageId(msg.id)) return;
+    final conversationId = msg.conversationId;
+    final parked = await _rows.parkedBoxActions(conversationId, wire);
+    if (parked == null || parked.isEmpty) return;
+    final takes = [for (final json in parked) ?_parkedFrom(json)]
+      ..sort((a, b) => a.at.compareTo(b.at));
+    for (final take in takes) {
+      // The row as it is NOW: each action builds on the one before.
+      final target = await held(wire, conversationId);
+      if (target == null) break;
+      await _apply(take, target, wire);
+    }
+    await _rows.dropParkedBoxActions(conversationId, wire);
+  }
+
+  // ---------- The chat's pin ----------
+
+  @override
+  bool takePin(int conversationId, BoxPin next, {MessageModel? shown}) {
+    if (!_chats.isWired || !next.supersedes(_chats.boxPinOf(conversationId))) {
+      return false;
+    }
+    _chats.applyBoxPin(conversationId, next, shown: shown);
+    return true;
+  }
+
+  /// Shows [conversationId]'s E2E pin once its chat opens: the pin is kept
+  /// by `(s, w)` on the contact record, and the message it names is found
+  /// here, on this device (E19f).
+  Future<void> _resolvePin(int conversationId) async {
+    final pin = _chats.boxPinOf(conversationId);
+    final wire = pin?.wire;
+    if (pin == null || wire == null) return;
+    final shownId = _chats.chat(conversationId)?.pinnedMessageId;
+    if (shownId != null && isLocalMessageId(shownId)) return;
+    final target = await held(wire, conversationId);
+    if (target == null) return;
+    _chats.applyBoxPin(conversationId, pin, shown: target);
+  }
+
+  // ---------- Deletes ----------
+
+  @override
+  Future<void> deleteForEveryone(int conversationId, WireKey wire) async {
+    await _rows.addBoxTombstone(wire);
+    final target = await held(wire, conversationId);
+    if (target != null) {
+      _timeline.releaseUnsaved(target.id);
+      // The local path of delete-for-me: purge (media copy included via
+      // `onBoxMediaDestroyed`) and drop the row.
+      deleteHere(target.id, conversationId);
+    }
+    await _clearQuotes(conversationId, wire);
+    final pin = _chats.boxPinOf(conversationId);
+    if (pin != null && pin.names(wire)) {
+      // Unpinned AT the pin's own time: a copy of that pin arriving again
+      // ties, and a tie keeps it unpinned.
+      _chats.applyBoxPin(conversationId, BoxPin(at: pin.at));
+    }
+  }
+
+  /// Takes the words of the quote [wire] out of every reply to it in
+  /// [conversationId], in RAM and in the records, so a snippet never
+  /// outlives a message deleted for everyone (E19c, the item-3 residual).
+  Future<void> _clearQuotes(int conversationId, WireKey wire) async {
+    bool quotes(ReplyToPreview? r) =>
+        r != null &&
+        r.senderId == wire.senderId &&
+        r.wireId == wire.wireId &&
+        (r.id != 0 || r.content.isNotEmpty);
+    MessageModel cleared(MessageModel m) {
+      final r = m.replyTo!;
+      return m.copyWith(
+        replyTo: ReplyToPreview(
+          id: 0,
+          content: '',
+          senderUsername: r.senderUsername,
+          messageType: r.messageType,
+          wireId: r.wireId,
+          senderId: r.senderId,
+          quotedDisappears: r.quotedDisappears,
+        ),
+      );
+    }
+
+    final shown = _timeline.patchWhere(
+      conversationId,
+      (m) => quotes(m.replyTo),
+      cleared,
+    );
+    if (shown.isNotEmpty) changed.raise();
+    final records = await _rows.localMessageRecords(conversationId);
+    if (records == null) return;
+    final conversation = _chats.chat(conversationId);
+    for (final MapEntry(key: id, value: record) in records.entries) {
+      final raw = record['replyTo'];
+      if (raw is! Map<String, dynamic> ||
+          !quotes(ReplyToPreview.fromJson(raw))) {
+        continue;
+      }
+      // As in [replace]: the snapshot above and every earlier persist are
+      // awaits a removal of this reply can land in (its purge already took
+      // its own snapshot), and a write now would rewrite the WHOLE record of
+      // a deleted message. Checked here, with no await before the write.
+      if (_timeline.isDeleted(id)) continue;
+      final row =
+          shown[id] ?? _records.rowOf(id, conversationId, record, conversation);
+      if (row == null || row.replyTo == null) continue;
+      await _records.persist(
+        quotes(row.replyTo) ? cleared(row) : row,
+      );
+    }
+  }
+
+  /// The stored record is destroyed (the only copy of the message's words
+  /// and, for a box message, its attachment's key) and the row leaves the
+  /// chat, the cache and the chat list.
+  @override
+  void deleteHere(int messageId, int conversationId) {
+    _timeline.markDeleted(messageId);
+
+    // Replies quoting this message must not keep its words (F10): the same
+    // local effect as delete-for-everyone, on this device only.
+    final row = _timeline.rowById(messageId);
+    final wire = row == null
+        ? null
+        : _records.wireKeyOf(row.senderId, row.wireId);
+    if (wire != null) firePurge(_clearQuotes(conversationId, wire));
+
+    // Fire-and-forget is safe only because purgeLocalPlaintext writes a
+    // durable backlog entry first; an interrupted purge is retried on the next
+    // `socketReady` instead of leaving plaintext nothing will ever look at
+    // again.
+    final purge = _rows.purgeLocalPlaintext([messageId]);
+    if (purge != null) firePurge(purge);
+
+    _timeline.removeWhere((m) => m.id == messageId);
+
+    // The chat list's preview, when this was it: the newest row left.
+    if (_chats.lastMessage(conversationId)?.id == messageId) {
+      final remaining =
+          _timeline.rows
+              .where((m) => m.conversationId == conversationId)
+              .toList()
+            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      _chats.updateLastMessage(conversationId, remaining.lastOrNull);
+    }
+
+    changed.raise();
+    // Reflect deletion in a warm cache; an emptied chat loses its entry
+    // ([Timeline.cacheChat]).
+    _timeline.refreshCacheIfWarm(conversationId, DateTime.now());
+  }
+
+  @override
+  void prefetch(MessageModel msg, DateTime receivedAt) {
+    final id = boxMediaIdOf(msg.mediaUrl);
+    final user = _account.userId;
+    if (id == null || user == null) return;
+    _box.media?.prefetch(user, id, receivedAt: receivedAt);
+  }
+
+  // ---------- A chat being shown ----------
+
+  @override
+  void markRead(int conversationId) {
+    if (_chats.isClientVisible == false) return;
+    startCountdowns(conversationId);
+    _report(conversationId);
+    _markSeen(conversationId);
+  }
+
+  @override
+  void reportShown() => _report(_viewing);
+
+  /// This device shows [conversationId] and marks it read: one `rcpt r` to
+  /// the peer naming its box messages shown here that this device has not
+  /// reported read (E61d). Only for the chat on screen with the app in the
+  /// foreground, the moments a box message's countdown starts (decision 41).
+  /// A message is reported once a device took the receipt: its row is then
+  /// `read`, kept in its record, so no later launch names it again; one no
+  /// device took is named again the next time the chat is shown.
+  ///
+  /// With the switch OFF the shown messages are marked `read` here and
+  /// nothing is sent: only a message read while the switch is on is ever
+  /// reported (owner, Signal's rule), so turning it on later names none of
+  /// them.
+  void _report(int conversationId) {
+    final own = _account.userId;
+    if (own == null) return;
+    final on = _signals.receiptsAndTyping();
+    if (_chats.isClientVisible == false) return;
+    if (conversationId != _viewing) return;
+    final peer = _chats.peerOf(conversationId, own: own);
+    if (peer == null) return;
+    final wires = <String>[];
+    for (final m in _timeline.rows) {
+      final wire = m.wireId;
+      if (wire == null ||
+          m.conversationId != conversationId ||
+          m.senderId != peer ||
+          !isLocalMessageId(m.id) ||
+          m.deliveryStatus == MessageDeliveryStatus.read) {
+        continue;
+      }
+      // In flight or reported: a second show before it settles names it
+      // no second time, and the drain's `rcpt d` leaves it out.
+      if (!on || _signals.markReadReported(peer, wire)) {
+        wires.add(wire);
+      }
+    }
+    unawaited(
+      on
+          ? _sendReport(conversationId, peer, wires)
+          : _rowsRead(conversationId, peer, wires),
+    );
+  }
+
+  /// Sends [wires] as `rcpt r` to [peer]; each frame some device took marks
+  /// its messages `read` in [conversationId] and in their records, and one
+  /// no device took leaves them to the next show.
+  Future<void> _sendReport(
+    int conversationId,
+    int peer,
+    List<String> wires,
+  ) async {
+    for (final chunk in receiptChunks(wires)) {
+      final taken = await _signals.send(
+        peer,
+        E2eEnvelope.buildReceipt(E2eReceiptKind.read, chunk),
+        BoxSendMode.quiet,
+      );
+      if (!taken) {
+        for (final wire in chunk) {
+          _signals.unmarkReadReported(peer, wire);
+        }
+        continue;
+      }
+      // Read says it arrived: the confirmation owed for them is moot.
+      final own = _account.userId;
+      if (own != null && _owed.isWired) {
+        await _owed.dropOwedDelivered(own, peer, chunk);
+      }
+      await _rowsRead(conversationId, peer, chunk);
+    }
+  }
+
+  /// [peer]'s box messages [wires] in [conversationId] become `read`, in RAM
+  /// and in their records, so no later show or launch names them again.
+  Future<void> _rowsRead(
+    int conversationId,
+    int peer,
+    List<String> wires,
+  ) async {
+    for (final wire in wires) {
+      // Not quite the row as it is NOW: a row in RAM is taken before this
+      // `await` gives up the turn, and what changes it in that gap (a
+      // countdown starting) is written over below (program §10 row 23).
+      final row = await held((senderId: peer, wireId: wire), conversationId);
+      if (row == null || row.deliveryStatus == MessageDeliveryStatus.read) {
+        continue;
+      }
+      await replace(row.copyWith(deliveryStatus: MessageDeliveryStatus.read));
+    }
+  }
+
+  /// The row goes at now + its timer, and its record is re-stamped with that
+  /// deadline and when it started, so a restart keeps counting.
+  @override
+  void startCountdowns(int conversationId) {
+    if (_chats.isClientVisible == false) return;
+    if (conversationId != _viewing) return;
+    final own = _account.userId;
+    final now = wholeMsNow();
+    var started = false;
+    for (var i = 0; i < _timeline.rows.length; i++) {
+      final m = _timeline.rows[i];
+      final ttl = m.disappearAfterSeconds;
+      if (m.conversationId != conversationId ||
+          !isLocalMessageId(m.id) ||
+          m.senderId == own ||
+          ttl == null ||
+          m.expiresAt != null ||
+          isMessageExpired(m, now)) {
+        continue;
+      }
+      final shown = m.copyWith(expiresAt: now.add(Duration(seconds: ttl)));
+      _timeline.replaceAt(i, shown);
+      started = true;
+      _rows.cacheDecryption(shown.id, shown);
+      // An unsaved row's next store must not undo the start.
+      _timeline.patchUnsaved(shown);
+      unawaited(_records.persist(shown));
+    }
+    if (!started) return;
+    _timeline.refreshCacheIfWarm(conversationId, DateTime.now());
+    changed.raise();
+  }
+
+  /// [conversationId] is on screen with the app in the foreground: the send
+  /// time of the newest peer box message it shows becomes this device's
+  /// seen mark for it, so a restart counts only what was sent later
+  /// (decision 73, E73a). Never `tick: read`: that is receipt state, set
+  /// only once a peer took our `rcpt r` (E61d). Written when it moves on.
+  void _markSeen(int conversationId) {
+    final own = _account.userId;
+    if (own == null || _chats.isClientVisible == false) return;
+    if (conversationId != _viewing) return;
+    DateTime? upTo;
+    for (final m in _timeline.rows) {
+      if (m.conversationId != conversationId ||
+          !isLocalMessageId(m.id) ||
+          m.senderId == own) {
+        continue;
+      }
+      if (upTo == null || m.createdAt.isAfter(upTo)) upTo = m.createdAt;
+    }
+    if (upTo == null) return;
+    final ms = upTo.millisecondsSinceEpoch;
+    if ((_seenMarked[conversationId] ?? -1) >= ms) return;
+    _seenMarked[conversationId] = ms;
+    unawaited(_rows.markBoxChatSeen(conversationId, upTo));
+  }
+
+  // ---------- The stored rows of the chat on screen ----------
+
+  /// A separate step on purpose: the page's own merge stays the single
+  /// synchronous install it is on a warm entry.
+  @override
+  Future<void> mergeStored(int conversationId) async {
+    final rows = await _records.rowsOf(conversationId);
+    final unsent = await _outbox.unsentRows(conversationId);
+    if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;
+    if (_viewing != conversationId) return;
+    final heldIds = {for (final m in _timeline.rows) m.id};
+    final heldTempIds = {for (final m in _timeline.rows) ?m.tempId};
+    final user = _account.userId;
+    // The app died between storing a sent record and dropping its kept copy
+    // (decision 104): the stored message wins, and the copy goes, or a retry
+    // would store it twice here.
+    final sentWires = {
+      for (final row in rows)
+        if (row.senderId == user) ?row.wireId,
+    };
+    final stillUnsent = _outbox.settleUnsent(
+      unsent,
+      sentWires: sentWires,
+      heldTempIds: heldTempIds,
+    );
+    final now = DateTime.now();
+    final live = [
+      for (final row in rows)
+        if (!_timeline.isDeleted(row.id) && !isMessageExpired(row, now)) row,
+    ];
+    // An attachment whose download never finished (the app closed first)
+    // is fetched again (E17c); its copy's presence is checked, not read.
+    final media = _box.media;
+    if (user != null && media != null) {
+      for (final row in live) {
+        final id = boxMediaIdOf(row.mediaUrl);
+        if (id == null) continue;
+        unawaited(media.prefetchIfMissing(user, id, receivedAt: row.createdAt));
+      }
+    }
+    final missing = [
+      for (final row in live)
+        if (!heldIds.contains(row.id)) row,
+      for (final row in stillUnsent)
+        if (!heldTempIds.contains(row.tempId)) row,
+    ];
+    if (missing.isNotEmpty) {
+      _timeline
+        ..merge(missing)
+        ..refreshCacheIfWarm(conversationId, DateTime.now());
+      reEnrichQuotes();
+      changed.raise();
+    }
+    if (rows.isEmpty) return;
+    // Shown now: what it holds of the peer's is read (slice (g), E61d), and
+    // seen here across a restart (decision 73).
+    _report(conversationId);
+    _markSeen(conversationId);
+    // Shown now: a disappearing one not started yet starts (decision 41).
+    startCountdowns(conversationId);
+    // The chat's E2E pin names one of these (item 4, E19f).
+    await _resolvePin(conversationId);
+  }
+
+  @override
+  void reset(RowsReset kind) {
+    switch (kind) {
+      case RowsReset.freshConnect:
+      case RowsReset.signOut:
+        _seenMarked.clear();
+    }
+  }
+}
