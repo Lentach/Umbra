@@ -15,7 +15,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 | M module references | 13 | 15 | 16 | 21 | **22** | with logic only |
 | Library variables not `const` | 1 | 1 | 1 | 0 | **0** | 0 |
 
-- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates.
+- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320).
 - L: `review-GateRules.md` recounted 2.4-1 and 2.4-2; 2.4-3 and 2.4-4 are [INFERENCE] ±120. S, W, M are counted by field name.
 - **Stop line:** L above 6,200 after 2.4-3, or above 4,700 on 2.4-4's branch: report to the owner before going on.
 - L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's.
@@ -40,6 +40,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 ## 3. The PRs
 
 ### 2.4-1: `DeviceLists` + `DeviceSeals`
+- **Merged: #391, `55ef8da9`** (2026-12-22). Measured: L 7,298, S 18, W 8, M 15, P 120. Drive and recipes: `messaging-refactor-archive/pr-2.4-1/drive.md`. What differs from the text below: the accept gate answers a verdict (`judgeOrigin`: live, revoked, undecided), and `sealOnSession` is inlined.
 - **Moves:** MP:183-302; `P/box_friend_read:144-294,366-448,455-468,485-548`; `P/box_sibling_read:368-434`; `P/decrypt:60-193`; `P/box:11-20`. Interfaces: Deep §1, with Leaves' names.
 - **`DeviceListSource` is a separate interface** on the one holder `EncryptionSignalPort`, given only to these two modules. `SignalPort` keeps its contract: nothing there builds a session or looks a list up.
 - `FrameSender` takes the one-method `ListReadiness`, which `BoxDeviceListRefresh` also implements, so its six module tests are untouched. The `sessionUsable` rule becomes one function beside the port.

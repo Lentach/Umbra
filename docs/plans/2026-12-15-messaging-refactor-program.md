@@ -186,6 +186,11 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
     - Whether the link account → request queue can go at all while people are found by username (`devices.requestSid`, handed out by `reach` in `chat-search.service.ts`; accepted by the owner, privacy decision 1).
     - Not part of phase 5, and not dropped with it: the one cure for §10 rows 19 to 22 with step 2.5, and the per-account runtime question at the phase-3 gate.
 
+57. **While the owner sleeps the overseer decides merges, tests and reviews; the phones may be used** (2026-12-22, about 08:25, told to both sessions). To the overseer: "please do also keep watching him im going to sleep you arer the boss now you decide about everything merge tests reveiws i trust you goodnight". To the lead: "phones are free to use [...] you have emulators and brouser to your disposal everything you need really, keep talkng with overseer im going to sleep hes is your boss goodnight".
+    - The overseer's reading (its notes 24 and 25): a merge needs its note with the head SHA; a release, production, a new feature or scope, the frozen encryption layer and the program rules wait for the owner. A phone only for what web and emulator cannot show; no debug build over the Xiaomi's published APK.
+    - PR 2.4-1 (#391) was merged on the owner's own word in the lead's chat at 09:07 ("merge") and the overseer's verdict on that head.
+    - **Ended the same day at 09:15:** the owner was back and closed the overseer's session (its note 29). Since then every merge, release and phone is asked of the owner again, as in items 53 and 54.
+
 ## 3. Hard rules
 
 ### 3.1 What counts as a module
