@@ -29,6 +29,7 @@ import '../services/box_hidden_notifier.dart';
 import '../services/contacts/contact_record.dart';
 import '../services/contacts/contact_store.dart';
 import '../services/device_list/device_list_cache.dart';
+import '../services/incoming_message_sound_service.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/action_sender.dart';
@@ -177,7 +178,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Whether a calm hold is pending for friend [peerId]: the friend write
   /// gate closes on it (the red key-change bar never does).
-  bool hasCalmHold(int peerId) => _calmHolds.containsKey(peerId);
+  bool hasCalmHold(int peerId) => _holds.stateOf(peerId) != null;
 
   /// Every device list the box code reads or moves, and this connect's
   /// lookups of them. The shell runs what waited for a list.
@@ -247,7 +248,10 @@ class MessagingProvider extends ChangeNotifier {
   final ReadChains _chains = ZonedReadChains();
 
   /// What tells the person that something arrived: sound, card, ping effect.
-  final ArrivalAlerts _alerts = DeviceArrivalAlerts();
+  final ArrivalAlerts _alerts = DeviceArrivalAlerts(
+    sound: IncomingMessageSoundService(),
+    hiddenNotifier: BoxHiddenNotifier(),
+  );
 
   /// Friend frames under a key the person has not confirmed, held unread.
   late final ForeignHolds _holds = BoxForeignHolds(
@@ -282,7 +286,7 @@ class MessagingProvider extends ChangeNotifier {
     seals: _seals,
   )..changed.listen(notifyListeners);
 
-  /// [SiblingAlive.lastHeard], for the Devices screen.
+  /// [SiblingAlive.lastHeard]. Only tests ask: no screen shows it.
   DateTime? siblingLastHeardAt(int deviceId) => _alive.lastHeard(deviceId);
 
   /// [SiblingAlive.toUnlink], for the chat list's line.
@@ -322,7 +326,7 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Friends whose new-key PreKey frame waits CALMLY for a tap (decision 152,
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
-  /// Written by [_holds] alone; [_frames] and [hasCalmHold] read it.
+  /// Written by [_holds] alone; [_frames] reads it.
   final CalmHolds _calmHolds = CalmHolds();
 
   /// The account's box as every reader here sees it; `ConnectionProvider`

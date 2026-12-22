@@ -6,16 +6,8 @@ import 'package:fireplace/services/box/box_device_pause.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
-import 'package:fireplace/services/messaging/account_scope.dart';
-import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
-import 'package:fireplace/services/messaging/calm_holds.dart';
-import 'package:fireplace/services/messaging/chat_directory.dart';
-import 'package:fireplace/services/messaging/device_lists.dart';
-import 'package:fireplace/services/messaging/device_seals.dart';
-import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/sibling_relay.dart';
-import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
@@ -89,40 +81,17 @@ void main() {
         for (final d in [tablet, laptop, revoked]) d: boxAddress(d),
       });
     link = _RelayFriendLink();
-    final account = AccountScope()..userId = own;
-    final signal = EncryptionSignalPort()..provider = encryption;
-    final chats = ConversationsChatDirectory();
-    final links = BoxLinkHolder()
-      ..attach(BoxLinks(outbox: box, friends: link), alive: null);
-    final lists = BoxDeviceLists(
-      account: account,
-      signal: signal,
-      source: signal,
-      box: links,
-      chats: chats,
-    );
-    final frames = FrameSender(
-      account: account,
-      signal: signal,
-      chats: chats,
-      holds: CalmHolds(),
-      box: links,
-      lists: lists,
-    );
-    final seals = SignalDeviceSeals(
-      account: account,
-      signal: signal,
-      source: signal,
-      box: links,
-      frames: frames,
-      lists: lists,
+    final ground = DeviceGround(
+      own: own,
+      encryption: encryption,
+      links: BoxLinks(outbox: box, friends: link),
     );
     relay = BoxSiblingRelay(
-      account: account,
-      signal: signal,
-      box: links,
-      frames: frames,
-      seals: seals,
+      account: ground.account,
+      signal: ground.signal,
+      box: ground.box,
+      frames: ground.frames,
+      seals: ground.seals,
     );
     E2eDiagLog.clear();
     await E2ePersistentDiag.clear();
@@ -283,23 +252,28 @@ void main() {
     leftOut('encrypt', () => encryption.broken.add(tablet));
     leftOut('too_long', () => encryption.oversize.add(tablet));
 
-    test('no address', () async {
+    test('no_self_queue', () async {
       box.siblings.remove(tablet);
 
       await message(to: [1]);
 
       expect(sentTo(), [laptop]);
+      expect(
+        E2eDiagLog.entries,
+        contains(endsWith('{peer: 2, why: no_self_queue, devices: 1}')),
+      );
     });
+  });
 
-    test('its box did not take it, unlike one whose queue is full', () async {
-      box
-        ..refuse.add(tablet)
-        ..full.add(laptop);
+  test('a device whose box did not take the message is on record, one whose '
+      'queue is full is not', () async {
+    box
+      ..refuse.add(tablet)
+      ..full.add(laptop);
 
-      await message(to: [1]);
+    await message(to: [1]);
 
-      expect(missed(), ['{peer: 2, device: 3, why: deliver}']);
-    });
+    expect(missed(), ['{peer: 2, device: 3, why: deliver}']);
   });
 
   group('a device whose queue was full', () {

@@ -59,10 +59,15 @@ abstract interface class ArrivalAlerts {
 
 /// [ArrivalAlerts] of this device: its sound player and its native card.
 final class DeviceArrivalAlerts implements ArrivalAlerts {
-  final IncomingMessageSoundService _sound = IncomingMessageSoundService();
+  DeviceArrivalAlerts({
+    required IncomingMessageSoundService sound,
+    required this.hiddenNotifier,
+  }) : _sound = sound;
+
+  final IncomingMessageSoundService _sound;
 
   @override
-  BoxHiddenNotifier hiddenNotifier = BoxHiddenNotifier();
+  BoxHiddenNotifier hiddenNotifier;
 
   @override
   bool get pingShowing => _pingShowing;
@@ -91,7 +96,12 @@ final class DeviceArrivalAlerts implements ArrivalAlerts {
 
   @override
   void reset(AlertReset kind) {
-    if (kind == AlertReset.signOut) _pingShowing = false;
+    switch (kind) {
+      case AlertReset.freshConnect:
+        break;
+      case AlertReset.signOut:
+        _pingShowing = false;
+    }
     _pingsShown.clear();
   }
 

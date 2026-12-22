@@ -77,7 +77,12 @@ final class ZonedReadChains implements ReadChains {
 
   @override
   void reset(ReadReset kind) {
-    if (kind == ReadReset.signOut) _tails.clear();
+    switch (kind) {
+      case ReadReset.freshConnect:
+        break;
+      case ReadReset.signOut:
+        _tails.clear();
+    }
     _session++;
   }
 }

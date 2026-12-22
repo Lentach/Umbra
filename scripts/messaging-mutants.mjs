@@ -550,8 +550,9 @@ const CHAT_ROWS = [
 
 // PR 2.4-3: the read chains, the alerts, the holds, the relay and the alive
 // frames. The shell's reset calls are M11, M12, P01, P02, RC06, RC07, RC14 and
-// RC15; that the reader alerts, relays and settles at the right moment is
-// watched by the provider's box tests.
+// RC15, and CH10, CH11, AA08 and AA09 where one asks for the wrong kind; that
+// the reader alerts, relays and settles at the right moment is watched by the
+// provider's box tests.
 const CH_TESTS = ['test/services/messaging/read_chains_test.dart'];
 const AA_TESTS = ['test/services/messaging/arrival_alerts_test.dart'];
 const FH_TESTS = ['test/services/messaging/foreign_holds_test.dart'];
@@ -574,13 +575,17 @@ const READS = [
   ground('CH05', CHAINS_FILE, CH_TESTS, "a person's own accept is refused as stale",
     '    return queuedIn != null && queuedIn != _session;\n', '    return queuedIn != _session;\n'),
   ground('CH06', CHAINS_FILE, CH_TESTS, "after a sign-out the new account's reads wait for the old one's",
-    '    if (kind == ReadReset.signOut) _tails.clear();\n', ''),
+    '      case ReadReset.signOut:\n        _tails.clear();\n', '      case ReadReset.signOut:\n        break;\n'),
   ground('CH07', CHAINS_FILE, CH_TESTS, 'after a fresh connect a read overtakes one still running',
-    '    if (kind == ReadReset.signOut) _tails.clear();\n', '    _tails.clear();\n'),
+    '      case ReadReset.freshConnect:\n        break;\n', '      case ReadReset.freshConnect:\n        _tails.clear();\n'),
   ground('CH08', CHAINS_FILE, CH_TESTS, 'a read queued before a sign-out may still write',
     '    _session++;\n', '    if (kind != ReadReset.signOut) _session++;\n'),
   ground('CH09', CHAINS_FILE, CH_TESTS, 'a read queued before a fresh connect may still write',
     '    _session++;\n', '    if (kind != ReadReset.freshConnect) _session++;\n'),
+  ground('CH10', MP, SHELL_GROUND, 'a fresh connect resets the chains as a sign-out does: a read overtakes one still running',
+    '      _chains.reset(ReadReset.freshConnect);\n', '      _chains.reset(ReadReset.signOut);\n'),
+  ground('CH11', MP, RESETS, "a sign-out resets the chains as a fresh connect does: the new account's reads wait for the old one's",
+    '    _chains.reset(ReadReset.signOut);\n', '    _chains.reset(ReadReset.freshConnect);\n'),
   ground('AA01', ALERTS_FILE, AA_TESTS, 'a ping the box hands over again shows again',
     '    if (_pingsShown.add(id)) _pingShowing = true;\n', '    _pingShowing = true;\n'),
   ground('AA02', ALERTS_FILE, AA_TESTS, 'our own ping does not show',
@@ -588,9 +593,9 @@ const READS = [
   ground('AA03', ALERTS_FILE, AA_TESTS, 'a ping that was played stays on the screen',
     '  void clearPing() => _pingShowing = false;\n', '  void clearPing() {}\n'),
   ground('AA04', ALERTS_FILE, AA_TESTS, 'a fresh connect ends a ping that shows',
-    '    if (kind == AlertReset.signOut) _pingShowing = false;\n', '    _pingShowing = false;\n'),
+    '      case AlertReset.freshConnect:\n        break;\n', '      case AlertReset.freshConnect:\n        _pingShowing = false;\n'),
   ground('AA05', ALERTS_FILE, AA_TESTS, 'a ping still shows after a sign-out',
-    '    if (kind == AlertReset.signOut) _pingShowing = false;\n', ''),
+    '      case AlertReset.signOut:\n        _pingShowing = false;\n', '      case AlertReset.signOut:\n        break;\n'),
   ground('AA06', ALERTS_FILE, AA_TESTS, 'no reset lets a ping fire again',
     '    _pingsShown.clear();\n', ''),
   ground('FH01', HOLDS, FH_TESTS, 'a frame of the key we know ends the line of another key',
@@ -675,13 +680,13 @@ const READS = [
     '      if (!identical(_calm[peer], hold)) return;\n', ''),
   ground('FH41', HOLDS, FH_TESTS, 'no red bar for a friend verified before the tap',
     '      return _turnVisible(peer, hold);\n    }\n', '      _calm.remove(peer);\n      _outbox.kick(peer);\n      return changed.raise();\n    }\n'),
-  ground('FH42', HOLDS, FH_TESTS, 'what waited is sent before the red bar of a friend verified meanwhile is up',
+  ground('FH42', HOLDS, FH_TESTS, 'what waited is sent before the red bar is up (the key refused, or its friend verified meanwhile)',
     '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (identical(_calm[peer], hold)) {\n      _calm.remove(peer);\n      _outbox.kick(peer);\n    }\n', '    _calm.remove(peer);\n    _outbox.kick(peer);\n    await _keys.holdForeignFrame(peer, hold.ciphertext);\n'),
-  ground('FH43', HOLDS, FH_TESTS, 'the red bar of an old tap ends the line of a newer frame (verified meanwhile)',
+  ground('FH43', HOLDS, FH_TESTS, 'the red bar of an old tap ends the line of a newer frame (the key refused, or its friend verified meanwhile)',
     '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (identical(_calm[peer], hold)) {\n      _calm.remove(peer);\n      _outbox.kick(peer);\n    }\n', '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (peer > 0) {\n      _calm.remove(peer);\n      _outbox.kick(peer);\n    }\n'),
-  ground('FH44', HOLDS, FH_TESTS, 'what waited is not sent once the friend turned out verified',
+  ground('FH44', HOLDS, FH_TESTS, 'what waited is not sent once the red bar is up (the key refused, or its friend verified meanwhile)',
     '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (identical(_calm[peer], hold)) {\n      _calm.remove(peer);\n      _outbox.kick(peer);\n    }\n', '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (identical(_calm[peer], hold)) {\n      _calm.remove(peer);\n    }\n'),
-  ground('FH45', HOLDS, FH_TESTS, 'the line is still drawn once the friend turned out verified',
+  ground('FH45', HOLDS, FH_TESTS, 'the line is still drawn once the red bar is up (the key refused, or its friend verified meanwhile)',
     '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (identical(_calm[peer], hold)) {\n      _calm.remove(peer);\n      _outbox.kick(peer);\n    }\n    changed.raise();\n', '    await _keys.holdForeignFrame(peer, hold.ciphertext);\n    if (identical(_calm[peer], hold)) {\n      _calm.remove(peer);\n      _outbox.kick(peer);\n    }\n'),
   ground('FH46', HOLDS, FH_TESTS, "a tap checks the key against another device's",
     '      hold.device,\n', '      1,\n'),
@@ -733,6 +738,10 @@ const READS = [
     '          final heldAsRemint = _holds.settle(msg);\n          newIdentity = newIdentity || heldAsRemint;\n', '          newIdentity = newIdentity || _holds.settle(msg);\n'),
   ground('AA07', `${PART}send.dart`, SHELL_GROUND, 'our own ping plays no effect',
     '    _alerts.showPing();\n', ''),
+  ground('AA08', MP, SHELL_GROUND, 'a fresh connect resets the alerts as a sign-out does: a ping that shows ends',
+    '      _alerts.reset(AlertReset.freshConnect);\n', '      _alerts.reset(AlertReset.signOut);\n'),
+  ground('AA09', MP, READ_RESETS, 'a sign-out resets the alerts as a fresh connect does: a ping still shows after it',
+    '    _alerts.reset(AlertReset.signOut);\n', '    _alerts.reset(AlertReset.freshConnect);\n'),
   ground('SR01', RELAY, SR_TESTS, "a friend device's word is written again with every frame",
     '    if (held != null && held.relays == relays) return;\n', ''),
   ground('SR02', RELAY, SR_TESTS, 'the word of a friend device with no address yet is lost',
@@ -775,6 +784,8 @@ const READS = [
     "        if (frame == null) {\n          failed(device, 'encrypt');\n        } else if", '        if (frame == null) {\n        } else if'),
   ground('SR21', RELAY, SR_TESTS, 'one device that gave us no queue keeps the message from the others',
     "        'devices': missing.length - targets.length,\n      });\n    }\n", "        'devices': missing.length - targets.length,\n      });\n      return;\n    }\n"),
+  ground('SR22', RELAY, SR_TESTS, 'a device that gave us no queue is on no record',
+    '    if (targets.length != missing.length) {\n', '    if (targets.length > missing.length) {\n'),
   ground('SA01', ALIVE, SA_TESTS, 'an alive wakes our closed device',
     '            mode: BoxSendMode.quiet,\n', ''),
   ground('SA02', ALIVE, SA_TESTS, 'an alive builds a session',
@@ -784,7 +795,7 @@ const READS = [
   ground('SA04', ALIVE, SA_TESTS, 'an alive the box did not take counts as sent',
     '          if (outcome.takenOrFull) await alive.aliveSent(device);\n', '          await alive.aliveSent(device);\n'),
   ground('SA05', ALIVE, SA_TESTS, 'a device whose queue is full is owed an alive at every connect',
-    '          if (outcome.takenOrFull) await', '          if (outcome == BoxSendOutcome.taken) await'),
+    '          if (outcome.takenOrFull) await', "          if (outcome.name == 'taken') await"),
   ground('SA06', ALIVE, SA_TESTS, 'a device whose queue answered full is not paused',
     '          _frames.noteAnswer(own, device, outcome);\n', ''),
   ground('SA07', ALIVE, SA_TESTS, 'an alive is sealed for a device that does not read',
@@ -1096,8 +1107,8 @@ const MUTANTS = [
   {
     id: 'M15', pr: '2.0-2', file: CHAINS_FILE,
     what: 'sign-out keeps the per-sender read chains',
-    find: '    if (kind == ReadReset.signOut) _tails.clear();\n',
-    replace: '',
+    find: '      case ReadReset.signOut:\n        _tails.clear();\n',
+    replace: '      case ReadReset.signOut:\n        break;\n',
     tests: RESETS,
   },
   {
@@ -1996,7 +2007,7 @@ const MUTANTS = [
   },
   {
     id: 'F509', pr: 'F5', file: ALIVE, what: "a sibling's alive whose answer never came counts as sent",
-    find: '          if (outcome.takenOrFull) await alive.aliveSent(device);\n', replace: '          if (outcome != BoxSendOutcome.failed) await alive.aliveSent(device);\n', tests: ALIVE_TESTS,
+    find: '          if (outcome.takenOrFull) await alive.aliveSent(device);\n', replace: "          if (outcome.name != 'failed') await alive.aliveSent(device);\n", tests: ALIVE_TESTS,
   },
   {
     id: 'F510', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up answer whose pointer went unanswered is not answered again',
@@ -2596,7 +2607,7 @@ const MUTANTS = [
   cell('RC06', 'a fresh connect keeps the pings played', 'redelivery stays silent.)\n', '      _alerts.reset(AlertReset.freshConnect);', '      // Local ids'),
   cell('RC07', 'a fresh connect keeps the marks of held frames', '', '      _holds.reset(HoldReset.freshConnect);', '      _profile'),
   // PR 2.4-0: a sign-out.
-  { id: 'RC11', pr: '2.4-0', file: ALERTS_FILE, what: 'a sign-out keeps the ping animation', find: '    if (kind == AlertReset.signOut) _pingShowing = false;\n', replace: '', tests: READ_RESETS },
+  { id: 'RC11', pr: '2.4-0', file: ALERTS_FILE, what: 'a sign-out keeps the ping animation', find: '      case AlertReset.signOut:\n        _pingShowing = false;\n', replace: '      case AlertReset.signOut:\n        break;\n', tests: READ_RESETS },
   cell('RC12', 'a sign-out keeps who was told of the lost identity', '', '    _identityResetRebuildNotified.clear();', '    _rebuildRequestedPeers.clear();\n    _alerts'),
   cell('RC13', 'a sign-out keeps who was asked to re-key', '', '    _rebuildRequestedPeers.clear();', '    _alerts.reset(AlertReset.signOut);\n'),
   cell('RC14', 'a sign-out keeps the pings played', '', '    _alerts.reset(AlertReset.signOut);', '    _chains'),

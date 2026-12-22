@@ -339,8 +339,12 @@ final class BoxForeignHolds implements ForeignHolds {
 
   @override
   void reset(HoldReset kind) {
-    _marks.clear();
-    _calm.clear();
+    switch (kind) {
+      case HoldReset.freshConnect:
+      case HoldReset.signOut:
+        _marks.clear();
+        _calm.clear();
+    }
   }
 
   @override

@@ -4,14 +4,24 @@ import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
 import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_friends.dart';
+import 'package:fireplace/services/box/box_sibling_alive.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
+import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/device_lists.dart';
+import 'package:fireplace/services/messaging/device_seals.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:flutter_test/flutter_test.dart' show Fake;
 
 import 'box_send_fakes.dart';
 
-// The fakes the module tests of `DeviceLists` and `DeviceSeals` share (PR
+// What the module tests around our own and our friends' devices share (PR
 // 2.4-1). This file never imports `MessagingProvider` (program doc §3.1).
 
 /// [ScriptedSendEncryption] on this account's device 1, its id confirmed by
@@ -156,6 +166,53 @@ class DeviceBox extends ShellBox {
     permits.add((friend, [for (final t in to) t.peerDeviceId], goodbye));
     return super.permitFor(friend, to: to, goodbye: goodbye);
   }
+}
+
+// PR 2.4-3
+/// The modules under those that write to our own devices, for one account,
+/// wired as the shell wires them; with no chat list and no calm hold.
+class DeviceGround {
+  DeviceGround({
+    required int own,
+    required DeviceEncryption encryption,
+    required BoxLinks links,
+    BoxSiblingAlive? alive,
+  }) {
+    account.userId = own;
+    signal.provider = encryption;
+    box.attach(links, alive: alive);
+  }
+
+  final AccountScope account = AccountScope();
+  final EncryptionSignalPort signal = EncryptionSignalPort();
+  final BoxLinkHolder box = BoxLinkHolder();
+  final ConversationsChatDirectory _chats = ConversationsChatDirectory();
+
+  late final DeviceLists lists = BoxDeviceLists(
+    account: account,
+    signal: signal,
+    source: signal,
+    box: box,
+    chats: _chats,
+  );
+
+  late final FrameSender frames = FrameSender(
+    account: account,
+    signal: signal,
+    chats: _chats,
+    holds: CalmHolds(),
+    box: box,
+    lists: lists,
+  );
+
+  late final DeviceSeals seals = SignalDeviceSeals(
+    account: account,
+    signal: signal,
+    source: signal,
+    box: box,
+    frames: frames,
+    lists: lists,
+  );
 }
 
 /// A verified list signed as [version], naming [live] live and [revoked]

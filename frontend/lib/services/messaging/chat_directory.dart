@@ -10,8 +10,9 @@ import '../contacts/contact_store.dart';
 /// The chat list as a messaging module reads it: which chat this device
 /// holds with a person, with whom a chat is, the chat itself, the chat on
 /// screen and whether the app is; and what a module writes there: a chat's
-/// last message, its E2E pin, and that something arrived in it. A port: the
-/// module never reaches the provider behind it.
+/// last message, its E2E pin, that something arrived in it, and that a held
+/// frame was announced (kept with the frame's journal row). A port: the module
+/// never reaches the provider behind it.
 abstract interface class ChatDirectory {
   /// Whether the chat list is wired yet; until it is, no chat is known and
   /// nothing is written.

@@ -15,7 +15,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 | M module references | 13 | 15 | 16 | 21 | **22** | with logic only |
 | Library variables not `const` | 1 | 1 | 1 | 0 | **0** | 0 |
 
-- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320). After 2.4-2: 6,543 (estimate 6,600). After 2.4-3: 5,964 (estimate 6,040; stop line 6,200).
+- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320). After 2.4-2: 6,543 (estimate 6,600). After 2.4-3: 5,968 (estimate 6,040; stop line 6,200).
 - L: `review-GateRules.md` recounted 2.4-1 and 2.4-2; 2.4-3 and 2.4-4 are [INFERENCE] ±120. S, W, M are counted by field name.
 - **Stop line:** L above 6,200 after 2.4-3, or above 4,700 on 2.4-4's branch: report to the owner before going on.
 - L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's.
@@ -60,7 +60,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 - **Commits:** a function module with one field (`_boxSeenMarked`): commit 1 is an adapter over the old functions and that field.
 
 ### 2.4-3: `ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`
-- **Built (2026-12-22).** Measured: L 5,964, S 10, W 7, M 21, P 120, library variables 0. Record: `messaging-refactor-archive/pr-2.4-3/drive.md`.
+- **Built (2026-12-22).** Measured: L 5,968, S 10, W 7, M 21, P 120, library variables 0. Record: `messaging-refactor-archive/pr-2.4-3/drive.md`.
 - What differs from the text below: `ForeignHolds.stateOf` (the line a chat shows) and `SiblingRelay.noteFriendIn` (a handoff on the request queue) came on top of the signatures; the encryption layer's holds are a port of their own, `ForeignKeyPort`; `ChatDirectory` got six members (what a held frame moves in the chat list, and its one announcement); `P/box_alive` is gone, `P/box_relay` keeps the reading half.
 ```dart
 final class ReadChains {                                    // no dependency at all

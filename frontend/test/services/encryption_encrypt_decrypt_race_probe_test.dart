@@ -85,7 +85,7 @@ void main() {
       }
 
       // Alice runs the app's two real loops CONCURRENTLY:
-      //  - decrypt loop: sequential per sender (what _runDecryptSerialized does)
+      //  - decrypt loop: sequential per sender (what `ReadChains.run` does)
       //  - encrypt loop: sequential per recipient (what the 0.0.90 queue did)
       // Pre-0.0.94 nothing serialized the two AGAINST EACH OTHER — the bug this
       // probe was written for; the shared _sessionTails queue now must.

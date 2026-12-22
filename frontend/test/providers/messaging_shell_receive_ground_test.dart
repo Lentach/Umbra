@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
@@ -7,9 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/messaging_shell.dart';
 
 /// Shell safety tests added by PR 2.4-3 of the messaging refactor: what the
-/// modules under the reader (the alerts, the held frames) cannot show by
-/// themselves, because the shell asks them or draws what they changed. Seen
-/// only through the provider's fixed entry points
+/// modules under the reader (the alerts, the held frames, the read chains)
+/// cannot show by themselves, because the shell asks them, resets them or draws
+/// what they changed. Seen only through the provider's fixed entry points
 /// (`test/support/messaging_shell.dart`).
 ///
 /// Same rule as the 2.0 shell tests: this file stays byte-identical while
@@ -36,6 +38,35 @@ void main() {
 
     expect(shell.pingShown, isTrue);
     await shell.settle();
+  });
+
+  group('a fresh connect', () {
+    test('leaves a ping still playing', () async {
+      shell.messaging.sendPing(bob);
+
+      shell.messaging.onConnect(false);
+
+      expect(shell.pingShown, isTrue);
+      await shell.settle();
+    });
+
+    test("leaves a friend's next message waiting for the read still "
+        'running', () async {
+      final first = shell.inbound('first', from: bob);
+      final running = Completer<void>();
+      shell.encryption.decryptHold[first.localId] = running;
+      unawaited(shell.offer(first));
+      await shell.settle();
+
+      shell.messaging.onConnect(false);
+      final next = shell.offer(shell.inbound('next', from: bob));
+      await shell.settle();
+      expect(shell.encryption.decryptStarted, [first.localId]);
+
+      running.complete();
+      await next;
+      expect(shell.encryption.decryptStarted, hasLength(2));
+    });
   });
 
   group("a frame of Bob's new install that waits for the person's tap", () {

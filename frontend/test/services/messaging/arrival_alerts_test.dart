@@ -1,3 +1,5 @@
+import 'package:fireplace/services/box_hidden_notifier.dart';
+import 'package:fireplace/services/incoming_message_sound_service.dart';
 import 'package:fireplace/services/messaging/arrival_alerts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,7 +14,10 @@ void main() {
   late ArrivalAlerts alerts;
 
   setUp(() {
-    alerts = DeviceArrivalAlerts();
+    alerts = DeviceArrivalAlerts(
+      sound: IncomingMessageSoundService(),
+      hiddenNotifier: BoxHiddenNotifier(),
+    );
     addTearDown(alerts.dispose);
   });
 

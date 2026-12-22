@@ -7,16 +7,9 @@ import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption_service.dart';
-import 'package:fireplace/services/messaging/account_scope.dart';
-import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
-import 'package:fireplace/services/messaging/calm_holds.dart';
-import 'package:fireplace/services/messaging/chat_directory.dart';
 import 'package:fireplace/services/messaging/device_lists.dart';
-import 'package:fireplace/services/messaging/device_seals.dart';
-import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/sibling_alive.dart';
-import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -136,48 +129,26 @@ void main() {
         laptop: boxAddress(laptop),
         tablet: boxAddress(tablet),
       });
-    final account = AccountScope()..userId = own;
-    final signal = EncryptionSignalPort()..provider = encryption;
-    final chats = ConversationsChatDirectory();
-    final links = BoxLinkHolder()
-      ..attach(BoxLinks(outbox: box), alive: presence);
-    final lists = BoxDeviceLists(
-      account: account,
-      signal: signal,
-      source: signal,
-      box: links,
-      chats: chats,
-    );
-    final frames = FrameSender(
-      account: account,
-      signal: signal,
-      chats: chats,
-      holds: CalmHolds(),
-      box: links,
-      lists: lists,
-    );
-    final seals = SignalDeviceSeals(
-      account: account,
-      signal: signal,
-      source: signal,
-      box: links,
-      frames: frames,
-      lists: lists,
+    final ground = DeviceGround(
+      own: own,
+      encryption: encryption,
+      links: BoxLinks(outbox: box),
+      alive: presence,
     );
     alive = QuietSiblingAlive(
-      account: account,
-      signal: signal,
-      box: links,
-      lists: lists,
-      frames: frames,
-      seals: seals,
+      account: ground.account,
+      signal: ground.signal,
+      box: ground.box,
+      lists: ground.lists,
+      frames: ground.frames,
+      seals: ground.seals,
     );
     drawn = [];
     alive.changed.listen(() => drawn.add(alive.toUnlink?.deviceId));
-    refresh = lists.refresh;
+    refresh = ground.lists.refresh;
     dispose = () {
-      account.dispose();
-      lists.reset(ListReset.dispose);
+      ground.account.dispose();
+      ground.lists.reset(ListReset.dispose);
     };
   });
 

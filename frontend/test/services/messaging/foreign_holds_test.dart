@@ -12,6 +12,7 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/incoming_message_sound_service.dart';
 import 'package:fireplace/services/messaging/account_scope.dart';
 import 'package:fireplace/services/messaging/arrival_alerts.dart';
 import 'package:fireplace/services/messaging/box_link_holder.dart';
@@ -222,14 +223,15 @@ void main() {
     ]);
     final box = _PumpedBox(log)..addresses[bob] = {device: boxAddress(device)};
     var minute = 0;
-    final alerts = DeviceArrivalAlerts()
-      ..enableSoundForTest(on: false)
-      ..hiddenNotifier = BoxHiddenNotifier(
+    final alerts = DeviceArrivalAlerts(
+      sound: IncomingMessageSoundService(),
+      hiddenNotifier: BoxHiddenNotifier(
         isHidden: () => true,
         post: () async => log.add('card'),
         // Moves on at every look: the notifier's own window hides none.
         now: () => arrived.add(Duration(minutes: minute++)),
-      );
+      ),
+    )..enableSoundForTest(on: false);
     addTearDown(alerts.dispose);
     final account = AccountScope()..userId = own;
     final signal = EncryptionSignalPort()..provider = encryption;
