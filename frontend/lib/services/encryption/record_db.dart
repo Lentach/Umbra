@@ -77,6 +77,12 @@ class InMemoryRecordDb implements RecordDb {
   /// Test hook: when positive, that many upcoming mutations refuse to commit.
   int failNextWrites = 0;
 
+  /// Test hook: when positive, that many upcoming reads get no answer.
+  int failNextReads = 0;
+
+  /// What a read without an answer throws.
+  Object readError = Exception('database disk image is malformed');
+
   bool _takeFailure() {
     if (failNextWrites > 0) {
       failNextWrites--;
@@ -85,8 +91,21 @@ class InMemoryRecordDb implements RecordDb {
     return false;
   }
 
+  bool _takeReadFailure() {
+    if (failNextReads > 0) {
+      failNextReads--;
+      return true;
+    }
+    return false;
+  }
+
   @override
-  Future<List<RecordRow>> loadAll() async => rows.values.toList();
+  Future<List<RecordRow>> loadAll() async {
+    if (_takeReadFailure()) {
+      Error.throwWithStackTrace(readError, StackTrace.current);
+    }
+    return rows.values.toList();
+  }
 
   @override
   Future<bool> put(RecordRow row) async {
@@ -104,6 +123,7 @@ class InMemoryRecordDb implements RecordDb {
 
   @override
   Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
+    if (_takeReadFailure()) return const []; // as DriftRecordDb does today
     final matching = rows.values.where((r) => r.kid == kid).toList()
       ..sort((a, b) => a.k.compareTo(b.k));
     return matching.take(limit).toList();
@@ -119,7 +139,10 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   @override
-  Future<String?> getMeta(String k) async => meta[k];
+  Future<String?> getMeta(String k) async {
+    if (_takeReadFailure()) return null; // as DriftRecordDb does today
+    return meta[k];
+  }
 
   @override
   Future<bool> setMeta(String k, String v) async {

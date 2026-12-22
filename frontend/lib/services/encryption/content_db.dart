@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlcipher_flutter_libs/sqlcipher_flutter_libs.dart';
 import 'package:sqlite3/open.dart' as sqlite3_open;
@@ -63,6 +64,10 @@ class ContentDb extends _$ContentDb {
 /// [RecordDb] over drift + SQLCipher. Thin by contract — see [RecordDb].
 class DriftRecordDb implements RecordDb {
   DriftRecordDb._(this._db);
+
+  /// Over any drift database: how it answers when a statement fails.
+  @visibleForTesting
+  DriftRecordDb.over(this._db);
 
   final ContentDb _db;
 

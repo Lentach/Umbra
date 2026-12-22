@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +12,7 @@ import 'package:fireplace/services/encryption/content_sealer.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/native_content_store.dart';
 import 'package:fireplace/services/encryption/record_db.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 
 import '../support/native_webcrypto.dart';
 
@@ -23,6 +25,9 @@ class _FakeSecureKv implements SecureKv {
   bool throwOnRead = false;
   bool dropWrites = false;
 
+  /// Runs after a write: the moment a new content key exists.
+  void Function()? afterWrite;
+
   @override
   Future<String?> read(String key) async {
     if (throwOnRead) throw Exception('secure storage unavailable');
@@ -33,6 +38,7 @@ class _FakeSecureKv implements SecureKv {
   Future<void> write(String key, String value) async {
     if (dropWrites) return; // "succeeds" but persists nothing
     data[key] = value;
+    afterWrite?.call();
   }
 
   @override
@@ -107,6 +113,8 @@ void main() {
     Map<String, Object> prefs = const {},
     bool audioResealOk = true,
     List<(Map<String, Uint8List>, String)>? resealCalls,
+    void Function()? onAudioReseal,
+    Duration rotationDeadline = const Duration(hours: 2),
   }) async {
     SharedPreferences.setMockInitialValues(prefs);
     final legacy = await SharedPreferences.getInstance();
@@ -117,12 +125,13 @@ void main() {
       sealer: sealer,
       audioResealer: (retiring, newKid, newKey) async {
         resealCalls?.add((retiring, newKid));
+        onAudioReseal?.call();
         return audioResealOk;
       },
       // Tests drive rotateNow() directly; long timers so nothing fires
       // underneath the test (close() cancels them either way).
       rotationDebounce: const Duration(hours: 1),
-      rotationDeadline: const Duration(hours: 2),
+      rotationDeadline: rotationDeadline,
     );
   }
 
@@ -488,6 +497,209 @@ void main() {
           jsonDecode(store!.getString('e2e_7_retired_v1')!) as List;
       expect(retired, contains(41),
           reason: 'renders "no longer stored", never [Decryption failed]');
+    });
+  });
+
+  // "No answer" is not "nothing there": the second is what lets a key go.
+  group('a database that does not answer', () {
+    const kept = 'e2e_7_decrypted_41';
+    const keptText = '{"c":"kept"}';
+    const always = 1000;
+
+    setUp(E2ePersistentDiag.clear);
+
+    Set<String> contentKeys() =>
+        secure.data.keys.where((k) => k.startsWith('fp_content_key_')).toSet();
+
+    Iterable<String> logged(String text) =>
+        E2ePersistentDiag.entries.where((e) => e.contains(text));
+
+    /// One message kept and one deleted, so that a rotation is owed.
+    /// Answers the name of the key that has to go in the end.
+    Future<String> oweRotation() async {
+      await store!.setString(kept, keptText);
+      await store!.setString('e2e_7_decrypted_42', '{"c":"deleted"}');
+      await store!.remove('e2e_7_decrypted_42');
+      return 'fp_content_key_${store!.debugActiveKid}';
+    }
+
+    /// A row under the active key that no key opens.
+    RecordRow damaged(String k) => RecordRow(
+      k: k,
+      kid: store!.debugActiveKid,
+      sealed: Uint8List.fromList(const [0, 0, 0, 0]),
+    );
+
+    /// The database answers again: the old key goes, and after a restart the
+    /// message under [k] is still there.
+    Future<void> expectHealed(String oldKey, {String k = kept}) async {
+      db.failNextReads = 0;
+      await store!.rotateNow();
+      expect(store!.rotationPending, isFalse);
+      expect(contentKeys(), isNot(contains(oldKey)),
+          reason: 'without an error the shred still happens');
+      await store!.close();
+      store = await openStore();
+      expect(store!.getString(k), keptText);
+    }
+
+    test('before the new key: nothing changes, however often it is tried',
+        () async {
+      store = await openStore();
+      final oldKey = await oweRotation();
+      final before = contentKeys();
+
+      db.failNextReads = always;
+      for (var i = 0; i < 5; i++) {
+        await store!.rotateNow();
+      }
+
+      expect(contentKeys(), before,
+          reason: 'the old key stays, and no try leaves a new one behind');
+      expect(store!.rotationPending, isTrue);
+      expect(logged('ROTATION_RETRY'), hasLength(1),
+          reason: 'one line, or five tries an hour push the rest out');
+      await expectHealed(oldKey);
+    });
+
+    test('while the rows are re-sealed: the old key stays', () async {
+      final voiceNotes = <(Map<String, Uint8List>, String)>[];
+      store = await openStore(resealCalls: voiceNotes);
+      final oldKey = await oweRotation();
+
+      // A closed database answers with an Error, not with an Exception.
+      db.readError = StateError('the database is closed');
+      secure.afterWrite = () => db.failNextReads = always;
+      await store!.rotateNow();
+      secure.afterWrite = null;
+
+      expect(contentKeys(), contains(oldKey));
+      expect(store!.rotationPending, isTrue);
+      expect(voiceNotes, isEmpty, reason: 'their turn is after the rows');
+      await expectHealed(oldKey);
+    });
+
+    test('at the last check: the old key stays for a late row', () async {
+      const late = 'e2e_7_decrypted_77';
+      late RecordRow lateRow;
+      store = await openStore(onAudioReseal: () {
+        // Between the rows and the last check.
+        if (db.rows.containsKey(late)) return;
+        db.rows[late] = lateRow;
+        db.failNextReads = 1;
+      });
+      final oldKey = await oweRotation();
+      lateRow = RecordRow(
+        k: late,
+        kid: store!.debugActiveKid,
+        sealed: db.rows[kept]!.sealed,
+      );
+
+      await store!.rotateNow();
+
+      expect(contentKeys(), contains(oldKey));
+      expect(store!.rotationPending, isTrue);
+      await expectHealed(oldKey, k: late);
+    });
+
+    test('at the start: no new key, and the next start reads everything',
+        () async {
+      store = await openStore();
+      await store!.setString(kept, keptText);
+      await store!.close();
+      final before = contentKeys();
+
+      db.failNextReads = 1;
+      Object? refused;
+      try {
+        store = await openStore();
+      } on Object catch (e) {
+        refused = e;
+      }
+
+      expect(contentKeys(), before, reason: 'no answer is not a new store');
+      expect(db.rows.keys, isNot(contains('e2e_7_retired_v1')));
+      expect(refused, isNotNull);
+      store = await openStore();
+      expect(store!.getString(kept), keptText);
+    });
+
+    test('right after a lost key was replaced: it is still called lost',
+        () async {
+      store = await openStore();
+      await store!.setString(kept, keptText);
+      await store!.close();
+      secure.data.removeWhere((k, _) => k.startsWith('fp_content_key_'));
+      secure.data['sig_something'] = 'still-here'; // other entries exist
+
+      secure.afterWrite = () => db.failNextReads = always;
+      store = null;
+      try {
+        store = await openStore();
+      } on Object {
+        // The next start says it, then.
+      }
+      secure.afterWrite = null;
+      db.failNextReads = 0;
+      store ??= await openStore();
+
+      expect(logged('CONTENT_KEY_LOST'), hasLength(1));
+      expect(logged('CONTENT_RECORDS_UNREADABLE'), isEmpty);
+    });
+
+    test('the rotation comes back by itself', () {
+      fakeAsync((async) {
+        unawaited(() async {
+          store = await openStore(rotationDeadline: const Duration(minutes: 3));
+          await oweRotation();
+          db.failNextReads = 1;
+        }());
+        async.flushMicrotasks();
+        expect(db.failNextReads, 1);
+
+        async.elapse(const Duration(minutes: 3));
+        expect(db.failNextReads, 0, reason: 'tried, and got no answer');
+        expect(store!.rotationPending, isTrue);
+
+        async.elapse(const Duration(minutes: 3));
+        expect(store!.rotationPending, isFalse);
+      });
+    });
+
+    // A batch is 64 rows, asked for in the order of their names.
+    test('64 damaged rows in front do not hide a good one', () async {
+      store = await openStore();
+      final oldKey = await oweRotation();
+      for (var i = 0; i < 64; i++) {
+        final row = damaged('e2e_7_decrypted_1${100 + i}');
+        db.rows[row.k] = row;
+      }
+
+      await expectHealed(oldKey);
+    });
+
+    test('nor a late one from the last check', () async {
+      const late = 'e2e_7_decrypted_77';
+      late RecordRow lateRow;
+      store = await openStore(
+        onAudioReseal: () => db.rows.putIfAbsent(late, () => lateRow),
+      );
+      final oldKey = await oweRotation();
+      lateRow = RecordRow(
+        k: late,
+        kid: store!.debugActiveKid,
+        sealed: db.rows[kept]!.sealed,
+      );
+      for (var i = 0; i < 64; i++) {
+        final row = damaged('e2e_7_decrypted_1${100 + i}');
+        db.rows[row.k] = row;
+      }
+
+      await store!.rotateNow();
+
+      expect(contentKeys(), contains(oldKey));
+      expect(store!.rotationPending, isTrue);
+      await expectHealed(oldKey, k: late);
     });
   });
 
