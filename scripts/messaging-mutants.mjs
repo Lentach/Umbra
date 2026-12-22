@@ -897,8 +897,9 @@ const OUTLIVED = [
     '    if (!finished || _chains.stale) return false;\n', '    if (!finished) return false;\n'),
   ro('RO09', `${PART}box_store.dart`, "a second copy is confirmed to the friend in the other account's name",
     '      if (_chains.stale) return false;\n      if (tombstone != null) {\n', '      if (tombstone != null) {\n'),
-  ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
+  { ...ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
     '    if (_chains.stale) return;\n    final addressed', '    final addressed', [...SR_TESTS, ...OUTLIVED_TESTS]),
+    survives: 'the check before each seal stops the same relay after its first lookup (RO11); this one only saves the lookups' },
   ro('RO12', `${PART}box_sync.dart`, "the rest of an import goes into the other account's store",
     '      if (_chains.stale) return null;\n      enc.cacheDecryption(id, row);\n', '      enc.cacheDecryption(id, row);\n', SYNC_TESTS),
   ro('RO13', `${PART}box_sync.dart`, "an import is shown in the other account's chat list",
@@ -943,6 +944,7 @@ const MUTANTS = [
     find: '    if (_chains.stale) return false;\n    void refused(',
     replace: '    void refused(',
     tests: [`${T}messaging_provider_box_relay_test.dart`],
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
   },
   {
     id: 'Z02', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
@@ -950,7 +952,7 @@ const MUTANTS = [
     find: "  Future<bool> _takeFirstContactCopy(String type, String plaintext) async {\n    if (_chains.stale) return false;\n",
     replace: "  Future<bool> _takeFirstContactCopy(String type, String plaintext) async {\n",
     tests: FIRST_CONTACT,
-    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there',
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
   },
   // Z03, Z04, Z06 and Z07 were four answers "not finished" of a stale copy:
   // one place gives it for every read since row 27 (_endRead, RO08).
@@ -1016,6 +1018,7 @@ const MUTANTS = [
     find: "  Future<bool> _takeGoodbye(int userId, {required bool block}) async {\n    if (_chains.stale) return false;\n",
     replace: "  Future<bool> _takeGoodbye(int userId, {required bool block}) async {\n",
     tests: FIRST_CONTACT,
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
   },
   {
     id: 'Z16', pr: 'row 17', file: `${PART}first_contact_end.dart`,
