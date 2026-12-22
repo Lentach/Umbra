@@ -192,6 +192,9 @@ class _Enc extends EncryptionProvider {
 class _MemKv implements ContentKv {
   final Map<String, Object> _rows = {};
 
+  /// Runs once, inside the next write, before its caller hears of it.
+  Future<void> Function()? onWritten;
+
   @override
   Future<void> reload() async {}
 
@@ -213,6 +216,9 @@ class _MemKv implements ContentKv {
   @override
   Future<bool> setString(String key, String value) async {
     _rows[key] = value;
+    final then = onWritten;
+    onWritten = null;
+    await then?.call();
     return true;
   }
 
@@ -307,6 +313,10 @@ class _Side {
   /// each time). Null: left unanswered, as every other test leaves it.
   Map<String, dynamic>? Function(int userId)? bundleOf;
 
+  /// The rows the store has open, and the ones its next open finds.
+  late _MemKv kv;
+  _MemKv? nextKv;
+
   /// This device's own box socket: every box command of it goes out on it.
   late FakeBoxSocket socket;
 
@@ -337,7 +347,7 @@ class _Side {
     });
     await enc.initializeE2E(userId);
     store = ContactStore(
-      open: () async => _MemKv(),
+      open: () async => kv = nextKv ?? _MemKv(),
       lock: <T>(_, action) => action(),
       accepts: (_) => true,
     );
@@ -2598,6 +2608,9 @@ void main() {
       await bob.reader.endBoxFriendship(1, block: false);
       await alice.enc.decryptParked.future;
       await signInAs7(holding: friend);
+      // What account 1's session read: the fake's decrypt runs only now, on
+      // account 7's sessions, and would throw.
+      alice.enc.plaintextOf = jsonEncode(E2eEnvelope.buildGoodbye());
       gate.complete();
       await settle();
 
@@ -2627,7 +2640,7 @@ void main() {
       final running = step();
       final held = await asked.future;
       await signInAs7(holding: holding);
-      held.answer({'ok': true});
+      held.answer(inner(alice.socket, held)!);
       await running;
     }
 
@@ -2682,6 +2695,68 @@ void main() {
 
       expect(created(), before);
       expect(alice.recordOf(5)?.queues, isEmpty);
+    });
+
+    /// Bob's queue, taken by Alice's session as an accept takes it.
+    Future<FriendWrite> takeQueueOf(ContactRecord friend) {
+      final to = friend.outbound.single;
+      return alice.session.acceptFirstContact(
+        5,
+        to.peerDeviceId,
+        sid: to.sid,
+        sealPub: to.sealPub,
+        profile: alice.session.firstContact.ownProfile!,
+        learnedUnder: to.idk,
+      );
+    }
+
+    /// Every envelope Alice's session asks to be sealed for a friend.
+    List<String> sealedByAlice() {
+      final sealed = <String>[];
+      final seal = alice.session.encryptForFriend!;
+      alice.session.encryptForFriend =
+          (user, device, json, {bool fresh = false, permit}) {
+            sealed.add(json);
+            return seal(user, device, json, fresh: fresh, permit: permit);
+          };
+      return sealed;
+    }
+
+    test("the session tells no friend of one account's name under another, "
+        'when the switch lands while a queue is made', () async {
+      final friend = await friendsWithHistory();
+      final bare = friend.copyWith(queues: const []);
+      await alice.store.update(5, (_) => bare);
+      final sealed = sealedByAlice();
+
+      await switchDuring('createQueue', () => takeQueueOf(bare), bare);
+
+      // The ordinary pass may hand 7's own queue over; it names nobody.
+      expect(sealed.map(E2eEnvelope.profileOf).nonNulls, isEmpty);
+    });
+
+    test('the session answers no taken queue under another account, when the '
+        'switch lands inside the contact write', () async {
+      final friend = await friendsWithHistory();
+      final other = _MemKv();
+      final seven = ContactStore(
+        open: () async => other,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      await seven.open(7);
+      await seven.update(5, (_) => friend);
+      final sealed = sealedByAlice();
+      await alice.store.update(5, (r) => r!.copyWith(outbound: const []));
+      alice.kv.onWritten = () {
+        alice.nextKv = other;
+        return alice.store.open(7);
+      };
+
+      expect(await takeQueueOf(friend), FriendWrite.retryLater);
+
+      expect(alice.store.userId, 7, reason: 'the switch did land');
+      expect(sealed, isEmpty);
     });
 
     test('with no switch, a request and a decline do their work', () async {

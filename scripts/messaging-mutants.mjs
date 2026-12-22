@@ -371,8 +371,22 @@ const MUTANTS = [
   {
     id: 'Z20', pr: 'row 16', file: `${BOX}box_session_deliver.dart`,
     what: "a taken queue hands our own back under another account",
-    find: "    // The one store may be open for another account by now.\n    if (_store.userId != owner) return FriendWrite.retryLater;\n",
-    replace: "",
+    find: "    );\n    if (_store.userId != owner) return FriendWrite.retryLater;\n",
+    replace: "    );\n",
+    tests: FIRST_CONTACT,
+  },
+  {
+    id: 'Z21', pr: 'row 16', file: `${BOX}box_session_deliver.dart`,
+    what: "a queue made across a switch goes out with the old account's name",
+    find: "      final ensured = await _keys.ensureInbound(userId);\n      if (_store.userId != owner) return FriendWrite.retryLater;\n",
+    replace: "      final ensured = await _keys.ensureInbound(userId);\n",
+    tests: FIRST_CONTACT,
+  },
+  {
+    id: 'Z22', pr: 'row 16', file: `${BOX}box_session_deliver.dart`,
+    what: "a taken queue is acked under another account",
+    find: "    if (_store.userId != owner) return FriendWrite.retryLater;\n    if (!friend)",
+    replace: "    if (!friend)",
     tests: FIRST_CONTACT,
   },
   {

@@ -101,6 +101,9 @@ extension BoxSessionDeliver on BoxSession {
     E2eProfile? profile,
   }) async {
     if (_disposed) return FriendWrite.retryLater;
+    // The one store may be open for another account after any await below:
+    // nothing is then answered, least of all with this account's [profile].
+    final owner = _store.userId;
     final anchor = _anchorOf?.call(userId);
     if (learnedUnder != null && anchor != null && learnedUnder != anchor) {
       E2eDiagLog.add('BOX_FRIEND_HANDOFF_REFUSED', {
@@ -144,21 +147,21 @@ extension BoxSessionDeliver on BoxSession {
       );
     });
     if (!committed) return FriendWrite.retryLater;
+    if (_store.userId != owner) return FriendWrite.retryLater;
     if (!friend) return FriendWrite.refused;
     _friends.noteRoutes();
-    final owner = _store.userId;
     final acked = await _sendToFriend(
       userId,
       deviceId,
       E2eEnvelope.buildQueueHandoffAck(sid: sid),
     );
-    // The one store may be open for another account by now.
     if (_store.userId != owner) return FriendWrite.retryLater;
     final ours = _store.byUserId(userId)?.queues.firstOrNull;
     bool? handedBack;
     if (ours == null || !ours.ackedBy.contains(deviceId)) {
       handedBack = false;
       final ensured = await _keys.ensureInbound(userId);
+      if (_store.userId != owner) return FriendWrite.retryLater;
       if (ensured case InboundQueueCreated(:final queue)) {
         if (ours == null) _registerPush();
         handedBack = await _sendToFriend(

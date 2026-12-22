@@ -63,7 +63,8 @@ abstract interface class BoxFriendLink {
   /// before it reads our handoff and never answers ours with another. A lost
   /// ack or hand-back costs nothing: the next connect hands off again.
   /// [FriendWrite.stored] once the address is stored, whatever became of
-  /// the sends. [learnedUnder] is the account identity (base64) that
+  /// the sends; [FriendWrite.retryLater] when another account took the store
+  /// meanwhile. [learnedUnder] is the account identity (base64) that
   /// authenticated the frame the address came from: stored as the address's
   /// tag, and a handoff learned under another identity than the friend's
   /// pinned anchor is [FriendWrite.refused] (null: unknown, never refused).
