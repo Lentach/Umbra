@@ -93,7 +93,11 @@ export function isPrivateIp(ip: string): boolean {
     const b = ipv6ToBytes(ip);
     if (!b) return true;
     // IPv4-mapped ::ffff:0:0/96 — validate the embedded IPv4
-    if (b.slice(0, 10).every((x) => x === 0) && b[10] === 0xff && b[11] === 0xff) {
+    if (
+      b.slice(0, 10).every((x) => x === 0) &&
+      b[10] === 0xff &&
+      b[11] === 0xff
+    ) {
       return isPrivateV4Bytes(b.slice(12));
     }
     // NAT64 well-known prefix 64:ff9b::/96 — validate the embedded IPv4
@@ -124,27 +128,27 @@ function isBlockedHostname(hostname: string): boolean {
   return lower === 'localhost' || lower.endsWith('.localhost');
 }
 
+/** The longest address this service handles; real ones stay well below it. */
+export const MAX_URL_LENGTH = 4096;
+
+/** Every address goes through here: null when it is no URL, or too long. */
+function parseUrl(url: string, base?: string): URL | null {
+  return url.length <= MAX_URL_LENGTH ? URL.parse(url, base) : null;
+}
+
 /** True only for safe HTTPS URLs pointing to public hosts */
 function isSafeImageUrl(url: string): boolean {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' && !isBlockedHostname(hostname);
-  } catch {
-    return false;
-  }
+  const parsed = parseUrl(url);
+  return parsed?.protocol === 'https:' && !isBlockedHostname(parsed.hostname);
 }
 
 /** True only for http(s) URLs whose host is public — gates every fetch hop. */
 function isFetchableUrl(url: string): boolean {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return (
-      (protocol === 'http:' || protocol === 'https:') &&
-      !isBlockedHostname(hostname)
-    );
-  } catch {
-    return false;
-  }
+  const parsed = parseUrl(url);
+  return (
+    (parsed?.protocol === 'http:' || parsed?.protocol === 'https:') &&
+    !isBlockedHostname(parsed.hostname)
+  );
 }
 
 /**
@@ -202,33 +206,68 @@ export const ssrfSafeFetch: typeof fetch = ((input: string, init: object) =>
 
 const MAX_REDIRECTS = 5;
 
-function parseOgMeta(html: string, pageUrl: string): {
+/** One step inside a tag: a name with its quoted value, what lies between, or the end. */
+const TAG_TOKEN = /([^\s/>="']+)(?:=(?:"([^"]*)"|'([^']*)'))?|[\s/="']+|>/y;
+
+/**
+ * The first filled `og:title` and `og:image` of the page. Reads it once from
+ * front to back: a tag is walked to its end, and the search goes on from there.
+ */
+function readOgTags(html: string): { title?: string; image?: string } {
+  const found: { title?: string; image?: string } = {};
+  const tagStart = /<meta(?=[\s/])/gi;
+  while (tagStart.exec(html)) {
+    let property: string | undefined;
+    let content: string | undefined;
+    TAG_TOKEN.lastIndex = tagStart.lastIndex;
+    for (
+      let token = TAG_TOKEN.exec(html);
+      token && token[0] !== '>';
+      token = TAG_TOKEN.exec(html)
+    ) {
+      tagStart.lastIndex = TAG_TOKEN.lastIndex;
+      const name = token[1]?.toLowerCase();
+      const value = token[2] ?? token[3];
+      if (name === 'property') property ??= value?.toLowerCase();
+      else if (name === 'content') content ??= value;
+    }
+    if (!content) continue;
+    if (property === 'og:title') found.title ??= content;
+    else if (property === 'og:image') found.image ??= content;
+    if (found.title && found.image) break;
+  }
+  return found;
+}
+
+/** The text of the first `<title>` that holds text and nothing else. */
+function readTitleTag(html: string): string | null {
+  const tagStart = /<title/gi;
+  while (tagStart.exec(html)) {
+    const open = html.indexOf('>', tagStart.lastIndex);
+    const close = html.indexOf('<', open + 1);
+    if (open === -1 || close === -1) return null;
+    const text = html.slice(open + 1, close);
+    if (text && /^<\/title>/i.test(html.slice(close, close + 8))) return text;
+    tagStart.lastIndex = close;
+  }
+  return null;
+}
+
+function parseOgMeta(
+  html: string,
+  pageUrl: string,
+): {
   title: string | null;
   imageUrl: string | null;
 } {
-  const title =
-    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
-    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1] ??
-    html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ??
-    null;
+  const og = readOgTags(html);
+  const title = og.title ?? readTitleTag(html);
+  const rawImageUrl = og.image ?? null;
 
-  const rawImageUrl =
-    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
-    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)?.[1] ??
-    null;
-
-  const imageUrl = rawImageUrl
-    ? (() => {
-        try {
-          const resolved = rawImageUrl.startsWith('http')
-            ? rawImageUrl
-            : new URL(rawImageUrl.trim(), pageUrl).href;
-          return isSafeImageUrl(resolved) ? resolved : null;
-        } catch {
-          return null;
-        }
-      })()
-    : null;
+  const resolved = rawImageUrl?.startsWith('http')
+    ? rawImageUrl
+    : rawImageUrl && parseUrl(rawImageUrl.trim(), pageUrl)?.href;
+  const imageUrl = resolved && isSafeImageUrl(resolved) ? resolved : null;
 
   return {
     title: title ? title.trim().substring(0, 200) : null,
@@ -292,11 +331,9 @@ export class LinkPreviewService {
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         if (!location) return null;
-        try {
-          currentUrl = new URL(location, currentUrl).href;
-        } catch {
-          return null;
-        }
+        const next = parseUrl(location, currentUrl);
+        if (!next) return null;
+        currentUrl = next.href;
         continue; // re-validated at the top of the loop before the next fetch
       }
 
@@ -322,7 +359,9 @@ export class LinkPreviewService {
       );
       if (!fetched) return null;
       const { response } = fetched;
-      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      const contentType = (
+        response.headers.get('content-type') ?? ''
+      ).toLowerCase();
       if (!contentType.trim().startsWith('image/')) return null;
       const declared = Number(response.headers.get('content-length'));
       if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) return null;
@@ -353,8 +392,7 @@ export class LinkPreviewService {
   }
 
   async fetchPreview(text: string): Promise<LinkPreview | null> {
-    const startUrl =
-      text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i)?.[0] ?? null;
+    const startUrl = text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i)?.[0] ?? null;
     if (!startUrl) return null;
 
     const controller = new AbortController();
@@ -376,23 +414,29 @@ export class LinkPreviewService {
       // or until 800KB safety limit to avoid unbounded downloads.
       const reader = response.body?.getReader();
       if (!reader) return null;
-      let html = '';
+      const pieces: string[] = [];
+      let tail = ''; // `</head>` may lie across two pieces
       let totalBytes = 0;
       const decoder = new TextDecoder();
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         totalBytes += value.byteLength;
-        html += decoder.decode(value);
-        if (html.includes('</head>')) break;
+        const piece = decoder.decode(value);
+        pieces.push(piece);
+        const latest = tail + piece;
+        if (latest.includes('</head>')) break;
+        tail = latest.slice(-6);
         if (totalBytes > 800_000) break;
       }
       reader.cancel();
 
-      page = parseOgMeta(html, finalUrl);
+      page = parseOgMeta(pieces.join(''), finalUrl);
       if (!page.title && !page.imageUrl) return null;
     } catch (err) {
-      this.logger.debug(`Link preview fetch failed for ${startUrl}: ${err.message}`);
+      this.logger.debug(
+        `Link preview fetch failed for ${startUrl}: ${err.message}`,
+      );
       return null;
     } finally {
       clearTimeout(timeout);
