@@ -62,6 +62,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 ### 2.4-3: `ReadChains`, `ArrivalAlerts`, `ForeignHolds`, `SiblingRelay`, `SiblingAlive`
 - **Merged: #393, `6083cc0d`** (2026-12-22). Measured: L 5,968, S 10, W 7, M 21, P 120, library variables 0. Record: `messaging-refactor-archive/pr-2.4-3/drive.md`.
 - What differs from the text below: `ForeignHolds.stateOf` (the line a chat shows) and `SiblingRelay.noteFriendIn` (a handoff on the request queue) came on top of the signatures; the encryption layer's holds are a port of their own, `ForeignKeyPort`; `ChatDirectory` got six members (what a held frame moves in the chat list, and its one announcement); `P/box_alive` is gone, `P/box_relay` keeps the reading half.
+- Changed again by #394 (rows 23, 24, 27): `ReadChains.step` wraps each decrypt and answers `StepDone`, `StepFailed` or `ReadOutlived`; `ChatRows` takes `ReadChains`, and its `show` and `update` take a function of the row as it is NOW (`RowUpdate`), not a whole row. 2.4-4 starts from these.
 ```dart
 final class ReadChains {                                    // no dependency at all
   Future<T> run<T>(int sender, Future<T> Function() read);  // epoch taken HERE, at queue time
@@ -148,7 +149,7 @@ All the same class: a read started under one account finishes after another sign
 
 | | One release | Split |
 |---|---|---|
-| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and #394, `a70228ce` for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59). Complete, not released |
+| 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and #394, `a70228ce` for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59). Complete, its gate passed on 2026-12-22 (`messaging-refactor-archive/release-4a/drive.md`), not released |
 | 4b | – | 2.4-4, plus the spare if used |
 | Cap of five PRs | broken (six or seven) | kept, but for that one PR |
 | Undo | all or nothing | the PR of about 1,600 lines can be undone alone |

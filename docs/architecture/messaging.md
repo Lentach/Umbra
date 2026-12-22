@@ -85,10 +85,10 @@ sequenceDiagram
 - **A read that outlived its session stops, and is never finished** (`ReadChains.stale`; program §10 rows 15 to 17 and 27; what is still open stands in the last point). A read carries the number of the session it was QUEUED in; `clearAll` and a fresh connect start another [lead].
   - The four decrypts of a delivery are each a step of its read (`ReadChains.step`: a friend's message, a friend's handoff on the request queue, our other device's frame, a crossed request). Overtaken by the switch, it says so as a value the reader must handle, whatever the decrypt answered or threw. `BOX_READ_OUTLIVED` in the diagnostic log.
   - `_endRead` is the one end of all three readers: the raw replay row goes only with a read that is finished AND whose session still runs. Local ids restart per account, so that row can be another message's only copy.
-  - Later awaits ask again: `_consumeBoxMessage` after its two lookups, `_storeBoxMessage` (twice), the forwarding relay at entry and before each seal (`BoxSiblingRelay`), `_announce` of a held frame, `_takeRelayed` before it queues the friend's part (row 15), an action once its message was looked up and before it is parked (`ChatRows.held`, `_park`), an import before each record and before it is shown (`_importCatchUp`).
+  - Later awaits ask again: `_consumeBoxMessage` after its two lookups, `_storeBoxMessage` (twice), the forwarding relay at entry and before each seal (`BoxSiblingRelay`), `_announce` of a held frame, `_takeRelayed` before it queues the friend's part (row 15), an action once its message was looked up and before it is parked (`ChatRows.held`, `_park`), an import before each record and before it is shown (`_importCatchUp`). Two awaits of the import do not ask, as in 0.2.134, where both windows were wider: `_showCatchUp` after `boxSeenMarks()` (`messaging_provider.box_sync.dart:414`: RAM only, one preview line and a badge) and the media prefetch after `recordExists` (`:389`: a ciphertext kept under the wrong account) (program §10 row 33).
   - A sibling's copy of a first contact asks at entry and before each thing it would judge or write (`_takeFirstContactCopy`, `_openKept`, `_befriendServed`, `_dropKeptReplays`, `_dropBoxRequest`; row 16); a goodbye at entry and after its queue deletes, which run after the chat's history went (`_takeGoodbye`; row 17). Below them, `BoxSession.endBoxFriendship`, `retireFirstContact` and `_takeHandoff` stop after an await once the contact store belongs to another account; its other writes do not.
   - Opening a kept request (`_openKept`) decrypts too, in a read of our own account or in none; it asks before each frame and its caller after them (row 16).
-  - Not asked: the hold of a frame, judged before its decrypt (row 19); the later awaits of a friend's handoff and a crossed request (row 20); a box session that outlives its store (row 22) [map]. A profile frame needs no question: its write names the account at the call, and `ContactStore` refuses it once that account is closed (`_generation`) [lead].
+  - Not asked: the hold of a frame, judged before its decrypt (row 19); the later awaits of a friend's handoff and a crossed request (row 20); a box session that outlives its store (row 22) [map]. Nor can an action outside a read ask: `ReadChains.stale` is false there, so `ChatRows.held` does not see a sign-in between its two looks. A profile frame needs no question: its write names the account at the call, and `ContactStore` refuses it once that account is closed (`_generation`) [lead].
 - `null` and `blocked` contacts are refused before the decrypt; a `former` contact's frame is decrypted, then dropped [map].
 
 ## 5. Queues and addresses
@@ -106,7 +106,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 6. State and resets
 
-- Three hand-written reset lists: `onConnect(false)` `MP:879-903`, `onConnect(true)` `MP:904-915`, `clearAll` `MP:927-955` (lines on `29bfef8c`) [lead]. They are not derived from one another.
+- Three hand-written reset lists: `onConnect(false)`, `onConnect(true)` (`MP:786`) and `clearAll` (`MP:833`; lines on `a70228ce`) [lead]. They are not derived from one another.
 - `clearAll` also deletes persisted data: the kept unsent copies of the user signing out (`_outbox.reset(OutboxReset.signOut)`, in `MessageOutbox` since PR 2.3-2; decision 104) [lead].
 - Not reset by any of them: `_boxInFlight` [lead]; `_crossingsInFlight`, `_announcingProfile`, `_syncingProfile` (in `BoxProfileSync` as `_announcing`, `_syncing` since PR 2.2-3), `_announcingOwnList` (in `BoxDeviceLists` as `_announcing` since PR 2.4-1), `_boxOwedFlushing` (in `SignalSender` since PR 2.2-1) (each released by its own `finally`) [map]. 41 of the 94 fields are untouched by `clearAll` [map].
 - 83 guards in all: 38 in the provider, 30 in `S/`, 3 in `ContactStore`, 12 in `ConnectionProvider` [map]. Box-session guards are reset by replacing the `BoxSession` object.
@@ -114,8 +114,8 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 7. Notifications
 
-- One notifier, 63 real `notifyListeners()` calls, all synchronous, no wrapper, 5 dispose-guarded [map, unchecked].
-- `messages` returns the live internal list (`MP:692`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
+- One notifier. 33 `notifyListeners()` calls in the shell and its parts, and four modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`: `..changed.listen(notifyListeners)`), all synchronous (counted on `a70228ce`).
+- `messages` returns the live internal list, the timeline's own rows (`MP:517` on `a70228ce`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
 - One inbound message synchronously notifies `MessagingProvider`, `ConversationsProvider` and, on a failed decrypt, `EncryptionProvider` [map].
 - Two side channels bypass the notifier: `countdownTickNotifier` and the stream `boxActionFailures` [map, unchecked].
 
@@ -128,7 +128,7 @@ Renaming any of these strands data on devices or makes old clients drop messages
 
 ## 9. Tests
 
-- 94 test files name the class; all doubles are subclasses of the real class; no interface, no mock [map, unchecked].
+- 118 test files name the class (`git grep -lw`, on `a70228ce`); all doubles are subclasses of the real class; no interface, no mock [map, unchecked].
 - Line coverage (whole suite): provider library 90.3%, `S/` 96.7%, `ConnectionProvider` 88.6% [lead].
 - Mutant sample: 18 hand-made mutants, 10 killed, 8 survived; 6 of 7 mutants on reset and stale-session state survived; 7 kills hang on one test each [lead]. The table is in the research doc §4.
 - After step 2.0 the same 18 mutants are all killed; the ledger holds 69 hand-made faults, 67 killed and 2 recorded as not observable (program doc §7).
@@ -172,4 +172,4 @@ Not covered by v0 and added when a phase touches them: device link and revoke, k
 - `frontend/docs/e2e-invariants.md:77` names `markSendingMessagesFailed`, and `:22` names `_pendingSendContent`; neither exists in `frontend/lib` [map].
 - The comment on `keep()` in `BoxMessageOutbox._encryptAndSend` (`services/messaging/message_outbox.dart`, "Decision 104") says the kept copy is written "before anything can fail or hang"; for a text with a link the preview calls come first [lead].
 - `traps.md:381` and `contact_record.dart:757-758` say a `former` contact's frames are dropped unread; they are decrypted first [map].
-- `ConversationsScreen` removes a listener it never adds (`screens/conversations_screen.dart:224,362`) [lead].
+- `ConversationsScreen` removes a listener it never adds (`screens/conversations_screen.dart:363`) [lead].

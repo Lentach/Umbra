@@ -61,7 +61,7 @@ On `da4ff985`, every fault on a file this PR touched, not only the new ones: **1
 - RO10: the relay's check at its entry. The one before each seal (RO11) stops the same relay after its first lookup.
 - CR99, as recorded in PR 2.4-2.
 
-An earlier run, on `ed1e1637`, had six more survivors: Z03, Z04, Z06, Z07, CR05 and CR06. Row 27's rule had made those six conditions unreachable; they are gone from the code and from the ledger. M04 survived there too: a text with a wire id is stopped earlier now, one without it (an older app) is not, and that case has a test of its own.
+An earlier run, on `ed1e1637`, had six more survivors: Z03, Z04, Z06, Z07, CR05 and CR06. Row 27's rule had made those six conditions not observable (`_endRead` gives the same answer, `held` asks the same of the row); they are gone from the code and from the ledger. M04 survived there too: a text with a wire id is stopped earlier now, one without it (an older app) is not, and that case has a test of its own.
 
 M15 is killed by a hang the fault itself causes, as in PR 2.4-3. The first-contact faults take 28 to 35 s because each runs several files.
 
