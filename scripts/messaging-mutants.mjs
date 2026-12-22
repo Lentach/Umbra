@@ -290,7 +290,7 @@ const DEVICE_MODULES = [
   dl('DL39', 'a revoke learned while the lookup was failing leaves the frame waiting',
     '      return refused();\n    }\n  }\n', '      return OriginVerdict.undecided;\n    }\n  }\n'),
   dl('DL40', 'a reset lets a second announcement of the same revoke start', '    _lookups.reset();\n    switch (kind) {\n', '    _lookups.reset();\n    _announcing = false;\n    switch (kind) {\n'),
-  dl('DL41', 'a list carried as text is not read', '    if (json is String) {\n', '    if (json is int) {\n'),
+  dl('DL41', 'a list carried as text is not read', '    if (json is String) {\n', '    if (json is String && json.isEmpty) {\n'),
 
   ds('DS01', 'a frame for a friend is sealed without a permit',
     "    if (permit == null) {\n      e2eFlowLog('BOX_FRIEND_NO_PERMIT', {'peer': user, 'device': device});\n      return null;\n    }\n",
