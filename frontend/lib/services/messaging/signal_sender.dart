@@ -64,8 +64,8 @@ Iterable<List<String>> receiptChunks(List<String> wireIds) sync* {
 /// message) is ALWAYS sent and honoured, whatever the switch says. Only the
 /// read receipt `rcpt r` and typing follow the device-local switch
 /// [receiptsAndTyping]. The read report itself (which shown messages to
-/// name) is the shell's: it marks each wire here ([markReadReported]) and
-/// sends through [send].
+/// name) is made by the chat rows (`ChatRows`): each wire is marked here
+/// ([markReadReported]) and the receipt sent through [send].
 final class SignalSender {
   SignalSender({
     required AccountView account,

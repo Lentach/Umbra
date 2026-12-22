@@ -45,7 +45,6 @@
       "_boxSessionEpoch",
       "_boxHeld",
       "_crossingsInFlight",
-      "_boxSeenMarked",
       "_pingEffectConsumerDisposed",
       "boxHiddenNotifier",
       "boxCatchUp",

@@ -4,7 +4,8 @@ import 'dart:typed_data';
 
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/api_service.dart';
+import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_media_fetcher.dart';
 import 'package:fireplace/services/box/box_media_url.dart';
@@ -12,10 +13,17 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/services/messaging/chat_directory.dart';
 import 'package:fireplace/services/messaging/chat_rows.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/message_outbox.dart';
+import 'package:fireplace/services/messaging/open_chat_timeline.dart';
+import 'package:fireplace/services/messaging/owed_frames.dart';
 import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/services/messaging/signal_sender.dart';
 import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -215,7 +223,9 @@ void main() {
       between(chat, bob, 'bob'),
       between(carolChat, carol, 'carol'),
     ]);
-    final account = AccountScope()..userId = own;
+    final account = AccountScope()
+      ..userId = own
+      ..token = 'tok';
     final signal = EncryptionSignalPort()..provider = encryption;
     final chats = ConversationsChatDirectory()..provider = conversations;
     records = BoxStoredRecords(
@@ -225,24 +235,66 @@ void main() {
       chats: chats,
     );
 
-    final provider = MessagingProvider()
-      ..setConversationsProvider(conversations)
-      ..setEncryptionProvider(encryption)
-      ..onConnect(false)
-      ..setCurrentUserId(own)
-      ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box, media: media), alive: null)
-      ..refreshBoxDeviceLists();
-    rows = provider.chatRowsForTest;
-    timeline = provider.timelineForTest;
-    provider.addListener(() => raises++);
-    view = provider.setActiveConversationIdForTest;
-    receipts = ({required on}) => provider.receiptsAndTyping = () {
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, media: media), alive: null);
+    timeline = OpenChatTimeline();
+    final lists = BoxDeviceListRefresh(
+      users: () => [own, ...box.coveredPeers()],
+      fetch: (user) =>
+          encryption.getVerifiedDeviceList(user, forceRefresh: true),
+    )..refresh();
+    final frames = FrameSender(
+      account: account,
+      signal: signal,
+      chats: chats,
+      holds: CalmHolds(),
+      box: links,
+      lists: lists,
+    );
+    final signals = SignalSender(
+      account: account,
+      frames: frames,
+      box: links,
+      owed: signal,
+    );
+    final owed = OwedFrameLadder(account: account, box: links, frames: frames);
+    rows = BoxChatRows(
+      account: account,
+      rows: signal,
+      owed: signal,
+      box: links,
+      chats: chats,
+      timeline: timeline,
+      records: records,
+      signals: signals,
+      outbox: BoxMessageOutbox(
+        account: account,
+        signal: signal,
+        rows: signal,
+        box: links,
+        chats: chats,
+        timeline: timeline,
+        frames: frames,
+        owed: owed,
+        signals: signals,
+        api: ApiService(baseUrl: 'http://localhost:3000'),
+        records: records,
+        sendTimer: (peer, seconds, at) async {},
+        mediaCrypto: ReversingMediaCrypto(),
+      ),
+    )..changed.listen(() => raises++);
+    view = (c) => chats.activeConversationIdOverride = c;
+    receipts = ({required on}) => signals.receiptsAndTyping = () {
       log.add('report');
       return on;
     };
     dispose = () {
-      if (!provider.isDisposed) provider.dispose();
+      if (account.disposed) return;
+      account.dispose();
+      signals.reset(SignalReset.dispose);
+      lists.reset();
+      owed.reset(SendReset.dispose);
+      frames.reset(SendReset.dispose);
     };
 
     showChat = (all, {at = chat}) {

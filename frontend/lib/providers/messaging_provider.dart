@@ -49,7 +49,6 @@ import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
 import '../services/messaging/send_wait_reason.dart';
-import '../services/messaging/shell_notice.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
@@ -69,7 +68,6 @@ import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_edit_eligibility.dart';
 import '../utils/message_expiry.dart';
 import '../utils/message_ids.dart';
-import '../utils/message_length.dart';
 import '../utils/reply_preview_helper.dart';
 import 'conversation_helpers.dart' as conv_helpers;
 import 'conversations_provider.dart';
@@ -85,7 +83,6 @@ part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.box_sync.dart';
-part 'messaging/messaging_provider.chat_rows_adapter.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
@@ -403,13 +400,17 @@ class MessagingProvider extends ChangeNotifier {
   /// The box messages a chat holds, as they are shown and changed: received
   /// actions, deletes, the stored rows of the chat on screen, and what being
   /// shown starts (countdown, read receipt, seen mark).
-  late final ChatRows _chatRows = _ShellChatRows(this);
-
-  @visibleForTesting
-  ChatRows get chatRowsForTest => _chatRows;
-
-  @visibleForTesting
-  Timeline get timelineForTest => _timeline;
+  late final ChatRows _chatRows = BoxChatRows(
+    account: _account,
+    rows: _signal,
+    owed: _signal,
+    box: _boxLinks,
+    chats: _chats,
+    timeline: _timeline,
+    records: _records,
+    signals: _signalSender,
+    outbox: _outbox,
+  )..changed.listen(notifyListeners);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
@@ -457,10 +458,6 @@ class MessagingProvider extends ChangeNotifier {
   @visibleForTesting
   Random get boxOwedRandom => _signalSender.random;
   set boxOwedRandom(Random random) => _signalSender.random = random;
-
-  /// Per chat, the seen mark this session last wrote (decision 73, E73a):
-  /// a show that moves nothing writes nothing.
-  final Map<int, int> _boxSeenMarked = {};
 
   /// Set in [dispose]; lets the overlay's dispose-scheduled onComplete
   /// microtask no-op instead of notifying a disposed ChangeNotifier.
@@ -542,16 +539,6 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Loaded row for the open chat (oldest-first), if present.
   MessageModel? messageById(int messageId) => _timeline.rowById(messageId);
-
-  MessageModel _enrichReplyPreview(MessageModel msg) {
-    return enrichMessageReplyPreview(
-      msg,
-      encryption: _encryptionProvider,
-      messagesForLookup: _timeline.rows,
-    );
-  }
-
-  void _reEnrichAllReplyQuotes() => _timeline.updateEach(_enrichReplyPreview);
 
   /// The reply target, only when it was picked in [conversationId]. A message
   /// of another chat is never quoted: the envelope would carry its snippet,

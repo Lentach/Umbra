@@ -4,20 +4,44 @@ import '../../models/conversation_model.dart';
 import '../../models/message_model.dart';
 import '../../providers/conversation_helpers.dart' as conv_helpers;
 import '../../providers/conversations_provider.dart';
+import '../contacts/contact_record.dart' show BoxPin;
 
 /// The chat list as a messaging module reads it: which chat this device
-/// holds with a person, with whom a chat is, the chat itself and the chat on
-/// screen; and the one write a module makes, a chat's last message. A port:
-/// the module never reaches the provider behind it.
+/// holds with a person, with whom a chat is, the chat itself, the chat on
+/// screen and whether the app is; and the two writes a module makes, a chat's
+/// last message and its E2E pin. A port: the module never reaches the
+/// provider behind it.
 abstract interface class ChatDirectory {
+  /// Whether the chat list is wired yet; until it is, no chat is known and
+  /// nothing is written.
+  bool get isWired;
+
   /// The chat on screen as the chat list names it; null when none is.
   int? get activeConversationId;
+
+  /// Whether the person can see the app now (in the foreground, not behind the
+  /// passcode lock); null while the chat list is not wired, which counts as
+  /// visible: only a false answer holds anything back.
+  bool? get isClientVisible;
 
   /// Every chat this device holds, as the chat list holds them (unsorted).
   List<ConversationModel> get all;
 
-  /// [message] is the last message of chat [conversationId] in the list.
-  void updateLastMessage(int conversationId, MessageModel message);
+  /// The last message of chat [conversationId] in the list; null when it
+  /// shows none.
+  MessageModel? lastMessage(int conversationId);
+
+  /// [message] is the last message of chat [conversationId] in the list;
+  /// null: it shows none.
+  void updateLastMessage(int conversationId, MessageModel? message);
+
+  /// The E2E pin of chat [conversationId] (item 4, E19f), an unpin included;
+  /// null when it was never written.
+  BoxPin? boxPinOf(int conversationId);
+
+  /// [pin] is the E2E pin of chat [conversationId] from now on, showing
+  /// [shown]; the caller decided that it wins ([BoxPin.supersedes]).
+  void applyBoxPin(int conversationId, BoxPin pin, {MessageModel? shown});
 
   /// Chat [conversationId] as this device holds it; null when it holds none.
   ConversationModel? chat(int conversationId);
@@ -44,15 +68,32 @@ final class ConversationsChatDirectory implements ChatDirectory {
   int? activeConversationIdOverride;
 
   @override
+  bool get isWired => provider != null;
+
+  @override
   int? get activeConversationId =>
       activeConversationIdOverride ?? provider?.activeConversationId;
+
+  @override
+  bool? get isClientVisible => provider?.isClientVisible;
 
   @override
   List<ConversationModel> get all => provider?.conversations ?? const [];
 
   @override
-  void updateLastMessage(int conversationId, MessageModel message) =>
+  MessageModel? lastMessage(int conversationId) =>
+      provider?.lastMessages[conversationId];
+
+  @override
+  void updateLastMessage(int conversationId, MessageModel? message) =>
       provider?.updateLastMessage(conversationId, message);
+
+  @override
+  BoxPin? boxPinOf(int conversationId) => provider?.boxPinOf(conversationId);
+
+  @override
+  void applyBoxPin(int conversationId, BoxPin pin, {MessageModel? shown}) =>
+      provider?.applyBoxPin(conversationId, pin, shown: shown);
 
   @override
   ConversationModel? chat(int conversationId) =>

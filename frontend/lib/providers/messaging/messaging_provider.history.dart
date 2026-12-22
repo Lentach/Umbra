@@ -41,7 +41,7 @@ extension MessagingHistory on MessagingProvider {
 
   /// Opens [conversationId]: the open rows keep this chat's rows alone, then
   /// the messages this device stores for it are read from their records
-  /// ([_mergeLocalBoxRows]), with the sends that did not go out. Nothing is
+  /// ([ChatRows.mergeStored]), with the sends that did not go out. Nothing is
   /// asked of the server: an old-path message is never shown (decision 99),
   /// whatever plaintext of it is still on disk.
   void getMessages(int conversationId) {
@@ -56,7 +56,7 @@ extension MessagingHistory on MessagingProvider {
   /// record store has no signed-in user, which answers "none stored"
   /// ([EncryptionService.localMessageRecords]); the first connect's
   /// initialize sets the user, and without this only a resume read the chat
-  /// again. The narrow merge ([_mergeLocalBoxRows], as a history import
+  /// again. The narrow merge ([ChatRows.mergeStored], as a history import
   /// does): rows the chat holds stay, scroll and the open chat's state are
   /// not reset, and the read receipt, seen mark and countdowns go once as on
   /// entry. Nothing when no chat is open.
