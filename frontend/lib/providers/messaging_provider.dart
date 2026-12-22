@@ -268,6 +268,12 @@ class MessagingProvider extends ChangeNotifier {
   /// the primary asks to unlink.
   late final SiblingAlive _alive = _ShellSiblingAlive(this);
 
+  /// Test-only, PR 2.4-3 commit 2: the modules over the old code.
+  @visibleForTesting
+  ReadChains get readChainsForTest => _chains;
+  @visibleForTesting
+  ArrivalAlerts get alertsForTest => _alerts;
+
   /// Serializes box reads per sender so Signal ratchet order is preserved.
   final Map<int, Future<void>> _decryptChainBySender = {};
 

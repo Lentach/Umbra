@@ -547,6 +547,45 @@ const CHAT_ROWS = [
     '    E2eEnvelope.typeReact => emoji is String && on is bool,\n', '    E2eEnvelope.typeReact => true,\n'),
 ];
 
+// PR 2.4-3: the read chains and the alerts. The shell's reset calls are M11,
+// M12, RC06 and RC14; that the reader alerts at the right moment is watched by
+// the provider's box tests.
+const CH_TESTS = ['test/services/messaging/read_chains_test.dart'];
+const AA_TESTS = ['test/services/messaging/arrival_alerts_test.dart'];
+const ground = (id, file, tests, what, find, replace) => ({ id, pr: '2.4-3', file, what, find, replace, tests });
+const READS = [
+  ground('CH01', MP, CH_TESTS, 'two reads of one sender run side by side',
+    '    final previous = _decryptChainBySender[senderId] ?? Future<void>.value();\n', '    final previous = Future<void>.value();\n'),
+  ground('CH02', MP, CH_TESTS, "one sender's read waits for another's",
+    '    final previous = _decryptChainBySender[senderId] ?? Future<void>.value();\n', '    final previous = _decryptChainBySender.values.lastOrNull ?? Future<void>.value();\n'),
+  ground('CH03', MP, CH_TESTS, 'a read that waited over a sign-out belongs to the new account',
+    'zoneValues: {_boxReadEpochKey: epoch}', 'zoneValues: {_boxReadEpochKey: _boxSessionEpoch}'),
+  ground('CH04', MP, CH_TESTS, 'after a read that failed nothing more of that sender is read',
+    '    _decryptChainBySender[senderId] = result.then<void>(\n      (_) {},\n      onError: (_) {},\n    );\n', '    _decryptChainBySender[senderId] = result.then<void>((_) {});\n'),
+  ground('CH05', `${PART}box_store.dart`, CH_TESTS, "a person's own accept is refused as stale",
+    '    return queuedIn != null && queuedIn != _boxSessionEpoch;\n', '    return queuedIn != _boxSessionEpoch;\n'),
+  ground('CH06', READS_ADAPTER, CH_TESTS, "after a sign-out the new account's reads wait for the old one's",
+    '    if (kind == ReadReset.signOut) _shell._decryptChainBySender.clear();\n', ''),
+  ground('CH07', READS_ADAPTER, CH_TESTS, 'after a fresh connect a read overtakes one still running',
+    '    if (kind == ReadReset.signOut) _shell._decryptChainBySender.clear();\n', '    _shell._decryptChainBySender.clear();\n'),
+  ground('CH08', READS_ADAPTER, CH_TESTS, 'a read queued before a sign-out may still write',
+    '    _shell._boxSessionEpoch++;\n', '    if (kind != ReadReset.signOut) _shell._boxSessionEpoch++;\n'),
+  ground('CH09', READS_ADAPTER, CH_TESTS, 'a read queued before a fresh connect may still write',
+    '    _shell._boxSessionEpoch++;\n', '    if (kind != ReadReset.freshConnect) _shell._boxSessionEpoch++;\n'),
+  ground('AA01', READS_ADAPTER, AA_TESTS, 'a ping the box hands over again shows again',
+    '    if (_shell._pingEffectFiredIds.add(id)) _shell._showPingEffect = true;\n', '    _shell._showPingEffect = true;\n'),
+  ground('AA02', READS_ADAPTER, AA_TESTS, 'our own ping does not show',
+    '  void showPing() => _shell._showPingEffect = true;\n', '  void showPing() {}\n'),
+  ground('AA03', READS_ADAPTER, AA_TESTS, 'a ping that was played stays on the screen',
+    '  void clearPing() => _shell._showPingEffect = false;\n', '  void clearPing() {}\n'),
+  ground('AA04', READS_ADAPTER, AA_TESTS, 'a fresh connect ends a ping that shows',
+    '    if (kind == AlertReset.signOut) _shell._showPingEffect = false;\n', '    _shell._showPingEffect = false;\n'),
+  ground('AA05', READS_ADAPTER, AA_TESTS, 'a ping still shows after a sign-out',
+    '    if (kind == AlertReset.signOut) _shell._showPingEffect = false;\n', ''),
+  ground('AA06', READS_ADAPTER, AA_TESTS, 'no reset lets a ping fire again',
+    '    _shell._pingEffectFiredIds.clear();\n', ''),
+];
+
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
   {
@@ -2329,6 +2368,7 @@ const MUTANTS = [
   cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.dispose);', '    _owed.reset(SendReset.dispose);\n'),
   ...DEVICE_MODULES,
   ...CHAT_ROWS,
+  ...READS,
 ];
 
 function git(...args) {
