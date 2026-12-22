@@ -51,7 +51,7 @@ L, away the whole time, got the same two later and both counted there as well.
 
 ## Not driven: tests only
 
-- An action, an import, a crossed request, a sibling's copy or a friend's handoff whose read outlives its session; a relay found stale; an action that waits for its message over a switch. Each has a shell or module test that holds that await over a sign-in (RO05 to RO13, RW07 to RW09).
+- An action, an import, a crossed request, a sibling's copy or a friend's handoff whose read outlives its session; a relay found stale; an action that waits for its message over a switch. Each has a shell or module test that holds that await over a sign-in (RO05 to RO13, RW08, RW09; RW07's sign-in half has none yet: program §7).
 - Android and iPhone: the drive of the 4a release.
 
 ## The fault run

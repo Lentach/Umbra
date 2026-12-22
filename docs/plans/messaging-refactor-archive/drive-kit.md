@@ -71,7 +71,7 @@ How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the
   - `page.setViewport` → `page.setViewportSize`;
   - `page.evaluateOnNewDocument` → `context.addInitScript`;
   - `browserContext().overridePermissions(origin, perms)` → `context.grantPermissions(perms, {origin})`;
-  - `page.setOfflineMode` → `context.setOffline`;
+  - `page.setOfflineMode` → `context.setOffline` (the same limit as in §3: an open websocket stays open);
   - `page.target().createCDPSession()` → `context.newCDPSession(page)`.
 - **What ends when the script that set it exits** (each checked): offline emulation (the next script's fetch was online again), an init script (gone at the next reload), an emulated viewport (420×860 read back as 500×865), and a permission grant (the release-1 recipe). So a step that needs the tab offline, or a page hook (the websocket capture, a clipboard hook), runs inside ONE script that stays alive for the whole step: go offline, act, wait, go online, read the result. A script that exits early leaves the tab ONLINE, and the step then proves nothing. "Frame delivered, answer lost" needs no driver: use `docker pause` (§1).
 - Shell state does not carry from one shell call to the next in Claude Code: export the VAPID keys and `ALLOWED_ORIGINS` in the same call as `staging.ps1 up`. Run a `.ps1` as `powershell -NoProfile -File <script>`, and keep multi-line PowerShell (the §2 build) in a `.ps1` file under `.planning/`, not inline.
@@ -92,7 +92,7 @@ def key(s, *k): sh(s, "input keyevent " + " ".join(map(str, k)))
 - Unlock: swipe up, `input text <PIN from the owner>`, keyevent 66.
 - After a reinstall the "Chroń swoje kontakty" sheet opens first: tap "Później" before anything else.
 - Playback proof: take screenshots every ~0.8 s while it plays, crop the time label, and run `logcat -c` before / `logcat -d` after. The system's `AudioTrack stop() called with N frames delivered` line still shows, though the app's own `[E2E-FLOW]` lines never reach logcat on a debug build (traps.md); N / 48000 = seconds.
-- Emulator: AVD `umbra_drive`, SDK `F:\Android\Sdk` (`emulator.exe -avd umbra_drive -port 5560 -no-snapshot-save -memory 4096`), serial `emulator-5560`.
+- Emulator: AVD `umbra_drive`, SDK `F:\Android\Sdk` (`emulator.exe -avd umbra_drive -port 5560 -no-snapshot-save -memory 4096`), serial `emulator-5560`. For a gate that must start from the PUBLISHED APK: `umbra_gate4a` (`release-4a/drive.md` § Setup).
 
 ## 5. Cleanup
 Stop the web services, kill the emulator, turn off stayon, remove the reverse rules. Leave staging up only if the next step needs it, and say so in the summary.

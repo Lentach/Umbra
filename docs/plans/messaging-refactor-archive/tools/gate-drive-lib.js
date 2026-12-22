@@ -32,7 +32,7 @@ globalThis.seq = (p, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `${p}$
 /** Texts of the open chat (bottom part), one per line. */
 globalThis.rows = async (n, max = 30) => (await nodes(n)).filter((x) => x.w > 200 && x.y > 50 && x.y < 852 && x.role !== 'textarea').slice(-max).map((x) => x.text.slice(0, 150)).join('\n');
 globalThis.last = async (n, k) => (await rows(n, k)).replace(/\n/g, ' ¦ ');
-/** Waits until [test] of the page's nodes holds (the pages draw 1 frame a second while the monitor sleeps). */
+/** Waits until [test] of the page's nodes holds (a page may draw only 1 or 2 frames a second). */
 globalThis.until = async (n, test, ms = 9000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await nodes(n); if (test(v)) return v; await sleep(200); } return null; };
 /** Opens the chat with [who] from anywhere, each step checked before the next. */
 globalThis.openChat = async (n, who) => {
@@ -83,9 +83,8 @@ globalThis.docker = async (...a) => { const p = Bun.spawn(['docker', ...a], { st
 globalThis.serverSockets = async () => (await docker('exec', 'fireplace-staging-backend-1', 'cat', '/proc/net/tcp', '/proc/net/tcp6')).split('\n').filter((l) => /:0BB8 \S+ 01 /.test(l)).length;
 
 // ---------- Android (always by serial) ----------
-// ---------- Android (always by serial) ----------
 globalThis.ADB = DRIVE.adb; globalThis.EMU = DRIVE.emulator; // never a bare adb: a phone may be attached
-globalThis.adb = async (...a) => { const p = Bun.spawn([ADB, '-s', EMU, ...a], { stdout: 'pipe', stderr: 'pipe' }); const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); await p.exited; return (o + e).trim(); };
+globalThis.adb = async (...a) => { if (!EMU) throw new Error('set DRIVE_EMU to the serial'); const p = Bun.spawn([ADB, '-s', EMU, ...a], { stdout: 'pipe', stderr: 'pipe' }); const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); await p.exited; return (o + e).trim(); };
 globalThis.sh = (c) => adb('shell', c);
 /** The screen as labelled nodes (content-desc, text, hint), from a fresh dump. */
 globalThis.ui = async () => {

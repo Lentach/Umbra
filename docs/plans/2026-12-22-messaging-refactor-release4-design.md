@@ -156,6 +156,7 @@ All the same class: a read started under one account finishes after another sign
 | Fixes reach users | after all four moves | after three |
 | Cost | one round of device drives | two |
 
+- **The order after 4a is open** (2026-12-22): catch-up and first contact before the reader is proposed, with the cure of rows 19 to 22 and 33 before both. It would change this section and §3 "2.4-4". The owner decides; 2.4-4 does not start before that.
 - 4a is a state worth shipping: the shell still reads, over finished modules, and nothing calls up.
 - #376's Android part (owner item 50) is read as after **4b**, with step 2.4 whole. He said it before the split existed: confirm it with him when 4a ships.
 

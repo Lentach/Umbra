@@ -1,14 +1,20 @@
 // Drives the staging clients from any shell (Claude Code has no eval kernel): one long-lived
 // Bun process holds the CDP connections. Start each as a background job of the LEAD session:
 //   cd <work folder under .planning> && bun add puppeteer-core
-//   DRIVE_WORK=<that folder, absolute, C:/…> bun <this file> launcher   # starts the Chromes, which then outlive the driver
-//   DRIVE_WORK=… [DRIVE_ADB=…/adb.exe DRIVE_EMU=emulator-5562] bun <this file>
+//   node web-drive-serve.mjs <that folder> <folder with the web builds>      # serves the app; reads serve-map.json there
+//   bun <this file> launcher          # opens the programs the driver asks for, so the Chromes outlive the driver
+//   DRIVE_WORK=<that folder, absolute, C:/…> bun <this file>
+//     with an emulator also DRIVE_ADB=<…/adb.exe> DRIVE_EMU=<serial>; no default, another project's emulator may be up
+// Needs the staging stack (drive-kit §1): the driver reads the accounts' ids from its database at start.
 // Then, each "@@ name" block a job, all side by side:
 //   bun <this file> run <<'JS'
 //   @@ A
-//   await openChat('A', users.B); await burst('A', ['hello']);
+//   await open('A'); await openChat('A', users.B); await burst('A', ['hello']);
 //   JS
-// The work folder holds accounts.json (see web-drive-lib.js), the profiles and run.log.
+// A block that failed prints "!!" and `run` ends with 1. open('A') starts Chrome A; it stays open.
+// Every page takes itself for focused; globalThis.NOFOCUS = { A: true } before open('A') leaves A as it is
+// (a page that must be in the background).
+// The work folder holds accounts.json (see web-drive-lib.js), serve-map.json, the profiles (drive/<name>) and run.log.
 import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -17,7 +23,7 @@ if (mode === 'run') {
   const blocks = []; for (const l of (await new Response(Bun.stdin.stream()).text()).split('\n')) { const m = l.match(/^@@ ?(.*)$/); if (m) blocks.push([m[1], []]); else if (blocks.length) blocks.at(-1)[1].push(l); }
   const t0 = Date.now();
   const res = await Promise.all(blocks.map(async ([n, c]) => { const r = await fetch('http://127.0.0.1:9777/run', { method: 'POST', body: c.join('\n') }); return `== ${n} (${((Date.now() - t0) / 1000).toFixed(0)} s)\n${(await r.text()).trim()}`; }));
-  console.log(res.join('\n')); process.exit(0);
+  console.log(res.join('\n')); process.exit(res.some((r) => /^!! /m.test(r)) ? 1 : 0);
 }
 if (mode === 'launcher') {
   Bun.serve({ hostname: '127.0.0.1', port: 9778, async fetch(r) { const { cmd } = await r.json(); return new Response(String(Bun.spawn(cmd, { stdout: 'ignore', stderr: 'ignore' }).pid)); } });
@@ -65,10 +71,9 @@ Bun.serve({
     return new Response(text + '\n');
   },
 });
-console.log('driver up on 9777');
-globalThis.DRIVE = { work: WORKDIR, accounts: `${WORKDIR}/accounts.json`, adb: process.env.DRIVE_ADB ?? 'adb', emulator: process.env.DRIVE_EMU ?? 'emulator-5554' };
+globalThis.DRIVE = { work: WORKDIR, accounts: `${WORKDIR}/accounts.json`, adb: process.env.DRIVE_ADB ?? 'adb', emulator: process.env.DRIVE_EMU };
 for (const f of ['web-drive-lib.js', 'gate-drive-lib.js']) {
   (0, eval)((await Bun.file(`${import.meta.dir}/${f}`).text()).replace(/^const /gm, 'var '));
   if (f === 'web-drive-lib.js') await setUp();
 }
-await reattach();
+await reattach(); console.log('driver up on 9777, helpers loaded');

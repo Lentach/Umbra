@@ -21,7 +21,8 @@ The gate of release 4a (program §2.1 items 53 and 59): everything between the l
 | Old web | `web-rel134-e96caa5a` (equals `ca30e7a9` but for the version line) |
 | New web | `web-fix4a-da4ff985` (equals `a70228ce` in `lib`, `web`, `assets`, `android`, pubspec, `third_party`) |
 | APKs (debug, `build --split-per-abi`, x86_64) | old `b902ad52` (0.2.132, what is published) 24140; new `a70228ce` 24141; old again 24142 for the way back |
-| Emulator | A new AVD, `umbra_gate4a` (Android 16, Play image). Not `umbra_drive`: that one holds debug data of master builds, and this gate starts from the PUBLISHED version |
+| Where the builds are | Both web bundles in the gitignored `.planning/messaging-refactor/`, the APKs in `.planning/release-4a/apk/` (this PC only) |
+| Emulator | A new AVD, `umbra_gate4a` (Android 16, Play image): `ANDROID_AVD_HOME='F:\Android\avd' emulator.exe -avd umbra_gate4a -port 5562 -no-snapshot -memory 4096`, serial `emulator-5562`. It ends on 24141 (4a, the account of A, installed over 24142 with `adb install -r -d`), so the next APK there needs a higher code. Not `umbra_drive`: that one holds debug data of master builds, and this gate starts from the PUBLISHED version |
 | Web clients | One Chrome profile each, 420×921, standalone window, fake microphone. New pair A (`g4aa`) and B (`g4ab`), with the emulator as A's second device; old pair D (`g4ad`) and F (`g4af`), on 0.2.134 throughout; E and N for the account switch, one on each build |
 | Accounts | Eight throwaway staging accounts, password in the gitignored work folder |
 
@@ -124,7 +125,7 @@ No down script is needed: the way back is the web bundle of `ca30e7a9`. With it 
 
 - **Waking a closed Android app by push (FCM).** Staging has no Firebase key (`FIREBASE_SERVICE_ACCOUNT` is empty), so no build registers there (`box_notifiers`: 0 android rows, on 4a and on 0.2.132). No push file changed since the published APK (`git diff b902ad52..a70228ce`: only comments in the sound service). What the published APK does not have is `services/messaging/arrival_alerts.dart` (#393), the alert while the app RUNS: steps 12 and 17 and the sound drove it on the emulator.
 - **The account switch while messages arrive on Android.** Driven on web only. No platform branch changed in that code; it belongs to the APK's gate.
-- **Any real phone.** The owner had said to ask before one is used; the question comes with the request for the release.
+- **Any real phone, the test Samsung included.** The script asks for the Samsung before every release (`docs/architecture/messaging.md` §10); it was not attached, and the owner had said to ask before a phone is used. They were told that no phone and no iPhone was tested and released the web (program §2.1 item 62).
 - **The iPhone.** Not verified, as in every release so far.
 - Step 20 (server log watch): at the deploy.
 - Restore from the 12 words, account deletion, the reset ceremony: not in the range.

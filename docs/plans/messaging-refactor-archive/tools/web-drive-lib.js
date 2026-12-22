@@ -6,7 +6,7 @@
 //   (0, eval)((await Bun.file('<this file>').text()).replace(/^const /gm, 'var ')); await setUp();
 //   await open('A');            // starts Chrome A and attaches; after a kernel restart too
 // accounts.json: { "password": "…", "accounts": { "A": "<username>", … } }, gitignored, never committed.
-// The Chromes are children of the eval kernel: they end with it, their profiles stay.
+// Under OMP the Chromes are children of the eval kernel: they end with it, their profiles stay (under gate-driver.mjs they outlive the driver).
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const WORK = DRIVE.work;
 const ACCOUNTS = DRIVE.accounts;
