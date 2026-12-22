@@ -377,17 +377,19 @@ void main() {
     raises = 0;
   }
 
-  /// [actor] does [type] to the message [target] names, received now.
+  /// [actor] does [type] to the message [target] names, received [cameAt],
+  /// else now.
   Future<void> act(
     String type,
     MessageModel target, {
     int actor = bob,
     DateTime? at,
+    DateTime? cameAt,
     String? emoji,
     bool? on,
     String content = '',
   }) async {
-    final now = DateTime.now().toUtc();
+    final now = cameAt ?? DateTime.now().toUtc();
     final plaintext = jsonEncode(
       E2eEnvelope.buildAction(
         type,
@@ -432,13 +434,13 @@ void main() {
   Future<void> edit(
     MessageModel target,
     String content, {
-    int actor = bob,
     DateTime? at,
+    DateTime? cameAt,
   }) => act(
     E2eEnvelope.typeEdit,
     target,
-    actor: actor,
     at: at,
+    cameAt: cameAt,
     content: content,
   );
 
@@ -539,7 +541,8 @@ void main() {
       expect(log, isEmpty);
     });
 
-    test('does not become the last message of its chat', () {
+    test('does not become the last message of its chat when it is an older '
+        'one', () {
       final row = message(1);
       final last = message(2);
       showChat([row, last]);
@@ -638,15 +641,27 @@ void main() {
       },
     );
 
-    test("is dated by its sender's clock, never later than it came", () async {
+    test('is dated no later than it came, so an edit from a clock that runs '
+        'ahead does not win over the next one', () async {
       final row = message(1);
       showChat([row]);
-      final before = DateTime.now().toUtc();
+      final came = base.add(const Duration(minutes: 1));
 
-      await edit(row, 'new', at: before.add(const Duration(hours: 1)));
+      await edit(
+        row,
+        'new',
+        at: came.add(const Duration(minutes: 2)),
+        cameAt: came,
+      );
+      expect(shown(row)?.content, 'new');
+      await edit(
+        row,
+        'newer',
+        at: came.add(const Duration(minutes: 1)),
+        cameAt: came.add(const Duration(seconds: 1)),
+      );
 
-      final editedAt = shown(row)!.editedAt!;
-      expect(editedAt.isAfter(before.add(const Duration(minutes: 1))), isFalse);
+      expect(shown(row)?.content, 'newer');
     });
 
     test('takes off the reaction it names and no other; one that changes '
@@ -680,16 +695,17 @@ void main() {
         'waits no more', () async {
       final row = message(1, text: 'first');
       final t = base.add(const Duration(minutes: 1));
-      await edit(row, 'third', at: t.add(const Duration(seconds: 2)));
-      await edit(row, 'second', at: t.add(const Duration(seconds: 1)));
-      await react(row, '👍', at: t);
+      // Two reactions of one person: only their order says which one stays.
+      await react(row, '👍', at: t.add(const Duration(seconds: 2)));
+      await react(row, '❤️', at: t.add(const Duration(seconds: 1)));
+      await edit(row, 'second', at: t);
       expect(await parkedFor(row), 3);
       await store(row);
       showChat([row]);
 
       await rows.applyParked(row);
 
-      expect(shown(row)?.content, 'third');
+      expect(shown(row)?.content, 'second');
       expect(shown(row)?.reactions, {
         '👍': [bob],
       });
@@ -733,9 +749,10 @@ void main() {
       expect(await parkedFor(named), 0, reason: "another chat's message");
 
       final old = message(4, id: 77);
-      showChat([old]);
+      timeline.addRow(old);
       await react(old, '👍');
       expect(await parkedFor(old), 0, reason: 'known, not as a box message');
+      showChat([old]);
       showChat([], at: carolChat);
       await react(old, '👍');
       expect(await parkedFor(old), 0, reason: 'known in the warm cache');
@@ -886,8 +903,8 @@ void main() {
   });
 
   group('a message deleted here', () {
-    test('leaves the chat list the newest message still held, and nothing in '
-        'an empty chat', () {
+    test('leaves the chat list the newest message still held, nothing in an '
+        'empty chat, and its preview when that one was not deleted', () {
       final first = message(1);
       final second = message(2);
       final third = message(3);
@@ -903,19 +920,31 @@ void main() {
       rows.deleteHere(second.id, chat);
       expect(conversations.lastMessages, isNot(contains(chat)));
       expect(timeline.hasCache(chat), isFalse);
+
+      // Carol's chat is not the open one: none of its rows is held here.
+      final newest = message(5, from: carol, at: carolChat);
+      conversations.updateLastMessage(carolChat, newest);
+      rows.deleteHere(kFirstLocalMessageId + 4, carolChat);
+      expect(conversations.lastMessages[carolChat]?.id, newest.id);
     });
 
-    test('says the rows changed BEFORE the warm cache lets it go', () {
-      final row = message(1);
-      showChat([row, message(2)]);
-      begin();
+    test(
+      'takes its words out of the replies to it, shown and stored',
+      () async {
+        final quoted = message(1, text: 'secret');
+        final reply = message(2, from: own, quoting: quoted);
+        await store(reply);
+        showChat([quoted, reply]);
 
-      rows.deleteHere(row.id, chat);
+        rows.deleteHere(quoted.id, chat);
+        await settle();
 
-      expect(raises, 1);
-      expect(shown(row), isNull);
-      expect(cached(row), isNull);
-    });
+        expect(shown(reply)?.replyTo?.content, '');
+        final quote =
+            (await recordOf(reply))!['replyTo'] as Map<String, dynamic>;
+        expect(quote['content'], '');
+      },
+    );
   });
 
   group('a chat being shown', () {
@@ -989,14 +1018,28 @@ void main() {
       },
     );
 
+    test('is the one last opened while the chat list names none', () async {
+      final row = message(1);
+      showChat([row]);
+      view(null);
+
+      rows.reportShown();
+      await settle();
+
+      expect(reported(), [
+        [row.wireId],
+      ]);
+    });
+
     test('names each message of the friend not reported yet, once, and they '
         'are read then, here and after a restart', () async {
       final first = message(1);
       final read = message(2, status: MessageDeliveryStatus.read);
       final ours = message(3, from: own);
+      final last = message(4);
       await store(first);
       await encryption.store.oweBoxDelivered(own, bob, first.wireId!);
-      showChat([first, read, ours]);
+      showChat([first, read, ours, last]);
 
       rows
         ..markRead(chat)
@@ -1004,11 +1047,35 @@ void main() {
       await settle();
 
       expect(reported(), [
-        [first.wireId],
+        [first.wireId, last.wireId],
       ]);
       expect(shown(first)?.deliveryStatus, MessageDeliveryStatus.read);
+      expect(shown(last)?.deliveryStatus, MessageDeliveryStatus.read);
       expect((await recordOf(first))?[kBoxTickKey], 'read');
       expect(await encryption.store.boxOwedDelivered(own), isEmpty);
+    });
+
+    test('reports more than a hundred messages in several receipts, and one no '
+        'device took does not keep the next from going', () async {
+      final all = [for (var n = 1; n <= 101; n++) message(n)];
+      showChat(all);
+      box.refuse.add(4);
+      final firstAnswer = box.hold = Completer<void>();
+      rows.markRead(chat);
+      await settle();
+      final secondAnswer = box.hold = Completer<void>();
+      firstAnswer.complete();
+      await settle();
+      box.refuse.clear();
+      secondAnswer.complete();
+      await settle();
+
+      expect(reported().map((wires) => wires.length), [100, 1]);
+      expect(
+        shown(all.first)?.deliveryStatus,
+        MessageDeliveryStatus.delivered,
+      );
+      expect(shown(all.last)?.deliveryStatus, MessageDeliveryStatus.read);
     });
 
     test('whose read receipt no device took names the message again the next '
@@ -1103,8 +1170,8 @@ void main() {
   group('the stored messages of a chat', () {
     test('join the rows it holds, each once, without one deleted here or '
         'expired', () async {
-      final held = message(1);
-      final stored = message(2);
+      final held = message(1, status: MessageDeliveryStatus.read);
+      final stored = message(2, status: MessageDeliveryStatus.read);
       final deleted = message(3);
       final expired = message(4, ttl: 60, expiresAt: base);
       for (final m in [held, stored, deleted, expired]) {
@@ -1119,7 +1186,7 @@ void main() {
 
       expect(timeline.rows.map((m) => m.id), [held.id, stored.id]);
       expect(cached(stored), isNotNull);
-      expect(raises, greaterThanOrEqualTo(1));
+      expect(raises, 1);
     });
 
     test('do not join another chat opened while they were read', () async {

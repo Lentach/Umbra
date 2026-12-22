@@ -83,7 +83,7 @@ abstract interface class ChatRows {
 
   /// Sets [conversationId]'s E2E pin to [next] when it is newer than the one
   /// held (E19b, the rule in [BoxPin.supersedes]), showing [shown] for a pin.
-  /// False when [next] lost.
+  /// False when [next] lost, or while no chat list is wired.
   bool takePin(int conversationId, BoxPin next, {MessageModel? shown});
 
   /// Delete-for-everyone of [wire] in [conversationId] (E19c), on the
@@ -100,12 +100,13 @@ abstract interface class ChatRows {
   /// (E17c); never awaited.
   void prefetch(MessageModel msg, DateTime receivedAt);
 
-  /// [conversationId] was read: each of its messages starts its countdown,
-  /// then the peer is told when the switch is on, then the seen mark moves.
-  /// Nothing while the app is hidden, whatever chat is open: a hidden PWA
-  /// with a mounted chat route used to mark every arriving message READ while
-  /// the person was away (field bug, users 48/90, Aug 2026). With no chat
-  /// list wired it counts as visible.
+  /// [conversationId] was read: each received message with a timer starts its
+  /// countdown, then the peer is told when the switch is on, then the seen
+  /// mark moves. Only for the chat on screen, and nothing while the app is
+  /// hidden, whatever chat is open: a hidden PWA with a mounted chat route
+  /// used to mark every arriving message READ while the person was away (field
+  /// bug, users 48/90, Aug 2026). With no chat list wired it counts as
+  /// visible.
   void markRead(int conversationId);
 
   /// The read report alone, for the chat on screen, if any: its device lists
@@ -119,10 +120,12 @@ abstract interface class ChatRows {
 
   /// Adds [conversationId]'s stored box messages to the open chat once its
   /// first history page has landed, with the sends that did not go out
-  /// (decision 104). What it holds is shown then: the peer is told, the seen
-  /// mark moves, the countdowns start and the chat's pin finds its message,
-  /// in THIS order (not the one of [markRead]). Nothing when another chat is
-  /// on screen by the time the records are read.
+  /// (decision 104); one of those that is stored after all loses its kept
+  /// copy, and an attachment that never arrived is asked for again (E17c).
+  /// What the chat holds is shown then: the peer is told, the seen mark moves,
+  /// the countdowns start and the chat's pin finds its message, in THIS order
+  /// (not the one of [markRead]). Nothing when another chat is on screen, or
+  /// the shell is gone, by the time the records are read.
   Future<void> mergeStored(int conversationId);
 
   /// The shell's reset of [kind].
@@ -614,7 +617,8 @@ final class BoxChatRows implements ChatRows {
 
     // Fire-and-forget is safe only because purgeLocalPlaintext writes a
     // durable backlog entry first; an interrupted purge is retried on the next
-    // launch instead of leaving plaintext nothing will ever look at again.
+    // `socketReady` instead of leaving plaintext nothing will ever look at
+    // again.
     final purge = _rows.purgeLocalPlaintext([messageId]);
     if (purge != null) firePurge(purge);
 

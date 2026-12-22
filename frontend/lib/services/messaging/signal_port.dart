@@ -156,9 +156,11 @@ abstract interface class MessageRows {
   /// before its record is read back.
   void cacheDecryption(int messageId, MessageModel msg);
 
-  /// [msg], a reply, quoting its message as it is held now: among [rows], else
-  /// as this session decrypted it. [msg] itself when nothing changes; [rows]
-  /// alone answer while the encryption layer is not wired.
+  /// [msg], a reply, quoting its message as it is held now, when that one is
+  /// among [rows]: the words [cacheDecryption] holds for it, else the row's
+  /// own. A quote that still says "encrypted" is filled from that cache alone.
+  /// [msg] itself when nothing changes; the rows alone answer while the
+  /// encryption layer is not wired.
   MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows);
 
   /// The one message whose record holds [wire]; null when none or more than
@@ -169,7 +171,7 @@ abstract interface class MessageRows {
   Future<Map<String, dynamic>?>? getDecryptedContent(int messageId);
 
   /// Destroys the records of [messageIds], once the order to do so is stored:
-  /// an interrupted purge is taken up again at the next launch.
+  /// an interrupted purge is taken up again on the next `socketReady`.
   Future<void>? purgeLocalPlaintext(Iterable<int> messageIds);
 
   /// [wire] was deleted for everyone: a copy that comes later is dropped.
