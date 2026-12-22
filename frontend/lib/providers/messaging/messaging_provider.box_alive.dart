@@ -3,24 +3,27 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// A sibling the primary asks to unlink (decision 101 B), named as the
-/// Devices screen names it.
-typedef SiblingToUnlink = ({int deviceId, String name});
-
 /// Decisions 101 B and 103: every device sends each live own sibling a quiet
 /// `alive` at most once a day when it connects; every device keeps when it
 /// last heard each sibling (any authenticated frame on its self-queue); the
 /// primary asks to unlink one silent for 30 days.
 extension MessagingBoxAlive on MessagingProvider {
-  /// When own sibling [deviceId] was last heard on this device's self-queue,
-  /// or first known on this install; null when unknown or the store is shut.
-  DateTime? siblingLastHeardAt(int deviceId) =>
+  /// [SiblingAlive.lastHeard], for the Devices screen.
+  DateTime? siblingLastHeardAt(int deviceId) => _alive.lastHeard(deviceId);
+
+  /// [SiblingAlive.toUnlink], for the chat list's line.
+  SiblingToUnlink? get siblingToUnlink => _alive.toUnlink;
+
+  /// [SiblingAlive.keep], for the chat list's line.
+  Future<void> keepSibling(int deviceId) => _alive.keep(deviceId);
+
+  DateTime? _siblingLastHeard(int deviceId) =>
       _boxLinks.alive?.heardAt(deviceId);
 
   /// The live own sibling this device — only when it is the account's
   /// primary — should ask to unlink now, or null. Read from the own VERIFIED
   /// list held now; a dropped list asks nothing until it is verified again.
-  SiblingToUnlink? get siblingToUnlink {
+  SiblingToUnlink? get _siblingAskedToUnlink {
     final alive = _boxLinks.alive;
     final enc = _encryptionProvider;
     final own = _account.userId;
@@ -39,7 +42,7 @@ extension MessagingBoxAlive on MessagingProvider {
 
   /// The user chose "Keep" for sibling [deviceId]: not asked again for
   /// [kSiblingKeepFor].
-  Future<void> keepSibling(int deviceId) async {
+  Future<void> _keepSiblingLinked(int deviceId) async {
     final alive = _boxLinks.alive;
     if (alive == null) return;
     await alive.keep(deviceId);
@@ -51,7 +54,7 @@ extension MessagingBoxAlive on MessagingProvider {
   void _heardFromSibling(int deviceId) {
     final alive = _boxLinks.alive;
     if (alive == null) return;
-    final asked = siblingToUnlink?.deviceId == deviceId;
+    final asked = _siblingAskedToUnlink?.deviceId == deviceId;
     unawaited(
       alive.heard(deviceId).then((moved) {
         if (moved && asked && !_account.disposed) notifyListeners();
@@ -80,7 +83,7 @@ extension MessagingBoxAlive on MessagingProvider {
     final enc = _encryptionProvider;
     if (alive == null || outbox == null || own == null || enc == null) return;
     if (!alive.beginPass()) return;
-    final before = siblingToUnlink;
+    final before = _siblingAskedToUnlink;
     try {
       // This connect's own lookup, when the refresh runs one: never a second.
       try {
@@ -129,7 +132,9 @@ extension MessagingBoxAlive on MessagingProvider {
       }
     } finally {
       alive.endPass();
-      if (!_account.disposed && siblingToUnlink != before) notifyListeners();
+      if (!_account.disposed && _siblingAskedToUnlink != before) {
+        notifyListeners();
+      }
     }
   }
 }

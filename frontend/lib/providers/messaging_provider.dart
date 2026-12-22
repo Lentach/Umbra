@@ -33,6 +33,7 @@ import '../services/device_list/device_list_cache.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/action_sender.dart';
+import '../services/messaging/arrival_alerts.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
@@ -42,13 +43,18 @@ import '../services/messaging/chat_rows.dart';
 import '../services/messaging/device_lists.dart';
 import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
+import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
+import '../services/messaging/read_chains.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/shell_notice.dart';
+import '../services/messaging/sibling_alive.dart';
+import '../services/messaging/sibling_relay.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
@@ -95,6 +101,7 @@ part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
+part 'messaging/messaging_provider.reads_adapter.dart';
 
 // ---------- Library-private top-level helpers ----------
 // Hoisted from MessagingProvider statics so the part-file extensions can
@@ -222,7 +229,7 @@ class MessagingProvider extends ChangeNotifier {
   void _onListsRefreshed() {
     resendOwedFrames();
     // Decision 103: the daily `alive` to each live sibling.
-    unawaited(_siblingAlivePass());
+    unawaited(_alive.pass());
     // Decision 102: an absence that just ended asks a sibling to catch up.
     unawaited(catchUpTick());
   }
@@ -241,8 +248,25 @@ class MessagingProvider extends ChangeNotifier {
   void onDeviceListInvalidated(int userId) {
     _lists.invalidate(userId);
     // The own list moved (a link, a revoke): the unlink line is re-judged.
-    if (userId == _account.userId) unawaited(_siblingAlivePass());
+    if (userId == _account.userId) unawaited(_alive.pass());
   }
+
+  /// The box reads in their order per sender, and the session each belongs to.
+  late final ReadChains _chains = _ShellReadChains(this);
+
+  /// What tells the person that something arrived: sound, card, ping effect.
+  late final ArrivalAlerts _alerts = _ShellArrivalAlerts(this);
+
+  /// Friend frames under a key the person has not confirmed, held unread.
+  late final ForeignHolds _holds = _ShellForeignHolds(this);
+
+  /// A friend's message read here, forwarded to the siblings he could not
+  /// address.
+  late final SiblingRelay _relay = _ShellSiblingRelay(this);
+
+  /// The daily `alive` between this account's own devices, and whom of them
+  /// the primary asks to unlink.
+  late final SiblingAlive _alive = _ShellSiblingAlive(this);
 
   /// Serializes box reads per sender so Signal ratchet order is preserved.
   final Map<int, Future<void>> _decryptChainBySender = {};
@@ -492,7 +516,7 @@ class MessagingProvider extends ChangeNotifier {
 
   MessageModel? get replyingToMessage => _replyingToMessage;
   MessageModel? get editingMessage => _editingMessage;
-  bool get showPingEffect => _showPingEffect;
+  bool get showPingEffect => _alerts.pingShowing;
   int? get currentUserId => _account.userId;
 
   /// Test-only: seed the cache directly without going through [getMessages].
@@ -786,7 +810,7 @@ class MessagingProvider extends ChangeNotifier {
     // this provider was disposed (full app teardown mid-animation) —
     // notifyListeners on a disposed ChangeNotifier is a debug assert.
     if (_pingEffectConsumerDisposed) return;
-    _showPingEffect = false;
+    _alerts.clearPing();
     notifyListeners();
   }
 
@@ -810,13 +834,12 @@ class MessagingProvider extends ChangeNotifier {
       _rebuildRequestedPeers.clear();
       // Fresh connect / user switch: forget which pings already fired.
       // (Reconnect deliberately KEEPS it so resync redelivery stays silent.)
-      _pingEffectFiredIds.clear();
+      _alerts.reset(AlertReset.freshConnect);
       // Local ids restart at the same base for every account: an unsaved
       // row of the previous session must never be stored into this one
       // (the timeline's fresh-connect reset above forgot them).
-      _boxSessionEpoch++;
-      _boxHeld.clear();
-      _calmHolds.clear();
+      _chains.reset(ReadReset.freshConnect);
+      _holds.reset(HoldReset.freshConnect);
       _profile.reset(ProfileReset.freshConnect);
       _outbox.reset(OutboxReset.freshConnect);
     } else {
@@ -848,14 +871,11 @@ class MessagingProvider extends ChangeNotifier {
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
-    _showPingEffect = false;
-    _decryptChainBySender.clear();
     _identityResetRebuildNotified.clear();
     _rebuildRequestedPeers.clear();
-    _pingEffectFiredIds.clear();
-    _boxSessionEpoch++;
-    _boxHeld.clear();
-    _calmHolds.clear();
+    _alerts.reset(AlertReset.signOut);
+    _chains.reset(ReadReset.signOut);
+    _holds.reset(HoldReset.signOut);
     _profile.reset(ProfileReset.signOut);
     _lists.reset(ListReset.signOut);
     _chatRows.reset(RowsReset.signOut);
@@ -909,7 +929,7 @@ class MessagingProvider extends ChangeNotifier {
     _owed.reset(SendReset.dispose);
     _frames.reset(SendReset.dispose);
     boxCatchUp.reset();
-    _incomingSound.dispose();
+    _alerts.dispose();
     countdownTickNotifier.dispose();
     _actions.reset(SendReset.dispose);
     super.dispose();

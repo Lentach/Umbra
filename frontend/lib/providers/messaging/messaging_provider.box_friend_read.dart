@@ -130,7 +130,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
       return true;
     }
     link.friendRekeyAnswered(user, device);
-    _noteFriendRelaysIn(user, device, plaintext);
+    _relay.noteFriendIn(user, device, plaintext);
     return _takeFriendHandoff(
       link,
       user,

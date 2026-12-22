@@ -16,6 +16,7 @@ import '../providers/passcode_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/box/box_client.dart';
 import '../services/contacts/contact_store.dart';
+import '../services/messaging/sibling_alive.dart';
 import '../services/push_service.dart';
 import '../theme/rpg_theme.dart';
 import '../widgets/avatar_circle.dart';

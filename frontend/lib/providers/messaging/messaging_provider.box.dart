@@ -38,7 +38,7 @@ extension MessagingBox on MessagingProvider {
     // One of this account's OWN devices (PR3.1 sibling queues): read before
     // the contact-record refusals — the own account has no contact record.
     if (own != null && entry.peerUserId == own) {
-      return _runDecryptSerialized(
+      return _chains.run(
         own,
         () => _consumeSiblingBox(entry, signal),
       );
@@ -47,7 +47,7 @@ extension MessagingBox on MessagingProvider {
     // first contact's request (slice (f)): the only things read from it,
     // under their own checks.
     if (entry.viaRequestQueue) {
-      return _runDecryptSerialized(
+      return _chains.run(
         entry.peerUserId,
         () => _consumeFriendRequest(entry, signal, peer),
       );
@@ -69,7 +69,7 @@ extension MessagingBox on MessagingProvider {
         'peer': entry.peerUserId,
         'reason': refusal,
       });
-      _clearCalmHold(entry.peerUserId);
+      _holds.end(entry.peerUserId);
       return Future.value(true);
     }
     final msg = MessageModel(
@@ -83,7 +83,7 @@ extension MessagingBox on MessagingProvider {
       originDeviceId: entry.senderDeviceId,
       deliveryStatus: MessageDeliveryStatus.delivered,
     );
-    return _runDecryptSerialized(
+    return _chains.run(
       entry.peerUserId,
       () => _consumeBox(
         msg,
@@ -194,20 +194,11 @@ extension MessagingBox on MessagingProvider {
         case FriendFrameIdentity.matches || FriendFrameIdentity.noAnchor:
           // Accepted earlier as a re-mint: that judgement stands (the accept
           // dropped the list it reads).
-          newIdentity = newIdentity || (_boxHeld[msg.id] ?? false);
-          _boxHeld.remove(msg.id);
-          // Only a frame of the key that WAITS calmly settles that hold (the
-          // anchor reached it); a frame of the pinned key leaves it alone.
-          if (_calmHolds[msg.senderId]?.identity ==
-              preKeyIdentityOf(msg.encryptedContent!)) {
-            _calmHolds.remove(msg.senderId);
-            // Settled: the row is no longer waiting for the tap.
-            kickSendPump(msg.senderId);
-          }
+          final heldAsRemint = _holds.settle(msg);
+          newIdentity = newIdentity || heldAsRemint;
         case FriendFrameIdentity.foreign:
-          return _holdForeign(
+          return _holds.hold(
             msg,
-            enc,
             peer,
             remint: newIdentity,
             receivedAt: receivedAt,
@@ -233,11 +224,11 @@ extension MessagingBox on MessagingProvider {
       if (!preKey &&
           enc.peersWithHeldMessages.contains(msg.senderId) &&
           _classifyDecryptError(e) != DecryptionFailureKind.duplicate) {
-        return _holdBehindForeignFrame(msg, peer);
+        return _holds.holdBehind(msg, peer);
       }
       return _boxDecryptFailed(msg, e);
     }
-    _boxHeld.remove(msg.id);
+    _holds.opened(msg.id);
     _rebuildRequestedPeers.remove(msg.senderId);
     // A friend device that writes to us may have lost our handoff (item 5).
     _boxLinks.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);
@@ -253,7 +244,7 @@ extension MessagingBox on MessagingProvider {
     // (101 A, E101b): every frame says it, so a missing `rl` takes it back.
     final origin = msg.originDeviceId;
     if (origin != null) {
-      _noteFriendRelays(msg.senderId, origin, relays: parsed.relays);
+      _relay.noteFriend(msg.senderId, origin, relays: parsed.relays);
     }
     final link = _boxLinks.friends;
     switch (parsed.type) {
@@ -372,7 +363,7 @@ extension MessagingBox on MessagingProvider {
           receivedAt: receivedAt,
           // Read here first: on to the siblings the friend could not
           // address (decision 101 A).
-          relay: () => _relayFriendFrame(msg, parsed, plaintext),
+          relay: () => _relay.message(msg, parsed, plaintext),
         );
       case E2eEnvelope.typeReact ||
           E2eEnvelope.typePin ||
@@ -387,13 +378,28 @@ extension MessagingBox on MessagingProvider {
           conversationId: msg.conversationId,
           receivedAt: receivedAt,
         );
-        _relayFriendAction(msg, parsed, plaintext);
+        _relay.action(msg, parsed, plaintext);
         return taken;
       default:
         // A type a newer peer speaks: nothing here can show it.
         e2eFlowLog('BOX_UNKNOWN_TYPE', {'msgId': msg.id, 't': parsed.type});
         return true;
     }
+  }
+
+  /// PreKey frame [msg] is not foreign: its mark goes, and a calm hold of the
+  /// key it carries. Answers whether it had been held as a re-mint.
+  bool _settleHeld(MessageModel msg) {
+    final remint = _boxHeld.remove(msg.id) ?? false;
+    // Only a frame of the key that WAITS calmly settles that hold (the
+    // anchor reached it); a frame of the pinned key leaves it alone.
+    if (_calmHolds[msg.senderId]?.identity ==
+        preKeyIdentityOf(msg.encryptedContent!)) {
+      _calmHolds.remove(msg.senderId);
+      // Settled: the row is no longer waiting for the tap.
+      kickSendPump(msg.senderId);
+    }
+    return remint;
   }
 
   /// A friend's PreKey frame under a FOREIGN identity (never decrypted).
@@ -460,13 +466,16 @@ extension MessagingBox on MessagingProvider {
   }
 
   /// What a calm hold of [peerId] shows, or null when none waits.
-  CalmHoldState? calmHoldState(int peerId) => _calmHolds[peerId]?.state;
+  CalmHoldState? calmHoldState(int peerId) => _holds.stateOf(peerId);
+
+  /// The tap on [peerId]'s calm line ([ForeignHolds.confirm]).
+  Future<void> confirmCalmHold(int peerId) => _holds.confirm(peerId);
 
   /// The tap on a calm hold (a person's act): confirms the waiting key from a
   /// fresh served bundle. Single flight: a second tap while it runs is
   /// ignored. Confirmed -> the held frames drain; refused -> the visible hold;
   /// transient -> the line stays and is tappable again.
-  Future<void> confirmCalmHold(int peerId) async {
+  Future<void> _confirmCalmHold(int peerId) async {
     final hold = _calmHolds[peerId];
     final enc = _encryptionProvider;
     if (hold == null || enc == null) return;
@@ -559,7 +568,7 @@ extension MessagingBox on MessagingProvider {
   /// looks up or sends anything.
   Future<void> _announceHeld(MessageModel msg, DateTime receivedAt) async {
     // A read queued before a sign-out or a fresh connect sets nothing.
-    if (_boxReadStale) return;
+    if (_chains.stale) return;
     final convs = _conversationsProvider;
     final chat = msg.conversationId;
     if (chat != 0) convs?.noteHeldArrival(chat, receivedAt);
@@ -567,7 +576,7 @@ extension MessagingBox on MessagingProvider {
     if (store == null || msg.senderId == _account.userId) return;
     if (!await store.claimHeldAnnouncement(msg.id)) return;
     final muted = convs?.isChatMuted(chat) ?? false;
-    if (!muted) boxHiddenNotifier.notifyIfHidden().ignore();
+    if (!muted) _alerts.nativeCard();
     if (chat == 0) return;
     // A chat deleted on this device comes back with its next message
     // (owner decision 52), a held one included.
@@ -578,7 +587,7 @@ extension MessagingBox on MessagingProvider {
     convs?.postHiddenArrivalCard(chat);
     if (chat ==
         (_effectiveActiveConversationId ?? _timeline.openConversationId)) {
-      _incomingSound.play().ignore();
+      _alerts.sound();
     }
   }
 
@@ -623,7 +632,7 @@ extension MessagingBox on MessagingProvider {
     int peerId, {
     Iterable<int> conversationIds = const [],
   }) {
-    _clearCalmHold(peerId);
+    _holds.end(peerId);
     unawaited(_outbox.endFriend(peerId, conversationIds));
   }
 

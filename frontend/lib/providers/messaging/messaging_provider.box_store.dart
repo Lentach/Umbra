@@ -251,13 +251,13 @@ extension MessagingBoxStore on MessagingProvider {
     required bool alreadyShown,
     required DateTime receivedAt,
   }) async {
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);
     await _records.persist(msg);
     final stored = await enc.recordExists(msg.id) == true;
     // Signed out (or another account signed in) while it was stored: shown
     // nowhere, and not finished, so the old account's next offer re-reads it.
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     // Held BEFORE it is shown: showing starts its countdown
     // ([ChatRows.startCountdowns]), which updates the held row, so the next
     // store keeps the start instead of resetting it to the unread cap.
@@ -272,7 +272,7 @@ extension MessagingBoxStore on MessagingProvider {
       final muted =
           _conversationsProvider?.isChatMuted(msg.conversationId) ?? false;
       if (msg.senderId != _account.userId && !muted) {
-        boxHiddenNotifier.notifyIfHidden().ignore();
+        _alerts.nativeCard();
       }
     }
     if (stored) {
@@ -301,9 +301,8 @@ extension MessagingBoxStore on MessagingProvider {
     // A sibling's sent ping is ours: nothing arrived.
     if (inView &&
         msg.messageType == MessageType.ping &&
-        msg.senderId != _account.userId &&
-        _pingEffectFiredIds.add(msg.id)) {
-      _showPingEffect = true;
+        msg.senderId != _account.userId) {
+      _alerts.pingArrived(msg.id);
     }
     _addMessageToState(msg);
     // A peer's message that reached a HIDDEN page (owner decision 76): its
@@ -321,7 +320,7 @@ extension MessagingBoxStore on MessagingProvider {
     if (inView &&
         msg.messageType != MessageType.ping &&
         msg.senderId != _account.userId) {
-      _incomingSound.play().ignore();
+      _alerts.sound();
     }
   }
 }

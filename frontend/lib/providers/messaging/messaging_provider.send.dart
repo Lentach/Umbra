@@ -101,7 +101,7 @@ extension MessagingSend on MessagingProvider {
     );
 
     _timeline.addRow(tempMessage);
-    _showPingEffect = true;
+    _alerts.showPing();
     notifyListeners();
 
     _outbox.send(

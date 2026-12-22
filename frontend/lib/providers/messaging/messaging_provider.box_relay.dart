@@ -204,7 +204,7 @@ extension MessagingBoxRelay on MessagingProvider {
     // `link` answers for the account signed in now. So a read that outlived
     // its session stops here, unfinished; no await may come between this
     // check and the queueing.
-    if (_boxReadStale) return false;
+    if (_chains.stale) return false;
     void refused(String why, [int? peer]) => e2eFlowLog('BOX_RELAY_REFUSED', {
       'device': msg.originDeviceId,
       'peer': ?peer,
@@ -248,7 +248,7 @@ extension MessagingBoxRelay on MessagingProvider {
       e2eFlowLog('BOX_RELAY_WAITING', {'peer': user});
       return false;
     }
-    return _runDecryptSerialized(
+    return _chains.run(
       user,
       () => _readRelayed(
         msg,

@@ -20,7 +20,12 @@
       "_outbox",
       "_lists",
       "_seals",
-      "_chatRows"
+      "_chatRows",
+      "_chains",
+      "_alerts",
+      "_holds",
+      "_relay",
+      "_alive"
     ],
     "wiring": [
       "_api",

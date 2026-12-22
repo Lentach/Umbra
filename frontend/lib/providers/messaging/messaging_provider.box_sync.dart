@@ -76,7 +76,7 @@ extension MessagingBoxSync on MessagingProvider {
     final order = catchUpResponders(
       siblings: siblings,
       addressed: addresses.keys.toSet(),
-      lastHeard: siblingLastHeardAt,
+      lastHeard: _alive.lastHeard,
     );
     final json = jsonEncode(BoxCatchUpEnvelope.request(since));
     var anyFull = false;

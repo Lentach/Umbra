@@ -111,7 +111,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     link.rekeyAnswered(device);
     // Decisions 101 B / 103: any frame from a sibling that decrypts on our
     // self-queue is that sibling heard, whatever it carries.
-    if (viaSelf) _heardFromSibling(device);
+    if (viaSelf) _alive.heard(device);
     final E2eEnvelopeFields parsed;
     try {
       parsed = E2eEnvelope.parse(plaintext);
@@ -194,7 +194,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
           e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
-        _siblingReadsRelays(device);
+        _alive.readsRelays(device);
         return true;
       // Catch-up sync (decision 102): a sibling's request, or its answer to
       // ours. Only through our self-queue, like every copy.
@@ -203,7 +203,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
           e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
-        _siblingReadsRelays(device);
+        _alive.readsRelays(device);
         if (parsed.type == E2eEnvelope.typeSyncRequest) {
           return _takeSyncRequest(device, plaintext);
         }
@@ -216,7 +216,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
           e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
-        _siblingReadsRelays(device);
+        _alive.readsRelays(device);
         return _takeRelayed(link, msg, plaintext);
       // A sibling's profile photo (decision 138): the account's own newest
       // reference. Only through our self-queue, like every copy.
