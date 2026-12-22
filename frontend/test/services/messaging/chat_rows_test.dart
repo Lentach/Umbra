@@ -768,6 +768,22 @@ void main() {
       expect(await parkedFor(row), 0);
     });
 
+    test('is applied the same way in a chat nobody has open, whose row is its '
+        'record alone', () async {
+      final row = message(1, text: 'first');
+      await react(row, '👍');
+      await edit(row, 'second');
+      await store(row);
+
+      await rows.applyParked(row);
+
+      final record = await recordOf(row);
+      expect(record?['content'], 'second');
+      expect(record?['reactions'], {
+        '👍': [bob],
+      });
+    });
+
     test(
       'that is not sound is passed over, and the others are applied',
       () async {

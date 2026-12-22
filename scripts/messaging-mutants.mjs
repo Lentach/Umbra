@@ -341,10 +341,8 @@ const CHAT_ROWS = [
     '        isLocalMessageId(m.id) &&\n        !_timeline.isDeleted(m.id);\n', '        !_timeline.isDeleted(m.id);\n'),
   cr('CR04', 'an action finds a message deleted here that a cache or the unsaved rows still have',
     '        isLocalMessageId(m.id) &&\n        !_timeline.isDeleted(m.id);\n', '        isLocalMessageId(m.id);\n'),
-  cr('CR05', 'an action finds a message deleted here whose record is not purged yet',
-    '    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {\n', '    if (id == null || !isLocalMessageId(id)) {\n'),
-  cr('CR06', "an older build's record is a target",
-    '    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {\n', '    if (id == null || _timeline.isDeleted(id)) {\n'),
+  // CR05 and CR06 were CR04 and CR03 for a row found in its record: the same
+  // question judges both since row 27.
   cr('CR07', "an action finds another chat's record",
     '    if (record == null ||\n        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n      return null;\n    }\n    final row = _records.rowOf(\n', '    if (record == null) {\n      return null;\n    }\n    final row = _records.rowOf(\n'),
   cr('CR08', "a message found in its record has lost its sender's name",
@@ -406,7 +404,7 @@ const CHAT_ROWS = [
   cr('CR36', 'the actions that waited are applied again at every store',
     '    await _rows.dropParkedBoxActions(conversationId, wire);\n', ''),
   cr('CR37', 'of the actions that waited each forgets what the one before did',
-    '    for (final take in takes) {\n      // The row as it is NOW: each action builds on the one before.\n      final target = await held(wire, conversationId);\n', '    final target = await held(wire, conversationId);\n    for (final take in takes) {\n'),
+    '    for (final take in takes) {\n      // Looked for anew: outside RAM only the record has what the one before\n      // left.\n      final target = await held(wire, conversationId);\n', '    final target = await held(wire, conversationId);\n    for (final take in takes) {\n'),
   cr('CR38', 'an older pin that comes late wins',
     '    if (!_chats.isWired || !next.supersedes(_chats.boxPinOf(conversationId))) {\n', '    if (!_chats.isWired) {\n'),
   cr('CR39', "a chat's pin is written again at every open",
@@ -937,7 +935,7 @@ const MUTANTS = [
     what: 'storing a read: the first stale-session exit is gone',
     find: '    if (_chains.stale) return false;\n    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
     replace: '    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
-    tests: RESETS,
+    tests: OUTLIVED_TESTS,
   },
   {
     id: 'Z01', pr: 'row 15', file: `${PART}box_relay.dart`,
@@ -952,40 +950,15 @@ const MUTANTS = [
     find: "  Future<bool> _takeFirstContactCopy(String type, String plaintext) async {\n    if (_chains.stale) return false;\n",
     replace: "  Future<bool> _takeFirstContactCopy(String type, String plaintext) async {\n",
     tests: FIRST_CONTACT,
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there',
   },
-  {
-    id: 'Z03', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "a decline copy cut off by the switch is finished",
-    find: "        onBoxContactsChanged?.call();\n      }\n      return !_chains.stale;\n    }\n    final peer",
-    replace: "        onBoxContactsChanged?.call();\n      }\n      return true;\n    }\n    final peer",
-    tests: FIRST_CONTACT,
-  },
-  {
-    id: 'Z04', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "a refusal by the new account's pinned key finishes the copy",
-    find: "      // The key another account pinned refuses nothing of ours.\n      if (_chains.stale) return false;\n",
-    replace: "",
-    tests: FIRST_CONTACT,
-  },
+  // Z03, Z04, Z06 and Z07 were four answers "not finished" of a stale copy:
+  // one place gives it for every read since row 27 (_endRead, RO08).
   {
     id: 'Z05', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
     what: "the contact is written after a switch during the adopt",
     find: "    if (_chains.stale) return false;\n    if (type == E2eEnvelope.typeFriendRequestSent) {",
     replace: "    if (type == E2eEnvelope.typeFriendRequestSent) {",
-    tests: FIRST_CONTACT,
-  },
-  {
-    id: 'Z06', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "a request copy whose write the switch refused is finished",
-    find: "      return !_chains.stale;\n    }\n    // We accepted",
-    replace: "      return true;\n    }\n    // We accepted",
-    tests: FIRST_CONTACT,
-  },
-  {
-    id: 'Z07', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "an accept copy whose write the switch refused is finished",
-    find: "not ours to make.\n      return !_chains.stale;",
-    replace: "not ours to make.\n      return true;",
     tests: FIRST_CONTACT,
   },
   {

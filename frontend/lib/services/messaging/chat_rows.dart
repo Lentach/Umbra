@@ -306,9 +306,7 @@ final class BoxChatRows implements ChatRows {
     if (shown != null) return shown;
     if (!_rows.isWired) return null;
     final id = await _rows.wireHolder(wire);
-    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {
-      return null;
-    }
+    if (id == null) return null;
     final record = await _rows.getDecryptedContent(id);
     if (record == null ||
         record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
@@ -530,7 +528,8 @@ final class BoxChatRows implements ChatRows {
     final takes = [for (final json in parked) ?_parkedFrom(json)]
       ..sort((a, b) => a.at.compareTo(b.at));
     for (final take in takes) {
-      // The row as it is NOW: each action builds on the one before.
+      // Looked for anew: outside RAM only the record has what the one before
+      // left.
       final target = await held(wire, conversationId);
       if (target == null) break;
       await _apply(take, target, wire);

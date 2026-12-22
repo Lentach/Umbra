@@ -70,6 +70,11 @@ void main() {
     expect(shell.encryption.encryptCalls, isEmpty, reason: 'sealed a frame');
     expect(shell.box.delivered, isEmpty, reason: 'sent a frame');
     expect(shell.messaging.messages, isEmpty, reason: 'shown');
+    expect(
+      await shell.encryption.store.getDecryptedContent(entry.localId),
+      isNull,
+      reason: 'stored',
+    );
     expect(shell.conversations.getUnreadCount(chat), 0);
     expect(shell.links.contactOf(carol)?.state, ContactState.pendingOut);
     expect(await shell.encryption.store.boxOwedDelivered(second), isEmpty);
@@ -207,6 +212,33 @@ void main() {
     shell.encryption.recordHold = null;
     await switchAccounts(entry);
     stored.complete();
+
+    expect(await finished, isFalse);
+    await expectNothingDone(entry);
+  });
+
+  test("a friend's message without a wire id, whose quote was being looked up "
+      'at the switch, is not stored under the other account', () async {
+    final entry = shell.inboundOf(
+      E2eEnvelope.build(
+        'from an older app',
+        replyQuote: (
+          senderId: first,
+          wireId: 'wire-ours-0001',
+          type: 'TEXT',
+          snippet: 'ours',
+        ),
+      ),
+      from: bob,
+    );
+    final lookup = shell.encryption.wireHold = Completer<void>();
+    final finished = shell.offer(entry);
+    await shell.settle();
+    expect(shell.encryption.decryptDone, [entry.localId]);
+
+    shell.encryption.wireHold = null;
+    await switchAccounts(entry);
+    lookup.complete();
 
     expect(await finished, isFalse);
     await expectNothingDone(entry);
