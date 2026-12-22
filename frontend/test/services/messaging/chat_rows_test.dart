@@ -27,6 +27,7 @@ import 'package:fireplace/services/messaging/signal_sender.dart';
 import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,9 @@ class _RowsEncryption extends ScriptedSendEncryption {
 
   /// While set, a purge waits for it before it removes anything.
   Completer<void>? purgeHold;
+
+  /// What every purge fails with, when set.
+  Object? purgeError;
 
   /// While set, an action is parked only once it completes.
   Completer<void>? parkHold;
@@ -86,6 +90,7 @@ class _RowsEncryption extends ScriptedSendEncryption {
   }) async {
     log.add('purge ${messageIds.single - kFirstLocalMessageId}');
     await purgeHold?.future;
+    if (purgeError case final error?) throw StateError('$error');
     return super.purgeLocalPlaintext(messageIds, account: account);
   }
 
@@ -945,6 +950,31 @@ void main() {
         expect(quote['content'], '');
       },
     );
+
+    test('whose record could not be purged is on record, and nothing else '
+        'comes of the error (program §10 row 24)', () async {
+      await E2ePersistentDiag.clear();
+      encryption.purgeError = 'disk full';
+      final row = message(1);
+      showChat([row]);
+      final escaped = <Object>[];
+
+      runZonedGuarded(
+        () => rows.deleteHere(row.id, chat),
+        (error, _) => escaped.add(error),
+      );
+      await settle();
+
+      expect(escaped, isEmpty);
+      expect(
+        [
+          for (final line in E2ePersistentDiag.entries)
+            if (line.contains(' PLAINTEXT_PURGE_THREW | '))
+              line.split(' | ').last,
+        ],
+        ['{error: Bad state: disk full}'],
+      );
+    });
   });
 
   group('a chat being shown', () {

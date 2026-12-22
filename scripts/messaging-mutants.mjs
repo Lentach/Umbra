@@ -548,6 +548,17 @@ const CHAT_ROWS = [
     '    E2eEnvelope.typeReact => emoji is String && on is bool,\n', '    E2eEnvelope.typeReact => true,\n'),
 ];
 
+// Rows 23 and 24: a row is changed as it is when it is written, never written
+// back as it was found; and the error of a failed purge ends where it is noted.
+const rw = (id, pr, what, find, replace) => ({ id, pr, file: ROWS_FILE, what, find, replace, tests: CR_TESTS });
+const WRITTEN_BACK = [
+  rw('RW01', 'row 24', 'the error of a failed purge that answers a value escapes unhandled',
+    "    purge.then<void>(\n      (_) {},\n      onError: (Object error) {\n        E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});\n      },\n    ),\n",
+    "    purge.catchError((Object error) {\n      E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});\n    }),\n"),
+  rw('RW02', 'row 24', 'a failed purge is not on record',
+    "        E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});\n", ''),
+];
+
 // PR 2.4-3: the read chains, the alerts, the holds, the relay and the alive
 // frames. The shell's reset calls are M11, M12, P01, P02, RC06, RC07, RC14 and
 // RC15, and CH10, CH11, AA08 and AA09 where one asks for the wrong kind; that
@@ -2661,6 +2672,7 @@ const MUTANTS = [
   cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.dispose);', '    _owed.reset(SendReset.dispose);\n'),
   ...DEVICE_MODULES,
   ...CHAT_ROWS,
+  ...WRITTEN_BACK,
   ...READS,
   ...OUTLIVED,
 ];

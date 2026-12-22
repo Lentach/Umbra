@@ -168,16 +168,20 @@ DateTime wholeMsNow() => DateTime.fromMillisecondsSinceEpoch(
 );
 
 /// Starts [purge] without awaiting it: these run from synchronous handlers, so
-/// there is nobody to await them. A failure is noted. Correctness does not
-/// depend on this completing: the durable purge backlog is written before any
-/// store is touched, so whatever fails is retried on the next `socketReady`.
-/// (The error of a purge that answers a value still escapes as an unhandled
-/// one: program §10 row 24.)
+/// there is nobody to await them. A failure is noted, and goes no further.
+/// Correctness does not depend on this completing: the durable purge backlog is
+/// written before any store is touched, so whatever fails is retried on the
+/// next `socketReady`.
 void firePurge(Future<void> purge) {
   unawaited(
-    purge.catchError((Object error) {
-      E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});
-    }),
+    // Never `catchError`: some purges answer a value behind this type, and its
+    // handler would then have to answer one too, or throw (program §10 row 24).
+    purge.then<void>(
+      (_) {},
+      onError: (Object error) {
+        E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});
+      },
+    ),
   );
 }
 
