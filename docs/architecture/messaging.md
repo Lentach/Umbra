@@ -10,7 +10,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 
 | Piece | Where | Size | What it is today |
 |---|---|---|---|
-| `MessagingProvider` | `MP` + 22 `part` files in `providers/messaging/` | 7,815 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since release 3 the class keeps 42 (S 21, W 8, M 13: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
+| `MessagingProvider` | `MP` + 22 `part` files in `providers/messaging/` | 6,543 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since PR 2.4-2 the class keeps 41 (S 17, W 8, M 16: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
 | `ConnectionProvider` | `CP` + 7 parts in `providers/connection/` | 2,090 lines | Owns the ACCOUNT socket, decides fresh connect vs reconnect, builds `BoxSession`, and wires box, messaging, encryption, friends and chat list together [lead] |
 | `BoxSession` | `S/box_session.dart` + 5 parts | 1,793 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements four interfaces the provider sees: `BoxOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
 | `BoxClient` | `S/box_client.dart` | 971 lines | The ONE `/box` socket: one socket (`:224`), one resubscribe map (`:222`), one hold flag (`:237`). Signs five verbs over the socket id (`:543`) [lead] |

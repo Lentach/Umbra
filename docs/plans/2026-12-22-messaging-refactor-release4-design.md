@@ -15,7 +15,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 | M module references | 13 | 15 | 16 | 21 | **22** | with logic only |
 | Library variables not `const` | 1 | 1 | 1 | 0 | **0** | 0 |
 
-- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320).
+- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320). After 2.4-2: 6,543 (estimate 6,600).
 - L: `review-GateRules.md` recounted 2.4-1 and 2.4-2; 2.4-3 and 2.4-4 are [INFERENCE] ±120. S, W, M are counted by field name.
 - **Stop line:** L above 6,200 after 2.4-3, or above 4,700 on 2.4-4's branch: report to the owner before going on.
 - L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's.
@@ -51,6 +51,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 - **Kept, not "fixed":** the two lookups a frame can cause today (`P/decrypt:86-93`, `P/box_friend_read:149-158`).
 
 ### 2.4-2: `ChatRows`
+- **Merged: #392, `c8281d6f`** (2026-12-22). Measured: L 6,543, S 17, W 8, M 16, P 120. Drive and recipes: `messaging-refactor-archive/pr-2.4-2/drive.md`. What differs from the text below: four helpers used on both sides stand beside the module (`reactorSet`, `reactionOf`, `wholeMsNow`, `firePurge`), and `ChatDirectory` got `isWired`, for `takePin` alone. The two orders of the shown-chat steps are kept on purpose (program §10 row 23).
 - **Moves:** Deep §4's ranges for held rows, received actions, the park, pins, delete, quotes, the shown chat and the stored-row merge.
 - One module, because `_mergeLocalBoxRows` runs receipt, seen mark, countdowns and pin in one go (`P/box_local_rows:66-71`) and marking read needs the row helpers.
 - New record members go on **`MessageRows`**: one records port, not two.
