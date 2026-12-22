@@ -15,6 +15,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 | M module references | 13 | 15 | 16 | 21 | **22** | with logic only |
 | Library variables not `const` | 1 | 1 | 1 | 0 | **0** | 0 |
 
+- "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates.
 - L: `review-GateRules.md` recounted 2.4-1 and 2.4-2; 2.4-3 and 2.4-4 are [INFERENCE] ±120. S, W, M are counted by field name.
 - **Stop line:** L above 6,200 after 2.4-3, or above 4,700 on 2.4-4's branch: report to the owner before going on.
 - L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's.
@@ -30,7 +31,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 
 ## 2. Before anything moves
 
-1. **Tests only** (outside the budget). **Merged: #390, `29bfef8c`** (program §7, "PR 2.4-0"; what got no test and why is there):
+1. **Tests only** (outside the budget). **Merged: #390, `29bfef8c`** (program §7, "PR 2.4-0"; what got no test and why is there). The ledger's NC ids are its own, not Deep's: Deep NC1 = ledger NC2, NC2 = NC3, NC3 = NC4, NC4 = NC5 and NC9; Leaves' NC1 = NC1:
    - the nested chain order: Deep §5 point 3 (a) to (d), and Leaves' NC1 (`BoxInbox._reads` not chained; Deep's NC1 is another fault). Each fails by a bounded pump count, never by hanging;
    - every reset cell with no fault today, MP:937 and MP:939 included, by `clearAll` then **reconnect** (a fresh connect hides the fault). Correction made in the PR: that fits the sign-out lines only; the fresh-connect lines need `onConnect(false)` with no `clearAll` before it;
    - the crossing is registered before the first await (`P/first_contact_receive:81-91`): a send of ours failing meanwhile must wait.
@@ -157,6 +158,7 @@ All the same class: a read started under one account finishes after another sign
 - **2.4-1:** link and revoke a device, a profile photo, script step 11.
 - **2.4-2:** edit, delete, reaction, pin, ticks, a disappearing message across a restart, steps 4-7.
 - **2.4-3:** a calm hold and its tap, a red hold, a relayed message with one sibling closed, step 14, and **an account switch while messages arrive** (`ReadChains` moves here). The 4a release script repeats that switch.
+- **4a release, one more case (#176, overseer note 21):** web, a chat open, the page in the background until its socket is gone, B sends 3 texts, the page comes back: all 3 in the open chat, once each, in order, no reload. The report is from July and names the old chat rooms; baseline step 12 showed it right on the Android emulator only. If it passes, propose closing the issue to the owner.
 - **2.4-4:** all of brief §9, an account switch while messages arrive, step 13 (settle its missing web profile first).
 - Each release: the whole script, upgrade and rollback. Ask the owner before each phone.
 
@@ -166,4 +168,4 @@ All the same class: a read started under one account finishes after another sign
 2. One release or two? **Two.**
 3. Go for this design? **Yes**, with the overseer's note 5.
 
-Not yet told to him in his own chat, so it goes into the next report: some linked-device code moves one step earlier than the plan had it, the hold rule becomes "one module", and row 18 stays open until the phase-4 gate.
+Told to him on 2026-12-22 (session-start report): some linked-device code moves one step earlier than the plan had it, the hold rule becomes "one module", and row 18 stays open until the phase-4 gate.

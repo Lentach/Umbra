@@ -74,6 +74,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 - **State, wiring or module is decided by a committed list**, `scripts/messaging-fields.json` (66 state, 10 wiring, 7 modules after PR 2.1-3), not by a guess in the script. A new field fails CI until it is listed.
 - **Direction check** (`scripts/verify-messaging-direction.mjs`): nothing under `frontend/lib/services/messaging/` is a `part of`, or imports `messaging_provider.dart` or its parts, even through other files; `services/box` imports nothing from `providers/` except `box_client.dart -> chat_reconnect_manager.dart`. PR 2.1-0 created the directory (the holders and the shared types); it is locked with the rest (program doc §5).
 - **The mutant ledger is a command, not a CI job**: a full run is minutes of Flutter time. A fault with `survives` is one a run proved no entry point can see; it must still survive (a kill means the note is stale). Ids: M01 to M18 the Phase 0 sample, R resets, N notifications, O order, U code that was never run, F the F1 fix, P the prerequisites of PR 2.1-0, T the timeline rules of PR 2.1-1 (module tests in `test/services/messaging/timeline_test.dart`), B the box slot of PR 2.1-2, E the behaviour behind an existing test whose body a PR edited (program §7 rows), X the four reset call sites the release-2 review found unguarded (tests-only PR after release 2, `messaging_shell_reset_calls_test.dart`), C the stored records of PR 2.3-1 (`test/services/messaging/stored_records_test.dart`).
+  - Later ids: Y the chat purge (#386), Z rows 15 to 17 (#388, #389), NC and RC the tests-only PR before 2.4 (#390). `--list` prints them all with their PR; there is no `--help`.
 
 ## 4. What the shell tests rest on
 
@@ -114,7 +115,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
   - Owner: releases, phones, merges he has not handed over, scope, the frozen layer, rules. Overseer: whether a PR is ready, what must be fixed first, order inside the plan; the merge word only for a PR the owner named, by a note with the head SHA. Lead: how it is built. Helpers decide nothing.
   - His own words in chat, the code and the program doc beat a note. Disagree with `file:line`; after one exchange the owner decides.
   - Its way of working (note 10): one full review per PR, then delta reviews; two helpers at a time; one heavy run at a time; hand off above about 60% context.
-- Nothing merges to master and nothing is released without his explicit OK. Release 1 has his GO (2026-12-16), after F1 and F2 are fixed first (program doc §2.1 items 15, 16).
+- Nothing merges to master and nothing is released without his explicit OK. What has his go, and what he has handed to the overseer: program §2.1, the newest items.
 
 ## 7. Open, in order
 

@@ -17,7 +17,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 | `BoxInbox` | `S/box_inbox.dart` | 411 lines | Journal, ack, then offer each frame to a consumer that answers "finished" or "not yet" [lead] |
 | Other box services | `S/` (38 files in all) | 9,389 lines | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
 | `ContactStore` | `services/contacts/contact_store.dart` + 6 parts | 2,358 lines | Persisted contacts, queue keys, the inbox journal (`boxin_v1`) and eight other `e2e_<uid>_box*` row families [map] |
-| Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,678 lines | NOT part of the program (no edits). Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
+| Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,678 lines | NOT part of the program (no edits), except the storage half, which moves out after release 5 at its own gate (program §2.1 item 55). Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
 | Backend box | `backend/src/box/**` | | Stores and forwards opaque blobs per queue. Imports nothing from the account code [lead] |
 
 ## 2. Who builds whom
@@ -100,8 +100,8 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 6. State and resets
 
-- Three hand-written reset lists: `onConnect(false)` `MP:1044-1087`, `onConnect(true)` `MP:1088-1112`, `clearAll` `MP:1128-1179` [lead]. They are not derived from one another.
-- `clearAll` also deletes persisted data: the kept unsent copies of the user signing out (`MP:1161-1164`, decision 104) [lead].
+- Three hand-written reset lists: `onConnect(false)` `MP:879-903`, `onConnect(true)` `MP:904-915`, `clearAll` `MP:927-955` (lines on `29bfef8c`) [lead]. They are not derived from one another.
+- `clearAll` also deletes persisted data: the kept unsent copies of the user signing out (`_outbox.reset(OutboxReset.signOut)`, in `MessageOutbox` since PR 2.3-2; decision 104) [lead].
 - Not reset by any of them: `_boxInFlight` [lead]; `_crossingsInFlight`, `_announcingProfile`, `_syncingProfile` (in `BoxProfileSync` as `_announcing`, `_syncing` since PR 2.2-3), `_announcingOwnList`, `_boxOwedFlushing` (in `SignalSender` since PR 2.2-1) (each released by its own `finally`) [map]. 41 of the 94 fields are untouched by `clearAll` [map].
 - 83 guards in all: 38 in the provider, 30 in `S/`, 3 in `ContactStore`, 12 in `ConnectionProvider` [map]. Box-session guards are reset by replacing the `BoxSession` object.
 - The friend write gate opens on two one-way latches in `BoxSession` (journal judged, addresses labelled) plus the provider's calm holds; none has a timeout [map].
