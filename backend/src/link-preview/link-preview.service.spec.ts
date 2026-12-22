@@ -314,6 +314,9 @@ describe('LinkPreviewService', () => {
         8,
         'A',
       ],
+      // No title when the head ends, so the reading goes on for a long time.
+      [`</head>${filled('x', 980_000)}<title>A</title>`, 16, 'A'],
+      [`${filled('</head>', 980_000)}<title>A</title>`, 16, 'A'],
     ] as [string, number, string | null][])(
       'reads large page %#',
       async (html, pieceBytes, title) => {
@@ -338,7 +341,111 @@ describe('LinkPreviewService', () => {
       expect(piecesRead()).toBe(2);
     });
 
-    it('stops reading after 800 KB', async () => {
+    it('reads on after the end of a head without a title', async () => {
+      const piecesRead = mockFetchResponse(
+        '<head></head><title>A</title>' + filled('x', 5000),
+        true,
+        1000,
+      );
+      expect(
+        (await service.fetchPreview('https://example.com/page'))?.title,
+      ).toBe('A');
+      expect(piecesRead()).toBe(6);
+    });
+
+    /** A page of 1.5 MB with each text at its byte. */
+    const pageWith = (...texts: [number, string][]) =>
+      texts
+        .reduce((page, [at, text]) => page.padEnd(at, 'x') + text, '<head>')
+        .padEnd(1_500_000, 'x');
+    const video = pageWith(
+      [838_500, '<title>A - YouTube</title>'],
+      [839_000, og('title', 'A')],
+      [840_600, og('image', 'https://a.example/i.png')],
+      [848_700, '</head>'],
+    );
+    const channel = pageWith(
+      [826_000, '</head>'],
+      [880_200, '<title>A - YouTube</title>'],
+      [880_700, og('title', 'A')],
+      [881_100, og('image', 'https://a.example/i.png')],
+    );
+
+    test.each([
+      ['a video', video, 16_384],
+      ['a channel', channel, 16_384],
+      // One piece holds the end of the head AND the title, but not the image.
+      ['a channel in large pieces', channel, 110_100],
+    ])('reads title and image of %s', async (_what, html, pieceBytes) => {
+      mockFetchResponse(html, true, pieceBytes);
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe('A');
+      expect(result?.imageUrl).toBe('https://a.example/i.png');
+    });
+
+    test.each([
+      ['a two-byte letter', 'ó'],
+      ['an emoji', '😀'],
+    ])('keeps %s that lies across two pieces', async (_what, letter) => {
+      mockFetchResponse(og('title', letter), true, 1);
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe(letter);
+    });
+
+    describe.each([
+      ['og:title', (title: string) => og('title', title)],
+      ['title', (title: string) => `<title>${title}</title>`],
+    ])('codes in %s', (_where, page) => {
+      test.each([
+        ['&#039;', "'"],
+        ['&#x27;', "'"],
+        ['&amp;', '&'],
+        ['&quot;', '"'],
+        ['&#8217;', '’'],
+        ['&#146;', '’'],
+        ['&oacute;', 'ó'],
+        ['&amp;#039;', '&#039;'],
+        ['&foo; &copy &amp;', '&foo; &copy &'],
+      ])('reads %s as %s', async (code, letters) => {
+        mockFetchResponse(page(`A${code}B`));
+
+        const result = await service.fetchPreview('https://example.com/page');
+
+        expect(result?.title).toBe(`A${letters}B`);
+      });
+    });
+
+    it('fetches the image at the address without codes', async () => {
+      mockFetchResponse(
+        og('image', 'https://a.example/i.png?a=1&copy=2&amp;b=3'),
+      );
+      const image = 'https://a.example/i.png?a=1&copy=2&b=3';
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.imageUrl).toBe(image);
+      expect(fetchMock).toHaveBeenLastCalledWith(image, expect.anything());
+    });
+
+    test.each([
+      'https://127.0.0.&#49;/i.png',
+      'https://&#108;ocalhost/i.png',
+      '&#104;ttp://a.example/i.png',
+    ])('refuses the image address %s', async (image) => {
+      mockFetchResponse(og('title', 'A') + og('image', image));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe('A');
+      expect(result?.imageUrl).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops reading after 1 MB', async () => {
       const piecesRead = mockFetchResponse(
         '<title>A</title>' + filled('x', 2_000_000),
         true,
@@ -348,7 +455,7 @@ describe('LinkPreviewService', () => {
       const result = await service.fetchPreview('https://example.com/page');
 
       expect(result?.title).toBe('A');
-      expect(piecesRead()).toBe(9);
+      expect(piecesRead()).toBe(11);
     });
 
     it('cuts a title at 200 characters', async () => {
@@ -357,6 +464,30 @@ describe('LinkPreviewService', () => {
       const result = await service.fetchPreview('https://example.com/page');
 
       expect(result?.title).toBe(filled('a', 200));
+    });
+
+    it('counts the 200 characters after the codes became letters', async () => {
+      mockFetchResponse(og('title', '&#039;'.repeat(300)));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe("'".repeat(200));
+    });
+
+    // The app cannot draw a text with half a character in it.
+    test.each([
+      ['a code for half a character', 'A&#xD800;B', 'A\uFFFDB'],
+      [
+        'an emoji cut at the 200th',
+        filled('a', 199) + '😀',
+        filled('a', 199) + '\uFFFD',
+      ],
+    ])('leaves no half behind: %s', async (_what, title, expected) => {
+      mockFetchResponse(og('title', title));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe(expected);
     });
 
     const address = (start: string, length: number) =>
@@ -378,6 +509,15 @@ describe('LinkPreviewService', () => {
         expect(result?.imageUrl).toBe(what === 'takes' ? image : null);
       },
     );
+
+    it('measures an image address after the codes became letters', async () => {
+      const image = address('https://a.example/?a&b', MAX_URL_LENGTH);
+      mockFetchResponse(og('image', image.replace('&', '&amp;')));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.imageUrl).toBe(image);
+    });
 
     it('fetches no link that is longer than an address may be', async () => {
       mockFetchResponse('<title>A</title>');

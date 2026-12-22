@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { decode } from 'html-entities';
 import { lookup as dnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 import { isIP } from 'node:net';
@@ -253,6 +254,9 @@ function readTitleTag(html: string): string | null {
   return null;
 }
 
+/** One pass over every HTML code that ends in `;`; other text stays. */
+const HTML_CODES = { level: 'html5', scope: 'strict' } as const;
+
 function parseOgMeta(
   html: string,
   pageUrl: string,
@@ -262,7 +266,7 @@ function parseOgMeta(
 } {
   const og = readOgTags(html);
   const title = og.title ?? readTitleTag(html);
-  const rawImageUrl = og.image ?? null;
+  const rawImageUrl = og.image ? decode(og.image, HTML_CODES) : null;
 
   const resolved = rawImageUrl?.startsWith('http')
     ? rawImageUrl
@@ -270,10 +274,19 @@ function parseOgMeta(
   const imageUrl = resolved && isSafeImageUrl(resolved) ? resolved : null;
 
   return {
-    title: title ? title.trim().substring(0, 200) : null,
+    // Through a Buffer: half a character (`&#xD800;`, an emoji cut at the
+    // 200th) becomes U+FFFD. The app cannot draw a text that holds one.
+    title: title
+      ? Buffer.from(
+          decode(title, HTML_CODES).trim().substring(0, 200),
+        ).toString()
+      : null,
     imageUrl,
   };
 }
+
+/** How much of a page is read at most. YouTube's tags end near 880,000. */
+const MAX_PAGE_BYTES = 1_000_000;
 
 /** The largest og:image the server downloads for a web sender (C1). */
 export const MAX_IMAGE_BYTES = 512 * 1024;
@@ -410,26 +423,36 @@ export class LinkPreviewService {
       const contentType = response.headers.get('content-type') ?? '';
       if (!contentType.includes('text/html')) return null;
 
-      // Read until </head> found (covers sites like YouTube with large inline JS)
-      // or until 800KB safety limit to avoid unbounded downloads.
+      // Read until </head> if a title came before it, else on to the end of the
+      // page or MAX_PAGE_BYTES: some pages put their tags behind the head.
       const reader = response.body?.getReader();
       if (!reader) return null;
       const pieces: string[] = [];
       let tail = ''; // `</head>` may lie across two pieces
+      let headEnded = false;
       let totalBytes = 0;
       const decoder = new TextDecoder();
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         totalBytes += value.byteLength;
-        const piece = decoder.decode(value);
+        const piece = decoder.decode(value, { stream: true });
         pieces.push(piece);
-        const latest = tail + piece;
-        if (latest.includes('</head>')) break;
-        tail = latest.slice(-6);
-        if (totalBytes > 800_000) break;
+        if (!headEnded) {
+          const latest = tail + piece;
+          tail = latest.slice(-6);
+          headEnded = latest.includes('</head>');
+          if (headEnded) {
+            // Only here, not at every piece: that would read it all each time.
+            const text = pieces.join('');
+            const head = text.slice(0, text.indexOf('</head>'));
+            if (parseOgMeta(head, finalUrl).title) break;
+          }
+        }
+        if (totalBytes > MAX_PAGE_BYTES) break;
       }
       reader.cancel();
+      pieces.push(decoder.decode());
 
       page = parseOgMeta(pieces.join(''), finalUrl);
       if (!page.title && !page.imageUrl) return null;
