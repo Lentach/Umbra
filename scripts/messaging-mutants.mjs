@@ -369,6 +369,13 @@ const MUTANTS = [
     tests: FIRST_CONTACT,
   },
   {
+    id: 'Z20', pr: 'row 16', file: `${BOX}box_session_deliver.dart`,
+    what: "a taken queue hands our own back under another account",
+    find: "    // The one store may be open for another account by now.\n    if (_store.userId != owner) return FriendWrite.retryLater;\n",
+    replace: "",
+    tests: FIRST_CONTACT,
+  },
+  {
     id: 'M05', pr: '2.0-2', file: `${PART}box_store.dart`,
     what: 'storing a read: the second stale-session exit is gone',
     find: "    // nowhere, and not finished, so the old account's next offer re-reads it.\n    if (_boxReadStale) return false;\n",

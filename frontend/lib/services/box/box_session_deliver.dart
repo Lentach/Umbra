@@ -146,11 +146,14 @@ extension BoxSessionDeliver on BoxSession {
     if (!committed) return FriendWrite.retryLater;
     if (!friend) return FriendWrite.refused;
     _friends.noteRoutes();
+    final owner = _store.userId;
     final acked = await _sendToFriend(
       userId,
       deviceId,
       E2eEnvelope.buildQueueHandoffAck(sid: sid),
     );
+    // The one store may be open for another account by now.
+    if (_store.userId != owner) return FriendWrite.retryLater;
     final ours = _store.byUserId(userId)?.queues.firstOrNull;
     bool? handedBack;
     if (ours == null || !ours.ackedBy.contains(deviceId)) {

@@ -164,8 +164,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
         });
         continue;
       }
-      // Queued below, the decrypt takes the epoch of THIS moment: no await
-      // may come between this check and it.
+      // The next frame would be opened under the account signed in now.
       if (_boxReadStale) return (offered: offered, failed: true);
       try {
         // Replayed under the delivery's local id: an accept that fails after

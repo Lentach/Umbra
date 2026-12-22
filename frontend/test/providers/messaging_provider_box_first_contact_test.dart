@@ -2252,7 +2252,8 @@ void main() {
     }
 
     /// The same install under account 7: the one contact store re-opened,
-    /// the box wired again. [holding] is what 7 already knows of Bob.
+    /// account 1's session and links left in place, as while its queues are
+    /// still being retired. [holding] is what 7 already knows of Bob.
     Future<void> signInAs7({ContactRecord? holding}) async {
       alice.reader.clearAll();
       alice.enc.clearAll();
@@ -2308,9 +2309,9 @@ void main() {
     });
 
     test('of a request asks nobody there', () async {
-      final finished = await readAcrossSwitch(
-        relayed(E2eEnvelope.typeFriendRequestSent),
-      );
+      alice.enc.onAdopted = signInAs7;
+
+      final finished = await read(relayed(E2eEnvelope.typeFriendRequestSent));
 
       expect(alice.recordOf(5)?.state, isNull);
       expect(finished, isFalse);
@@ -2563,7 +2564,7 @@ void main() {
     });
 
     test('of a goodbye keeps that chat, and leaves no history of its own '
-        'account, when the switch lands while the queues are deleted', () async {
+        'account, when the switch lands once the queues are deleted', () async {
       final friend = await friendsWithHistory();
       final ended = <int>[];
       alice.reader
@@ -2577,7 +2578,6 @@ void main() {
 
       final finished = await read(E2eEnvelope.buildGoodbye(sentTo: 5));
 
-      expect(alice.recordOf(5)?.state, ContactState.friend);
       expect(ended, isEmpty);
       expect(finished, isFalse);
       alice.enc.clearAll();
@@ -2588,28 +2588,47 @@ void main() {
       );
     });
 
-    /// Runs [end] on Alice's session and lets the box answer its first
-    /// queue delete only once account 7, [holding] Bob, has the store. The
+    test("of the friend's own goodbye ends no friendship there", () async {
+      final friend = await friendsWithHistory();
+      final ended = <int>[];
+      alice.reader.onBoxFriendshipEnded = ended.add;
+      final gate = Completer<void>();
+      alice.enc.decryptGate = gate;
+
+      await bob.reader.endBoxFriendship(1, block: false);
+      await alice.enc.decryptParked.future;
+      await signInAs7(holding: friend);
+      gate.complete();
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(ended, isEmpty);
+      expect(_queuesDeletedBy(alice), isEmpty);
+    });
+
+    /// Runs [step] on Alice's session and lets the box answer its first
+    /// [event] only once account 7, [holding] Bob, has the store. The
     /// session is NOT disposed: one that retires a revoked device outlives
     /// the logout by up to `kRetireWait`.
-    Future<void> switchDuringQueueDelete(
-      Future<void> Function() end,
+    Future<void> switchDuring(
+      String event,
+      Future<void> Function() step,
       ContactRecord holding,
     ) async {
       final inner = box.sockets.respond!;
       final asked = Completer<EmittedFrame>();
       box.sockets.respond = (socket, f) {
-        if (f.event != 'deleteQueue' || asked.isCompleted) {
+        if (f.event != event || asked.isCompleted) {
           return inner(socket, f);
         }
         asked.complete(f);
         return null;
       };
-      final ending = end();
-      final delete = await asked.future;
+      final running = step();
+      final held = await asked.future;
       await signInAs7(holding: holding);
-      delete.answer({'ok': true});
-      await ending;
+      held.answer({'ok': true});
+      await running;
     }
 
     test("the session ends no other account's friendship after its queue "
@@ -2617,7 +2636,8 @@ void main() {
       final friend = await friendsWithHistory();
       final other = friend.copyWith(queues: const []);
 
-      await switchDuringQueueDelete(
+      await switchDuring(
+        'deleteQueue',
         () => alice.session.endBoxFriendship(5, block: false),
         other,
       );
@@ -2629,12 +2649,39 @@ void main() {
         'delete', () async {
       await friendsWithHistory();
 
-      await switchDuringQueueDelete(
+      await switchDuring(
+        'deleteQueue',
         () => alice.session.retireFirstContact(5),
         bobAsks7(),
       );
 
       expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+    });
+
+    test("the session hands no other account's friend a queue after its "
+        'ack', () async {
+      final friend = await friendsWithHistory();
+      final to = friend.outbound.single;
+      int created() => alice.socket.emitted
+          .where((f) => f.event == 'createQueue')
+          .length;
+      final before = created();
+
+      await switchDuring(
+        'send',
+        () => alice.session.acceptFirstContact(
+          5,
+          to.peerDeviceId,
+          sid: to.sid,
+          sealPub: to.sealPub,
+          profile: alice.session.firstContact.ownProfile!,
+          learnedUnder: to.idk,
+        ),
+        friend.copyWith(queues: const []),
+      );
+
+      expect(created(), before);
+      expect(alice.recordOf(5)?.queues, isEmpty);
     });
 
     test('with no switch, a request and a decline do their work', () async {
