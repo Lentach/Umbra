@@ -22,11 +22,13 @@ import 'package:fireplace/services/messaging/frame_sender.dart';
 import 'package:fireplace/services/messaging/message_outbox.dart';
 import 'package:fireplace/services/messaging/open_chat_timeline.dart';
 import 'package:fireplace/services/messaging/owed_frames.dart';
+import 'package:fireplace/services/messaging/read_chains.dart';
 import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/messaging/signal_sender.dart';
 import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,8 +44,39 @@ class _RowsEncryption extends ScriptedSendEncryption {
 
   final List<String> log;
 
+  /// Runs once, right after the next record write was asked for.
+  void Function()? onStore;
+
+  /// Runs once, after a message was looked up by its wire id and before
+  /// whoever looked goes on.
+  Future<void> Function()? onWireLooked;
+
+  @override
+  Future<int?> wireHolder(WireKey wire) async {
+    final id = await super.wireHolder(wire);
+    final then = onWireLooked;
+    onWireLooked = null;
+    await then?.call();
+    return id;
+  }
+
+  /// The same, after a record was read.
+  Future<void> Function()? onRecordRead;
+
+  @override
+  Future<Map<String, dynamic>?> getDecryptedContent(int messageId) async {
+    final record = await super.getDecryptedContent(messageId);
+    final then = onRecordRead;
+    onRecordRead = null;
+    await then?.call();
+    return record;
+  }
+
   /// While set, a purge waits for it before it removes anything.
   Completer<void>? purgeHold;
+
+  /// What every purge fails with, when set.
+  Object? purgeError;
 
   /// While set, an action is parked only once it completes.
   Completer<void>? parkHold;
@@ -62,7 +95,7 @@ class _RowsEncryption extends ScriptedSendEncryption {
     WireKey? wire,
   }) {
     log.add('store ${messageId - kFirstLocalMessageId}');
-    return super.saveDecryptedContent(
+    final stored = super.saveDecryptedContent(
       messageId,
       data,
       conversationId: conversationId,
@@ -71,6 +104,11 @@ class _RowsEncryption extends ScriptedSendEncryption {
       disappearAfterSeconds: disappearAfterSeconds,
       wire: wire,
     );
+    if (onStore case final then?) {
+      onStore = null;
+      then();
+    }
+    return stored;
   }
 
   @override
@@ -86,6 +124,7 @@ class _RowsEncryption extends ScriptedSendEncryption {
   }) async {
     log.add('purge ${messageIds.single - kFirstLocalMessageId}');
     await purgeHold?.future;
+    if (purgeError case final error?) throw StateError('$error');
     return super.purgeLocalPlaintext(messageIds, account: account);
   }
 
@@ -111,6 +150,21 @@ class _RowsEncryption extends ScriptedSendEncryption {
     log.add('seen');
     seen.add((conversationId, upTo));
     return super.markBoxChatSeen(conversationId, upTo);
+  }
+}
+
+/// The chat list, with [onPinRead] running right after the next look at a
+/// chat's pin, before whoever looked goes on.
+class _PinWatcher extends ConversationsProvider {
+  void Function()? onPinRead;
+
+  @override
+  BoxPin? boxPinOf(int conversationId) {
+    if (onPinRead case final then?) {
+      onPinRead = null;
+      scheduleMicrotask(then);
+    }
+    return super.boxPinOf(conversationId);
   }
 }
 
@@ -161,8 +215,9 @@ void main() {
   const carolChat = 11;
 
   late ChatRows rows;
+  late ReadChains chains;
   late Timeline timeline;
-  late ConversationsProvider conversations;
+  late _PinWatcher conversations;
   late _RowsEncryption encryption;
   late StoredRecords records;
   late ShellBox box;
@@ -212,7 +267,7 @@ void main() {
       ..sessions.add((bob, 4));
     box = ShellBox()..addresses[bob] = {4: boxAddress(4)};
     media = _Media();
-    conversations = ConversationsProvider()..setCurrentUserId(own);
+    conversations = _PinWatcher()..setCurrentUserId(own);
     Map<String, dynamic> between(int id, int friend, String name) => {
       ...boxSendConversation(),
       'id': id,
@@ -267,6 +322,7 @@ void main() {
       timeline: timeline,
       records: records,
       signals: signals,
+      chains: chains = ZonedReadChains(),
       outbox: BoxMessageOutbox(
         account: account,
         signal: signal,
@@ -531,7 +587,7 @@ void main() {
       conversations.updateLastMessage(chat, quoted);
       begin();
 
-      rows.show(quoted.copyWith(content: 'new'));
+      rows.show(quoted, (row) => row.copyWith(content: 'new'));
 
       expect(shown(quoted)?.content, 'new');
       expect(cached(quoted)?.content, 'new');
@@ -548,7 +604,7 @@ void main() {
       showChat([row, last]);
       conversations.updateLastMessage(chat, last);
 
-      rows.show(row.copyWith(content: 'new'));
+      rows.show(row, (row) => row.copyWith(content: 'new'));
 
       expect(conversations.lastMessages[chat]?.id, last.id);
     });
@@ -563,7 +619,7 @@ void main() {
         await settle();
         begin();
 
-        await rows.replace(row.copyWith(content: 'edited'));
+        await rows.update(row, (row) => row.copyWith(content: 'edited'));
 
         expect(raises, 0);
         expect(log, isEmpty);
@@ -712,6 +768,22 @@ void main() {
       expect(await parkedFor(row), 0);
     });
 
+    test('is applied the same way in a chat nobody has open, whose row is its '
+        'record alone', () async {
+      final row = message(1, text: 'first');
+      await react(row, '👍');
+      await edit(row, 'second');
+      await store(row);
+
+      await rows.applyParked(row);
+
+      final record = await recordOf(row);
+      expect(record?['content'], 'second');
+      expect(record?['reactions'], {
+        '👍': [bob],
+      });
+    });
+
     test(
       'that is not sound is passed over, and the others are applied',
       () async {
@@ -827,6 +899,117 @@ void main() {
         expect(told, 0);
       },
     );
+
+    test('pinned anew while its message was looked for keeps the new '
+        'one', () async {
+      final row = message(1);
+      await store(row);
+      conversations.applyBoxPin(
+        chat,
+        BoxPin(at: base, senderId: bob, wireId: row.wireId),
+      );
+      final unpinned = BoxPin(at: base.add(const Duration(minutes: 1)));
+      conversations.onPinRead = () => rows.takePin(chat, unpinned);
+
+      await rows.mergeStored(chat);
+
+      expect(pin()?.pinned, isFalse);
+      expect(onBanner(), isNull);
+    });
+
+    test('whose account signed out while its message was looked for is not '
+        'put on the chat of the next one', () async {
+      final row = message(1);
+      await store(row);
+      conversations
+        ..applyBoxPin(
+          chat,
+          BoxPin(at: base, senderId: bob, wireId: row.wireId),
+        )
+        ..onPinRead = conversations.clearAll;
+
+      await rows.mergeStored(chat);
+
+      expect(pin(), isNull);
+
+      // The next account's own pin in that chat, older than the first one's.
+      final older = BoxPin(
+        at: base.subtract(const Duration(days: 1)),
+        senderId: carol,
+        wireId: 'wire-theirs',
+      );
+      conversations
+        ..applyBoxPin(
+          chat,
+          BoxPin(at: base, senderId: bob, wireId: row.wireId),
+        )
+        ..onPinRead = () => conversations.applyBoxPin(chat, older);
+
+      await rows.mergeStored(chat);
+
+      expect(pin()?.wire, older.wire);
+    });
+  });
+
+  group('an action whose message was being looked up when another account '
+      'signed in, which holds a message of its own under that local id, leaves '
+      'that one alone (program §10 row 27):', () {
+    late MessageModel mine;
+    late MessageModel theirs;
+
+    /// The other account signs in, its message in the chat on screen.
+    Future<void> signIn() async {
+      chains.reset(ReadReset.signOut);
+      await encryption.store.initialize(
+        own + 1,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+      await store(theirs);
+      showChat([theirs]);
+    }
+
+    /// Bob's edit or delete of [mine], in a read of his.
+    Future<void> read(Future<void> Function() action) =>
+        chains.run(bob, action);
+
+    setUp(() async {
+      mine = message(1);
+      theirs = message(1, wire: 'wire-theirs', text: 'theirs');
+      await store(mine);
+    });
+
+    <String, void Function()>{
+      'its id found': () => encryption.onWireLooked = signIn,
+      'its record read': () => encryption.onRecordRead = signIn,
+    }.forEach((moment, hold) {
+      test('an edit, $moment', () async {
+        hold();
+
+        await read(() => edit(mine, 'new'));
+
+        expect((await recordOf(theirs))?['content'], 'theirs');
+        expect(shown(theirs)?.content, 'theirs');
+      });
+
+      test('a delete for everyone, $moment', () async {
+        hold();
+
+        await read(() => act(E2eEnvelope.typeDelete, mine));
+
+        expect((await recordOf(theirs))?['content'], 'theirs');
+        expect(shown(theirs), isNotNull);
+      });
+    });
+
+    test('and an edit that finds no message does not wait with its words in '
+        "the other account's park", () async {
+      encryption.onWireLooked = signIn;
+
+      await read(() => edit(message(9), 'words'));
+
+      expect(await parkedFor(message(9)), 0);
+    });
   });
 
   group('a delete for everyone', () {
@@ -945,6 +1128,107 @@ void main() {
         expect(quote['content'], '');
       },
     );
+
+    test('whose record could not be purged is on record, and nothing else '
+        'comes of the error (program §10 row 24)', () async {
+      await E2ePersistentDiag.clear();
+      encryption.purgeError = 'disk full';
+      final row = message(1);
+      showChat([row]);
+      final escaped = <Object>[];
+
+      runZonedGuarded(
+        () => rows.deleteHere(row.id, chat),
+        (error, _) => escaped.add(error),
+      );
+      await settle();
+
+      expect(escaped, isEmpty);
+      expect(
+        [
+          for (final line in E2ePersistentDiag.entries)
+            if (line.contains(' PLAINTEXT_PURGE_THREW | '))
+              line.split(' | ').last,
+        ],
+        ['{error: Bad state: disk full}'],
+      );
+    });
+  });
+
+  group('a countdown that starts while another change of the row is on its way '
+      'stays, in the chat and in the record (program §10 row 23):', () {
+    Future<void> expectCounting(MessageModel row) async {
+      expect(shown(row)?.expiresAt, isNotNull);
+      if (cached(row) case final copy?) expect(copy.expiresAt, isNotNull);
+      expect((await recordOf(row))?['ttlFrom'], isA<int>());
+    }
+
+    test('the chat is opened with messages waiting and the switch off, which '
+        'marks them read', () async {
+      receipts(on: false);
+      final waiting = [for (var n = 1; n <= 3; n++) message(n, ttl: 60)];
+      for (final row in waiting) {
+        await store(row);
+      }
+
+      await rows.mergeStored(chat);
+      await settle();
+
+      for (final row in waiting) {
+        await expectCounting(row);
+        expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.read);
+        expect((await recordOf(row))?['tick'], 'read');
+      }
+    });
+
+    test('an edit arrives', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+
+      final edited = edit(row, 'new');
+      rows.startCountdowns(chat);
+      await edited;
+
+      expect(shown(row)?.content, 'new');
+      await expectCounting(row);
+    });
+
+    test('a reaction arrives', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+
+      final reacted = react(row, '👍');
+      rows.startCountdowns(chat);
+      await reacted;
+
+      expect(shown(row)?.reactions, {
+        '👍': [bob],
+      });
+      await expectCounting(row);
+    });
+
+    test('the message it quotes is deleted for everyone', () async {
+      final quoted = message(1, from: own, text: 'secret');
+      final replies = [
+        for (var n = 2; n <= 3; n++) message(n, ttl: 60, quoting: quoted),
+      ];
+      for (final row in replies) {
+        await store(row);
+      }
+      showChat(replies);
+      // The words left the chat; the replies' records are written one by one.
+      encryption.onStore = () => rows.startCountdowns(chat);
+
+      await rows.deleteForEveryone(chat, wireOf(quoted));
+      await settle();
+
+      for (final row in replies) {
+        expect(shown(row)?.replyTo?.content, '');
+        await expectCounting(row);
+      }
+    });
   });
 
   group('a chat being shown', () {

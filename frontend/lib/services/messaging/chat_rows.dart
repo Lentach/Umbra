@@ -18,11 +18,16 @@ import 'box_link_slot.dart';
 import 'chat_directory.dart';
 import 'flow_log.dart';
 import 'message_outbox.dart';
+import 'read_chains.dart';
 import 'shell_notice.dart';
 import 'signal_port.dart';
 import 'signal_sender.dart';
 import 'stored_records.dart';
 import 'timeline.dart';
+
+/// What becomes of a held row, given the row as it is in the turn it is
+/// written; null leaves it.
+typedef RowUpdate = MessageModel? Function(MessageModel row);
 
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
 /// forgets which seen marks this session wrote. A same-account reconnect, a
@@ -50,13 +55,16 @@ abstract interface class ChatRows {
   /// 46), only in this chat (E19b), and never one deleted here.
   Future<MessageModel?> held(WireKey wire, int conversationId);
 
-  /// Shows [updated], a held box row an action changed, wherever it is
-  /// displayed; RAM only.
-  void show(MessageModel updated);
+  /// Shows [found], a held box row, as [to] changes it, wherever it is
+  /// displayed; RAM only. While the row is in RAM, [found] only says which one:
+  /// the caller looked it up before an `await`, and a countdown, an edit or a
+  /// tick can have changed it since (program §10 row 23). A row held in its
+  /// record alone is changed as it was found.
+  void show(MessageModel found, RowUpdate to);
 
   /// [show], then its record, the copy a restart reads (E19d). Neither, for a
   /// message deleted here meanwhile.
-  Future<void> replace(MessageModel updated);
+  Future<void> update(MessageModel found, RowUpdate to);
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -168,16 +176,20 @@ DateTime wholeMsNow() => DateTime.fromMillisecondsSinceEpoch(
 );
 
 /// Starts [purge] without awaiting it: these run from synchronous handlers, so
-/// there is nobody to await them. A failure is noted. Correctness does not
-/// depend on this completing: the durable purge backlog is written before any
-/// store is touched, so whatever fails is retried on the next `socketReady`.
-/// (The error of a purge that answers a value still escapes as an unhandled
-/// one: program §10 row 24.)
+/// there is nobody to await them. A failure is noted, and goes no further.
+/// Correctness does not depend on this completing: the durable purge backlog is
+/// written before any store is touched, so whatever fails is retried on the
+/// next `socketReady`.
 void firePurge(Future<void> purge) {
   unawaited(
-    purge.catchError((Object error) {
-      E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});
-    }),
+    // Never `catchError`: some purges answer a value behind this type, and its
+    // handler would then have to answer one too, or throw (program §10 row 24).
+    purge.then<void>(
+      (_) {},
+      onError: (Object error) {
+        E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});
+      },
+    ),
   );
 }
 
@@ -244,6 +256,7 @@ final class BoxChatRows implements ChatRows {
     required Timeline timeline,
     required StoredRecords records,
     required SignalSender signals,
+    required ReadChains chains,
     required MessageOutbox outbox,
   }) : _account = account,
        _rows = rows,
@@ -253,6 +266,7 @@ final class BoxChatRows implements ChatRows {
        _timeline = timeline,
        _records = records,
        _signals = signals,
+       _chains = chains,
        _outbox = outbox;
 
   final AccountView _account;
@@ -263,6 +277,7 @@ final class BoxChatRows implements ChatRows {
   final Timeline _timeline;
   final StoredRecords _records;
   final SignalSender _signals;
+  final ReadChains _chains;
   final MessageOutbox _outbox;
 
   @override
@@ -291,24 +306,38 @@ final class BoxChatRows implements ChatRows {
     if (shown != null) return shown;
     if (!_rows.isWired) return null;
     final id = await _rows.wireHolder(wire);
-    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {
-      return null;
-    }
+    if (id == null) return null;
     final record = await _rows.getDecryptedContent(id);
     if (record == null ||
         record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
       return null;
     }
-    return _records.rowOf(
+    final row = _records.rowOf(
       id,
       conversationId,
       record,
       _chats.chat(conversationId),
     );
+    // What the caller does next (an edit, a delete) cannot be undone, and local
+    // ids restart per account. Over a sign-in between the two looks this is
+    // another message's record; over one after the second, a row of the account
+    // that left (program §10 row 27).
+    if (row == null || _chains.stale || !names(row)) return null;
+    return row;
   }
 
+  /// Row [id] of [conversationId] as this device holds it in RAM at this
+  /// moment.
+  MessageModel? _inRam(int id, int conversationId) =>
+      _timeline.heldWhere(conversationId, (m) => m.id == id);
+
   @override
-  void show(MessageModel updated) {
+  void show(MessageModel found, RowUpdate to) => _show(found, to);
+
+  /// [show]; the row it left, null when [to] left it alone.
+  MessageModel? _show(MessageModel found, RowUpdate to) {
+    final updated = to(_inRam(found.id, found.conversationId) ?? found);
+    if (updated == null) return null;
     _timeline.replaceEverywhere(updated);
     _rows.cacheDecryption(updated.id, updated);
     if (_chats.lastMessage(updated.conversationId)?.id == updated.id) {
@@ -316,17 +345,18 @@ final class BoxChatRows implements ChatRows {
     }
     reEnrichQuotes();
     changed.raise();
+    return updated;
   }
 
   @override
-  Future<void> replace(MessageModel updated) async {
-    // A3-SVC-C-2: [updated] was built from a record read before an await, and
+  Future<void> update(MessageModel found, RowUpdate to) async {
+    // A3-SVC-C-2: [found] may come from a record read before an await, and
     // a removal of this message can land in that gap (its purge already took
     // its snapshot of pending saves). Saving now would rewrite the WHOLE
     // record of a deleted message, so the removal wins.
-    if (_timeline.isDeleted(updated.id)) return;
-    show(updated);
-    await _records.persist(updated);
+    if (_timeline.isDeleted(found.id)) return;
+    final updated = _show(found, to);
+    if (updated != null) await _records.persist(updated);
   }
 
   @override
@@ -412,31 +442,34 @@ final class BoxChatRows implements ChatRows {
     switch (take.type) {
       case E2eEnvelope.typeEdit:
         final content = take.content;
-        final lastEdit = target.editedAt;
-        if (target.messageType != MessageType.text) {
-          dropped('not_text');
-        } else if (content.trim().isEmpty ||
-            !isMessageWithinByteLimit(content)) {
-          dropped('content');
-        } else if (!at.isBefore(target.createdAt.add(kMessageEditWindow))) {
-          dropped('window');
-        } else if (lastEdit != null && !at.isAfter(lastEdit)) {
-          dropped('stale');
-        } else {
-          await replace(target.copyWith(content: content, editedAt: at));
-        }
+        await update(target, (row) {
+          final lastEdit = row.editedAt;
+          if (row.messageType != MessageType.text) {
+            dropped('not_text');
+          } else if (content.trim().isEmpty ||
+              !isMessageWithinByteLimit(content)) {
+            dropped('content');
+          } else if (!at.isBefore(row.createdAt.add(kMessageEditWindow))) {
+            dropped('window');
+          } else if (lastEdit != null && !at.isAfter(lastEdit)) {
+            dropped('stale');
+          } else {
+            return row.copyWith(content: content, editedAt: at);
+          }
+          return null;
+        });
       case E2eEnvelope.typeReact:
         final actor = take.actor;
-        final before = reactionOf(target.reactions, actor);
         final emoji = take.emoji!;
-        final after = take.on! ? emoji : (before == emoji ? null : before);
-        if (after != before) {
-          await replace(
-            target.copyWith(
-              reactions: reactorSet(target.reactions, actor, after),
-            ),
-          );
-        }
+        await update(target, (row) {
+          final before = reactionOf(row.reactions, actor);
+          final after = take.on! ? emoji : (before == emoji ? null : before);
+          return after == before
+              ? null
+              : row.copyWith(
+                  reactions: reactorSet(row.reactions, actor, after),
+                );
+        });
       case E2eEnvelope.typePin:
         final applied = takePin(
           target.conversationId,
@@ -470,6 +503,8 @@ final class BoxChatRows implements ChatRows {
       e2eFlowLog('BOX_ACTION_DROPPED', {'t': take.type, 'why': 'no_target'});
       return;
     }
+    // Its words wait in the store of the account they were sent to, or nowhere.
+    if (_chains.stale) return;
     await _rows.parkBoxAction(
       conversationId,
       wire,
@@ -493,7 +528,8 @@ final class BoxChatRows implements ChatRows {
     final takes = [for (final json in parked) ?_parkedFrom(json)]
       ..sort((a, b) => a.at.compareTo(b.at));
     for (final take in takes) {
-      // The row as it is NOW: each action builds on the one before.
+      // Looked for anew: outside RAM only the record has what the one before
+      // left.
       final target = await held(wire, conversationId);
       if (target == null) break;
       await _apply(take, target, wire);
@@ -522,7 +558,11 @@ final class BoxChatRows implements ChatRows {
     final shownId = _chats.chat(conversationId)?.pinnedMessageId;
     if (shownId != null && isLocalMessageId(shownId)) return;
     final target = await held(wire, conversationId);
-    if (target == null) return;
+    // Pinned anew or unpinned meanwhile: that one stands (E19b), and so does
+    // what the chat of an account signed in since has.
+    final current = _chats.boxPinOf(conversationId);
+    final same = current?.at == pin.at && current?.wire == wire;
+    if (target == null || !same) return;
     _chats.applyBoxPin(conversationId, pin, shown: target);
   }
 
@@ -586,13 +626,15 @@ final class BoxChatRows implements ChatRows {
           !quotes(ReplyToPreview.fromJson(raw))) {
         continue;
       }
-      // As in [replace]: the snapshot above and every earlier persist are
-      // awaits a removal of this reply can land in (its purge already took
-      // its own snapshot), and a write now would rewrite the WHOLE record of
-      // a deleted message. Checked here, with no await before the write.
+      // As in [update]: the snapshot above and every earlier persist are
+      // awaits a removal or a change of this reply can land in (a purge
+      // already took its own snapshot), and a write now would rewrite the
+      // WHOLE record of a deleted message, or an older state of the row.
+      // Asked here, with no await before the write.
       if (_timeline.isDeleted(id)) continue;
       final row =
-          shown[id] ?? _records.rowOf(id, conversationId, record, conversation);
+          _inRam(id, conversationId) ??
+          _records.rowOf(id, conversationId, record, conversation);
       if (row == null || row.replyTo == null) continue;
       await _records.persist(
         quotes(row.replyTo) ? cleared(row) : row,
@@ -741,14 +783,14 @@ final class BoxChatRows implements ChatRows {
     List<String> wires,
   ) async {
     for (final wire in wires) {
-      // Not quite the row as it is NOW: a row in RAM is taken before this
-      // `await` gives up the turn, and what changes it in that gap (a
-      // countdown starting) is written over below (program §10 row 23).
-      final row = await held((senderId: peer, wireId: wire), conversationId);
-      if (row == null || row.deliveryStatus == MessageDeliveryStatus.read) {
-        continue;
-      }
-      await replace(row.copyWith(deliveryStatus: MessageDeliveryStatus.read));
+      final found = await held((senderId: peer, wireId: wire), conversationId);
+      if (found == null) continue;
+      await update(
+        found,
+        (row) => row.deliveryStatus == MessageDeliveryStatus.read
+            ? null
+            : row.copyWith(deliveryStatus: MessageDeliveryStatus.read),
+      );
     }
   }
 

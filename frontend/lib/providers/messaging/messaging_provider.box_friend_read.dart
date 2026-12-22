@@ -8,19 +8,18 @@ part of '../messaging_provider.dart';
 /// the box session asks [DeviceLists] and [DeviceSeals] about a friend.
 extension MessagingBoxFriendRead on MessagingProvider {
   /// Reads a friend's frame from our public request queue (item 5, E20c):
-  /// only its `queue_handoff` is taken. Same finishing contract as
-  /// [MessagingBox._consumeBox]; everything refused here is FINISHED, because anyone can
-  /// fill a request queue and a real friend hands off again on its next
-  /// connect.
+  /// only its `queue_handoff` is taken. Same end as any read
+  /// ([MessagingBox._endRead]); everything refused here is FINISHED, because
+  /// anyone can fill a request queue and a real friend hands off again on its
+  /// next connect.
   Future<bool> _consumeFriendRequest(
     BoxInboxEntry entry,
     String signal,
     ContactRecord? peer,
-  ) async {
-    final finished = await _readFriendRequest(entry, signal, peer);
-    if (finished) await _encryptionProvider?.removeRawReplay(entry.localId);
-    return finished;
-  }
+  ) async => _endRead(
+    entry.localId,
+    finished: await _readFriendRequest(entry, signal, peer),
+  );
 
   Future<bool> _readFriendRequest(
     BoxInboxEntry entry,
@@ -117,17 +116,22 @@ extension MessagingBoxFriendRead on MessagingProvider {
     }
     final String plaintext;
     String? sessionIdentity;
-    try {
-      plaintext = await enc.decrypt(
+    switch (await _chains.step(
+      () => enc.decrypt(
         user,
         signal,
         messageId: entry.localId,
         deviceId: device,
         onIdentity: (identity) => sessionIdentity = identity,
-      );
-    } on Object catch (e) {
-      refused('decrypt_${e.runtimeType}');
-      return true;
+      ),
+    )) {
+      case ReadOutlived():
+        return false;
+      case StepFailed(:final error):
+        refused('decrypt_${error.runtimeType}');
+        return true;
+      case StepDone(:final value):
+        plaintext = value;
     }
     link.friendRekeyAnswered(user, device);
     _relay.noteFriendIn(user, device, plaintext);

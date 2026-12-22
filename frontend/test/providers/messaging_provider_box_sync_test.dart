@@ -41,6 +41,19 @@ class _Encryption extends EncryptionProvider {
   final Map<int, VerifiedDeviceList> lists = {};
   String inbound = '{}';
 
+  /// Runs once, after the next message record was found stored and before its
+  /// writer goes on.
+  Future<void> Function()? onStored;
+
+  @override
+  Future<bool?> recordExists(int messageId) async {
+    final there = await super.recordExists(messageId);
+    final then = onStored;
+    onStored = null;
+    await then?.call();
+    return there;
+  }
+
   @override
   bool get isE2EReady => true;
 
@@ -807,6 +820,39 @@ void main() {
         provider.messages.where((m) => m.content == 'missed'),
         hasLength(1),
       );
+    });
+
+    group('that another account signed in during (program §10 row 27)', () {
+      setUp(() {
+        encryption.onStored = () async {
+          provider.clearAll();
+          await encryption.store.initialize(
+            7,
+            checkServerIdentity: () async =>
+                const ServerIdentityGuard(exists: false),
+          );
+          provider
+            ..setCurrentUserId(7)
+            ..onConnect(false);
+        };
+      });
+
+      test('stores nothing more there, and waits for its own', () async {
+        expect(await fromSibling(await answer(theirs)), isFalse);
+        await pump();
+
+        expect(await encryption.allLocalMessageRecords(), isEmpty);
+      });
+
+      test('shows nothing there once the last message was stored', () async {
+        theirs.remove(held + 3);
+
+        expect(await fromSibling(await answer(theirs)), isFalse);
+        await pump();
+
+        expect(conversations.lastMessages, isEmpty);
+        expect(provider.messages, isEmpty);
+      });
     });
   });
 }

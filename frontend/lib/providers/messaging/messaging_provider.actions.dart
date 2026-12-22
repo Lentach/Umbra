@@ -105,7 +105,7 @@ extension MessagingActions on MessagingProvider {
     }
     // Roll back the persisted plaintext written with the optimistic edit —
     // unless the message was deleted meanwhile: [original] is a whole record
-    // and its purge already ran (as in [ChatRows.replace]).
+    // and its purge already ran (as in [ChatRows.update]).
     if (!_timeline.isDeleted(messageId)) {
       _records.persist(original).ignore();
     }

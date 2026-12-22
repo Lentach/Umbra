@@ -89,6 +89,59 @@ void main() {
     });
   }
 
+  group('a step of a read', () {
+    /// What a read of Bob is told of its [step], [before] it and [during] it.
+    Future<String> told(
+      Future<String> Function() step, {
+      void Function()? before,
+      void Function()? during,
+    }) async {
+      final gate = Completer<void>();
+      final read = chains.run(bob, () async {
+        before?.call();
+        return chains.step(() async {
+          log.add('step starts');
+          await gate.future;
+          return step();
+        });
+      });
+      await settle();
+      during?.call();
+      gate.complete();
+      return switch (await read) {
+        StepDone(:final value) => 'done: $value',
+        StepFailed(:final error) => 'failed: $error',
+        ReadOutlived() => 'outlived',
+      };
+    }
+
+    Future<String> opens() async => 'text';
+    Future<String> fails() async => throw const FormatException('no');
+
+    test('is told its answer and its error', () async {
+      expect(await told(opens), 'done: text');
+      expect(await told(fails), 'failed: FormatException: no');
+    });
+
+    for (final kind in ReadReset.values) {
+      test('that a ${kind.name} reset overtook has outlived its session, '
+          'whatever it came to', () async {
+        void end() => chains.reset(kind);
+
+        expect(await told(opens, during: end), 'outlived');
+        expect(await told(fails, during: end), 'outlived');
+      });
+
+      test('is not begun after a ${kind.name} reset', () async {
+        expect(
+          await told(opens, before: () => chains.reset(kind)),
+          'outlived',
+        );
+        expect(log, isEmpty);
+      });
+    }
+  });
+
   test('after a sign-out a read waits for none queued before it, after a '
       'fresh connect it still does', () async {
     for (final (kind, waits) in [

@@ -92,26 +92,37 @@ extension MessagingBox on MessagingProvider {
     );
   }
 
-  /// Reads [msg]; a delivery it is FINISHED with — stored, a duplicate, an
-  /// unknown type, empty, refused for good — is never offered again, so its
-  /// raw replay row (plaintext, keyed by the local id) goes with it, whatever
-  /// the exit. [controlOnly]: the chat has no conversation, so only a queue
-  /// handoff or its ack is taken.
+  /// The end of the read of delivery [localId]. One it is [finished] with —
+  /// stored, a duplicate, an unknown type, empty, refused for good — is never
+  /// offered again, so its raw replay row (plaintext, keyed by the local id)
+  /// goes with it, whatever the exit.
+  ///
+  /// A read that outlived its session ([ReadChains.stale]) finishes nothing,
+  /// whatever it answered: local ids restart per account, so that row can be
+  /// the only copy of another message of the account signed in now, and the
+  /// answer may be that account's verdict (program §10 row 27).
+  Future<bool> _endRead(int localId, {required bool finished}) async {
+    if (!finished || _chains.stale) return false;
+    await _encryptionProvider?.removeRawReplay(localId);
+    return true;
+  }
+
+  /// Reads [msg], to its end ([_endRead]). [controlOnly]: the chat has no
+  /// conversation, so only a queue handoff or its ack is taken.
   Future<bool> _consumeBox(
     MessageModel msg,
     DateTime receivedAt, {
     bool controlOnly = false,
     ContactRecord? peer,
-  }) async {
-    final finished = await _readBox(
+  }) async => _endRead(
+    msg.id,
+    finished: await _readBox(
       msg,
       receivedAt,
       controlOnly: controlOnly,
       peer: peer,
-    );
-    if (finished) await _encryptionProvider?.removeRawReplay(msg.id);
-    return finished;
-  }
+    ),
+  );
 
   Future<bool> _readBox(
     MessageModel msg,
@@ -205,26 +216,31 @@ extension MessagingBox on MessagingProvider {
     }
     final String plaintext;
     String? sessionIdentity;
-    try {
-      plaintext = await enc.decrypt(
+    switch (await _chains.step(
+      () => enc.decrypt(
         msg.senderId,
         msg.encryptedContent!,
         messageId: msg.id,
         deviceId: msg.originDeviceId ?? 1,
         onIdentity: (identity) => sessionIdentity = identity,
-      );
-    } on Object catch (e) {
-      // A whisper of a friend with a frame held rides the session that frame
-      // would build: it cannot read yet, and must neither be finished, nor
-      // ask the friend to re-key, nor repair anything. Held in arrival
-      // order behind it. (One that DOES read — the friend's real session,
-      // while the held frame is a forgery — proceeds below.)
-      if (!preKey &&
-          enc.peersWithHeldMessages.contains(msg.senderId) &&
-          _classifyDecryptError(e) != DecryptionFailureKind.duplicate) {
-        return _holds.holdBehind(msg, peer);
-      }
-      return _boxDecryptFailed(msg, e);
+      ),
+    )) {
+      case ReadOutlived():
+        return false;
+      case StepFailed(:final error):
+        // A whisper of a friend with a frame held rides the session that frame
+        // would build: it cannot read yet, and must neither be finished, nor
+        // ask the friend to re-key, nor repair anything. Held in arrival
+        // order behind it. (One that DOES read — the friend's real session,
+        // while the held frame is a forgery — proceeds below.)
+        if (!preKey &&
+            enc.peersWithHeldMessages.contains(msg.senderId) &&
+            _classifyDecryptError(error) != DecryptionFailureKind.duplicate) {
+          return _holds.holdBehind(msg, peer);
+        }
+        return _boxDecryptFailed(msg, error);
+      case StepDone(:final value):
+        plaintext = value;
     }
     _holds.opened(msg.id);
     _rebuildRequestedPeers.remove(msg.senderId);

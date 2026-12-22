@@ -273,6 +273,7 @@ class MessagingProvider extends ChangeNotifier {
     box: _boxLinks,
     frames: _frames,
     seals: _seals,
+    chains: _chains,
   );
 
   /// The daily `alive` between this account's own devices, and whom of them
@@ -437,6 +438,7 @@ class MessagingProvider extends ChangeNotifier {
     timeline: _timeline,
     records: _records,
     signals: _signalSender,
+    chains: _chains,
     outbox: _outbox,
   )..changed.listen(notifyListeners);
 

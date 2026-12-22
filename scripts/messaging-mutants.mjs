@@ -341,14 +341,12 @@ const CHAT_ROWS = [
     '        isLocalMessageId(m.id) &&\n        !_timeline.isDeleted(m.id);\n', '        !_timeline.isDeleted(m.id);\n'),
   cr('CR04', 'an action finds a message deleted here that a cache or the unsaved rows still have',
     '        isLocalMessageId(m.id) &&\n        !_timeline.isDeleted(m.id);\n', '        isLocalMessageId(m.id);\n'),
-  cr('CR05', 'an action finds a message deleted here whose record is not purged yet',
-    '    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {\n', '    if (id == null || !isLocalMessageId(id)) {\n'),
-  cr('CR06', "an older build's record is a target",
-    '    if (id == null || !isLocalMessageId(id) || _timeline.isDeleted(id)) {\n', '    if (id == null || _timeline.isDeleted(id)) {\n'),
+  // CR05 and CR06 were CR04 and CR03 for a row found in its record: the same
+  // question judges both since row 27.
   cr('CR07', "an action finds another chat's record",
-    '    if (record == null ||\n        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n      return null;\n    }\n    return _records.rowOf(\n', '    if (record == null) {\n      return null;\n    }\n    return _records.rowOf(\n'),
+    '    if (record == null ||\n        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n      return null;\n    }\n    final row = _records.rowOf(\n', '    if (record == null) {\n      return null;\n    }\n    final row = _records.rowOf(\n'),
   cr('CR08', "a message found in its record has lost its sender's name",
-    '      record,\n      _chats.chat(conversationId),\n    );\n  }\n', '      record,\n      null,\n    );\n  }\n'),
+    '      record,\n      _chats.chat(conversationId),\n    );\n', '      record,\n      null,\n    );\n'),
   cr('CR09', 'an action changes the record and nothing on screen',
     '    _timeline.replaceEverywhere(updated);\n', ''),
   cr('CR10', 'the quotes of an edited message keep its old words',
@@ -358,11 +356,11 @@ const CHAT_ROWS = [
   cr('CR12', "an action on an old message makes it the chat's last one",
     '    if (_chats.lastMessage(updated.conversationId)?.id == updated.id) {\n', '    {\n'),
   cr('CR13', 'the replies on screen keep the words from before an edit',
-    '    reEnrichQuotes();\n    changed.raise();\n  }\n\n  @override\n  Future<void> replace(', '    changed.raise();\n  }\n\n  @override\n  Future<void> replace('),
+    '    reEnrichQuotes();\n    changed.raise();\n    return updated;\n', '    changed.raise();\n    return updated;\n'),
   cr('CR14', 'an action read before a delete brings the deleted message back',
-    '    if (_timeline.isDeleted(updated.id)) return;\n', ''),
+    '    if (_timeline.isDeleted(found.id)) return;\n', ''),
   cr('CR15', 'an action is gone after a restart',
-    '    show(updated);\n    await _records.persist(updated);\n', '    show(updated);\n'),
+    '    if (updated != null) await _records.persist(updated);\n', ''),
   cr('CR16', 'an action that cannot be read is offered again for ever',
     "      e2eFlowLog('BOX_ACTION_UNREADABLE', {'t': parsed.type});\n      return true;\n", "      e2eFlowLog('BOX_ACTION_UNREADABLE', {'t': parsed.type});\n      return false;\n"),
   cr('CR17', 'an action from a clock that runs ahead wins over every later one',
@@ -372,13 +370,13 @@ const CHAT_ROWS = [
   cr('CR19', 'a friend edits our message',
     '    if ((type == E2eEnvelope.typeDelete || type == E2eEnvelope.typeEdit) &&\n', '    if (type == E2eEnvelope.typeDelete &&\n'),
   cr('CR20', 'an edit puts words on a photo',
-    '        if (target.messageType != MessageType.text) {\n', '        if (target.id < 0) {\n'),
+    '          if (row.messageType != MessageType.text) {\n', '          if (row.id < 0) {\n'),
   cr('CR21', 'an edit empties a message',
-    '        } else if (content.trim().isEmpty ||\n            !isMessageWithinByteLimit(content)) {\n', '        } else if (!isMessageWithinByteLimit(content)) {\n'),
+    '          } else if (content.trim().isEmpty ||\n              !isMessageWithinByteLimit(content)) {\n', '          } else if (!isMessageWithinByteLimit(content)) {\n'),
   cr('CR22', 'an edit longer than a message may be is taken',
-    '        } else if (content.trim().isEmpty ||\n            !isMessageWithinByteLimit(content)) {\n', '        } else if (content.trim().isEmpty) {\n'),
+    '          } else if (content.trim().isEmpty ||\n              !isMessageWithinByteLimit(content)) {\n', '          } else if (content.trim().isEmpty) {\n'),
   cr('CR23', 'an edit is taken any time after the send',
-    '        } else if (!at.isBefore(target.createdAt.add(kMessageEditWindow))) {\n', '        } else if (at.year < 0) {\n'),
+    '        } else if (!at.isBefore(row.createdAt.add(kMessageEditWindow))) {\n', '        } else if (at.year < 0) {\n'),
   cr('CR24', 'an older edit that comes late wins',
     '        } else if (lastEdit != null && !at.isAfter(lastEdit)) {\n', '        } else if (at.year < 0) {\n'),
   cr('CR25', 'of two edits at one time the later to arrive wins, so two devices disagree',
@@ -386,7 +384,7 @@ const CHAT_ROWS = [
   cr('CR26', 'taking one emoji off takes whatever reaction is there',
     '        final after = take.on! ? emoji : (before == emoji ? null : before);\n', '        final after = take.on! ? emoji : null;\n'),
   cr('CR27', 'a reaction repeated writes the record again',
-    '        if (after != before) {\n          await', '        {\n          await'),
+    '          return after == before\n', '          return emoji.isEmpty\n'),
   cr('CR28', 'one person has several reactions on one message',
     '        if (u != reactor) u,\n', '        u,\n'),
   cr('CR29', 'an action on a message of neither party waits here',
@@ -406,7 +404,7 @@ const CHAT_ROWS = [
   cr('CR36', 'the actions that waited are applied again at every store',
     '    await _rows.dropParkedBoxActions(conversationId, wire);\n', ''),
   cr('CR37', 'of the actions that waited each forgets what the one before did',
-    '    for (final take in takes) {\n      // The row as it is NOW: each action builds on the one before.\n      final target = await held(wire, conversationId);\n', '    final target = await held(wire, conversationId);\n    for (final take in takes) {\n'),
+    '    for (final take in takes) {\n      // Looked for anew: outside RAM only the record has what the one before\n      // left.\n      final target = await held(wire, conversationId);\n', '    final target = await held(wire, conversationId);\n    for (final take in takes) {\n'),
   cr('CR38', 'an older pin that comes late wins',
     '    if (!_chats.isWired || !next.supersedes(_chats.boxPinOf(conversationId))) {\n', '    if (!_chats.isWired) {\n'),
   cr('CR39', "a chat's pin is written again at every open",
@@ -546,6 +544,32 @@ const CHAT_ROWS = [
     '      _chats.activeConversationId ?? _timeline.openConversationId;\n', '      _timeline.openConversationId;\n'),
   cr('CR106', 'one damaged action that waited keeps the others from being applied',
     '    E2eEnvelope.typeReact => emoji is String && on is bool,\n', '    E2eEnvelope.typeReact => true,\n'),
+];
+
+// Rows 23 and 24: a row is changed as it is when it is written, never written
+// back as it was found; and the error of a failed purge ends where it is noted.
+// RW07 to RW09 are row 27's: an action over a sign-in.
+const rw = (id, pr, what, find, replace) => ({ id, pr, file: ROWS_FILE, what, find, replace, tests: CR_TESTS });
+const WRITTEN_BACK = [
+  rw('RW01', 'row 24', 'the error of a failed purge that answers a value escapes unhandled',
+    "    purge.then<void>(\n      (_) {},\n      onError: (Object error) {\n        E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});\n      },\n    ),\n",
+    "    purge.catchError((Object error) {\n      E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});\n    }),\n"),
+  rw('RW02', 'row 24', 'a failed purge is not on record',
+    "        E2ePersistentDiag.record('PLAINTEXT_PURGE_THREW', {'error': '$error'});\n", ''),
+  rw('RW03', 'row 23', 'a row is written back as it was found: a countdown started meanwhile is gone',
+    '    final updated = to(_inRam(found.id, found.conversationId) ?? found);\n', '    final updated = to(found);\n'),
+  rw('RW04', 'row 23', 'a pin looked up is put back over a newer one',
+    '    final same = current?.at == pin.at && current?.wire == wire;\n', '    final same = current != null;\n'),
+  rw('RW05', 'row 23', 'a pin looked up is put on the chat of the account signed in meanwhile, over an older one',
+    '    final same = current?.at == pin.at && current?.wire == wire;\n', '    final same = current != null && !current.supersedes(pin);\n'),
+  rw('RW06', 'row 23', "a reply's record is written as the reply was before the scan of the records",
+    '          _inRam(id, conversationId) ??\n', '          shown[id] ??\n'),
+  rw('RW07', 'row 27', "an action looked up over a sign-in takes the other account's message of that local id",
+    '    if (row == null || _chains.stale || !names(row)) return null;\n', '    if (row == null || _chains.stale) return null;\n'),
+  rw('RW08', 'row 27', "an action whose message was found before the sign-in is done to the other account's",
+    '    if (row == null || _chains.stale || !names(row)) return null;\n', '    if (row == null || !names(row)) return null;\n'),
+  rw('RW09', 'row 27', "an edit read over a sign-in waits, with its words, in the other account's store",
+    '    if (_chains.stale) return;\n    await _rows.parkBoxAction(\n', '    await _rows.parkBoxAction(\n'),
 ];
 
 // PR 2.4-3: the read chains, the alerts, the holds, the relay and the alive
@@ -765,11 +789,11 @@ const READS = [
   ground('SR11', RELAY, SR_TESTS, "our other device shows the message as from another of the friend's devices",
     '      device: origin,\n', '      device: _signal.ownDeviceId,\n'),
   ground('SR12', RELAY, SR_TESTS, 'a relay builds a session, and spends a pre-key, at the moment of the message',
-    '        if (!await _frames.sessionUsable(own, device)) {\n', '        if (!await _frames.sessionUsable(own, device) && device < 0) {\n'),
+    '        if (!usable) {\n', '        if (!usable && device < 0) {\n'),
   ground('SR13', RELAY, SR_TESTS, 'a device that does not read is sealed to with every message',
     '        if (!_frames.admit(own, device)) {\n', '        if (!_frames.admit(own, device) && device < 0) {\n'),
   ground('SR14', RELAY, SR_TESTS, 'a device with no session spends the one try its full queue gets',
-    '        if (!await _frames.sessionUsable(own, device)) {\n', '        if (_frames.isPaused(own, device) && !_frames.admit(own, device)) {\n          continue;\n        }\n        if (!await _frames.sessionUsable(own, device)) {\n'),
+    '        final usable = await _frames.sessionUsable(own, device);\n', '        if (_frames.isPaused(own, device) && !_frames.admit(own, device)) {\n          continue;\n        }\n        final usable = await _frames.sessionUsable(own, device);\n'),
   ground('SR15', RELAY, SR_TESTS, 'a frame longer than the box takes is handed over',
     '        } else if (frame.signal.length > BoxFrame.maxSignalBytes) {\n', '        } else if (frame.signal.isEmpty) {\n'),
   ground('SR16', RELAY, SR_TESTS, 'a relay wakes our closed device with a card that has no message',
@@ -850,6 +874,40 @@ const READS = [
     '    seals: _seals,\n  )..changed.listen(notifyListeners);\n', '    seals: _seals,\n  );\n'),
 ];
 
+// Row 27: a box read that outlived its session. "Its own chains" in RO04 to
+// RO07 is a decrypt nobody asks: fresh chains never saw the session end.
+const OUTLIVED_TESTS = [`${T}messaging_shell_outlived_reads_test.dart`];
+const ro = (id, file, what, find, replace, tests = OUTLIVED_TESTS) => ({ id, pr: 'row 27', file, what, find, replace, tests });
+const OUTLIVED = [
+  ro('RO01', CHAINS_FILE, 'a read whose session ended during its decrypt is given the text',
+    '    return stale ? _outlived() : came;\n', '    return came;\n', CH_TESTS),
+  ro('RO02', CHAINS_FILE, 'a read whose session ended during its decrypt is told that it failed',
+    '      return stale ? _outlived() : StepFailed(e);\n', '      return StepFailed(e);\n', CH_TESTS),
+  ro('RO03', CHAINS_FILE, 'a frame of the last account is decrypted under the one signed in now',
+    '    if (stale) return _outlived();\n', '', [...CH_TESTS, ...OUTLIVED_TESTS]),
+  ro('RO04', `${PART}box.dart`, "a friend's message: its decrypt is asked through its own chains",
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO05', `${PART}box_friend_read.dart`, "a friend's queue on the request queue: the same",
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO06', `${PART}box_sibling_read.dart`, "a frame of our other device: the same",
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO07', `${PART}first_contact_receive.dart`, 'a request that crossed ours: the same',
+    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO08', `${PART}box.dart`, "a read that outlived its session takes the other account's replay row with it, and is finished",
+    '    if (!finished || _chains.stale) return false;\n', '    if (!finished) return false;\n'),
+  ro('RO09', `${PART}box_store.dart`, "a second copy is confirmed to the friend in the other account's name",
+    '      if (_chains.stale) return false;\n      if (tombstone != null) {\n', '      if (tombstone != null) {\n'),
+  { ...ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
+    '    if (_chains.stale) return;\n    final addressed', '    final addressed', [...SR_TESTS, ...OUTLIVED_TESTS]),
+    survives: 'the check before each seal stops the same relay after its first lookup (RO11); this one only saves the lookups' },
+  ro('RO12', `${PART}box_sync.dart`, "the rest of an import goes into the other account's store",
+    '      if (_chains.stale) return null;\n      enc.cacheDecryption(id, row);\n', '      enc.cacheDecryption(id, row);\n', SYNC_TESTS),
+  ro('RO13', `${PART}box_sync.dart`, "an import is shown in the other account's chat list",
+    '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&\n', '    if (stored.isNotEmpty &&\n', SYNC_TESTS),
+  ro('RO11', RELAY, 'a relay is sealed by the account signed in meanwhile',
+    '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
+];
+
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
   {
@@ -878,7 +936,7 @@ const MUTANTS = [
     what: 'storing a read: the first stale-session exit is gone',
     find: '    if (_chains.stale) return false;\n    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
     replace: '    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
-    tests: RESETS,
+    tests: OUTLIVED_TESTS,
   },
   {
     id: 'Z01', pr: 'row 15', file: `${PART}box_relay.dart`,
@@ -886,6 +944,7 @@ const MUTANTS = [
     find: '    if (_chains.stale) return false;\n    void refused(',
     replace: '    void refused(',
     tests: [`${T}messaging_provider_box_relay_test.dart`],
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
   },
   {
     id: 'Z02', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
@@ -893,40 +952,15 @@ const MUTANTS = [
     find: "  Future<bool> _takeFirstContactCopy(String type, String plaintext) async {\n    if (_chains.stale) return false;\n",
     replace: "  Future<bool> _takeFirstContactCopy(String type, String plaintext) async {\n",
     tests: FIRST_CONTACT,
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
   },
-  {
-    id: 'Z03', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "a decline copy cut off by the switch is finished",
-    find: "        onBoxContactsChanged?.call();\n      }\n      return !_chains.stale;\n    }\n    final peer",
-    replace: "        onBoxContactsChanged?.call();\n      }\n      return true;\n    }\n    final peer",
-    tests: FIRST_CONTACT,
-  },
-  {
-    id: 'Z04', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "a refusal by the new account's pinned key finishes the copy",
-    find: "      // The key another account pinned refuses nothing of ours.\n      if (_chains.stale) return false;\n",
-    replace: "",
-    tests: FIRST_CONTACT,
-  },
+  // Z03, Z04, Z06 and Z07 were four answers "not finished" of a stale copy:
+  // one place gives it for every read since row 27 (_endRead, RO08).
   {
     id: 'Z05', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
     what: "the contact is written after a switch during the adopt",
     find: "    if (_chains.stale) return false;\n    if (type == E2eEnvelope.typeFriendRequestSent) {",
     replace: "    if (type == E2eEnvelope.typeFriendRequestSent) {",
-    tests: FIRST_CONTACT,
-  },
-  {
-    id: 'Z06', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "a request copy whose write the switch refused is finished",
-    find: "      return !_chains.stale;\n    }\n    // We accepted",
-    replace: "      return true;\n    }\n    // We accepted",
-    tests: FIRST_CONTACT,
-  },
-  {
-    id: 'Z07', pr: 'row 16', file: `${PART}first_contact_receive.dart`,
-    what: "an accept copy whose write the switch refused is finished",
-    find: "not ours to make.\n      return !_chains.stale;",
-    replace: "not ours to make.\n      return true;",
     tests: FIRST_CONTACT,
   },
   {
@@ -984,6 +1018,7 @@ const MUTANTS = [
     find: "  Future<bool> _takeGoodbye(int userId, {required bool block}) async {\n    if (_chains.stale) return false;\n",
     replace: "  Future<bool> _takeGoodbye(int userId, {required bool block}) async {\n",
     tests: FIRST_CONTACT,
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
   },
   {
     id: 'Z16', pr: 'row 17', file: `${PART}first_contact_end.dart`,
@@ -1254,8 +1289,8 @@ const MUTANTS = [
   },
   {
     id: 'N11', pr: '2.0-4', file: ROWS_FILE, what: 'a held box row changed (receipt, read mark, edit settle) does not notify',
-    find: '    reEnrichQuotes();\n    changed.raise();\n  }\n\n  @override\n  Future<void> replace(',
-    replace: '    reEnrichQuotes();\n  }\n\n  @override\n  Future<void> replace(',
+    find: '    reEnrichQuotes();\n    changed.raise();\n    return updated;\n',
+    replace: '    reEnrichQuotes();\n    return updated;\n',
     tests: NOTIFY,
   },
   {
@@ -1266,8 +1301,8 @@ const MUTANTS = [
   },
   {
     id: 'N13', pr: '2.0-4', file: `${PART}box_receipts.dart`, what: 'a receipt received moves no row',
-    find: '      await _chatRows.replace(target.copyWith(deliveryStatus: to));\n',
-    replace: '',
+    find: '            : row.copyWith(deliveryStatus: to),\n',
+    replace: '            : null,\n',
     tests: NOTIFY,
   },
   {
@@ -2632,7 +2667,9 @@ const MUTANTS = [
   cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.dispose);', '    _owed.reset(SendReset.dispose);\n'),
   ...DEVICE_MODULES,
   ...CHAT_ROWS,
+  ...WRITTEN_BACK,
   ...READS,
+  ...OUTLIVED,
 ];
 
 function git(...args) {

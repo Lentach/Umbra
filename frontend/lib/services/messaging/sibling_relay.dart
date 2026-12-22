@@ -11,6 +11,7 @@ import 'box_link_slot.dart';
 import 'device_seals.dart';
 import 'flow_log.dart';
 import 'frame_sender.dart';
+import 'read_chains.dart';
 import 'signal_port.dart';
 
 /// Multi-device while a linked device is offline (owner decision 101 A), the
@@ -19,8 +20,10 @@ import 'signal_port.dart';
 /// addressed to forwards it — `t: 'relay'`, quiet, through the sibling's
 /// self-queue — to each live sibling the friend could not address (the
 /// envelope's `ad`). Only a frame just read HERE is forwarded; one that was
-/// relayed to us never is again. Best effort: nothing here fails a read, and
-/// nothing looks a list up or builds a session.
+/// relayed to us never is again, nor is one whose read outlived its session
+/// ([ReadChains.stale]): the siblings below are those of the account signed in
+/// now. Best effort: nothing here fails a read, and nothing looks a list up or
+/// builds a session.
 abstract interface class SiblingRelay {
   /// An authenticated frame of friend [user]'s [device] said whether that
   /// device [relays] (`rl`, E101b): a message addressed to a relaying device
@@ -42,7 +45,8 @@ abstract interface class SiblingRelay {
 
 /// [SiblingRelay] through the siblings' self-queues ([BoxLinkSource]): the own
 /// list held ([SignalPort]) says who is live, a [DeviceSeals] seals, the
-/// [FrameSender] hands over and knows who is paused. Holds no state.
+/// [FrameSender] hands over and knows who is paused, [ReadChains] whether the
+/// read's session still runs. Holds no state.
 final class BoxSiblingRelay implements SiblingRelay {
   BoxSiblingRelay({
     required AccountView account,
@@ -50,17 +54,20 @@ final class BoxSiblingRelay implements SiblingRelay {
     required BoxLinkSource box,
     required FrameSender frames,
     required DeviceSeals seals,
+    required ReadChains chains,
   }) : _account = account,
        _signal = signal,
        _box = box,
        _frames = frames,
-       _seals = seals;
+       _seals = seals,
+       _chains = chains;
 
   final AccountView _account;
   final SignalPort _signal;
   final BoxLinkSource _box;
   final FrameSender _frames;
   final DeviceSeals _seals;
+  final ReadChains _chains;
 
   @override
   void noteFriend(int user, int device, {required bool relays}) {
@@ -102,6 +109,8 @@ final class BoxSiblingRelay implements SiblingRelay {
 
   @override
   void message(MessageModel msg, E2eEnvelopeFields parsed, String plaintext) {
+    // Our callers awaited since the frame was opened.
+    if (_chains.stale) return;
     final addressed = parsed.addressed;
     final own = _account.userId;
     final outbox = _box.outbox;
@@ -165,7 +174,10 @@ final class BoxSiblingRelay implements SiblingRelay {
       final frames = <(ContactOutbound, Uint8List)>[];
       for (final to in targets) {
         final device = to.peerDeviceId;
-        if (!await _frames.sessionUsable(own, device)) {
+        final usable = await _frames.sessionUsable(own, device);
+        // The seal is made by the account signed in at that moment.
+        if (_chains.stale) return;
+        if (!usable) {
           failed(device, 'no_session');
           continue;
         }

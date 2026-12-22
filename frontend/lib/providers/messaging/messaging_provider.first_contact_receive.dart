@@ -117,17 +117,22 @@ extension MessagingFirstContactReceive on MessagingProvider {
     }
     final String plaintext;
     String? sessionIdentity;
-    try {
-      plaintext = await enc.decrypt(
+    switch (await _chains.step(
+      () => enc.decrypt(
         user,
         signal,
         messageId: entry.localId,
         deviceId: device,
         onIdentity: (identity) => sessionIdentity = identity,
-      );
-    } on Object catch (e) {
-      refused('decrypt_${e.runtimeType}');
-      return true;
+      ),
+    )) {
+      case ReadOutlived():
+        return false;
+      case StepFailed(:final error):
+        refused('decrypt_${error.runtimeType}');
+        return true;
+      case StepDone(:final value):
+        plaintext = value;
     }
     final offered = E2eEnvelope.parseFriendRequest(plaintext);
     await _profile.refreshIfStale();
@@ -166,7 +171,8 @@ extension MessagingFirstContactReceive on MessagingProvider {
   ///
   /// The link and the contacts below answer for the account signed in at
   /// that moment, so a read that outlived its session ([ReadChains.stale])
-  /// stops, unfinished, before each thing it would judge or write.
+  /// stops before each thing it would write. What it answers does not count:
+  /// [MessagingBox._endRead] never finishes such a read.
   Future<bool> _takeFirstContactCopy(String type, String plaintext) async {
     if (_chains.stale) return false;
     final link = _boxLinks.firstContact;
@@ -178,7 +184,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       if (to != null && await _dropBoxRequest(link, to)) {
         onBoxContactsChanged?.call();
       }
-      return !_chains.stale;
+      return true;
     }
     final peer = FirstContactPeer.fromSearchEntry(
       E2eEnvelope.relayedPeer(plaintext),
@@ -201,8 +207,6 @@ extension MessagingFirstContactReceive on MessagingProvider {
         authorization: peer.authorization,
       );
     } on DeviceListVerificationException catch (e) {
-      // The key another account pinned refuses nothing of ours.
-      if (_chains.stale) return false;
       _firstContactLog('BOX_SIBLING_COPY_REFUSED', userId, {
         'why': 'served_list',
         'reason': e.reason,
@@ -222,11 +226,12 @@ extension MessagingFirstContactReceive on MessagingProvider {
       )) {
         onBoxContactsChanged?.call();
       }
-      return !_chains.stale;
+      return true;
     }
     // We accepted on another device. A request this device kept too is
     // opened as there; with none, the pass covers the account's devices.
-    final offered = MessagingFirstContact._boxPending(record, ContactState.pendingIn)
+    final offered =
+        MessagingFirstContact._boxPending(record, ContactState.pendingIn)
         ? (await _openKept(enc, record!, list)).offered
         : const <int, ({String sid, String sealPub, E2eProfile? profile})>{};
     if (!MessagingFirstContact._boxPending(record, ContactState.pendingIn) &&
@@ -237,7 +242,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
           bundles: peer.servedBundles,
         )) {
       // A request the server carries, a blocked account: not ours to make.
-      return !_chains.stale;
+      return true;
     }
     if (!await _befriendServed(link, peer, offered)) return false;
     if (record != null) await _dropKeptReplays(enc, record);

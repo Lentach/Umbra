@@ -361,7 +361,10 @@ class ShellEncryption extends ScriptedSendEncryption {
   Future<FriendFrameIdentity> friendFrameIdentity(
     int userId,
     String ciphertext,
-  ) async => frameIdentity;
+  ) async {
+    await judgeHold?.future;
+    return frameIdentity;
+  }
 
   @override
   Future<bool> preKeyFromNewIdentity(
@@ -381,8 +384,56 @@ class ShellEncryption extends ScriptedSendEncryption {
   @override
   Future<void> holdForeignFrame(int userId, String ciphertext) async {}
 
+  // row 27
+  /// While set, a frame's key is judged once it completes, by what holds then.
+  Completer<void>? judgeHold;
+
+  // row 27
+  /// Whether a frame from our own devices carries this account's key.
+  bool frameIsOurs = true;
+
   @override
-  Future<bool> carriesOwnIdentity(String ciphertext) async => true;
+  Future<bool> carriesOwnIdentity(String ciphertext) async {
+    await judgeHold?.future;
+    return frameIsOurs;
+  }
+
+  // row 27
+  /// While set, a lookup of a message by its wire id answers once it
+  /// completes, with what the store held when it was asked.
+  Completer<void>? wireHold;
+
+  Future<T> _answeredLate<T>(Future<T> lookup) async {
+    final answer = await lookup;
+    await wireHold?.future;
+    return answer;
+  }
+
+  @override
+  Future<int?> wireHolder(WireKey wire) =>
+      _answeredLate(super.wireHolder(wire));
+
+  @override
+  Future<bool?> wireHeldByOther(WireKey wire, int messageId) =>
+      _answeredLate(super.wireHeldByOther(wire, messageId));
+
+  // row 27
+  /// The key the account [user]'s raw replay row of [localId] is kept under:
+  /// the only copy of a message whose key is spent and whose record is not
+  /// stored yet.
+  static String _replayKey(int user, int localId) =>
+      'e2e_${user}_decrypt_raw_v1_$localId';
+
+  // row 27
+  /// Account [user] decrypted message [localId], [words], and has not stored
+  /// it yet.
+  Future<void> leaveReplay(int user, int localId, String words) async =>
+      (await store.contentKv).setString(_replayKey(user, localId), words);
+
+  // row 27
+  /// What [leaveReplay] left, null once it is gone.
+  Future<String?> replayLeft(int user, int localId) async =>
+      (await store.contentKv).getString(_replayKey(user, localId));
 
   @override
   Future<bool> preKeyWouldReplaceSession(
@@ -442,6 +493,10 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   /// Every friend's device whose handed-over queue was taken.
   final List<(int, int)> handoffsTaken = [];
 
+  // row 27
+  /// What reads told the session of or asked of it, by name, in order.
+  final List<String> acts = [];
+
   @override
   late final BoxFirstContact firstContact = _ShellFirstContact(_contacts);
 
@@ -455,23 +510,28 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   bool awaitingRekeyFrom(int deviceId) => false;
 
   @override
-  void rekeyAnswered(int deviceId) {}
+  void rekeyAnswered(int deviceId) => acts.add('rekeyAnswered');
+
+  // row 27
+  @override
+  Future<void> rekeySibling(int deviceId) async => acts.add('rekeySibling');
 
   @override
   bool awaitingFriendRekeyFrom(int userId, int deviceId) => false;
 
   @override
-  void friendRekeyAnswered(int userId, int deviceId) {}
+  void friendRekeyAnswered(int userId, int deviceId) =>
+      acts.add('friendRekeyAnswered');
 
   @override
-  void friendHeard(int userId, int deviceId) {}
+  void friendHeard(int userId, int deviceId) => acts.add('friendHeard');
 
   @override
   Future<void> friendRelays(
     int userId,
     int deviceId, {
     required bool relays,
-  }) async {}
+  }) async => acts.add('friendRelays');
 
   @override
   Future<bool> sendListUpdate(
@@ -492,6 +552,7 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
     required String? learnedUnder,
   }) async {
     handoffsTaken.add((userId, deviceId));
+    acts.add('takeFriendHandoff');
     return FriendWrite.stored;
   }
 
@@ -503,10 +564,13 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
     required String sealPub,
     required E2eProfile profile,
     required String? learnedUnder,
-  }) async => FriendWrite.stored;
+  }) async {
+    acts.add('acceptFirstContact');
+    return FriendWrite.stored;
+  }
 
   @override
-  void firstContactFriend(int userId) {}
+  void firstContactFriend(int userId) => acts.add('firstContactFriend');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -853,12 +917,16 @@ class MessagingShell {
   /// or, when [from] is this account, from [siblingDevice] through our
   /// self-queue.
   /// [preKey]: it is the first message of a Signal session.
+  /// [viaRequest]: it came through our public request queue; [claim]: with the
+  /// name a first contact claims there.
   BoxInboxEntry inboundOf(
     Object envelope, {
     required int from,
     int device = 1,
     int? localId,
     bool preKey = false,
+    bool viaRequest = false,
+    String? claim,
   }) {
     final id = localId ?? _nextLocal++;
     final own = from == _user;
@@ -875,8 +943,59 @@ class MessagingShell {
       receivedAt: receivedAt,
       acked: true,
       viaSelfQueue: own,
+      viaRequestQueue: viaRequest,
+      carriedClaim: claim,
     );
   }
+
+  // row 27
+  /// Friend [from]'s device hands us its queue through our request queue.
+  BoxInboxEntry requestHandoff({required int from}) => inboundOf(
+    E2eEnvelope.buildQueueHandoff(sid: _queueId, sealPub: _queueId),
+    from: from,
+    preKey: true,
+    viaRequest: true,
+  );
+
+  // row 27
+  /// This account asked account [id] over the box and waits for its answer.
+  void askedOverBox(int id) {
+    encryption.lists[id] = enrolledList([1]);
+    _contacts[id] = ContactRecord(
+      userId: id,
+      username: 'user$id',
+      tag: '0002',
+      state: ContactState.pendingOut,
+      boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
+    );
+  }
+
+  // row 27
+  /// Account [from]'s own request, sent while ours was on its way to it.
+  BoxInboxEntry crossingRequest({required int from}) => inboundOf(
+    E2eEnvelope.buildFriendRequest(
+      sid: _queueId,
+      sealPub: _queueId,
+      profile: (username: 'user$from', tag: '0002', avatar: null),
+    ),
+    from: from,
+    preKey: true,
+    viaRequest: true,
+    claim: BoxFirstContact.encodeClaim((username: 'user$from', tag: '0002')),
+  );
+
+  // row 27
+  /// [envelope] as a friend's device seals it for us when it could address
+  /// only this one: the rest of our devices get it from us.
+  static Map<String, dynamic> toThisDeviceOnly(Map<String, dynamic> envelope) =>
+      jsonDecode(
+            E2eEnvelope.toFriend(
+              jsonEncode(envelope),
+              relays: true,
+              addressed: const [1],
+            ),
+          )
+          as Map<String, dynamic>;
 
   /// Our sibling read friend [of]'s message [text] and relays it to us.
   BoxInboxEntry relayed(String text, {required int of}) => inboundOf(

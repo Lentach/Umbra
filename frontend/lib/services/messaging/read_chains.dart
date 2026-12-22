@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'flow_log.dart';
+
 /// Which reset of the shell reaches the read chains ([ReadChains.reset]). A
 /// same-account reconnect, a disconnect and a dispose keep them.
 enum ReadReset {
@@ -10,9 +12,38 @@ enum ReadReset {
   signOut,
 }
 
+/// What one awaited step of a read came to ([ReadChains.step]). A value and
+/// never a throw, so that no `catch` meant for the step's own failure can take
+/// [ReadOutlived] for one.
+sealed class ReadStep<T> {
+  const ReadStep();
+}
+
+/// The step answered [value].
+final class StepDone<T> extends ReadStep<T> {
+  const StepDone(this.value);
+
+  final T value;
+}
+
+/// The step threw [error].
+final class StepFailed<T> extends ReadStep<T> {
+  const StepFailed(this.error);
+
+  final Object error;
+}
+
+/// The read's session ended before the step or during it, whatever the step
+/// came to. The read stops here, unfinished: all it could still note, say or
+/// send would be under the account signed in now, and its own account's journal
+/// offers the frame again.
+final class ReadOutlived<T> extends ReadStep<T> {
+  const ReadOutlived();
+}
+
 /// The box reads in their order per sender, and the session each one belongs
-/// to: what keeps a read that outlived a sign-out from writing into the
-/// account signed in now (program §10 rows 15 to 17).
+/// to: what keeps a read that outlived a sign-out from acting under the
+/// account signed in now (program §10 rows 15 to 17 and 27).
 abstract interface class ReadChains {
   /// Runs [read] after every read queued earlier for [sender], under the
   /// session of the moment it was QUEUED ([stale]); one that threw blocks
@@ -38,6 +69,10 @@ abstract interface class ReadChains {
   /// the same base for every account, so nothing of it may land in the session
   /// running now. False outside any read (a person's own accept).
   bool get stale;
+
+  /// Runs [work], the step of a read that may take long (its decrypt), unless
+  /// the read is [stale] already, and says what it came to.
+  Future<ReadStep<T>> step<T>(Future<T> Function() work);
 
   /// The shell's reset of [kind].
   void reset(ReadReset kind);
@@ -73,6 +108,23 @@ final class ZonedReadChains implements ReadChains {
   bool get stale {
     final queuedIn = Zone.current[_sessionKey];
     return queuedIn != null && queuedIn != _session;
+  }
+
+  @override
+  Future<ReadStep<T>> step<T>(Future<T> Function() work) async {
+    if (stale) return _outlived();
+    final ReadStep<T> came;
+    try {
+      came = StepDone(await work());
+    } on Object catch (e) {
+      return stale ? _outlived() : StepFailed(e);
+    }
+    return stale ? _outlived() : came;
+  }
+
+  ReadOutlived<T> _outlived<T>() {
+    e2eFlowLog('BOX_READ_OUTLIVED', const {});
+    return const ReadOutlived();
   }
 
   @override
