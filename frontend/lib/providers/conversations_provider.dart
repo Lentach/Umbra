@@ -39,6 +39,11 @@ class ConversationsProvider extends ChangeNotifier {
   bool _storedBoxPassClaimed = false;
   final Map<int, MessageModel> _lastMessages = {};
 
+  /// The open question per chat whose last message is being looked up in the
+  /// store ([seekLastMessage]). A message, a cleared chat, a wipe or a
+  /// sign-out meanwhile ends it: its answer comes too late then.
+  final Map<int, _LastSought> _lastSought = {};
+
   /// When the newest HELD frame of a chat arrived (decision 161): a friend's
   /// frame under a new identity has no message row, yet its chat shows that
   /// time and sorts by it ([rowTimeOf]). RAM only: every offer of a held
@@ -108,9 +113,7 @@ class ConversationsProvider extends ChangeNotifier {
   void revealChat(int conversationId) {
     final store = _store;
     if (store == null) return;
-    final peer = store.all
-        .where((r) => r.chatId == conversationId)
-        .firstOrNull;
+    final peer = store.all.where((r) => r.chatId == conversationId).firstOrNull;
     if (peer == null || !peer.settings.chatHidden) return;
     unawaited(
       store
@@ -436,9 +439,13 @@ class ConversationsProvider extends ChangeNotifier {
   }
 
   /// When the chat's row last heard something: the later of its last message
-  /// and a held frame's arrival; null when it has neither.
+  /// and a held frame's arrival; null when it has neither. While the newest
+  /// message left is looked up, the one that went still counts: the row stays
+  /// in its place and moves once, with the answer.
   DateTime? rowTimeOf(int conversationId) {
-    final message = _lastMessages[conversationId]?.createdAt;
+    final message =
+        _lastMessages[conversationId]?.createdAt ??
+        _lastSought[conversationId]?.at;
     final held = _heldArrivals[conversationId];
     if (message == null) return held;
     if (held == null) return message;
@@ -886,23 +893,17 @@ class ConversationsProvider extends ChangeNotifier {
   /// to be destroyed by whoever does — so the caller needs to know which
   /// conversations went away, not just that some did.
   Set<int> removeConversationsForUser(int userId) {
-    final removed = <int>{};
-    _conversations.removeWhere((c) {
-      final matches = c.userOne.id == userId || c.userTwo.id == userId;
-      if (matches) {
-        removed.add(c.id);
-        _heldArrivals.remove(c.id);
-      }
-      return matches;
-    });
-    _clearActiveIfRemoved();
+    final removed = {
+      for (final c in _conversations)
+        if (c.userOne.id == userId || c.userTwo.id == userId) c.id,
+    }..forEach(_removeConversationById);
     notifyListeners();
-    _postActiveConversationToSw();
     return removed;
   }
 
   /// Update the last message for a conversation (called by MessagingProvider).
   void updateLastMessage(int conversationId, MessageModel? message) {
+    _lastSought.remove(conversationId);
     if (message != null) {
       _lastMessages[conversationId] = message;
     } else {
@@ -911,11 +912,40 @@ class ConversationsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The chat shows no last message, and the newest one left is being looked
+  /// up in the store; the answer comes with this question by
+  /// [offerLastMessage].
+  Object seekLastMessage(int conversationId) {
+    final went = _lastMessages.remove(conversationId);
+    final question = _LastSought(went?.createdAt);
+    _lastSought[conversationId] = question;
+    notifyListeners();
+    return question;
+  }
+
+  /// The store's answer to [question], unless it comes too late: [message] is
+  /// the newest one left in chat [conversationId], null when none is. A
+  /// catch-up does not end a question, so a newer message of one stays.
+  void offerLastMessage(
+    Object question,
+    int conversationId,
+    MessageModel? message,
+  ) {
+    if (!identical(_lastSought[conversationId], question)) return;
+    _lastSought.remove(conversationId);
+    if (message == null) {
+      notifyListeners();
+    } else {
+      applyNewerLastMessages({conversationId: message});
+    }
+  }
+
   /// This device's stored plaintext was wiped: everything here that copies it
   /// goes — the last-message previews, the pinned-message previews and the
   /// unread counts of the wiped chats.
   void onLocalHistoryWiped() {
     _lastMessages.clear();
+    _lastSought.clear();
     _boxPinShown.clear();
     _prePinState.clear();
     _unreadCounts.clear();
@@ -993,20 +1023,11 @@ class ConversationsProvider extends ChangeNotifier {
       ) ??
       false;
 
-  /// Remove expired messages from [lastMessages]. Does not notify listeners.
-  void removeExpiredLastMessages() {
-    final now = DateTime.now();
-    _lastMessages.removeWhere((_, m) => isMessageExpired(m, now));
-  }
-
-  /// Prunes expired [lastMessages] and notifies listeners when the map changes.
-  void pruneExpiredLastMessages() {
-    final before = _lastMessages.length;
-    removeExpiredLastMessages();
-    if (_lastMessages.length != before) {
-      notifyListeners();
-    }
-  }
+  /// The chats whose last message has run out at [now].
+  List<int> chatsWithExpiredLast(DateTime now) => [
+    for (final MapEntry(:key, :value) in _lastMessages.entries)
+      if (isMessageExpired(value, now)) key,
+  ];
 
   // ---------- Lifecycle ----------
 
@@ -1016,6 +1037,7 @@ class ConversationsProvider extends ChangeNotifier {
       _conversations = [];
       _activeConversationId = null;
       _lastMessages.clear();
+      _lastSought.clear();
       _heldArrivals.clear();
       _unreadCounts.clear();
       _boxUnread.clear();
@@ -1042,6 +1064,7 @@ class ConversationsProvider extends ChangeNotifier {
     _activeConversationId = null;
     _currentUserId = null;
     _lastMessages.clear();
+    _lastSought.clear();
     _heldArrivals.clear();
     _unreadCounts.clear();
     _boxUnread.clear();
@@ -1065,24 +1088,30 @@ class ConversationsProvider extends ChangeNotifier {
 
   // ---------- Private Helpers ----------
 
+  /// The chat's row goes, and with it every text kept for it here: the chat
+  /// has the same id when it comes back. Its pin register stays
+  /// ([boxPinOf]): an older pin that comes late to a chat deleted on this
+  /// device must not win.
   void _removeConversationById(int convId) {
     _conversations.removeWhere((c) => c.id == convId);
     _lastMessages.remove(convId);
+    _lastSought.remove(convId);
     _heldArrivals.remove(convId);
     _unreadCounts.remove(convId);
     _boxUnread.remove(convId);
+    _boxPinShown.remove(convId);
+    _prePinState.remove(convId);
     if (_activeConversationId == convId) {
       _activeConversationId = null;
     }
     _postActiveConversationToSw();
   }
+}
 
-  /// Clears active conversation if it was removed from the list.
-  void _clearActiveIfRemoved() {
-    if (_activeConversationId == null) return;
-    final exists = _conversations.any((c) => c.id == _activeConversationId);
-    if (!exists) {
-      _activeConversationId = null;
-    }
-  }
+/// The question which message is the newest one left in a chat. [at] is the
+/// time of the last message that went, null when there was none.
+class _LastSought {
+  _LastSought(this.at);
+
+  final DateTime? at;
 }

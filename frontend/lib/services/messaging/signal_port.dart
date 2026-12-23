@@ -181,6 +181,10 @@ abstract interface class MessageRows {
     int conversationId,
   );
 
+  /// [localMessageRecords] of every chat, read once; each record names its
+  /// chat (`PlaintextRecordCodec.conversationIdKey`).
+  Future<Map<int, Map<String, dynamic>>>? allLocalMessageRecords();
+
   /// Whether the encryption layer is wired yet; until it is, every other
   /// member does nothing and answers null.
   bool get isWired;
@@ -216,6 +220,9 @@ abstract interface class MessageRows {
 
   /// Whether [wire] was destroyed here, for everyone or on this device alone.
   Future<bool>? boxTombstoned(WireKey wire);
+
+  /// [boxTombstoned] for many: the tombstones as they are now, read once.
+  Future<bool Function(WireKey wire)>? boxTombstoneSnapshot();
 
   /// Keeps [action], received at [receivedAt], until [wire] is stored in
   /// [conversationId] (item 4, E19k).
@@ -429,6 +436,10 @@ final class EncryptionSignalPort
   ) => provider?.localMessageRecords(conversationId);
 
   @override
+  Future<Map<int, Map<String, dynamic>>>? allLocalMessageRecords() =>
+      provider?.allLocalMessageRecords();
+
+  @override
   Future<bool?>? recordExists(int messageId) =>
       provider?.recordExists(messageId);
 
@@ -461,6 +472,10 @@ final class EncryptionSignalPort
 
   @override
   Future<bool>? boxTombstoned(WireKey wire) => provider?.boxTombstoned(wire);
+
+  @override
+  Future<bool Function(WireKey wire)>? boxTombstoneSnapshot() =>
+      provider?.boxTombstoneSnapshot();
 
   @override
   Future<void>? parkBoxAction(

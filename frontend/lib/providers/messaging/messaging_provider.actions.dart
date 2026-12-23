@@ -150,10 +150,14 @@ extension MessagingActions on MessagingProvider {
       ? _reactOverBox(messageId, emoji, on: false)
       : Future.value(false);
 
-  /// Remove messages whose expiresAt has passed. Called every second by ChatDetailScreen timer.
+  /// Remove messages whose expiresAt has passed, from the open chat, the
+  /// caches and the chat list, which shows the newest one left instead.
+  /// Called every second by the chat list's timer.
   void removeExpiredMessages() {
-    if (!_timeline.expire(DateTime.now())) return;
-    _conversationsProvider?.pruneExpiredLastMessages();
-    notifyListeners();
+    final now = DateTime.now();
+    final expired = _timeline.expire(now);
+    final chats = _conversationsProvider?.chatsWithExpiredLast(now);
+    _chatRows.showLastLeft(chats ?? const []);
+    if (expired) notifyListeners();
   }
 }

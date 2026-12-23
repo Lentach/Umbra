@@ -21,8 +21,8 @@ import '../support/passcode_fakes.dart';
 class _Auth extends AuthProvider {
   int logouts = 0;
 
-  /// What the eraser had done when the session ended: the erase must come
-  /// first, or `logout()`'s own store clearing would hide a failed erase.
+  /// What the eraser had done when the session ended: nothing yet
+  /// (`eraseThisDevice`).
   int erasesAtLogout = -1;
   FakeLocalDataEraser? eraser;
 
@@ -30,9 +30,10 @@ class _Auth extends AuthProvider {
   UserModel? get currentUser => UserModel(id: 7, username: 'Marta', tag: '0007');
 
   @override
-  Future<void> logout() async {
+  Future<bool> logout() async {
     logouts++;
     erasesAtLogout = eraser?.calls ?? -1;
+    return true;
   }
 }
 
@@ -94,7 +95,7 @@ void main() {
     expect(eraser.calls, 0);
   });
 
-  testWidgets('web with the box ticked erases first, then logs out', (
+  testWidgets('web with the box ticked logs out, then erases', (
     tester,
   ) async {
     await pump(tester, web: true);
@@ -108,7 +109,7 @@ void main() {
 
     expect(eraser.calls, 1);
     expect(auth.logouts, 1);
-    expect(auth.erasesAtLogout, 1, reason: 'erase must precede the logout');
+    expect(auth.erasesAtLogout, 0, reason: 'the logout precedes the erase');
   });
 
   testWidgets('web cancel does nothing', (tester) async {
@@ -136,8 +137,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(auth.logouts, 1);
-    expect(find.text(l10n.logoutErasePartial), findsOneWidget);
-    await tester.pump(const Duration(seconds: 10));
+    expect(auth.statusMessage, l10n.logoutErasePartial);
+    expect(auth.isError, isTrue);
   });
 
   testWidgets('native logs out at once with no prompt and no erase', (

@@ -23,6 +23,9 @@ class _FakeSecureKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(values);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 Uint8List _bytes(List<int> b) => Uint8List.fromList(b);
@@ -55,6 +58,9 @@ class _ThrowingSecureKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(values);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 void main() {
@@ -370,4 +376,7 @@ class _HangingSecureKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => const {};
+
+  @override
+  Future<bool> flush() async => true;
 }

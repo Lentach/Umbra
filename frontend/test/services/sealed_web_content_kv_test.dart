@@ -124,6 +124,9 @@ class _FakeSecureKv implements SecureKv {
     if (hook != null) await hook();
     return snapshot;
   }
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 /// Serializing cross-context lock double that also records which lock was

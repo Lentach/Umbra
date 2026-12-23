@@ -3,6 +3,7 @@
 Future<void> writeWakeSession({
   required String refresh,
   required String api,
+  required bool Function() wanted,
 }) async {}
 
 /// Non-web: nothing was written.

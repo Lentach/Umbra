@@ -160,6 +160,9 @@ class MemorySecureKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(store);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 /// Reversible keyed stand-in for AES-GCM: enough to prove that a wrong KEK

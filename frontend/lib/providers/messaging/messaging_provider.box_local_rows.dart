@@ -38,37 +38,19 @@ extension MessagingBoxLocalRows on MessagingProvider {
         user != _account.userId) {
       return;
     }
-    final now = DateTime.now();
-    final newest = <int, MessageModel>{};
+    final rows = _chatRows.showable(records, DateTime.now(), tombstoned);
     final unread = <int, Set<int>>{};
-    for (final MapEntry(key: id, value: record) in records.entries) {
-      // Only a box message: an old-path record a launch left on disk is
-      // never shown (decision 99), only swept by the retention pass.
-      if (!isLocalMessageId(id)) continue;
-      final conversationId = record[PlaintextRecordCodec.conversationIdKey];
-      if (conversationId is! int || _timeline.isDeleted(id)) continue;
-      final row = _records.rowOf(
-        id,
-        conversationId,
-        record,
-        convs.getConversationById(conversationId),
-      );
-      if (row == null || isMessageExpired(row, now)) continue;
-      final wire = _records.wireKeyOf(row.senderId, row.wireId);
-      if (wire != null && tombstoned(wire)) continue;
-      final held = newest[conversationId];
-      if (held == null || row.createdAt.isAfter(held.createdAt)) {
-        newest[conversationId] = row;
-      }
+    for (final row in rows) {
+      final chat = row.conversationId;
       if (seen != null &&
           row.senderId != user &&
           row.createdAt.millisecondsSinceEpoch >
-              (seen.chats[conversationId] ?? seen.base)) {
-        (unread[conversationId] ??= {}).add(id);
+              (seen.chats[chat] ?? seen.base)) {
+        (unread[chat] ??= {}).add(row.id);
       }
     }
     convs
-      ..applyNewerLastMessages(newest)
+      ..applyNewerLastMessages(newestPerChat(rows))
       ..seedBoxUnread(unread);
   }
 }

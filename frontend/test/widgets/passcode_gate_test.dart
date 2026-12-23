@@ -328,7 +328,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(eraser.calls, 1);
-    expect(find.byKey(const Key('passcode-erase-partial')), findsOneWidget);
+    expect(find.text(l10n.passcodeErasePartial), findsOneWidget);
   });
 
   // NIST SP 800-63B's usability guidance: tell the claimant how many attempts

@@ -1,6 +1,6 @@
 # Messaging refactor: release 4 design gate (step 2.4, the receive side)
 
-**Written:** 2026-12-22 by the lead, app code `155b2d36`. **Status:** round-2 corrections applied (`review2-GateRules.md`, `review2-GateCode.md`: both "go"). **Owner's go on 2026-12-22, two releases (program §2.1 item 53).** Every merge, release and phone is still asked. Code wins over this file; the program doc and the plan win on rules. `MP`, `P/x` as in `messaging-refactor-archive/release-4-gate/brief.md`.
+**Written:** 2026-12-22 by the lead, app code `155b2d36`. **Status:** round-2 corrections applied (`review2-GateRules.md`, `review2-GateCode.md`: both "go"). **Owner's go on 2026-12-22, two releases (program §2.1 item 53).** Every merge, release and phone is still asked (a merge since 2026-12-23: program §2.1 item 63). Code wins over this file; the program doc and the plan win on rules. `MP`, `P/x` as in `messaging-refactor-archive/release-4-gate/brief.md`.
 
 ## 0. Verdict
 
@@ -18,7 +18,7 @@ Four structural PRs and one spare, nine modules. Reads **return a result**; no m
 - "Now" is `155b2d36`. After #389 L is **7,879** (`29bfef8c`, measured; S, W, P, M unchanged): add 30 to the estimates. After 2.4-1: 7,298 (estimate 7,320). After 2.4-2: 6,543 (estimate 6,600). After 2.4-3: 5,968 (estimate 6,040; stop line 6,200).
 - L: `review-GateRules.md` recounted 2.4-1 and 2.4-2; 2.4-3 and 2.4-4 are [INFERENCE] ±120. S, W, M are counted by field name.
 - **Stop line:** L above 6,200 after 2.4-3, or above 4,700 on 2.4-4's branch: report to the owner before going on.
-- L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's.
+- L ≤ 5,000 is met only by 2.4-4. Release 4a's own target is L ≤ 6,200, S ≤ 10, W ≤ 7; 4b carries the plan's (what 4b holds and its target are set again at its gate: program §2.1 item 64).
 - **2.5 has no slack.** L lands near 2,100 there unless these go too: the note creation (`P/send:505-554`), the chat purge (`P/events:13-76`) and `P/history:63-84`.
 
 ## 1. How it was decided
@@ -140,6 +140,8 @@ All the same class: a read started under one account finishes after another sign
 | Row 27 | A read that ends and FAILS under the new account asks the friend to re-key in that account's name: the friend and the server learn the person's other account | **Driven** in the drive of 2.4-3, on both builds | **Fixed** by #394, `a70228ce`, with rows 23 and 24: the rule in `ReadChains.step` and `_endRead` (`docs/architecture/messaging.md` §4). 2.4-4 moves both with the reader |
 | Rows 20-22 | A crossed request, a friend's handoff, a person's own accept or unfriend; and every write of a box session that outlives its store | By reading | One cure for the one cause, with 2.5 |
 
+**Since 2026-12-23:** rows 19 to 21 are shown by tests and get one cure, with row 33, as the first step of the next refactor release; row 22 is a leftover on its own account's record, no leak (program §2.1 item 64 and §10).
+
 - **Where the row 16 fix checks:** at entry; after `adoptServedAccount`, its refusal included; before each kept request is opened; at each `asked`, where a stale read answers "not finished"; in `_befriendServed` after `refreshIfStale`, after the friend is written and after each queue; between kept replays; before the "accepted" effects.
 - **Row 17's second gap:** `_takeGoodbye` awaited the network before it removed the chat. The fix destroys the read's own history first, then deletes the queues, then checks. `BoxSession` stops after an await once the store belongs to another account, so it cannot end that account's friendship either. Evidence and recipes: `messaging-refactor-archive/release-4-gate/repro-row16-17.md`.
 
@@ -150,13 +152,13 @@ All the same class: a read started under one account finishes after another sign
 | | One release | Split |
 |---|---|---|
 | 4a | – | #388, the row 16 + 17 fix (one PR), 2.4-1, 2.4-2, 2.4-3: five merged PRs, and #394, `a70228ce` for the old bugs of program §10 rows 23, 24 and 27 (owner, §2.1 item 59). Complete, its gate passed on 2026-12-22 (`messaging-refactor-archive/release-4a/drive.md`); live on the web since 2026-12-22 as 0.2.135 (`f355feae`), the Android app still owed |
-| 4b | – | 2.4-4, plus the spare if used |
+| 4b | – | 2.4-4, plus the spare if used (changed on 2026-12-23: below) |
 | Cap of five PRs | broken (six or seven) | kept, but for that one PR |
 | Undo | all or nothing | the PR of about 1,600 lines can be undone alone |
 | Fixes reach users | after all four moves | after three |
 | Cost | one round of device drives | two |
 
-- **The order after 4a is open: PROPOSED 2026-12-22, the owner decides** (it changes program items 50, 53 and 61). 2.4-4 does not start before that. Lead and overseer agree on (a) to (d):
+- **The order after 4a: DECIDED 2026-12-23, program §2.1 item 64.** (a) to (d) stand as proposed below, with three differences: rows 26 and 25 do not wait, they come now in a session of their own, with 32 and 34; row 22 is no part of (a) any more, it is no leak; #376's Android part comes between (b) and (c). The proposal of 2026-12-22:
 
 | Step | What | Release |
 |---|---|---|
@@ -170,7 +172,7 @@ All the same class: a read started under one account finishes after another sign
   - **Row 26** (a device goes deaf in silence): the owner put it after release 5 (item 61). Neither (b) nor (c) touches its files, but (a) does: row 22 and row 26 are both in `queue_keys.dart`. So right after (a), as a PR of its own, not beside it. Row 25 has no such tie.
   - **#376's Android part** (item 50, "right after release 4, before 2.5"): ask the owner again, (b) is 2.5 code.
 - 4a is a state worth shipping: the shell still reads, over finished modules, and nothing calls up.
-- #376's Android part (owner item 50) is read as after **4b**, with step 2.4 whole. He said it before the split existed: confirm it with him when 4a ships.
+- #376's Android part (owner item 50) is read as after **4b**, with step 2.4 whole. He said it before the split existed. Settled on 2026-12-23: after catch-up and first contact (program §2.1 item 64).
 
 ## 9. Device proof
 

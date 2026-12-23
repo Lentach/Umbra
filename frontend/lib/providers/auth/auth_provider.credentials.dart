@@ -7,20 +7,28 @@ part of '../auth_provider.dart';
 
 /// Credential doors: the single calls behind `register`, `login` and
 /// `recoverPassword`, and the session adoption they end in.
+///
+/// The shell is there as soon as the tokens are, so a sign-out can come before
+/// the profile, or while a lost one has the door ask again. Nothing of a
+/// sign-in counts once a session ended behind the start of its call (`ended`).
+/// Nor is that a failure: those are tried again and reported.
 extension AuthCredentialDoors on AuthProvider {
   Future<AuthStatusCode?> _recover(
     String identifier,
     String phrase,
     String newPassword,
   ) async {
+    final ended = _endedSessions;
     try {
       await _adoptSession(
         await _api.recoverPassword(identifier, phrase, newPassword),
+        ended,
         password: newPassword,
         phrase: phrase,
       );
       return null;
     } catch (e) {
+      if (ended != _endedSessions) return null;
       return classifyAuthFailure(e, attempt: AuthAttempt.recover);
     }
   }
@@ -35,15 +43,19 @@ extension AuthCredentialDoors on AuthProvider {
     }
   }
 
-  /// Null when signed in (session persisted, user loaded), else why not.
+  /// Null when signed in (session persisted, user loaded) or when a sign-out
+  /// came first, else why not.
   Future<AuthStatusCode?> _signIn(String identifier, String password) async {
+    final ended = _endedSessions;
     try {
       await _adoptSession(
         await _api.login(identifier, password),
+        ended,
         password: password,
       );
       return null;
     } catch (e) {
+      if (ended != _endedSessions) return null;
       return classifyAuthFailure(e, attempt: AuthAttempt.login);
     }
   }
@@ -51,12 +63,16 @@ extension AuthCredentialDoors on AuthProvider {
   /// Persists the tokens a credential door answered with, loads the user, and
   /// clears every status: from here the shell takes over.
   Future<void> _adoptSession(
-    Map<String, dynamic> body, {
+    Map<String, dynamic> body,
+    int ended, {
     String? password,
     String? phrase,
   }) async {
+    if (ended != _endedSessions) return;
     await _persistTokens(body);
+    // A sign-out during that write left no token: the door's catch asks.
     final userData = await _api.fetchMe(_token!);
+    if (ended != _endedSessions) return;
     _currentUser = _withOwnAvatar(UserModel.fromJson(userData));
 
     _statusMessage = null;

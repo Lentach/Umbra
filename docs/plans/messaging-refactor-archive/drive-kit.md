@@ -27,6 +27,15 @@ How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the
 - Serve it as a supervised service: `cd frontend/build/web && python -m http.server 8301 --bind 127.0.0.1`. A second account C used a second origin (`:8302`) instead of a private window.
 
 ## 3. Headless Chromium (eval `browser`, JS)
+- **A drive with `tools/gate-driver.mjs` from an empty folder** (used 2026-12-23; `W` = your folder under `.planning/`, `T` = the `tools` folder, both absolute as `C:/…`):
+  ```bash
+  mkdir -p $W/drive && cd $W/drive && bun add puppeteer-core
+  echo '{"8301":"web-new","8302":"web-master","8303":"web-master"}' > serve-map.json   # clients A, N, B; the builds are $W/web-new and $W/web-master
+  node -e "require('fs').writeFileSync('accounts.json', JSON.stringify({password: 'Dr' + require('crypto').randomBytes(9).toString('base64url') + '7a', accounts: {}}))"
+  ```
+  - The builds: §2, once in your worktree and once in one of `origin/master`; copy each `frontend/build/web` to `$W/web-new` or `$W/web-master`. `ALLOWED_ORIGINS` in `.env.staging` must hold the origins `:8301` to `:8303`.
+  - Then three long-lived jobs from the repo root, one after the other: `node $T/web-drive-serve.mjs $W/drive $W`, `bun $T/gate-driver.mjs launcher`, `DRIVE_WORK=$W/drive bun $T/gate-driver.mjs`.
+  - First steps for `bun $T/gate-driver.mjs run`, in ONE block (the `@@` blocks of a run all start together): `await newAccount('a', '<new name>')` per account, then `open('A')`, `logIn('A', users.a)`, `later('A')`, `look('A')`. Habits of the helpers: `pr-row-36/drive.md` § Recipes. Limits of the test server, all per address: 30 sign-ins in 15 minutes, 10 registrations an hour, 60 `subscribe` frames in 15 minutes with three per start (`traps.md`); `docker restart fireplace-staging-backend-1` clears them.
 - **Since 2026-12-22 the web drives use real Chromes, one profile per device, and a file of helpers:** `tools/web-drive-lib.js` (start, attach, log in, link steps, write, read a chat, the diagnostic log, a new key, a hanging decrypt, a clock ahead) with `tools/web-drive-serve.mjs` (which build each origin serves). Worked example with recipes: `pr-2.4-3/drive.md`. The shim below is for a headless page only.
 - The app must believe it runs standalone, or device linking stays off (traps.md "Headless Chromium is not a standalone PWA"). Open the tab like this:
   ```js

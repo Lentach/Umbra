@@ -803,6 +803,8 @@
   "passcodeEraseAction": "Usuń dane i wyloguj",
   "passcodeErasing": "Usuwanie…",
   "passcodeErasePartial": "Nie wszystko usunięto. Spróbuj ponownie.",
+  "passcodeEraseNothing": "Nic nie usunięto. Spróbuj ponownie.",
+  "erasePartialDevice": "Nie wszystkie dane zostały usunięte z tego urządzenia.",
   "passcodeAttemptsLeft": "{count, plural, one{Została 1 próba przed przerwą} few{Zostały {count} próby przed przerwą} many{Zostało {count} prób przed przerwą} other{Zostało {count} próby przed przerwą}}",
   "@passcodeAttemptsLeft": {
     "placeholders": { "count": { "type": "num" } }
