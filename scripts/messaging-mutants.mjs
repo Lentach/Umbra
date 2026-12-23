@@ -1241,6 +1241,8 @@ const UNREAD = [
     '    markHeldSeen(conversationId);\n    _removeConversationById(conversationId);\n', '    _removeConversationById(conversationId);\n'),
   un('UN38', 'the app looked at again reports the chat on screen, and the rest of the reading waits',
     '    if (open != null) markRead(open);\n', '    if (open != null) _report(open);\n', [...CR_TESTS, ...HELD_TESTS], ROWS_FILE),
+  un('UN40', 'a chat that leaves the list while it is open stays the chat on screen: what comes in it next goes unseen',
+    '    if (targets.contains(_timeline.openConversationId)) {\n      _timeline.reset(TimelineReset.chatClosed);\n    }\n', '', RECEIPTS, `${PART}events.dart`),
   un('UN39', 'a chat that left the screen is read when the app is looked at again: its disappearing messages go unseen',
     '    final open = _chats.activeConversationId;\n    if (open != null) markRead(open);\n', '    markRead(_viewing);\n', CR_TESTS, ROWS_FILE),
 ];

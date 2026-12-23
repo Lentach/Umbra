@@ -41,15 +41,21 @@ extension MessagingEvents on MessagingProvider {
     _timeline.dropCache(conversationId);
   }
 
-  /// Unfriend / block: destroy the local plaintext for [conversationIds] and
-  /// drop their rows.
+  /// The chats [conversationIds] leave the list (deleted here, or the
+  /// friendship ended on either side): destroy their local plaintext and drop
+  /// their rows.
   ///
   /// Removing a contact must not leave their decrypted history in memory or
-  /// on disk indefinitely.
+  /// on disk indefinitely. One of them that is open is closed with it: the
+  /// wide layout takes its screen away without a word, and what comes in it
+  /// next would be read, and a disappearing message destroyed, unseen.
   void onConversationsRemovedForUser(Iterable<int> conversationIds) {
     final targets = conversationIds.toSet();
     if (targets.isEmpty) return;
     _purgeConversationsLocally(targets);
+    if (targets.contains(_timeline.openConversationId)) {
+      _timeline.reset(TimelineReset.chatClosed);
+    }
     _timeline.removeWhere((m) => targets.contains(m.conversationId));
     targets.forEach(_timeline.dropCache);
     notifyListeners();
