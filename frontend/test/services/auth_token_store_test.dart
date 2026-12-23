@@ -57,19 +57,40 @@ class _FakeSecureKv implements SecureKv {
 
   /// A delete of this key "succeeds" but removes nothing.
   String? keepsOnDelete;
-  bool throwOnDelete = false;
+
+  /// So many deletes work, every later one is refused; null = all work.
+  int? deletesLeft;
 
   @override
   Future<void> delete(String key) async {
-    if (throwOnDelete) throw Exception('secure storage delete refused');
+    final left = deletesLeft;
+    if (left == 0) throw Exception('secure storage delete refused');
+    if (left != null) deletesLeft = left - 1;
     if (key != keepsOnDelete) data.remove(key);
   }
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(data);
 
+  /// Refuse this many flushes, then behave.
+  int failFlushesRemaining = 0;
+
+  /// Every flush waits for this.
+  Completer<void>? flushGate;
+
+  /// What was on the disk when [flush] last said yes.
+  Map<String, String>? disk;
+
   @override
-  Future<bool> flush() async => true;
+  Future<bool> flush() async {
+    await flushGate?.future;
+    if (failFlushesRemaining > 0) {
+      failFlushesRemaining--;
+      return false;
+    }
+    disk = Map.of(data);
+    return true;
+  }
 }
 
 /// Preferences that let go of nothing.
@@ -104,6 +125,15 @@ void main() {
 
   AuthTokenStore prefsStore() =>
       AuthTokenStore(secure: secure, useSecureStorage: false);
+
+  /// Whom the one entry about a refused removal names.
+  String? refusedBy() {
+    final entry = E2ePersistentDiag.entries
+        .where((e) => e.contains('AUTH_TOKEN_REMOVE_FAILED'))
+        .singleOrNull;
+    return RegExp(r'refusedBy: (\w+)').firstMatch(entry ?? '')?.group(1);
+  }
+
   setUp(() async {
     secure = _FakeSecureKv();
     SharedPreferences.setMockInitialValues({});
@@ -152,14 +182,53 @@ void main() {
         ..keepsOnDelete = kept;
 
       expect(await nativeStore().removeLogin(), isFalse);
-      expect(
-        E2ePersistentDiag.entries.where(
-          (e) => e.contains('AUTH_TOKEN_REMOVE_FAILED'),
-        ),
-        hasLength(1),
-      );
+      expect(refusedBy(), 'secure');
     });
   }
+
+  // Mutation: flush before the deletes, between them, or once behind the
+  // tries.
+  for (final (refusals, gone) in [(0, true), (2, true), (3, false)]) {
+    test('a removal is done once the disk has it, refused $refusals times', () async {
+      secure
+        ..data.addAll({'jwt_token': 'a1', 'refresh_token': 'r1'})
+        ..failFlushesRemaining = refusals;
+
+      expect(await nativeStore().removeLogin(), gone);
+      expect(secure.disk, gone ? isEmpty : isNull);
+      expect(refusedBy(), gone ? isNull : 'disk');
+    });
+  }
+
+  // Mutation: wait for the disk without a limit, or take its silence for a yes.
+  test('a disk that never answers refuses, and holds up nothing behind it', () {
+    fakeAsync((async) {
+      secure.flushGate = Completer<void>();
+      final store = nativeStore();
+      bool? gone;
+      bool? written;
+      unawaited(store.removeLogin().then((g) => gone = g));
+      unawaited(
+        store.write(access: 'a2', refresh: 'r2').then((w) => written = w),
+      );
+
+      async.elapse(const Duration(seconds: 10));
+
+      expect(gone, isFalse);
+      expect(refusedBy(), 'disk');
+      expect(written, isTrue);
+    });
+  });
+
+  // Mutation: remove the refresh token first.
+  test('a keystore that breaks in between still holds the refresh token', () async {
+    secure
+      ..data.addAll({'jwt_token': 'a1', 'refresh_token': 'r1'})
+      ..deletesLeft = 1;
+
+    expect(await nativeStore().removeLogin(), isFalse);
+    expect(secure.data, {'refresh_token': 'r1'});
+  });
 
   // Mutation: ask the keystore before the preferences.
   test('a keystore that refuses keeps no copy in the prefs alive', () async {
@@ -167,9 +236,10 @@ void main() {
       'jwt_token': 'a0',
       'refresh_token': 'r0',
     });
-    secure.throwOnDelete = true;
+    secure.deletesLeft = 0;
 
     expect(await nativeStore().removeLogin(), isFalse);
+    expect(refusedBy(), 'secure');
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('jwt_token'), isNull);
@@ -186,6 +256,7 @@ void main() {
     expect(await store.clear(), isFalse);
 
     expect(secure.data, isEmpty);
+    expect(refusedBy(), 'prefs');
   });
 
   // Preferences answer from memory: only the removal's own word tells that
@@ -196,6 +267,7 @@ void main() {
     await store.write(access: 'a1', refresh: 'r1');
 
     expect(await store.removeLogin(), isFalse);
+    expect(refusedBy(), 'prefs');
   });
 
   // Mutation: call `_migrateFromPrefs` without `_inTurn`.

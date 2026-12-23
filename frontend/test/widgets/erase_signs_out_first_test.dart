@@ -58,6 +58,16 @@ const _loginKeys = {'jwt_token', 'refresh_token'};
 /// Secure storage of one device. From the [hangAt]-th delete on nothing
 /// answers any more; [store] is then what the next start finds.
 class _DeviceKv extends MemorySecureKv {
+  _DeviceKv([Map<String, String> found = const {}]) : disk = Map.of(found) {
+    store.addAll(found);
+  }
+
+  /// What was there at the last [flush], and what was written since.
+  Map<String, String> disk;
+
+  /// So many of the next flushes are refused.
+  int refusedFlushes = 0;
+
   int? hangAt;
   int deletes = 0;
 
@@ -101,6 +111,7 @@ class _DeviceKv extends MemorySecureKv {
       throw StateError('the keystore refused');
     }
     await super.write(key, value);
+    disk[key] = value;
   }
 
   @override
@@ -123,6 +134,16 @@ class _DeviceKv extends MemorySecureKv {
     }
     await super.delete(key);
   }
+
+  @override
+  Future<bool> flush() async {
+    if (refusedFlushes > 0) {
+      refusedFlushes--;
+      return false;
+    }
+    disk = Map.of(store);
+    return true;
+  }
 }
 
 enum _LoginDelete { works, throws, keepsIt }
@@ -141,12 +162,14 @@ class _WatchedEraser implements LocalDataEraser {
 
   bool ran = false;
   bool? signedInAtStart;
+  bool? loginOnDiskAtStart;
   bool? connectedAtStart;
 
   @override
   Future<LocalDataEraseReport> eraseEverything() async {
     ran = true;
     signedInAtStart = auth?.isLoggedIn;
+    loginOnDiskAtStart = _kv.disk.keys.any(_loginKeys.contains);
     connectedAtStart = online?.connected;
     final report = await DeviceLocalDataEraser(
       secure: _kv,
@@ -377,8 +400,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    kv = _DeviceKv();
-    kv.store.addAll({'jwt_token': _access, 'refresh_token': 'rt-0'});
+    kv = _DeviceKv({'jwt_token': _access, 'refresh_token': 'rt-0'});
     TestWidgetsFlutterBinding.ensureInitialized()
         .defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -625,6 +647,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(eraser.signedInAtStart, isFalse);
+      expect(eraser.loginOnDiskAtStart, isFalse);
     });
 
     testWidgets('a partial erase is reported', (tester) async {
@@ -650,8 +673,7 @@ void main() {
       // first run that is no longer interrupted.
       for (var hangAt = 0; ; hangAt++) {
         SharedPreferences.setMockInitialValues({});
-        kv = _DeviceKv();
-        kv.store.addAll({
+        kv = _DeviceKv({
           'jwt_token': _access,
           'refresh_token': 'rt-0',
           'fp_content_key_1': 'key',
@@ -668,7 +690,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         stop(auth);
 
-        final next = _DeviceKv()..store.addAll(kv.store);
+        final next = _DeviceKv(kv.store);
         final passcode = passcodeOf(next, nowMs: 1757000000000 + 86400000);
         await passcode.initialize();
         final after = await boot(tester, next);
@@ -708,9 +730,7 @@ void main() {
           eraser: eraser,
           connection: online.connection,
         );
-        Map<String, String> stored() =>
-            Map.of(kv.store)..remove('jwt_token');
-        final before = stored();
+        final before = Map.of(kv.store);
         kv.loginDeletes = deletes;
 
         await eraseFromLockScreen(tester);
@@ -721,8 +741,8 @@ void main() {
         expect(find.text(_signedIn), findsNothing);
         expect(find.text(_login), findsNothing);
         expect(eraser.ran, isFalse);
-        expect(before, contains('refresh_token'));
-        expect(stored(), before);
+        expect(before.keys, containsAll(_loginKeys));
+        expect(kv.store, before);
         expect(auth.isLoggedIn, isTrue);
         expect(online.connected, isTrue);
         await tester.runAsync(
@@ -751,7 +771,39 @@ void main() {
       expect(find.text(l10n.passcodeEraseNothing), findsOneWidget);
       expect(eraser.ran, isFalse);
 
+      // The session is over by now: a second refusal has no login to put back.
+      await tester.tap(find.byKey(const Key('passcode-erase-confirm')));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.passcodeEraseNothing), findsOneWidget);
+      expect(kv.store.keys, isNot(contains('jwt_token')));
+
       kv.loginDeletes = const [_LoginDelete.works];
+      await tester.tap(find.byKey(const Key('passcode-erase-confirm')));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text(_login), findsOneWidget);
+      expect(kv.store, isEmpty);
+    });
+
+    // Mutation: go on without the flush's yes.
+    testWidgets('nothing is erased when the flush is refused, and the next try '
+        'goes through', (tester) async {
+      final auth = await boot(tester, kv);
+      final eraser = _WatchedEraser(kv);
+      await pumpLocked(tester, auth, eraser: eraser);
+      final before = Map.of(kv.store);
+      kv.refusedFlushes = 3;
+
+      await eraseFromLockScreen(tester);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.passcodeEraseNothing), findsOneWidget);
+      expect(eraser.ran, isFalse);
+      expect(auth.isLoggedIn, isTrue);
+      expect(before.keys, containsAll(_loginKeys));
+      expect(kv.store, before);
+
       await tester.tap(find.byKey(const Key('passcode-erase-confirm')));
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
@@ -820,7 +872,8 @@ void main() {
             onRefresh: () => ++asked == 1 ? _tokens() : answer.future,
           ),
         );
-        await pumpLocked(tester, auth);
+        final eraser = _WatchedEraser(kv);
+        await pumpLocked(tester, auth, eraser: eraser);
         final handedOn = <String>[];
         auth
           ..onAccessTokenChanged = handedOn.add
@@ -843,6 +896,7 @@ void main() {
         expect(asked, 2);
         if (begunBefore) expect(handedOn, isEmpty);
         expect(auth.isLoggedIn, isFalse);
+        expect(eraser.loginOnDiskAtStart, isFalse);
         await expectNextStartSignedOut(tester);
       });
     }
