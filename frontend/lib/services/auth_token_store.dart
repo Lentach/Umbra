@@ -278,32 +278,38 @@ class AuthTokenStore {
     await _removePrefsCopies();
   }
 
+  /// How long one try of [removeLogin] waits for the disk. Every write and
+  /// removal that comes after it waits as well ([_inTurn]).
+  static const Duration _flushLimit = Duration(seconds: 2);
+
   /// Removes the stored login and nothing else. True once BOTH tokens are
-  /// known to be gone: with either of them left, the next start signs in
-  /// again. A store that refuses for a moment is asked as often as [read]
-  /// asks it; the access token goes first, so a store that refuses for good
-  /// still holds the one a session can be restored from.
+  /// known to be gone, on Android from the disk too: with either of them left,
+  /// the next start signs in again. A store that refuses for a moment is asked
+  /// as often as [read] asks it; the access token goes first, so a keystore
+  /// that refuses for good still holds the one a session can be restored from.
   Future<bool> removeLogin() => _inTurn(() async {
+    String? refusedBy;
     for (var attempt = 0; attempt <= _retryDelays.length; attempt++) {
       if (attempt > 0) {
         await Future<void>.delayed(_retryDelays[attempt - 1]);
       }
-      try {
-        if (await _removeLoginOnce()) return true;
-      } on Object {
-        // Asked again, then reported below.
-      }
+      refusedBy = await _removeLoginOnce();
+      if (refusedBy == null) return true;
     }
     E2ePersistentDiag.record('AUTH_TOKEN_REMOVE_FAILED', {
       'platform': _useSecure ? 'secure' : 'prefs',
+      'refusedBy': refusedBy,
     });
     return false;
   });
 
-  Future<bool> _removeLoginOnce() async {
+  /// Null once the login is gone, else who refused: `secure` the keystore (it
+  /// threw or kept the login), `prefs` the preferences, `disk` the flush.
+  Future<String?> _removeLoginOnce() async {
     // The login itself on web, a pre-migration copy on native. Neither store
     // keeps the other's half alive by refusing. Preferences read from memory,
-    // so their removal's own verdict counts; the keystore is read back.
+    // so their removal's own verdict counts; the keystore is read back, and
+    // then asked for its disk.
     var gone = false;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -311,12 +317,23 @@ class AuthTokenStore {
     } on Object {
       // Not gone: asked again.
     }
-    if (!_useSecure) return gone;
-    await _secure.delete(_accessKey);
-    await _secure.delete(_refreshKey);
-    return gone &&
-        await _secure.read(_accessKey) == null &&
-        await _secure.read(_refreshKey) == null;
+    if (!_useSecure) return gone ? null : 'prefs';
+    try {
+      await _secure.delete(_accessKey);
+      await _secure.delete(_refreshKey);
+      if (await _secure.read(_accessKey) != null ||
+          await _secure.read(_refreshKey) != null) {
+        return 'secure';
+      }
+      if (!gone) return 'prefs';
+      final flushed = await _secure.flush().timeout(
+        _flushLimit,
+        onTimeout: () => false,
+      );
+      return flushed ? null : 'disk';
+    } on Object {
+      return 'secure';
+    }
   }
 
   /// Ends the stored session: the login ([removeLogin], whose verdict this
