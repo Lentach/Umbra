@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:fireplace/services/audio_cache_store.dart';
 import 'package:fireplace/services/auth_token_store.dart';
 import 'package:fireplace/services/box/box_media_store_io.dart';
 import 'package:fireplace/services/encryption/content_db.dart';
@@ -91,6 +92,10 @@ void main() {
         iterations: 1,
       );
       await deviceBoxMediaStore().put(1, Uint8List(16), utf8.encode(words[3]));
+      await AudioCacheStore.replaceAtomically(
+        (await AudioCacheStore.createTarget(1, 1))!,
+        utf8.encode(words[3]),
+      );
       final store = await openPlatformContentKv() as NativeContentStore;
       expect(await store.setString('e2e_1_decrypted_1', words[3]), isTrue);
       return store;
@@ -164,6 +169,7 @@ void main() {
       ];
       expect(left.where((name) => name.startsWith('fp_content.db')), isEmpty);
       expect(left, isNot(contains('box_media')));
+      expect((await AudioCacheStore.directory())!.existsSync(), isFalse);
     });
   });
 
