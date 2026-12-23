@@ -89,6 +89,31 @@ class _MarkerSealer implements ContentSealer {
   }
 }
 
+/// SQLCipher at a damaged page: the rows under [damagedKid] cannot be listed,
+/// and nothing works any more on the connection that tried, until the next
+/// open.
+class _DamagedDb extends InMemoryRecordDb {
+  String? damagedKid;
+  bool _givenUp = false;
+
+  @override
+  Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
+    if (kid == damagedKid) _givenUp = true;
+    if (_givenUp) throw Exception('out of memory');
+    return super.rowsByKid(kid, limit);
+  }
+
+  @override
+  Future<bool> canListRows(Iterable<String> kids) async =>
+      !kids.contains(damagedKid);
+
+  @override
+  Future<bool> put(RecordRow row) async => !_givenUp && await super.put(row);
+
+  @override
+  Future<void> close() async => _givenUp = false;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -562,6 +587,24 @@ void main() {
       await expectHealed(oldKey);
     });
 
+    test('before the new key: the app can still save', () async {
+      final damaged = _DamagedDb();
+      db = damaged;
+      store = await openStore();
+      final oldKey = await oweRotation();
+      damaged.damagedKid = store!.debugActiveKid;
+
+      await store!.rotateNow();
+
+      expect(contentKeys(), {oldKey});
+      const later = 'e2e_7_decrypted_43';
+      expect(await store!.setString(later, '{"c":"later"}'), isTrue);
+      await store!.close();
+      store = await openStore();
+      expect(store!.getString(kept), keptText);
+      expect(store!.getString(later), '{"c":"later"}');
+    });
+
     test('while the rows are re-sealed: the old key stays', () async {
       final voiceNotes = <(Map<String, Uint8List>, String)>[];
       store = await openStore(resealCalls: voiceNotes);
@@ -602,27 +645,36 @@ void main() {
       await expectHealed(oldKey, k: late);
     });
 
-    test('at the start: no new key, and the next start reads everything',
-        () async {
-      store = await openStore();
-      await store!.setString(kept, keptText);
-      await store!.close();
-      final before = contentKeys();
-
-      db.failNextReads = 1;
-      Object? refused;
-      try {
+    for (final (answered, asked) in const [
+      (0, 'the active key'),
+      (1, 'the shreds owed'),
+      (2, 'the shreds done'),
+      (3, 'the rows'),
+    ]) {
+      test('at the start, about $asked: it does not open, the next start does',
+          () async {
         store = await openStore();
-      } on Object catch (e) {
-        refused = e;
-      }
+        await store!.setString(kept, keptText);
+        await store!.close();
+        final before = contentKeys();
 
-      expect(contentKeys(), before, reason: 'no answer is not a new store');
-      expect(db.rows.keys, isNot(contains('e2e_7_retired_v1')));
-      expect(refused, isNotNull);
-      store = await openStore();
-      expect(store!.getString(kept), keptText);
-    });
+        db
+          ..answerFirst = answered
+          ..failNextReads = 1;
+        Object? refused;
+        try {
+          store = await openStore();
+        } on Object catch (e) {
+          refused = e;
+        }
+
+        expect(contentKeys(), before, reason: 'no answer is not a new store');
+        expect(db.rows.keys, isNot(contains('e2e_7_retired_v1')));
+        expect(refused, isNotNull, reason: 'nor is it an empty one');
+        store = await openStore();
+        expect(store!.getString(kept), keptText);
+      });
+    }
 
     test('right after a lost key was replaced: it is still called lost',
         () async {

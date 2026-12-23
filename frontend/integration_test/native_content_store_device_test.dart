@@ -158,6 +158,15 @@ void main() {
   // rows are left under this key?" gets no answer. Own file and own keys: the
   // app's store is not touched.
   test('one damaged page of the index costs no message', () async {
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getKeys().where(
+        (k) => k.startsWith('e2e_') && k != E2ePersistentDiag.storageKey,
+      ),
+      isEmpty,
+      reason: 'a store takes old records over, and this one is thrown away: '
+          'run the whole file, the first test takes them into the real one',
+    );
     final support = await getApplicationSupportDirectory();
     final file = File('${support.path}/fp_itest_damaged.db');
     _deleteDb(file);
@@ -170,27 +179,35 @@ void main() {
     );
     Future<Set<String>> kids() async =>
         (await keys.inventory())!.keys.keys.toSet();
-    for (final kid in await kids()) {
-      await keys.destroyContentKey(kid);
+    Future<void> dropKeys() async {
+      for (final kid in await kids()) {
+        await keys.destroyContentKey(kid);
+      }
     }
-    Future<NativeContentStore> openStore() async => NativeContentStore.open(
-      db: DriftRecordDb.over(
-        ContentDb(
-          NativeDatabase.createInBackground(
-            file,
-            isolateSetup: _useSqlCipher,
-            setup: _unlock(hex),
-          ),
-        ),
+
+    await dropKeys();
+    Future<ContentDb> connect() async => ContentDb(
+      NativeDatabase.createInBackground(
+        file,
+        isolateSetup: _useSqlCipher,
+        setup: _unlock(hex),
       ),
+    );
+    Future<NativeContentStore> openStore() async => NativeContentStore.open(
+      db: DriftRecordDb.over(await connect(), connect),
       keys: keys,
-      legacyPrefs: await SharedPreferences.getInstance(),
+      legacyPrefs: prefs,
       audioResealer: (_, _, _) async => true,
     );
     String name(int i) => 'e2e_994_decrypted_${1000 + i}';
     const messages = 600; // the index needs more than one page
 
     var store = await openStore();
+    addTearDown(() async {
+      await store.close();
+      await dropKeys();
+      _deleteDb(file);
+    });
     for (var i = 0; i < messages; i++) {
       expect(await store.setString(name(i), '{"c":"$i"}'), isTrue);
     }
@@ -205,15 +222,17 @@ void main() {
     }
     expect(await kids(), {kid}, reason: 'the key stays, and no new one');
     expect(store.rotationPending, isTrue);
+    // Asked on this connection, the question would have been its end.
+    expect(
+      await store.setString(name(messages), '{"c":"$messages"}'),
+      isTrue,
+    );
     await store.close();
 
     store = await openStore();
-    for (var i = 1; i < messages; i++) {
+    for (var i = 1; i <= messages; i++) {
       expect(store.getString(name(i)), '{"c":"$i"}');
     }
-    await store.close();
-    await keys.destroyContentKey(kid);
-    _deleteDb(file);
   });
 
   test('sealed audio codec round-trips on the real native webcrypto',
@@ -338,8 +357,10 @@ void _damage(File file, int page) {
 }
 
 /// The page only the question for the rows of [kid] meets: with it damaged,
-/// reading all rows and deleting [victim] still work. Found by trying each
-/// one on a copy, because the pages of the real file are encrypted.
+/// reading all rows, storing a new one and deleting [victim] still work. That
+/// is the good case: with the LAST page of the index damaged the first new
+/// row already fails. Found by trying each one on a copy, because the pages
+/// of the real file are encrypted.
 int _indexPage(
   File file,
   String hex, {
@@ -371,6 +392,10 @@ int _indexPage(
             db
               ..select('SELECT * FROM content_records')
               ..select('SELECT * FROM content_meta_rows')
+              ..execute(
+                'INSERT INTO content_records (k, kid) VALUES (?, ?)',
+                ['new', kid],
+              )
               ..execute('DELETE FROM content_records WHERE k = ?', [victim]);
           }) &&
           !works(

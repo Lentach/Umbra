@@ -63,7 +63,8 @@ typedef AudioResealer =
 /// residue of purged records is then ciphertext under a destroyed key. Purge
 /// stays instant; the honest claim is "removed instantly, shredded within
 /// minutes" — never "shredded before the purge returns", which would put an
-/// O(all records) re-seal on every per-message delete.
+/// O(all records) re-seal on every per-message delete. A database that cannot
+/// list its rows keeps its keys: nothing is lost, and nothing is shredded.
 class NativeContentStore implements ContentKv {
   NativeContentStore._({
     required RecordDb db,
@@ -617,8 +618,8 @@ class NativeContentStore implements ContentKv {
 
       // Asked before a new key is made: a damaged page refuses every retry,
       // and each would leave one more key behind.
-      for (final kid in {..._rawKeys.keys, ...inventory.keys.keys}) {
-        if (await _rowsLeft(kid, const {}) == null) return _retryLater('read');
+      if (!await _db.canListRows({..._rawKeys.keys, ...inventory.keys.keys})) {
+        return _retryLater('read');
       }
 
       final ({String kid, Uint8List raw}) armed;

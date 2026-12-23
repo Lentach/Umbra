@@ -52,6 +52,11 @@ abstract class RecordDb {
   /// Rows sealed under [kid], at most [limit].
   Future<List<RecordRow>> rowsByKid(String kid, int limit);
 
+  /// Whether [rowsByKid] gets an answer for each of [kids], asked on a
+  /// connection of its own: SQLCipher gives a connection up for good at the
+  /// first damaged page it meets, and the app still has to write on this one.
+  Future<bool> canListRows(Iterable<String> kids);
+
   /// Upsert many rows in one transaction. All-or-nothing — a rotation batch
   /// must never half-apply, or an interrupted rotation strands rows under a
   /// kid the bookkeeping believes drained.
@@ -80,8 +85,10 @@ class InMemoryRecordDb implements RecordDb {
   /// Test hook: when positive, that many upcoming mutations refuse to commit.
   int failNextWrites = 0;
 
-  /// Test hook: when positive, that many upcoming reads get no answer.
+  /// Test hook: when positive, that many upcoming reads get no answer, after
+  /// the next [answerFirst] ones.
   int failNextReads = 0;
+  int answerFirst = 0;
 
   /// What a read without an answer throws.
   Object readError = Exception('database disk image is malformed');
@@ -95,7 +102,9 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   void _takeReadFailure() {
-    if (failNextReads > 0) {
+    if (answerFirst > 0) {
+      answerFirst--;
+    } else if (failNextReads > 0) {
       failNextReads--;
       Error.throwWithStackTrace(readError, StackTrace.current);
     }
@@ -127,6 +136,18 @@ class InMemoryRecordDb implements RecordDb {
     final matching = rows.values.where((r) => r.kid == kid).toList()
       ..sort((a, b) => a.k.compareTo(b.k));
     return matching.take(limit).toList();
+  }
+
+  @override
+  Future<bool> canListRows(Iterable<String> kids) async {
+    try {
+      for (final kid in kids) {
+        await rowsByKid(kid, 1);
+      }
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   @override
