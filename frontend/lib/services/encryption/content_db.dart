@@ -86,11 +86,14 @@ class DriftRecordDb implements RecordDb {
   /// a silently-plaintext database.
   static Future<DriftRecordDb> open({required String dbKeyHex}) async {
     final file = await databaseFile();
-    Future<ContentDb> connect() => _connectTo(file, dbKeyHex);
+    Future<ContentDb> connect() => connectTo(file, dbKeyHex);
     return DriftRecordDb._(await connect(), connect);
   }
 
-  static Future<ContentDb> _connectTo(File file, String dbKeyHex) async {
+  /// The one place that opens the file: what is set here holds for a single
+  /// connection.
+  @visibleForTesting
+  static Future<ContentDb> connectTo(File file, String dbKeyHex) async {
     final db = ContentDb(
       NativeDatabase.createInBackground(
         file,
@@ -109,11 +112,15 @@ class DriftRecordDb implements RecordDb {
           // Force early key verification: wrong key => throws here, inside
           // open, instead of on the first query.
           raw.select('SELECT count(*) FROM sqlite_master;');
-          // Defense in depth only. Deletes still do not shred (freelist
-          // pages survive intact); the shred guarantee is rotate-and-destroy
-          // of the content key.
-          raw.execute('PRAGMA secure_delete = ON;');
-          raw.execute('PRAGMA journal_mode = WAL;');
+          raw
+            // Defense in depth only. Deletes still do not shred (freelist
+            // pages survive intact); the shred guarantee is rotate-and-destroy
+            // of the content key.
+            ..execute('PRAGMA secure_delete = ON;')
+            ..execute('PRAGMA journal_mode = WAL;')
+            // For the iPhone: its plain fsync only hands the data to the
+            // drive, which may write it later. Android has no second call.
+            ..execute('PRAGMA checkpoint_fullfsync = ON;');
         },
       ),
     );
@@ -299,10 +306,16 @@ class DriftRecordDb implements RecordDb {
   }
 
   @override
-  Future<void> vacuumHint() async {
+  Future<bool> checkpoint() async {
     try {
-      await _db.customStatement('PRAGMA wal_checkpoint(TRUNCATE);');
-    } catch (_) {}
+      // "Busy" is no error to SQLite: it stands in the answer.
+      final answer = await _db
+          .customSelect('PRAGMA wal_checkpoint(TRUNCATE);')
+          .getSingle();
+      return answer.read<int>('busy') == 0;
+    } on Object {
+      return false;
+    }
   }
 
   @override

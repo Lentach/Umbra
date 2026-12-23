@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// The four secure-storage operations this app's stores need, as a seam so
+/// The five secure-storage operations this app's stores need, as a seam so
 /// tests can inject failures (a throwing `readAll` above all — misreading a
 /// transient enumeration failure as key loss is THE catastrophic bug the
 /// content-key manager defends against, and it must be reproducible on any
@@ -11,6 +15,11 @@ abstract class SecureKv {
   Future<void> write(String key, String value);
   Future<void> delete(String key);
   Future<Map<String, String>> readAll();
+
+  /// On Android: puts everything written and deleted so far on the disk, and
+  /// answers whether it is there. A write is answered before that, and a power
+  /// cut in between takes it back. Elsewhere nobody is asked, and it says yes.
+  Future<bool> flush();
 }
 
 /// Production adapter over `flutter_secure_storage`.
@@ -31,4 +40,17 @@ class FlutterSecureStorageKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() => _storage.readAll();
+
+  /// `MainActivity.kt`.
+  static const MethodChannel _android = MethodChannel('fireplace/secure_kv');
+
+  @override
+  Future<bool> flush() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      return await _android.invokeMethod<bool>('flush') ?? false;
+    } on Object {
+      return false;
+    }
+  }
 }

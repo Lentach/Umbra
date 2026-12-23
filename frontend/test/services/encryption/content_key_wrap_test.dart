@@ -55,6 +55,9 @@ class _FakeSecureKv implements SecureKv {
     if (throwOnReadAll) throw Exception('enumeration failed');
     return Map.of(store);
   }
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 Uint8List _kek(int seed) =>

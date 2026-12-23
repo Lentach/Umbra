@@ -46,6 +46,9 @@ class _Kv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(data);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 /// A server that rotates `…rt-N` to `…rt-N+1` when asked, and otherwise

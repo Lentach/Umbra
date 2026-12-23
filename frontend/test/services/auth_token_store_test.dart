@@ -46,6 +46,9 @@ class _FakeSecureKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(data);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 void main() {

@@ -39,6 +39,13 @@ void main() {
 
   final runId = DateTime.now().millisecondsSinceEpoch;
 
+  // Two tests close the folder of the keys. A run that ended in the middle of
+  // one left it closed.
+  setUpAll(() async {
+    final folder = await _keyFolder();
+    if (folder.existsSync()) await _setMode(folder, '771');
+  });
+
   ContentKeyManager realKeys() => ContentKeyManager(
     const FlutterSecureStorageKv(
       FlutterSecureStorage(webOptions: WebOptions(dbName: 'FireplaceE2E')),
@@ -145,6 +152,24 @@ void main() {
     await store.close();
   });
 
+  test('the database is open with every setting it relies on', () async {
+    final support = await getApplicationSupportDirectory();
+    final file = File('${support.path}/fp_itest_settings.db');
+    _deleteDb(file);
+    final hex = (await realKeys().dbKeyHex())!.hex;
+    final db = await DriftRecordDb.connectTo(file, hex);
+    addTearDown(() async {
+      await db.close();
+      _deleteDb(file);
+    });
+    Future<Object?> setting(String name) async =>
+        (await db.customSelect('PRAGMA $name').getSingle()).data.values.single;
+    expect(await setting('journal_mode'), 'wal');
+    expect(await setting('synchronous'), greaterThanOrEqualTo(1));
+    expect(await setting('secure_delete'), 1);
+    expect(await setting('checkpoint_fullfsync'), 1);
+  });
+
   test('a closed database answers with an error, never "nothing there"',
       () async {
     final dbKey = await realKeys().dbKeyHex();
@@ -173,13 +198,7 @@ void main() {
     );
     Future<Iterable<String>> kids() async =>
         (await keys.inventory())!.keys.keys;
-    Future<ContentDb> connect() async => ContentDb(
-      NativeDatabase.createInBackground(
-        file,
-        isolateSetup: _useSqlCipher,
-        setup: _unlock(hex),
-      ),
-    );
+    Future<ContentDb> connect() => DriftRecordDb.connectTo(file, hex);
     late _BusyDriftDb db;
     Future<NativeContentStore> openStore() async => NativeContentStore.open(
       db: db = _BusyDriftDb(await connect(), connect),
@@ -285,6 +304,180 @@ void main() {
     expect(await kids(), [store.debugActiveKid]);
     await expectStored();
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  // `SecureKv.flush` against the file itself. A test reads what the system
+  // holds of a file; that it is synced too only a real power cut can show.
+  group('the file of the keys', () {
+    const secure = FlutterSecureStorageKv(
+      FlutterSecureStorage(webOptions: WebOptions(dbName: 'FireplaceE2E')),
+    );
+    late Directory folder;
+    late File file;
+    setUp(() async {
+      folder = await _keyFolder();
+      file = File('${folder.path}/FlutterSecureStorage.xml');
+    });
+
+    /// Until the end of the test, whatever happens in it.
+    Future<void> folderMode(String mode) {
+      addTearDown(() => _setMode(folder, '771'));
+      return _setMode(folder, mode);
+    }
+    bool written(String name) {
+      try {
+        return file.readAsStringSync().contains(name);
+      } on FileSystemException {
+        return false; // being replaced this moment
+      }
+    }
+
+    test('flush waits for a write that was only sent off', () async {
+      var early = 0;
+      for (var i = 0; i < 20; i++) {
+        final name = 'fp_itest_flush_${runId}_$i';
+        await secure.write(name, 'x');
+        if (written(name)) early++;
+        expect(await secure.flush(), isTrue);
+        expect(written(name), isTrue, reason: 'write $i');
+        await secure.delete(name);
+      }
+      expect(await secure.flush(), isTrue);
+      expect(written('fp_itest_flush_$runId'), isFalse);
+      // The plugin's two files and no other: a name `flush` got wrong makes
+      // one, and an old copy beside them would win at the next start.
+      expect(
+        folder
+            .listSync()
+            .map((f) => f.uri.pathSegments.last)
+            .where((name) => name.startsWith('FlutterSecure')),
+        unorderedEquals([
+          'FlutterSecureKeyStorage.xml',
+          'FlutterSecureStorage.xml',
+        ]),
+      );
+      debugPrint('written before the flush: $early of 20');
+      expect(early, lessThan(20), reason: 'or this test proves nothing');
+    });
+
+    test('flush says no when the file cannot be written', () async {
+      final name = 'fp_itest_refused_$runId';
+      await secure.flush();
+      await folderMode('500'); // nothing in it can be renamed or made
+      await secure.write(name, 'x');
+      expect(await secure.flush(), isFalse);
+      await folderMode('771');
+      // What was refused is still owed.
+      expect(await secure.flush(), isTrue);
+      expect(written(name), isTrue);
+      await secure.delete(name);
+    });
+
+    test('flush says no when the folder cannot be opened', () async {
+      await folderMode('300'); // writing still works
+      expect(await secure.flush(), isFalse);
+      await folderMode('771');
+      expect(await secure.flush(), isTrue);
+    });
+
+    test('flush says no when nobody answers', () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      void answers(Future<ByteData?> Function(ByteData?)? handler) =>
+          messenger.setMockMessageHandler('fireplace/secure_kv', handler);
+      addTearDown(() => answers(null));
+      answers((_) async => null);
+      expect(await secure.flush(), isFalse);
+      answers(null);
+      expect(await secure.flush(), isTrue);
+    });
+  });
+
+  // The database file without its WAL holds what the last checkpoint wrote.
+  // Own file and own keys.
+  test('the old key goes only after the checkpoint of the re-sealed rows',
+      () async {
+    final prefs = await SharedPreferences.getInstance();
+    _expectNoOldRecords(prefs);
+    final support = await getApplicationSupportDirectory();
+    final file = File('${support.path}/fp_itest_disk.db');
+    final copy = File('${file.path}.copy');
+    _deleteDb(file);
+    final hex = (await realKeys().dbKeyHex())!.hex;
+    final watched = _WatchedKv(
+      const FlutterSecureStorageKv(
+        FlutterSecureStorage(webOptions: WebOptions(dbName: 'FireplaceE2E')),
+      ),
+    );
+    final keys = ContentKeyManager(watched, keyPrefix: 'fp_itest_disk_key_');
+    Future<Iterable<String>> kids() async =>
+        (await keys.inventory())!.keys.keys;
+    Future<void> destroyKeys() async {
+      for (final kid in await kids()) {
+        await keys.destroyContentKey(kid);
+      }
+    }
+
+    await destroyKeys(); // of a run that was ended
+    Future<ContentDb> connect() => DriftRecordDb.connectTo(file, hex);
+    final db = _BusyDriftDb(await connect(), connect);
+    final store = await NativeContentStore.open(
+      db: db,
+      keys: keys,
+      legacyPrefs: prefs,
+      audioResealer: (_, _, _) async => true,
+      rotationDebounce: const Duration(hours: 1),
+      rotationDeadline: const Duration(hours: 1),
+    );
+    addTearDown(() async {
+      await store.close();
+      watched.beforeDelete = null;
+      await destroyKeys();
+      _deleteDb(file);
+      _deleteDb(copy);
+    });
+    const messages = 100;
+    for (var i = 0; i <= messages; i++) {
+      await store.setString('e2e_996_decrypted_$i', '{"c":"$i"}');
+    }
+    await store.remove('e2e_996_decrypted_$messages');
+    final oldKid = store.debugActiveKid;
+    _useSqlCipher();
+
+    // Another connection still reads the database as it was before the first
+    // batch, so the re-sealed rows cannot be put on the disk.
+    final reader = sqlite3.open(file.path);
+    _unlock(hex)(reader);
+    db.beforeWrite = (_) async {
+      db.beforeWrite = null;
+      reader
+        ..execute('BEGIN')
+        ..select('SELECT count(*) FROM content_records');
+    };
+    await store.rotateNow();
+    expect(E2ePersistentDiag.entries.last, contains('{stage: checkpoint}'));
+    expect(await kids(), unorderedEquals([oldKid, store.debugActiveKid]));
+    reader
+      ..execute('COMMIT')
+      ..dispose();
+
+    final inTheFile = <String, int>{};
+    watched.beforeDelete = () {
+      if (inTheFile.isNotEmpty) return; // the first key is enough
+      file.copySync(copy.path);
+      final alone = sqlite3.open(copy.path);
+      _unlock(hex)(alone);
+      for (final row in alone.select(
+        'SELECT kid, count(*) AS n FROM content_records GROUP BY kid',
+      )) {
+        inTheFile[row['kid'] as String] = row['n'] as int;
+      }
+      alone.dispose();
+    };
+    await store.rotateNow();
+    expect(store.rotationPending, isFalse);
+    expect(inTheFile, {store.debugActiveKid: messages});
+    expect(await kids(), [store.debugActiveKid]);
+  });
 
   // The store opens with every message and deleting one works, but "which
   // rows are left under this key?" gets no answer. Own file and own keys: the
@@ -460,6 +653,42 @@ void _expectNoOldRecords(SharedPreferences prefs) => expect(
   reason: 'a store takes old records over, and this one is thrown away: '
       'run the whole file, the first test takes them into the real one',
 );
+
+/// Where the key storage has its file.
+Future<Directory> _keyFolder() async => Directory(
+  '${(await getApplicationSupportDirectory()).parent.path}/shared_prefs',
+);
+
+Future<void> _setMode(Directory folder, String mode) async => expect(
+  (await Process.run('chmod', [mode, folder.path])).exitCode,
+  0,
+);
+
+/// The real key storage, and a look at the file before a key is destroyed.
+class _WatchedKv implements SecureKv {
+  _WatchedKv(this._real);
+
+  final SecureKv _real;
+  void Function()? beforeDelete;
+
+  @override
+  Future<String?> read(String key) => _real.read(key);
+
+  @override
+  Future<Map<String, String>> readAll() => _real.readAll();
+
+  @override
+  Future<void> write(String key, String value) => _real.write(key, value);
+
+  @override
+  Future<void> delete(String key) {
+    beforeDelete?.call();
+    return _real.delete(key);
+  }
+
+  @override
+  Future<bool> flush() => _real.flush();
+}
 
 /// The real database, and what the app does while it writes a batch of a
 /// rotation back.
