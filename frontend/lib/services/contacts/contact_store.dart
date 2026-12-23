@@ -533,9 +533,7 @@ class ContactStore {
         Future<void> write(int peerId, String key, ContactRecord next) async {
           final encoded = jsonEncode(next.toJson());
           if (encoded != rows[key]) {
-            if (takenOut && next.state == ContactState.former) {
-              await _markEnded(kv, userId, generation, next);
-            }
+            if (takenOut) await _markEnded(kv, userId, generation, next);
             if (!await kv.setString(key, encoded)) {
               ok = false;
               return;
@@ -582,9 +580,9 @@ class ContactStore {
     );
   }
 
-  /// Takes the person out: the mark of it first, then the record goes, so a
-  /// kill between the two leaves a contact and never neither. Removing an
-  /// absent record succeeds and marks nobody.
+  /// Takes the person out and leaves the mark of it
+  /// (`contact_store_ended.dart`). Removing an absent record succeeds and
+  /// marks nobody.
   Future<bool> remove(int peerUserId) {
     final kv = _kv;
     final userId = _userId;
@@ -593,12 +591,9 @@ class ContactStore {
     return _serial(
       () => _lock(lockName(userId), () async {
         if (_generation != generation) return false;
-        final key = recordKey(userId, peerUserId);
-        final row = (await _readWhere(kv, (k) => k == key))[key];
-        final shown = _generation == generation ? _records[peerUserId] : null;
-        final record = _decode(row, peerUserId).record ?? shown;
+        final record = _records[peerUserId];
         if (record != null) await _markEnded(kv, userId, generation, record);
-        final ok = await kv.remove(key);
+        final ok = await kv.remove(recordKey(userId, peerUserId));
         if (ok) _mutated = true;
         if (ok && _generation == generation) _records.remove(peerUserId);
         return ok;

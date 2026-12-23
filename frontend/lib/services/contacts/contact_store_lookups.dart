@@ -68,7 +68,7 @@ class _LookupBook {
 /// `e2e_<uid>_boxlook_v1`, outside `contact_v1_` with the other box rows: it is
 /// THIS install's view, so no backup and no history file carries it, and it
 /// never leaves the device. Sealed on web: it names the friends this device
-/// looked up and when.
+/// looked up and whom it took out, and when.
 ///
 /// Same kv, lock, `_generation` close semantics and newer-build refusal as
 /// every other row here; never fires [ContactStore.onChanged].

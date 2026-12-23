@@ -17,17 +17,16 @@ part of 'contact_store.dart';
 /// contact, which stops every upload of the copy.
 extension ContactStoreEnded on ContactStore {
   /// Whether [copied], a contact as the server's copy names it, is missing
-  /// here because this device lost it.
+  /// here because this device lost it. A record held here wins over a mark, in
+  /// this question and the next: friends again, or a removal a kill stopped.
   bool lost(ContactRecord copied) =>
       !_records.containsKey(copied.userId) &&
       _mayReturn(copied, _lookupRow.book.ended);
 
   /// Whether the server's copy still names [copied] although the person was
-  /// taken out here: it is older than that. A record held here wins over a
-  /// mark, in both questions (friends again, a removal a kill interrupted).
+  /// taken out here: it is older than that.
   bool endedHere(ContactRecord copied) =>
       !_records.containsKey(copied.userId) &&
-      copied.state != ContactState.former &&
       !_mayReturn(copied, _lookupRow.book.ended);
 
   /// A mark holds against everything that began before it, by the begin the
@@ -37,10 +36,7 @@ extension ContactStoreEnded on ContactStore {
   /// names none, and nobody can make one now. The two moments can be two
   /// devices' clocks. One that is wrong by more than lies between them brings
   /// the person back, or keeps a new friendship away until the mark goes.
-  ///
-  /// A `former` record in a copy (older builds wrote them) is no contact.
   static bool _mayReturn(ContactRecord copied, Map<int, DateTime> ended) {
-    if (copied.state == ContactState.former) return false;
     final at = ended[copied.userId];
     return at == null || (copied.boxOrigin?.at.isAfter(at) ?? false);
   }
@@ -98,23 +94,22 @@ extension ContactStoreEnded on ContactStore {
     ContactRecord gone,
   ) async {
     final key = ContactStore.friendLookupKey(userId);
-    final book = _LookupBook.decode(
-      (await ContactStore._readWhere(kv, (k) => k == key))[key],
-    );
-    if (book == null) return;
     final now = _now();
     final began = gone.boxOrigin?.at;
-    final next = book.withEnded({
-      ...book.ended,
-      gone.userId: began != null && began.isAfter(now) ? began : now,
-    });
-    var written = false;
     try {
-      written = await kv.setString(key, next.encode());
+      final book = _LookupBook.decode(
+        (await ContactStore._readWhere(kv, (k) => k == key))[key],
+      );
+      if (book == null) return;
+      final next = book.withEnded({
+        ...book.ended,
+        gone.userId: began != null && began.isAfter(now) ? began : now,
+      });
+      if (!await kv.setString(key, next.encode())) return;
+      if (_generation == generation) _lookupRow.book = next;
     } on Object {
       // A full localStorage throws.
     }
-    if (written && _generation == generation) _lookupRow.book = next;
   }
 
   /// Drops the marks nothing needs any more. One stays for

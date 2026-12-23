@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -26,12 +27,19 @@ class _CountingKv implements ContentKv {
   /// A refused write throws, as a full localStorage does.
   bool throws = false;
 
+  /// The storage cannot be read at all.
+  bool blind = false;
+
+  /// Every write waits for this once it is on its way.
+  Future<void> Function()? onWrite;
+
   @override
   Future<void> reload() => _inner.reload();
 
   @override
-  Future<Map<String, Object>?> authoritativeSnapshot() =>
-      _inner.authoritativeSnapshot();
+  Future<Map<String, Object>?> authoritativeSnapshot() => blind
+      ? Future.error(StateError('no storage'))
+      : _inner.authoritativeSnapshot();
 
   @override
   String? getString(String key) => _inner.getString(key);
@@ -46,12 +54,11 @@ class _CountingKv implements ContentKv {
   Set<String> getKeys() => _inner.getKeys();
 
   @override
-  Future<bool> setString(String key, String value) {
+  Future<bool> setString(String key, String value) async {
     writes++;
-    if (refuse(key)) {
-      return throws ? Future.error(StateError('quota')) : Future.value(false);
-    }
+    if (refuse(key)) return throws ? throw StateError('quota') : false;
     log.add('set $key');
+    await onWrite?.call();
     return _inner.setString(key, value);
   }
 
@@ -330,6 +337,32 @@ void main() {
       },
     );
 
+    test('is marked first as well where the record is hidden for its queue, '
+        'or swept', () async {
+      await store.update(
+        11,
+        (r) => r!.copyWith(state: ContactState.former, queues: [_queue(1)]),
+        takenOut: true,
+      );
+      expect(kv.log, ['set $book', 'set ${row(11)}']);
+      kv.log.clear();
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (r) => r.userId == 12 ? null : r,
+        takenOut: true,
+      );
+      expect(kv.log, ['set $book', 'remove ${row(12)}']);
+      expect(store.lost(met(12, began)), isFalse);
+    });
+
+    test('is marked although the row can no longer be read', () async {
+      await kv.setString(row(11), 'sealed under a key that is gone');
+      expect(await store.remove(11), isTrue);
+      expect(kv.containsKey(row(11)), isFalse);
+      expect(store.lost(met(11, began)), isFalse);
+    });
+
     test('somebody with no record marks nobody', () async {
       expect(await store.remove(99), isTrue);
       expect(kv.containsKey(book), isFalse);
@@ -348,14 +381,56 @@ void main() {
       expect(store.endedHere(met(11, began)), isFalse);
     });
 
-    for (final (how, full) in [('is refused', false), ('throws', true)]) {
-      test('goes all the same when the mark $how: a full disk', () async {
-        kv
-          ..refuse = ((k) => k == book)
-          ..throws = full;
-        expect(await store.remove(11), isTrue);
-        expect(store.byUserId(11), isNull);
-        expect(kv.containsKey(row(11)), isFalse);
+    for (final (how, breaks) in [
+      ('is refused', (_CountingKv kv) => kv.refuse = (k) => k == book),
+      (
+        'throws',
+        (_CountingKv kv) => kv
+          ..throws = true
+          ..refuse = (k) => k == book,
+      ),
+      ('cannot be read', (_CountingKv kv) => kv.blind = true),
+    ]) {
+      test(
+        'goes all the same, and leaves no mark, when its row $how',
+        () async {
+          breaks(kv);
+          expect(await store.remove(11), isTrue);
+          expect(store.byUserId(11), isNull);
+          expect(kv.containsKey(row(11)), isFalse);
+          expect(
+            store.lost(met(11, began)),
+            isTrue,
+            reason: 'as after a start',
+          );
+        },
+      );
+    }
+
+    for (final (what, step) in [
+      ('a removal', (ContactStore s) => s.remove(11)),
+      ('a restore', (ContactStore s) => s.restore([met(13, began)])),
+    ]) {
+      test('$what that ends once another account is signed in leaves that '
+          'account alone', () async {
+        final parked = Completer<void>();
+        final gate = Completer<void>();
+        kv.onWrite = () {
+          if (!parked.isCompleted) parked.complete();
+          return gate.future;
+        };
+        final running = step(store);
+        final queued = store.restore([met(14, began)]);
+        await parked.future;
+        store.close();
+        await store.open(8);
+        gate.complete();
+        await running;
+
+        expect(await queued, isFalse);
+        expect(kv.containsKey(row(14)), isFalse);
+        expect(store.all, isEmpty);
+        expect(store.lost(met(11, began)), isTrue, reason: 'not its mark');
       });
     }
 
@@ -428,19 +503,20 @@ void main() {
       expect(copy.where(store.lost).map((r) => r.userId), [13]);
       expect(copy.where(store.endedHere).map((r) => r.userId), [11]);
 
+      var changes = 0;
+      store.onChanged = () => changes++;
       expect(await store.restore(copy), isTrue);
+      expect(changes, 1);
       expect(store.byUserId(11), isNull);
       expect(store.byUserId(13)?.state, ContactState.friend);
     });
 
     test('a friendship that began after the end is restored; one from before '
-        'the box is not, nor a record that was only hidden', () async {
+        'the box is not', () async {
       await store.remove(11);
       final again = met(11, ended.add(const Duration(minutes: 1)));
-      final hidden = met(13, began).copyWith(state: ContactState.former);
-      expect(await store.restore([_friend(11), hidden]), isTrue);
+      expect(await store.restore([_friend(11)]), isTrue);
       expect(store.all.map((r) => r.userId), [12]);
-      expect(store.endedHere(hidden), isFalse);
 
       expect(store.lost(again), isTrue);
       expect(await store.restore([again]), isTrue);
@@ -494,6 +570,22 @@ void main() {
         expect(kv.getString(book), '{"v":99}');
       },
     );
+
+    test('a map nobody can read costs only itself', () async {
+      await store.remove(11);
+      final at = ended.millisecondsSinceEpoch;
+      await kv.setString(book, '{"v":1,"f":7,"end":{"11":$at,"x":1,"13":"y"}}');
+      store = open();
+      await store.open(7);
+      expect(store.lost(met(11, began)), isFalse);
+      expect(store.lost(met(13, began)), isTrue);
+
+      await kv.setString(book, '{"v":1,"f":{"12":$at},"end":7}');
+      store = open();
+      await store.open(7);
+      expect(store.friendLookedUpAt(12), ended);
+      expect(store.lost(met(11, began)), isTrue);
+    });
 
     test('a book nothing can read any more marks nobody', () async {
       await store.remove(11);

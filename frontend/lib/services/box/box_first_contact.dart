@@ -455,9 +455,7 @@ class BoxFirstContact {
       count--;
       bytes -= bytesOf(r);
     }
-    // Not taken out by the person, and a flood of forged requests must not
-    // fill the store with marks.
-    if (evicted.isNotEmpty) await drop(evicted, takenOut: false);
+    if (evicted.isNotEmpty) await drop(evicted);
   }
 
   /// The Signal bytes of a `"{type}:{base64}"` frame, from its length.
@@ -476,7 +474,7 @@ class BoxFirstContact {
   Future<bool> decline(int userId) async {
     final record = _store.byUserId(userId);
     if (record == null || !_boxRequest(record)) return false;
-    await drop([userId]);
+    await drop([userId], takenOut: true);
     return true;
   }
 
@@ -514,9 +512,10 @@ class BoxFirstContact {
   /// theirs — is not forgotten: it holds the only copy of that queue's auth
   /// key. It turns `former` instead, hidden from every list and refusing
   /// new frames, until the box confirmed the queue deleted ([expired] lists
-  /// it at once). [takenOut] as in [ContactStore.reconcile]: a request the
-  /// person declined is not asked again by an older copy of the contacts.
-  Future<void> drop(Iterable<int> userIds, {bool takenOut = true}) async {
+  /// it at once). [takenOut] as in [ContactStore.reconcile]: a declined
+  /// request, never one that ran out or that [_trim] threw out, or a flood of
+  /// forged ones would fill the store with marks.
+  Future<void> drop(Iterable<int> userIds, {bool takenOut = false}) async {
     final ids = userIds.toSet();
     await _store.reconcile(
       const [],

@@ -1610,6 +1610,25 @@ void main() {
       expect(await copy(), {42: ContactState.friend});
     });
 
+    test('a start whose copy is right owes no upload', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.store.settled;
+      await a.backup.flushOwedNow();
+      a.kill();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt(due), isNull);
+
+      final puts = backend.puts.length;
+      final b = await start();
+      addTearDown(b.kill);
+      await b.store.settled;
+      await pumpEventQueue();
+      expect(b.store.all, hasLength(2));
+      expect(prefs.getInt(due), isNull);
+      expect(backend.puts, hasLength(puts));
+    });
+
     test('short starts one after the other keep ONE due time', () async {
       await bothKnown();
       final a = await start(password: 'pw');

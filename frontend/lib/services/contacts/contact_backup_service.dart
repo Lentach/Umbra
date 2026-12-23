@@ -355,8 +355,13 @@ class ContactBackupService {
       return 0;
     }
 
-    final missing = [
+    // A `former` record, which an older build's copy can hold, is no contact.
+    final copied = [
       for (final record in payload.contacts)
+        if (record.state != ContactState.former) record,
+    ];
+    final missing = [
+      for (final record in copied)
         if (store.lost(record)) record,
     ];
     if (missing.isNotEmpty) {
@@ -379,10 +384,8 @@ class ContactBackupService {
     // is still to come, or was lost with a session that could not open the
     // backup ([_dirty] is memory only): owed again then, by the same random
     // delay. One that has its time already keeps it.
-    if (payload.contacts.any(store.endedHere)) scheduleUpload();
-    await store.forgetEnded(
-      stillNamed: {for (final c in payload.contacts) c.userId},
-    );
+    if (copied.any(store.endedHere)) scheduleUpload();
+    await store.forgetEnded(stillNamed: {for (final c in copied) c.userId});
     if (store.self == null && payload.self != null) {
       await store.setSelf(payload.self!);
     }

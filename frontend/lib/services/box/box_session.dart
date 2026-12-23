@@ -907,7 +907,7 @@ class BoxSession
     if (deleted) {
       await firstContact.forget([userId]);
     } else {
-      await firstContact.drop([userId], takenOut: false);
+      await firstContact.drop([userId]);
     }
   }
 
