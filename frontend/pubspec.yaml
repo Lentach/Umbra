@@ -124,6 +124,11 @@ dependencies:
   # entry. Already resolved in the lock through lottie, so this is promotion,
   # not a new pin.
   archive: ^4.0.0
+  # Link cards (lib/services/link_preview_service.dart): the letters behind
+  # HTML's code names (`&oacute;`). ONLY that table. Already resolved in the
+  # lock through flutter_local_notifications, so this is promotion, not a new
+  # pin.
+  xml: ^7.0.1
 
 dependency_overrides:
   # libsignal_protocol_dart 0.8.2 (the latest release) trial-decrypts on a
