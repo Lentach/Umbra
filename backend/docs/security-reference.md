@@ -20,7 +20,7 @@ The only user-URL fetch surface is `POST /messages/link-preview` (`src/link-prev
 
 The og:image download (`fetchImage`, C1) goes through the same `fetchImpl` and redirect loop with the HTTPS-only `isSafeImageUrl` check on every hop, `image/*` only, a 512 KiB streamed cap (and a Content-Length pre-check) and its own 5 s timeout; a failure drops only `imageData`.
 
-**Traffic profile of `POST /messages/link-preview` since C1:** one call is now up to two outbound fetches (page, then og:image) and a response of up to ~700 KB (512 KiB of image base64-encoded) instead of ~1 KB, per web send containing a link; worst case 5 s + 5 s of held request. The 30/min per-user throttle is unchanged (worst case ~21 MB/min outbound per user); the web client scales the bytes down to ≤6 KiB and discards them.
+**Traffic profile of `POST /messages/link-preview` since C1:** one call is now up to two outbound fetches (page, then og:image; three for a YouTube link, whose card address is asked first, 2 s and 64 KB at most, inside the page's 5 s) and a response of up to ~700 KB (512 KiB of image base64-encoded) instead of ~1 KB, per web send containing a link; worst case 5 s + 5 s of held request. The 30/min per-user throttle is unchanged (worst case ~21 MB/min outbound per user); the web client scales the bytes down to ≤6 KiB and discards them.
 
 Redirects are manual (`redirect:'manual'`, max 5); every hop is re-validated at the literal layer before the next fetch and re-pinned at the DNS layer on connect.
 

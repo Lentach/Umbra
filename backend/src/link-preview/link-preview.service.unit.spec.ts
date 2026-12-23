@@ -336,6 +336,7 @@ describe('LinkPreviewService – og:image imageData', () => {
 
     expect(result?.imageData).toBeUndefined();
     expect(result?.title).toBe('T');
+    expect(big.cancel).toHaveBeenCalled();
   });
 
   it('refuses a declared Content-Length over the cap without reading', async () => {
