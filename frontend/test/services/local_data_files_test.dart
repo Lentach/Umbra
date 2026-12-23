@@ -16,6 +16,7 @@ void main() {
 
   late Directory phone;
   late bool documentsAnswer;
+  late bool supportAnswers;
 
   File put(String name) => File('${phone.path}/$name')
     ..createSync(recursive: true)
@@ -29,8 +30,12 @@ void main() {
   setUp(() {
     phone = Directory.systemTemp.createTempSync('erase_');
     documentsAnswer = true;
+    supportAnswers = true;
     var asked = 0;
     messenger.setMockMethodCallHandler(paths, (call) async {
+      if (call.method == 'getApplicationSupportDirectory' && !supportAnswers) {
+        throw PlatformException(code: 'no folder');
+      }
       // The saved files ask first, the voice notes second.
       if (call.method == 'getApplicationDocumentsDirectory' &&
           ++asked > 1 &&
@@ -59,6 +64,21 @@ void main() {
 
     expect(await deleteLocalMessageStoreFiles(onPhone: true), isTrue);
     expect(left(), ['something_else']);
+  });
+
+  // Mutation: delete the voice notes only when everything before them went.
+  test('a store that cannot go keeps nothing else here', () async {
+    supportAnswers = false;
+
+    expect(await deleteLocalMessageStoreFiles(onPhone: true), isFalse);
+    expect(
+      left(),
+      unorderedEquals([
+        'fp_content.db',
+        'fp_content.db-wal',
+        'box_media/7/copy',
+      ]),
+    );
   });
 
   // Mutation: let the voice notes' error out, or do not count it.

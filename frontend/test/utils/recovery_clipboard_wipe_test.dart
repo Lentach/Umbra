@@ -288,6 +288,23 @@ void main() {
     expect(wipe.pending, isFalse);
   });
 
+  // Mutation: let go of the words only once the native half has answered.
+  wipeTest('iPhone: words copied while the last ones are taken back are '
+      'taken back too', TargetPlatform.iOS, (tester) async {
+    wipe.track('alpha beta');
+    final first = wipe.wipeNow();
+    wipe.track('gamma delta');
+    await first;
+    expect(methods(), ['clearCopied']);
+    expect(wipe.pending, isTrue);
+
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    expect(methods(), ['clearCopied', 'clearCopied']);
+    expect(wipe.pending, isFalse);
+  });
+
   wipeTest('stock Android: the blind clear worked, so the focused empty read '
       'settles the phrase and no later resume reads again',
       TargetPlatform.android, (tester) async {
