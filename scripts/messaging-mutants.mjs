@@ -1243,6 +1243,8 @@ const UNREAD = [
     '    if (open != null) markRead(open);\n', '    if (open != null) _report(open);\n', [...CR_TESTS, ...HELD_TESTS], ROWS_FILE),
   un('UN40', 'a chat that leaves the list while it is open stays the chat on screen: what comes in it next goes unseen',
     '    if (targets.contains(_timeline.openConversationId)) {\n      _timeline.reset(TimelineReset.chatClosed);\n    }\n', '', RECEIPTS, `${PART}events.dart`),
+  un('UN41', 'a chat open at the sign-out is on screen for the next account that has the same friend',
+    '      _messagingProvider?.clearMessages();\n', '', [`${T}connection_provider_box_test.dart`], 'frontend/lib/providers/connection/connection_provider.lifecycle.dart'),
   un('UN39', 'a chat that left the screen is read when the app is looked at again: its disappearing messages go unseen',
     '    final open = _chats.activeConversationId;\n    if (open != null) markRead(open);\n', '    markRead(_viewing);\n', CR_TESTS, ROWS_FILE),
 ];
