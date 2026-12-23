@@ -119,8 +119,9 @@ abstract interface class ChatRows {
     bool Function(WireKey wire) tombstoned,
   );
 
-  /// The stored messages of [chats] are being removed by [purge]: no lookup
-  /// for the chat list reads them before it is over.
+  /// The stored messages of [chats] are being removed by [purge]:
+  /// [showLastLeft] does not read them before it is over. The one read of a
+  /// launch does not ask (program §10 row 45).
   void clearing(Iterable<int> chats, Future<void> purge);
 
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
@@ -736,6 +737,7 @@ final class BoxChatRows implements ChatRows {
   Future<void> _answerFromStore(Map<int, Object> questions) async {
     final records = await _rows.allLocalMessageRecords();
     final tombstoned = await _rows.boxTombstoneSnapshot();
+    // No store to ask: the rows stay where they are, without a line.
     if (records == null || tombstoned == null) return;
     // The rows of the other chats would be built for nothing.
     records.removeWhere(
@@ -744,10 +746,10 @@ final class BoxChatRows implements ChatRows {
     );
     final left = newestPerChat(showable(records, DateTime.now(), tombstoned));
     for (final MapEntry(key: chat, value: question) in questions.entries) {
-      if (left[chat] case final row?) {
-        // A chat opened meanwhile started its countdown on the row it holds.
-        _chats.offerLastMessage(question, _inRam(row.id, chat) ?? row);
-      }
+      final row = left[chat];
+      // A chat opened meanwhile started its countdown on the row it holds.
+      final shown = row == null ? null : _inRam(row.id, chat) ?? row;
+      _chats.offerLastMessage(question, chat, shown);
     }
   }
 

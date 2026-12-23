@@ -968,6 +968,7 @@ const SEND_OUTLIVED = [
 // Row 25: the last line of a chat in the list, when its message is deleted or runs out.
 const CONVS = 'frontend/lib/providers/conversations_provider.dart';
 const LL_START = [`${T}messaging_provider_box_last_message_test.dart`];
+const CONV_TESTS = [`${T}conversations_provider_test.dart`];
 const ll = (id, what, find, replace, tests = CR_TESTS, file = ROWS_FILE) => ({ id, pr: 'row 25', file, what, find, replace, tests });
 const LL_SIGN_OUT = '    _currentUserId = null;\n    _lastMessages.clear();\n';
 const LL_CONNECT = '      _activeConversationId = null;\n      _lastMessages.clear();\n';
@@ -975,7 +976,7 @@ const LAST_LINE = [
   ll('LL01', 'a chat that is not open loses its line although older messages are stored',
     '    if (questions.isNotEmpty) unawaited(_answerFromStore(questions));\n', ''),
   ll('LL02', 'the words of the deleted message stay in the list until the store answers',
-    '    updateLastMessage(conversationId, null);\n    return _lastSought', '    return _lastSought', CR_TESTS, CONVS),
+    '    final went = _lastMessages.remove(conversationId);\n', '    final went = _lastMessages[conversationId];\n', CR_TESTS, CONVS),
   ll('LL03', 'the open chat asks the store and shows no line meanwhile',
     '      if (left != null) {\n        _chats.updateLastMessage(chat, left);\n', '      if (left != null && left.id < 0) {\n        _chats.updateLastMessage(chat, left);\n'),
   ll('LL04', 'a message deleted here comes back as the last line',
@@ -991,9 +992,9 @@ const LAST_LINE = [
   ll('LL09', 'the screens are drawn anew every second',
     '    if (expired) notifyListeners();\n', '    notifyListeners();\n', LL_START, `${PART}actions.dart`),
   ll('LL10', 'the old line comes after one that arrived meanwhile, or into a cleared chat',
-    '    _lastSought.remove(conversationId);\n', '', CR_TESTS, CONVS),
+    '    _lastSought.remove(conversationId);\n    if (message != null) {\n', '    if (message != null) {\n', CR_TESTS, CONVS),
   ll('LL11', 'the store is not heard',
-    '    return _lastSought[conversationId] = Object();\n', '    return Object();\n', CR_TESTS, CONVS),
+    '    _lastSought[conversationId] = question;\n', '', CR_TESTS, CONVS),
   ll('LL12', 'an old line comes back after all messages were wiped',
     '    _lastMessages.clear();\n    _lastSought.clear();\n    _boxPinShown', '    _lastMessages.clear();\n    _boxPinShown', CR_TESTS, CONVS),
   ll('LL13', 'an old line comes back after a sign-out',
@@ -1002,18 +1003,18 @@ const LAST_LINE = [
     `${LL_CONNECT}      _lastSought.clear();\n`, LL_CONNECT, CR_TESTS, CONVS),
   ll('LL15', 'an old line comes back in a chat deleted meanwhile',
     '    _lastSought.remove(convId);\n', '', CR_TESTS, CONVS),
-  ll('LL16', 'an old line comes back in the chat of a friend removed meanwhile',
-    '        _lastSought.remove(c.id);\n', '', CR_TESTS, CONVS),
+  ll('LL16', 'the last text, the badge and the pin of a removed friend come back with the next friendship',
+    '    removed.forEach(_removeConversationById);\n', '    _conversations.removeWhere((c) => removed.contains(c.id));\n', [...CR_TESTS, ...CONV_TESTS], CONVS),
   ll('LL17', 'an answer to an older question settles the newer one',
-    '    if (!identical(_lastSought[chat], question)) return;\n', '    if (!_lastSought.containsKey(chat)) return;\n', CR_TESTS, CONVS),
+    '    if (!identical(_lastSought[conversationId], question)) return;\n', '    if (!_lastSought.containsKey(conversationId)) return;\n', CR_TESTS, CONVS),
   ll('LL18', 'the store takes the place of a newer line a catch-up brought',
-    '    applyNewerLastMessages({chat: message});\n', '    updateLastMessage(chat, message);\n', CR_TESTS, CONVS),
+    '      applyNewerLastMessages({conversationId: message});\n', '      updateLastMessage(conversationId, message);\n', CR_TESTS, CONVS),
   ll('LL19', 'a message that runs out during the read is shown',
     'showable(records, DateTime.now(), tombstoned)', 'showable(records, DateTime.now().subtract(const Duration(seconds: 1)), tombstoned)'),
   ll('LL20', 'a cleared message comes back while its chat is being cleared',
     'if (_cleared[chat] case final over?) {', 'if (_cleared[-1] case final over?) {', LL_START),
   ll('LL24', 'a countdown that began during the read is lost in the list',
-    '_inRam(row.id, chat) ?? row);\n', 'row);\n'),
+    'row == null ? null : _inRam(row.id, chat) ?? row;\n', 'row;\n'),
   ll('LL25', 'a chat being cleared never gets a last line again',
     '          unawaited(over.then((_) => _answerFromStore({chat: question})));\n', '', LL_START),
   ll('LL21', 'nobody tells the lookup that a chat is being cleared',
@@ -1022,6 +1023,18 @@ const LAST_LINE = [
     '    if (last != null) _chats.updateLastMessage(conversationId, last);\n', ''),
   ll('LL23', 'of two messages of one time the list shows the one before',
     ' || (later == 0 && row.id > held!.id)', ''),
+  ll('LL26', 'the row jumps to the day the chat was made while the store is read',
+    '        _lastMessages[conversationId]?.createdAt ??\n        _lastSought[conversationId]?.at;\n', '        _lastMessages[conversationId]?.createdAt;\n', CR_TESTS, CONVS),
+  ll('LL27', 'the row keeps the place of a message that went, for nobody says that none is left',
+    '      _chats.offerLastMessage(question, chat, shown);\n', '      if (shown != null) _chats.offerLastMessage(question, chat, shown);\n'),
+  ll('LL28', 'the list is not drawn anew when no message is left',
+    '    if (message == null) {\n      notifyListeners();\n', '    if (message == null) {\n', CR_TESTS, CONVS),
+  ll('LL29', 'the pinned text of an erased chat comes back with it',
+    '    _boxPinShown.remove(convId);\n', '', CONV_TESTS, CONVS),
+  ll('LL30', 'an unpin that did not go out brings the pinned text of an erased chat back',
+    '    _prePinState.remove(convId);\n', '', CONV_TESTS, CONVS),
+  ll('LL31', 'an older pin that comes late wins in a chat deleted here',
+    '    _prePinState.remove(convId);\n', '    _prePinState.remove(convId);\n    _boxPins.remove(convId);\n', CONV_TESTS, CONVS),
 ];
 
 // Row 26: a queue whose subscribe got no ok is owed, and BoxClient alone asks again.

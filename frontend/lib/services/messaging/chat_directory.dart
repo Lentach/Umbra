@@ -42,9 +42,15 @@ abstract interface class ChatDirectory {
   /// [offerLastMessage]. Null while no chat list is wired.
   Object? seekLastMessage(int conversationId);
 
-  /// The answer to [question]; nothing when the list heard anything else of
-  /// that chat meanwhile (a message, a cleared chat, a sign-out).
-  void offerLastMessage(Object question, MessageModel message);
+  /// The answer to [question]: [message] is the newest one left in chat
+  /// [conversationId], null when none is. It changes nothing when the list
+  /// heard anything else of that chat meanwhile (a message, a cleared chat, a
+  /// sign-out).
+  void offerLastMessage(
+    Object question,
+    int conversationId,
+    MessageModel? message,
+  );
 
   /// The E2E pin of chat [conversationId] (item 4, E19f), an unpin included;
   /// null when it was never written.
@@ -128,8 +134,11 @@ final class ConversationsChatDirectory implements ChatDirectory {
       provider?.seekLastMessage(conversationId);
 
   @override
-  void offerLastMessage(Object question, MessageModel message) =>
-      provider?.offerLastMessage(question, message);
+  void offerLastMessage(
+    Object question,
+    int conversationId,
+    MessageModel? message,
+  ) => provider?.offerLastMessage(question, conversationId, message);
 
   @override
   BoxPin? boxPinOf(int conversationId) => provider?.boxPinOf(conversationId);

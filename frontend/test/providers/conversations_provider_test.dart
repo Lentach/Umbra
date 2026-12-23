@@ -971,7 +971,9 @@ void main() {
     );
 
     for (final (how, goAndComeBack)
-        in <(String, Future<void> Function(ContactStore, ConversationsProvider))>[
+        in <
+          (String, Future<void> Function(ContactStore, ConversationsProvider))
+        >[
           (
             'whose friend was removed and is one again',
             (store, chats) async {
