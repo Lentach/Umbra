@@ -582,8 +582,8 @@ void main() {
 
     ContactRecord bob() => _peer(2, conversationId: 10);
 
-    Future<void> reopenStore() async {
-      store = await openContactStore([bob()], resetPrefs: false);
+    Future<void> reopenStore([ContactRecord? holding]) async {
+      store = await openContactStore([holding ?? bob()], resetPrefs: false);
       conversations.contactStore = store;
     }
 
@@ -841,8 +841,8 @@ void main() {
       expect(posts, 0);
     });
 
-    // Program §10 row 34: before the restart the badge counted for good what
-    // was no message, and after it the held messages not at all.
+    // Program §10 row 34: until the app is finished with it or its chat was on
+    // screen, restarts included.
     group('counts as unread', () {
       const nowhere = 99;
 
@@ -854,8 +854,11 @@ void main() {
       }
 
       /// The app starts again on the same disk, the chat list on screen.
-      Future<void> restart({Completer<void>? readingFor}) async {
-        await reopenStore();
+      Future<void> restart({
+        Completer<void>? readingFor,
+        ContactRecord? holding,
+      }) async {
+        await reopenStore(holding);
         conversations = ConversationsProvider()
           ..setCurrentUserId(1)
           ..contactStore = store;
@@ -925,6 +928,53 @@ void main() {
           receivedAt: receivedAt,
         );
         expect(await offer(hidden!), isFalse);
+        await restart();
+        expect(conversations.getUnreadCount(10), 1);
+      });
+
+      test('not when the person came back to the open chat it had come into',
+          () async {
+        viewing(10);
+        conversations.setClientVisible(false);
+        expect(await offer(await calmFrame()), isFalse);
+        conversations.setClientVisible(true);
+        await pump();
+
+        await restart();
+        expect(conversations.getUnreadCount(10), 0);
+      });
+
+      test('not while its chat is deleted here', () async {
+        viewing(nowhere);
+        expect(await offer(await calmFrame()), isFalse);
+        // Deleted by a build that did not mark the frame.
+        await restart(
+          holding: bob().copyWith(
+            settings: const ContactSettings(chatHidden: true),
+          ),
+        );
+        expect(conversations.getUnreadCount(10), 0);
+      });
+
+      test('a chat deleted here comes back with the number of what came '
+          'since, the same after a restart', () async {
+        viewing(nowhere);
+        final before = await calmFrame();
+        expect(await offer(before), isFalse);
+        conversations.deleteConversation(10);
+        await pump();
+        expect(conversations.getUnreadCount(10), 0);
+
+        final since = await store.journalDelivery(
+          rid: 'rid',
+          id: 'since',
+          peerUserId: 2,
+          senderDeviceId: 1,
+          signal: before.signal!,
+          receivedAt: receivedAt,
+        );
+        expect(await offer(since!), isFalse);
+        expect(conversations.getUnreadCount(10), 1);
         await restart();
         expect(conversations.getUnreadCount(10), 1);
       });

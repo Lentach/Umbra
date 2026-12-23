@@ -522,7 +522,7 @@ const CHAT_ROWS = [
   cr('CR95', "a photo's download is given up counting from the wrong moment",
     '    _box.media?.prefetch(user, id, receivedAt: receivedAt);\n', '    _box.media?.prefetch(user, id, receivedAt: DateTime.now().toUtc());\n'),
   cr('CR96', 'the app looked at again does not report the chat on screen',
-    '    cp.onClientVisible = _chatRows.reportShown;\n', '', RECEIPTS, MP),
+    '    cp.onClientVisible = _chatRows.shownAgain;\n', '', RECEIPTS, MP),
   cr('CR97', 'a chat shown before the device lists landed is never reported',
     '    _chatRows.reportShown();\n    unawaited(syncOwnPhoto());\n', '    unawaited(syncOwnPhoto());\n', RECEIPTS, MP),
   cr('CR98', 'the shell does not hear that a row changed: nothing of it is drawn',
@@ -1162,6 +1162,7 @@ const JOURNAL = 'frontend/lib/services/contacts/contact_store_inbox.dart';
 const JOURNAL_TESTS = ['test/services/contacts/contact_store_inbox_test.dart'];
 const HELD_TESTS = [`${T}messaging_provider_box_test.dart`];
 const LAST_TESTS = [`${T}messaging_provider_box_last_message_test.dart`];
+const CACHE_TESTS = [`${T}messaging_provider_cache_test.dart`];
 const un = (id, what, find, replace, tests = HELD_TESTS, file = CONVS) => ({ id, pr: 'rows 32, 34', file, what, find, replace, tests });
 const UNREAD = [
   un('UN01', 'a text deleted for everyone before it was read counts on',
@@ -1169,7 +1170,7 @@ const UNREAD = [
   un('UN02', 'an unread message that ran out counts on',
     '    _conversationsProvider?.dropExpiredUnread(now);\n', '', LAST_TESTS, `${PART}actions.dart`),
   un('UN03', 'a held text that was read stops counting although nobody saw it',
-    '      _dropUnreadWhere((id, unread) => id == localId && unread.held);\n', '      _dropUnreadWhere((id, unread) => id == localId);\n'),
+    '      _dropUnread((_, id, unread) => id == localId && unread.held);\n', '      _dropUnread((_, id, _) => id == localId);\n'),
   un('UN04', 'the list never hears that a frame is finished: a held receipt counts for good',
     '    store?.onInboxConsumed = _frameFinished;\n', ''),
   un('UN05', 'a frame whose end was not written is taken for finished',
@@ -1189,15 +1190,15 @@ const UNREAD = [
   un('UN12', 'a stored text turns held again: its number goes when its row is finished',
     '    ids.putIfAbsent(localId, () => (held: true, until: null));\n', '    ids[localId] = (held: true, until: null);\n'),
   un('UN13', 'a cleared chat forgets what waits for the key',
-    '?..removeWhere((_, u) => !u.held);', '?..clear();'),
+    '    (chat, _, unread) => chat == conversationId && !unread.held,\n', '    (chat, _, _) => chat == conversationId,\n'),
   un('UN14', 'a cleared chat keeps the number of what was erased',
     '      ..dropStoredUnread(conversationId);\n', ';\n', HELD_TESTS, `${PART}events.dart`),
   un('UN15', 'a removed friend leaves the number behind',
     '    _unread.remove(convId);\n', ''),
   un('UN16', "a number that goes down is told to nobody: the app's icon keeps the old one",
-    '      return ids.isEmpty;\n    });\n    if (changed) notifyListeners();\n', '      return ids.isEmpty;\n    });\n', [...HELD_TESTS, ...LAST_TESTS]),
+    '    if (_takeUnread(gone)) notifyListeners();\n', '    _takeUnread(gone);\n', [...HELD_TESTS, ...LAST_TESTS]),
   un('UN17', "the list's timer draws the page every second",
-    '      return ids.isEmpty;\n    });\n    if (changed) notifyListeners();\n', '      return ids.isEmpty;\n    });\n    notifyListeners();\n', LAST_TESTS),
+    '    if (_takeUnread(gone)) notifyListeners();\n', '    _takeUnread(gone);\n    notifyListeners();\n', LAST_TESTS),
   un('UN18', 'opening the chat does not say that its held frames were seen',
     '    _chats.markHeldSeen(conversationId);\n', '', HELD_TESTS, ROWS_FILE),
   un('UN19', 'a frame that came into the chat on screen counts after a restart',
@@ -1227,7 +1228,19 @@ const UNREAD = [
   un('UN31', 'opening a chat leaves its number',
     '    _activeConversationId = conversationId;\n    _unread.remove(conversationId);\n    _postActiveConversationToSw();\n', '    _activeConversationId = conversationId;\n    _postActiveConversationToSw();\n'),
   un('UN32', '"delete all" keeps the numbers of what was erased',
-    '    _unread.keys.toList().forEach(_dropStored);\n', '', [`${T}conversations_provider_test.dart`, `${T}messaging_provider_events_test.dart`]),
+    '    _takeUnread((_, _, unread) => !unread.held);\n', '', CACHE_TESTS),
+  un('UN33', 'a chat deleted here gets the number of its held frames at the start',
+    '      if (_mayCount(chat) && _countHeld(chat, entry.localId)) changed = true;\n', '      if (_countHeld(chat, entry.localId)) changed = true;\n'),
+  un('UN34', '"delete all" forgets what waits for the key',
+    '    _takeUnread((_, _, unread) => !unread.held);\n', '    _unread.clear();\n', CACHE_TESTS),
+  un('UN35', 'what a catch-up brought never counts',
+    '        unread.add(row);\n', '', [`${T}messaging_provider_box_sync_test.dart`], `${PART}box_sync.dart`),
+  un('UN36', 'a chat opened beside the list keeps its number',
+    '    _activeConversationId = conversationId;\n    _unread.remove(conversationId);\n    notifyListeners();\n', '    _activeConversationId = conversationId;\n    notifyListeners();\n', [`${T}conversations_provider_test.dart`]),
+  un('UN37', 'the frames held for a chat that was deleted here count again once it is back',
+    '    markHeldSeen(conversationId);\n    _removeConversationById(conversationId);\n', '    _removeConversationById(conversationId);\n'),
+  un('UN38', 'the app looked at again reports the chat on screen, and the rest of the reading waits',
+    '  void shownAgain() => markRead(_viewing);\n', '  void shownAgain() => _report(_viewing);\n', [...CR_TESTS, ...HELD_TESTS], ROWS_FILE),
 ];
 
 // Row 26: a queue whose subscribe got no ok is owed, and BoxClient alone asks again.

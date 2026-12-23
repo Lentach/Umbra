@@ -186,7 +186,8 @@ void main() {
         ..setReplyingTo(_msg(1, 10))
         ..beginEditMessage(_msg(2, 10));
       expect(conversations.conversations.single.pinnedMessagePreview, isNotNull);
-      expect(conversations.getUnreadCount(10), 3);
+      conversations.countHeldUnread(10, kFirstLocalMessageId + 7);
+      expect(conversations.getUnreadCount(10), 4);
 
       provider.onLocalHistoryWiped();
 
@@ -194,7 +195,11 @@ void main() {
       expect(provider.editingMessage, isNull);
       expect(conversations.conversations.single.pinnedMessagePreview, isNull);
       expect(conversations.conversations.single.pinnedMessageId, isNull);
-      expect(conversations.getUnreadCount(10), 0);
+      expect(
+        conversations.getUnreadCount(10),
+        1,
+        reason: 'what waits for a key was not wiped',
+      );
     });
   });
 

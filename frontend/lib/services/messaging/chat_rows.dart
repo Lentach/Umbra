@@ -138,8 +138,12 @@ abstract interface class ChatRows {
   void markRead(int conversationId);
 
   /// The read report alone, for the chat on screen, if any: its device lists
-  /// became ready this connect, or the app is visible again.
+  /// became ready this connect.
   void reportShown();
+
+  /// The app is visible again: the chat on screen, if any, is read now
+  /// ([markRead]), with all that came into it while nobody looked.
+  void shownAgain();
 
   /// Starts the countdown of every received box message in [conversationId]
   /// that has a timer and has not started one (decision 41): the first time
@@ -808,6 +812,9 @@ final class BoxChatRows implements ChatRows {
 
   @override
   void reportShown() => _report(_viewing);
+
+  @override
+  void shownAgain() => markRead(_viewing);
 
   /// This device shows [conversationId] and marks it read: one `rcpt r` to
   /// the peer naming its box messages shown here that this device has not

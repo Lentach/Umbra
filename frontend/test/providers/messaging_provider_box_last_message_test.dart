@@ -696,7 +696,7 @@ void main() {
       expect(conversations.getUnreadCount(_bobChat), 1);
     });
 
-    // Program §10 row 32: nothing ever took a message out of the number.
+    // Program §10 row 32: an unread message that goes leaves the number.
     test('a text deleted for everyone before it was read counts no more, live '
         'and after a restart', () async {
       Future<void> deletedByBob(String wire) async {

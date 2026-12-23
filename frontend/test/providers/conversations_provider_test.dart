@@ -230,6 +230,16 @@ void main() {
       },
     );
 
+    test('a chat shown beside the list is read like an opened one', () {
+      final provider = buildProviderWithSampleData();
+      arriveUnread(provider, 10, 3);
+      final before = provider.getUnreadCount(10);
+      expect(before, greaterThanOrEqualTo(3));
+
+      provider.setActiveConversation(10);
+      expect(provider.getUnreadCount(10), 0);
+    });
+
     test('a removed or deleted chat forgets its held arrival', () {
       final byUser = buildProviderWithSampleData()
         ..noteHeldArrival(10, DateTime.utc(2026, 9, 24));

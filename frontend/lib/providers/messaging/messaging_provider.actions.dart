@@ -14,12 +14,8 @@ extension MessagingActions on MessagingProvider {
   /// The chat on screen was read: its disappearing messages start counting
   /// (decision 41), the peer is told when the switch is on (slice (g), E61d),
   /// and a restart does not count them as unread again (decision 73). Nothing
-  /// for a hidden app ([ChatRows.markRead]).
-  ///
-  /// Recovery marking on return is guaranteed because every foreground path
-  /// re-opens the chat (connection_provider._onSocketReady /
-  /// _resyncAfterResume / chat_resume_reassert.dart) and that calls
-  /// markConversationRead again with that gate passing.
+  /// for a hidden app ([ChatRows.markRead]); the chat on screen is read once
+  /// the app is visible again ([ChatRows.shownAgain]).
   void markConversationRead(int conversationId) =>
       _chatRows.markRead(conversationId);
 

@@ -416,7 +416,7 @@ class ConversationsProvider extends ChangeNotifier {
   }
 
   /// Told when the app becomes visible again (`MessagingProvider`: the chat
-  /// on screen owes its box read receipt, metadata-privacy slice (g)).
+  /// on screen is read then).
   void Function()? onClientVisible;
 
   /// Re-posts the open chat to the push SW without changing state: a worker
@@ -718,6 +718,8 @@ class ConversationsProvider extends ChangeNotifier {
       // Not kept: the chat is not hidden after all, so it shows again.
       onRefused: refreshChats,
     );
+    // The chat comes back with its next message, and counts from that one.
+    markHeldSeen(conversationId);
     _removeConversationById(conversationId);
     notifyListeners();
   }
@@ -961,7 +963,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastSought.clear();
     _boxPinShown.clear();
     _prePinState.clear();
-    _unread.keys.toList().forEach(_dropStored);
+    _takeUnread((_, _, unread) => !unread.held);
     _conversations = [
       for (final c in _conversations)
         c.pinnedMessageId == null && c.pinnedMessagePreview == null
@@ -1018,36 +1020,36 @@ class ConversationsProvider extends ChangeNotifier {
   /// The app is finished with the frame [localId]: read, or refused for good.
   /// A message was counted as a stored one before this.
   void _frameFinished(int localId) =>
-      _dropUnreadWhere((id, unread) => id == localId && unread.held);
+      _dropUnread((_, id, unread) => id == localId && unread.held);
 
   /// Message [localId] is gone from this device.
-  void dropUnread(int localId) => _dropUnreadWhere((id, _) => id == localId);
+  void dropUnread(int localId) => _dropUnread((_, id, _) => id == localId);
 
   /// The unread messages that ran out at [now] count no longer.
   void dropExpiredUnread(DateTime now) =>
-      _dropUnreadWhere((_, unread) => unread.until?.isBefore(now) ?? false);
-
-  void _dropUnreadWhere(bool Function(int id, _Unread unread) gone) {
-    var changed = false;
-    _unread.removeWhere((_, ids) {
-      final before = ids.length;
-      ids.removeWhere(gone);
-      changed |= ids.length != before;
-      return ids.isEmpty;
-    });
-    if (changed) notifyListeners();
-  }
+      _dropUnread((_, _, unread) => unread.until?.isBefore(now) ?? false);
 
   /// The stored messages of [conversationId] are gone from this device; what
   /// waits for a key is not.
-  void dropStoredUnread(int conversationId) {
-    _dropStored(conversationId);
-    notifyListeners();
+  void dropStoredUnread(int conversationId) => _dropUnread(
+    (chat, _, unread) => chat == conversationId && !unread.held,
+  );
+
+  void _dropUnread(bool Function(int chat, int id, _Unread unread) gone) {
+    if (_takeUnread(gone)) notifyListeners();
   }
 
-  void _dropStored(int conversationId) {
-    final ids = _unread[conversationId]?..removeWhere((_, u) => !u.held);
-    if (ids != null && ids.isEmpty) _unread.remove(conversationId);
+  /// Every way an unread message stops counting but the opening of its chat
+  /// and the end of the chat itself. Whether one did.
+  bool _takeUnread(bool Function(int chat, int id, _Unread unread) gone) {
+    var changed = false;
+    _unread.removeWhere((chat, ids) {
+      final before = ids.length;
+      ids.removeWhere((id, unread) => gone(chat, id, unread));
+      changed |= ids.length != before;
+      return ids.isEmpty;
+    });
+    return changed;
   }
 
   /// Claims this session's stored-row pass: true once until a fresh
@@ -1063,15 +1065,18 @@ class ConversationsProvider extends ChangeNotifier {
   /// counted yet adds to its chat's badge. Never the chat on screen, nor a
   /// chat deleted here (it comes back with its next message).
   void seedUnread(Iterable<MessageModel> rows) {
+    final mayCount = <int, bool>{};
     var changed = false;
     for (final row in rows) {
-      if (!_mayCount(row.conversationId)) continue;
+      final chat = row.conversationId;
+      if (!(mayCount[chat] ??= _mayCount(chat))) continue;
       if (_countStored(row)) changed = true;
     }
     if (changed) notifyListeners();
   }
 
-  /// Chat [conversationId] is on screen: the frames held for it were seen
+  /// Chat [conversationId] is on screen, or was deleted here: the frames held
+  /// for it so far count no more after a restart
   /// ([ContactStoreInbox.markHeldSeen]).
   void markHeldSeen(int conversationId) {
     final store = _store;
