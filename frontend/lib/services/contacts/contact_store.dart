@@ -392,9 +392,7 @@ class ContactStore {
     return record.copyWith(
       outbound: [for (final o in record.outbound) tag(o)],
       boxOrigin: servedUntagged
-          ? origin!.copyWith(
-              addresses: [for (final a in origin.addresses) tag(a)],
-            )
+          ? origin!.copyWith(addresses: [for (final a in origin.addresses) tag(a)])
           : null,
     );
   }
