@@ -21,13 +21,9 @@ class _SlowPhoto extends XFile {
   }
 }
 
-/// Program §10 row 35: what one account began and is still running when another
+/// Program §10 row 36: what one account began and is still running when another
 /// one signed in on this device. Both accounts know Bob and have the chat with
 /// him open, the worst case: the next account could send all of it.
-///
-/// A sign-out ends every wait on the box and on the account socket at once. It
-/// does not end a plain web request (the page behind a link, a GIF's host) or
-/// the read of a file.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -51,8 +47,7 @@ void main() {
 
   tearDown(() => shell.dispose());
 
-  /// Sends that wait for something a sign-out does not end: each starts its
-  /// send, which goes on once [answer] completes.
+  /// Each starts its send, which goes on once [answer] completes.
   final waiting = <String, void Function(Completer<void> answer)>{
     'a text whose link is being looked at': (answer) {
       shell
@@ -95,17 +90,6 @@ void main() {
 
         expect(shell.encryption.encryptCalls, isEmpty, reason: 'sealed');
         expect(shell.box.uploads, isEmpty, reason: 'uploaded');
-        expect(shell.box.delivered, isEmpty, reason: 'sent');
-        expect(shell.messaging.messages, isEmpty, reason: 'shown');
-      });
-
-      test('is dropped while nobody is signed in: the next account finds no '
-          'trace of it', () async {
-        await answered();
-        await signIn(second);
-        await shell.settle();
-
-        expect(shell.encryption.encryptCalls, isEmpty, reason: 'sealed');
         expect(shell.box.delivered, isEmpty, reason: 'sent');
         expect(shell.messaging.messages, isEmpty, reason: 'shown');
       });

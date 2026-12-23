@@ -1088,6 +1088,19 @@ void main() {
       return File('${dir.path}/voice_1.m4a')..writeAsBytesSync([1, 2, 3]);
     }
 
+    /// The first send of voice note 'm1', as the shell makes it.
+    Future<bool> sendVoice(File recording) {
+      showChat([media('m1', MessageType.voice, url: recording.path)]);
+      outbox.sendStarted('m1', chat);
+      return outbox.sendMedia(
+        recipientId: bob,
+        tempId: 'm1',
+        messageType: 'VOICE',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        recording: recording.path,
+      );
+    }
+
     /// Nothing was done in the name of the account signed in now, and nothing
     /// of the message is held for anybody.
     Future<void> nothingLeft() async {
@@ -1188,15 +1201,7 @@ void main() {
         'too', () async {
       final recording = await recorded();
       final encrypted = crypto.hold = Completer<void>();
-      showChat([media('m1', MessageType.voice, url: recording.path)]);
-      outbox.sendStarted('m1', chat);
-      final sending = outbox.sendMedia(
-        recipientId: bob,
-        tempId: 'm1',
-        messageType: 'VOICE',
-        bytes: Uint8List.fromList([1, 2, 3]),
-        recording: recording.path,
-      );
+      final sending = sendVoice(recording);
       await settle();
 
       signInAs(next);
@@ -1211,16 +1216,8 @@ void main() {
       final recording = await recorded();
       final deleting = Completer<void>();
       final held = _HeldRecording(recording, deleting.future);
-      showChat([media('m1', MessageType.voice, url: recording.path)]);
-      outbox.sendStarted('m1', chat);
       final sending = IOOverrides.runZoned(
-        () => outbox.sendMedia(
-          recipientId: bob,
-          tempId: 'm1',
-          messageType: 'VOICE',
-          bytes: Uint8List.fromList([1, 2, 3]),
-          recording: recording.path,
-        ),
+        () => sendVoice(recording),
         createFile: (_) => held,
       );
       await settle();
@@ -1230,6 +1227,26 @@ void main() {
       signInAs(next);
       deleting.complete();
       expect(await sending, isFalse);
+      await nothingLeft();
+      expect(recording.existsSync(), isFalse);
+    });
+
+    test('a voice note tried again from its encrypted copy: its recording '
+        'goes too', () async {
+      final recording = await recorded();
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      expect(await sendVoice(recording), isFalse);
+      outbox.sendEnded('m1');
+      final read = encryption.waitingReadHold = Completer<void>();
+      encryption.waitingReads = 0;
+      final retrying = outbox.retry('m1');
+      await settle();
+      expect(encryption.waitingReads, 1, reason: 'it waits');
+
+      signInAs(next);
+      encryption.waitingReadHold = null;
+      read.complete();
+      await retrying;
       await nothingLeft();
       expect(recording.existsSync(), isFalse);
     });

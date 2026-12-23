@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/message_model.dart';
@@ -22,6 +23,7 @@ import 'package:fireplace/utils/video_preview.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
 import 'package:fireplace/widgets/input/composer_attachment_controller.dart';
 import 'package:fireplace/widgets/input/picked_attachment.dart';
+import 'package:fireplace/widgets/input/recording_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -68,7 +70,10 @@ class _FakeMediaCrypto extends MediaCryptoService {
       throw StateError('cannot encrypt');
     }
     return EncryptedMedia(
-      ciphertext: Uint8List.fromList([...bytes.reversed, ...List.filled(16, 9)]),
+      ciphertext: Uint8List.fromList([
+        ...bytes.reversed,
+        ...List.filled(16, 9),
+      ]),
       keyBase64: base64Encode(List.filled(32, 9)),
       ivBase64: base64Encode(List.filled(12, 9)),
     );
@@ -258,6 +263,7 @@ pumpComposer(
   MessagingProvider? messagingOverride,
   Future<void>? encryptGate,
   void Function()? onEncryptParked,
+  void Function()? onImageTaken,
 }) async {
   final key = GlobalKey<ChatInputBarState>();
   // What the box was handed, in order: each message's kind, and its envelope.
@@ -312,6 +318,7 @@ pumpComposer(
     outbox: _Outbox((envelope) {
       emitted.add(envelope['messageType'] as String? ?? 'TEXT');
       emittedData.add(envelope);
+      if (emitted.last == 'IMAGE') onImageTaken?.call();
     }),
   );
   // The connect's list refresh (its retry timer must live in the real zone,
@@ -353,6 +360,41 @@ pumpComposer(
     ),
   );
   return (key: key, emitted: emitted, emittedData: emittedData, convs: convs);
+}
+
+/// The account signs out and account [user] signs in on this device. The chat
+/// with Bob has the same id there. What it sends goes into [emitted] too.
+void _signInAs(
+  int user,
+  MessagingProvider messaging,
+  ConversationsProvider convs,
+  List<String> emitted,
+) {
+  convs
+    ..clearAll()
+    ..setCurrentUserId(user);
+  seedConversations(convs, [
+    {
+      'id': 10,
+      'userOne': {'id': user, 'username': 'alice', 'tag': '0001'},
+      'userTwo': {'id': 2, 'username': 'bob', 'tag': '0002'},
+      'createdAt': '2026-01-01T00:00:00.000Z',
+      'unreadCount': 0,
+      'lastMessage': null,
+    },
+  ]);
+  convs.openConversation(10);
+  messaging
+    ..clearAll()
+    ..onConnect(false)
+    ..setCurrentUserId(user)
+    ..setToken('tok')
+    ..boxLinks.wire(
+      outbox: _Outbox(
+        (envelope) => emitted.add(envelope['messageType'] as String? ?? 'TEXT'),
+      ),
+    )
+    ..refreshBoxDeviceLists();
 }
 
 /// A fire-and-forget text send (the caption after an image, a plain send)
@@ -762,8 +804,13 @@ void main() {
 
     // Every pick in this group is tapped in chat 10, the harness's open chat.
     Future<void> pick(
-      ({GlobalKey<ChatInputBarState> key, List<String> emitted,
-        List<Map<String, dynamic>> emittedData, ConversationsProvider convs}) h,
+      ({
+        GlobalKey<ChatInputBarState> key,
+        List<String> emitted,
+        List<Map<String, dynamic>> emittedData,
+        ConversationsProvider convs,
+      })
+      h,
       List<PickedAttachment> files,
     ) => h.key.currentState!.sendPickedFiles(files, pickedIn: 10);
 
@@ -1221,6 +1268,79 @@ void main() {
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+  });
+
+  // Program §10 row 36: two sends go on after the composer's screen is gone,
+  // and the account that signed in meanwhile may have the same friend.
+  for (final (who, next, sent) in [
+    ('another account', 8, <String>[]),
+    ('the same account again', 1, ['VOICE']),
+  ]) {
+    testWidgets('a recording that was being stopped when $who signed in '
+        '${sent.isEmpty ? 'is not sent' : 'is sent'}, and its file '
+        'goes', (tester) async {
+      final h = await pumpComposer(tester);
+      final messaging = tester
+          .element(find.byType(ChatInputBar))
+          .read<MessagingProvider>();
+      // What `stopAndSend` holds while the recorder stops.
+      final onStopped = tester
+          .widget<RecordingController>(find.byType(RecordingController))
+          .onVoiceSent;
+      final dir = Directory.systemTemp.createTempSync('composer_voice');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final recording = File('${dir.path}/voice_1.m4a')
+        ..writeAsBytesSync([1, 2, 3]);
+      _barVisible.value = false;
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        _signInAs(next, messaging, h.convs, h.emitted);
+        await onStopped(
+          duration: 2,
+          conversationId: 10,
+          localAudioPath: recording.path,
+        );
+      });
+
+      expect(h.emitted, sent);
+      expect(recording.existsSync(), isFalse);
+    });
+  }
+
+  testWidgets('another account signed in while a staged image went out: its '
+      'caption is not sent', (tester) async {
+    final gate = Completer<void>();
+    late void Function() switchAccount;
+    final h = await pumpComposer(
+      tester,
+      encryptGate: gate.future,
+      onImageTaken: () => switchAccount(),
+    );
+    final messaging = tester
+        .element(find.byType(ChatInputBar))
+        .read<MessagingProvider>();
+    switchAccount = () => _signInAs(8, messaging, h.convs, h.emitted);
+    final state = h.key.currentState!;
+    state.attachmentControllerForTest.stage(
+      bytes: kTinyPng,
+      mimeType: 'image/png',
+      filename: 'pasted.png',
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'my caption');
+    late Future<void> sending;
+    await tester.runAsync(() async {
+      sending = state.sendForTest();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    _barVisible.value = false;
+    await tester.pump();
+    gate.complete();
+    await tester.runAsync(() => sending);
+    await _textSettled(tester);
+
+    expect(h.emitted, ['IMAGE']);
   });
 
   // UI-06 follow-up: a queued batch must re-check the chat before it reads
