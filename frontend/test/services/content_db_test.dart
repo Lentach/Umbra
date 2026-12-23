@@ -3,11 +3,12 @@ import 'package:fireplace/services/encryption/content_db.dart';
 import 'package:fireplace/services/encryption/record_db.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// A database that opens and then refuses every question, or finds nothing.
+/// A database that opens and then refuses every question, or answers [rows].
 class _Executor implements QueryExecutor {
-  _Executor({this.refuses = true});
+  _Executor({this.refuses = true, this.rows = const []});
 
   final bool refuses;
+  final List<Map<String, Object?>> rows;
   final asked = <String>[];
   bool closed = false;
   @override
@@ -23,7 +24,7 @@ class _Executor implements QueryExecutor {
   ) async {
     asked.add(statement);
     if (refuses) throw Exception('database disk image is malformed');
-    return const [];
+    return rows;
   }
 
   @override
@@ -156,6 +157,29 @@ void main() {
       await db.close();
     });
   });
+
+  // A key is destroyed on the strength of a yes.
+  for (final (busy, says) in [(0, true), (1, false), (null, false)]) {
+    test('a checkpoint that ${switch (busy) {
+      0 => 'was done is a yes',
+      1 => 'was in the way of a reader is a no',
+      _ => 'was refused is a no',
+    }}', () async {
+      final executor = _Executor(
+        refuses: busy == null,
+        rows: [
+          {'busy': busy, 'log': 7, 'checkpointed': 7},
+        ],
+      );
+      final db = DriftRecordDb.over(
+        ContentDb(executor),
+        () => throw StateError(''),
+      );
+      expect(await db.checkpoint(), says);
+      expect(executor.asked, ['PRAGMA wal_checkpoint(TRUNCATE);']);
+      await db.close();
+    });
+  }
 
   // SQLCipher gives up a connection that meets a damaged page.
   group('canListRows asks on a connection of its own', () {

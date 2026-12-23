@@ -49,7 +49,7 @@ On-device acceptance (`integration_test/` — also a sibling of `test/`, so the 
 picks it up; needs a running emulator or phone, and CANNOT run in CI). Four files; two carry the
 E2E-critical reasons to exist:
 
-- `native_content_store_device_test.dart` (10 tests) — the encrypted content store. The only check
+- `native_content_store_device_test.dart` (17 tests) — the encrypted content store. The only check
   that exercises the REAL Android Keystore, the REAL SQLCipher `.so` from the APK and the REAL
   native webcrypto — the host VM has no webcrypto native (no MSVC), so those crypto assertions are
   `skip`ped in `flutter test` on this PC and run here, in CI and in a Linux container
@@ -68,7 +68,7 @@ E2E-critical reasons to exist:
 
 ```powershell
 cd frontend
-flutter test integration_test -d <deviceId>   # 19 tests, ~2-9 min incl. the gradle build
+flutter test integration_test -d <deviceId>   # 26 tests, ~2-9 min incl. the gradle build
 # or one file:
 flutter test integration_test/identity_recovery_durability_device_test.dart -d <deviceId>
 ```

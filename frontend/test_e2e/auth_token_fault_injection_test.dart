@@ -42,6 +42,9 @@ class _FlakyKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(data);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 // Dead access JWT (public jwt.io example claims, exp long past), built at

@@ -34,12 +34,11 @@ typedef AudioResealer =
 /// must remain readable after a content-key loss.
 ///
 /// ## Armed-gate
-/// Nothing is sealed until the content key has been persisted AND read back
-/// from a fresh secure-storage read ([ContentKeyManager]). When any part of
-/// arming fails, [NativeContentStore.open] THROWS and the caller runs the
-/// session on the legacy prefs backend instead — an unarmed device keeps
-/// writing the old way (recoverable) rather than sealing under a key that may
-/// not exist tomorrow (not recoverable).
+/// Nothing is sealed until the content key has been persisted, read back from
+/// a fresh secure-storage read AND put on the disk ([ContentKeyManager]). When
+/// any part of arming fails, [NativeContentStore.open] THROWS and the session
+/// runs without a store until an open succeeds, rather than sealing under a
+/// key that may not exist tomorrow.
 ///
 /// ## Key loss
 /// Detected EAGERLY at open, before any decrypt can run: rows whose `kid` is
@@ -290,7 +289,8 @@ class NativeContentStore implements ContentKv {
   /// Mint a content key, ARM it, and record it as the active kid.
   ///
   /// Arming means the key was READ BACK out of secure storage by a fresh
-  /// enumeration — never assumed from a write that reported success. Throws
+  /// enumeration and is on the disk — never assumed from a write that reported
+  /// success. Throws
   /// [ContentStoreUnavailable] naming the stage that failed; open turns that
   /// into a session without a store, rotation turns it into a retry.
   Future<({String kid, Uint8List raw})> _mintAndArm() async {
@@ -623,6 +623,9 @@ class NativeContentStore implements ContentKv {
           await _rowsLeft(_activeKid, const {}) == null) {
         return _retryLater('read');
       }
+      // The same for a disk that refuses the checkpoint: the answer counts
+      // below, when the new key is made and every row is re-sealed.
+      if (!await _db.checkpoint()) return _retryLater('checkpoint');
 
       final ({String kid, Uint8List raw}) armed;
       try {
@@ -710,6 +713,11 @@ class NativeContentStore implements ContentKv {
         if (left.isNotEmpty) return _retryLater('late-rows');
       }
 
+      // That is so in the database, but not on the disk yet. Destroyed now,
+      // the old keys could be gone after a power cut and the re-sealed rows
+      // too, and nothing would open the rows that came back.
+      if (!await _db.checkpoint()) return _retryLater('checkpoint');
+
       // Only now is nothing live left under the old keys: destroy them. THIS
       // is the shred — residue everywhere (freelist, WAL, replaced files)
       // becomes ciphertext under keys that no longer exist.
@@ -735,8 +743,6 @@ class NativeContentStore implements ContentKv {
         });
       }
 
-      await _db.vacuumHint();
-
       _shredDoneGen = g0;
       if (!await _db.setMeta(_metaShredDoneGen, '$g0')) {
         // Memory says done, disk does not: the next open re-runs one rotation,
@@ -755,12 +761,13 @@ class NativeContentStore implements ContentKv {
 
   void _retryLater(String stage) {
     final data = {'stage': stage};
-    if (stage == 'read') {
-      // A damaged page refuses every retry: one line, not the whole log.
+    if (const {'read', 'mint', 'checkpoint'}.contains(stage)) {
+      // A damaged page, or a disk that refuses this, refuses every retry: one
+      // line, not the whole log.
       E2ePersistentDiag.recordDeduped(
         'ROTATION_RETRY',
         data,
-        matchAll: const ['{stage: read}'],
+        matchAll: ['{stage: $stage}'],
       );
     } else {
       E2ePersistentDiag.record('ROTATION_RETRY', data);

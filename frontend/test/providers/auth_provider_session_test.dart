@@ -67,6 +67,9 @@ class _ThrowingKv implements SecureKv {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(data);
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 ApiService _apiWith(http.Response Function(http.Request) handler) =>
