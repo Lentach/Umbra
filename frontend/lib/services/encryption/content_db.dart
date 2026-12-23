@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlcipher_flutter_libs/sqlcipher_flutter_libs.dart';
 import 'package:sqlite3/open.dart' as sqlite3_open;
@@ -62,9 +63,16 @@ class ContentDb extends _$ContentDb {
 
 /// [RecordDb] over drift + SQLCipher. Thin by contract — see [RecordDb].
 class DriftRecordDb implements RecordDb {
-  DriftRecordDb._(this._db);
+  DriftRecordDb._(this._db, this._connect);
+
+  /// Over any drift database: how it answers when a statement fails.
+  @visibleForTesting
+  DriftRecordDb.over(this._db, this._connect);
 
   final ContentDb _db;
+
+  /// Opens one more connection to the same file.
+  final Future<ContentDb> Function() _connect;
 
   /// Opens (creating if absent) the encrypted store under the app support
   /// directory — NOT documents, which platform backup logic sweeps.
@@ -78,6 +86,11 @@ class DriftRecordDb implements RecordDb {
   /// a silently-plaintext database.
   static Future<DriftRecordDb> open({required String dbKeyHex}) async {
     final file = await databaseFile();
+    Future<ContentDb> connect() => _connectTo(file, dbKeyHex);
+    return DriftRecordDb._(await connect(), connect);
+  }
+
+  static Future<ContentDb> _connectTo(File file, String dbKeyHex) async {
     final db = ContentDb(
       NativeDatabase.createInBackground(
         file,
@@ -112,7 +125,7 @@ class DriftRecordDb implements RecordDb {
       await db.close();
       rethrow;
     }
-    return DriftRecordDb._(db);
+    return db;
   }
 
   /// The store's on-disk location, shared with [deleteDatabaseFiles].
@@ -203,18 +216,32 @@ class DriftRecordDb implements RecordDb {
 
   @override
   Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
+    final rows =
+        await (_db.select(_db.contentRecords)
+              ..where((t) => t.kid.equals(kid))
+              ..orderBy([(t) => OrderingTerm.asc(t.k)])
+              ..limit(limit))
+            .get();
+    return rows
+        .map((r) => RecordRow(k: r.k, kid: r.kid, sealed: r.v, intValue: r.vi))
+        .toList();
+  }
+
+  @override
+  Future<bool> canListRows(Iterable<String> kids) async {
     try {
-      final rows =
-          await (_db.select(_db.contentRecords)
-                ..where((t) => t.kid.equals(kid))
-                ..orderBy([(t) => OrderingTerm.asc(t.k)])
-                ..limit(limit))
-              .get();
-      return rows
-          .map((r) => RecordRow(k: r.k, kid: r.kid, sealed: r.v, intValue: r.vi))
-          .toList();
-    } catch (_) {
-      return const [];
+      final other = DriftRecordDb._(await _connect(), _connect);
+      try {
+        for (final kid in kids) {
+          // One row, but every entry of the key is read: they get sorted.
+          await other.rowsByKid(kid, 1);
+        }
+      } finally {
+        await other.close();
+      }
+      return true;
+    } on Object {
+      return false;
     }
   }
 
@@ -236,14 +263,10 @@ class DriftRecordDb implements RecordDb {
 
   @override
   Future<String?> getMeta(String k) async {
-    try {
-      final row = await (_db.select(
-        _db.contentMetaRows,
-      )..where((t) => t.k.equals(k))).getSingleOrNull();
-      return row?.v;
-    } catch (_) {
-      return null;
-    }
+    final row = await (_db.select(
+      _db.contentMetaRows,
+    )..where((t) => t.k.equals(k))).getSingleOrNull();
+    return row?.v;
   }
 
   @override

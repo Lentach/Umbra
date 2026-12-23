@@ -244,10 +244,7 @@ flutter build web --dart-define=BASE_URL=https://twoja-domena.com
 
 ### Serwowanie frontendu przez Nginx
 
-```bash
-# Skopiuj build na serwer
-scp -i ~/klucz.key -r frontend/build/web ubuntu@<IP>:~/fireplace/frontend-build/
-```
+Na serwer wgrywa build `deploy-web.ps1` z głównego folderu repo.
 
 Zaktualizuj Nginx config:
 ```nginx
@@ -353,9 +350,8 @@ git pull                          # jeśli używasz git
 docker compose down
 docker compose up -d --build      # rebuild backendu
 
-# Frontend (lokalnie → serwer):
+# Frontend (lokalnie, potem wgrywa go deploy-web.ps1):
 flutter build web --dart-define=BASE_URL=https://twoja-domena.com
-scp -i ~/klucz.key -r frontend/build/web/* ubuntu@<IP>:~/fireplace/frontend-build/
 ```
 
 ---
