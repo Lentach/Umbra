@@ -896,8 +896,7 @@ class ConversationsProvider extends ChangeNotifier {
     final removed = {
       for (final c in _conversations)
         if (c.userOne.id == userId || c.userTwo.id == userId) c.id,
-    };
-    removed.forEach(_removeConversationById);
+    }..forEach(_removeConversationById);
     notifyListeners();
     return removed;
   }

@@ -1004,7 +1004,7 @@ const LAST_LINE = [
   ll('LL15', 'an old line comes back in a chat deleted meanwhile',
     '    _lastSought.remove(convId);\n', '', CR_TESTS, CONVS),
   ll('LL16', 'the last text, the badge and the pin of a removed friend come back with the next friendship',
-    '    removed.forEach(_removeConversationById);\n', '    _conversations.removeWhere((c) => removed.contains(c.id));\n', [...CR_TESTS, ...CONV_TESTS], CONVS),
+    '    }..forEach(_removeConversationById);\n', '    };\n    _conversations.removeWhere((c) => removed.contains(c.id));\n', [...CR_TESTS, ...CONV_TESTS], CONVS),
   ll('LL17', 'an answer to an older question settles the newer one',
     '    if (!identical(_lastSought[conversationId], question)) return;\n', '    if (!_lastSought.containsKey(conversationId)) return;\n', CR_TESTS, CONVS),
   ll('LL18', 'the store takes the place of a newer line a catch-up brought',
