@@ -324,6 +324,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A fault that takes away the end of a retry makes its test run for ever**: the helper that answers for the server gives up after 200 questions (`ready` in `box_client_test.dart`), so the fault is red and does not hang (`2026-12-23-deaf-app-and-last-line.md`).
 - **A question of the app held back longer than its own 15 s proves "no answer", not the server's refusal**: `docker kill` the staging database, a `stop` takes up to 10 s (`docs/plans/messaging-refactor-archive/pr-row-26/drive.md`) (`2026-12-23-deaf-app-and-last-line.md`).
 - **Two agents can drive the web at once**: Chrome's `--host-resolver-rules` keeps the origin staging allows and fetches the page from a port of your own (recipe in `docs/plans/messaging-refactor-archive/pr-row-26/drive.md`) (`2026-12-23-deaf-app-and-last-line.md`).
+- **Thousands of old messages and a dozen chats can be written straight into a closed web profile**, in 20 ms: recipe in `docs/plans/messaging-refactor-archive/pr-row-25/drive.md` (`2026-12-23-deaf-app-and-last-line.md`).
+- **All `@@` blocks of one `gate-driver.mjs run` start together**: two of them on one client tear at the same mouse, a long press becomes a swipe, and nothing in the app is wrong (`2026-12-23-deaf-app-and-last-line.md`).
 
 ## E2E / multi-device / recovery
 - **The client pairs `searchUsersResult` with its searches by ORDER, and a never-stamped device looks up every friend at each start** — the server must answer one socket's searches in arrival order (`ChatSearchService.searchTail`); concurrent answers dropped 25 of 27 lookups, the retries spent the throttle and a restored 27-friend device could neither send nor be reached. Rehearse a restore with about 30 friends, not one (`2026-12-07-search-answer-order-0.2.122.md`).
@@ -872,6 +874,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **OMP's `commit.draft` calls the lines of the chat before you "pre-existing" and does not take them**: after a handover with uncommitted work stage the files by path in that worktree and commit with git (`2026-12-23-own-account-or-none.md`).
 - **`docker run -v` from Git Bash wants the source as `C:/…`**: `$(pwd)` gives `/c/…`, and with `MSYS_NO_PATHCONV=1` Docker then mounts an empty folder of its own instead of your file (`2026-12-23-own-account-or-none.md`).
 - **In OMP's `edit` a `…` INSIDE a row takes its text from another row when several rows have one**: five table rows of the program doc came out mixed; name whole rows, or build them again from `git show` (`2026-12-23-deaf-app-and-last-line.md`).
+- **OMP's `wait` names no job**: sent beside a command that ends by itself, it hangs on the next job that is open (14 minutes on a queued suite); give every background job a time limit and never `wait` while only a queued one is left (`2026-12-23-deaf-app-and-last-line.md`).
 
 ## Handoff / LATEST budget history
 - **2026-08-14, owner decision: per-entry WORD budgets (≤3900 total / ≤700 per entry) were REMOVED** — the shared banner counted as an "entry", so adding a genuinely new binding fact to it got the commit BLOCKED, and the cheapest escape was deleting evidence from a summary written minutes earlier; three sessions in a row burned time on the arithmetic instead of the handoff.
