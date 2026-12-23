@@ -21,13 +21,14 @@ Future<ContentKv>? _memo;
 /// one failing launch wrote ~7 durable entries into the 80-entry ring.
 String? _unavailableRecorded;
 
-/// Native build of the opener. Android gets the encrypted store; everything
-/// else (desktop dev hosts, the flutter_test VM — `Platform` here is the HOST
-/// OS, not `defaultTargetPlatform`) keeps the legacy prefs backend.
+/// Native build of the opener. Android and the iPhone get the encrypted store
+/// ([keepsSecretsInSecureStorage]); everything else (desktop dev hosts, the
+/// flutter_test VM — `Platform` here is the HOST OS, not
+/// `defaultTargetPlatform`) keeps the legacy prefs backend.
 ///
-/// On Android it FAILS CLOSED (hardening plan A3): a store that will not open
-/// throws [ContentStoreUnavailable], never a plaintext SharedPreferences
-/// stand-in, so nothing this session reads or writes lands in cleartext XML.
+/// On both phones it FAILS CLOSED (hardening plan A3): a store that will not
+/// open throws [ContentStoreUnavailable], never a plaintext SharedPreferences
+/// stand-in, so nothing this session reads or writes lands on disk in clear.
 /// Callers surface it (`ConnectionProvider.contactStoreFailed`) and the next
 /// touch opens again.
 ///
@@ -85,7 +86,7 @@ Future<void> revokePlatformContentKv() async {
 bool contactStoreAccepts(ContentKv kv) =>
     (!Platform.isAndroid && !Platform.isIOS) || kv is NativeContentStore;
 
-/// The Android open chain: DB key, SQLCipher file, armed store. Throws
+/// The phones' open chain: DB key, SQLCipher file, armed store. Throws
 /// [ContentStoreUnavailable] naming the stage that failed.
 @visibleForTesting
 Future<ContentKv> openEncryptedContentKv() async {

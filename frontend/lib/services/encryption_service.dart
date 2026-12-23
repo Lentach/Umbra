@@ -230,7 +230,7 @@ class EncryptionService {
   /// for what each backend guarantees. Kept behind the historical
   /// `_sharedPrefs` name so the call sites below read unchanged.
   ///
-  /// The opener is platform-selected (encrypted store on Android, legacy
+  /// The opener is platform-selected (encrypted store on both phones, legacy
   /// prefs everywhere else incl. tests) and memoized AS A FUTURE: two
   /// concurrent first touches must not race two backends into existence.
   ContentKv? _prefs;
