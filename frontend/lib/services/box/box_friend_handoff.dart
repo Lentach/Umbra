@@ -596,7 +596,7 @@ class BoxFriendHandoff {
     } finally {
       // Whatever stopped the plan: the box client asks only for a queue it was
       // told of.
-      if (made.isNotEmpty && !_disposed) await _box.subscribe(made);
+      await _box.subscribe(made);
     }
     if (plans == null) return;
     // A handoff invites that device to write into the queue: it goes out only

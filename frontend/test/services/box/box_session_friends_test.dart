@@ -866,12 +866,25 @@ void main() {
   );
 
   test(
-    'a subscribe answered while no queue is held back starts no pass',
+    'a subscribe answered while no queue is held back starts no pass, one '
+    'that was held back before included',
     () async {
       await a.start();
       await b.start();
+      box
+        ..subscribeRefusal = {
+          'ok': false,
+          'code': 'rate_limited',
+          'retryAfterMs': 200,
+        }
+        ..subscribeRefusedOn = a.socket;
       a.session.runPass();
       await settle();
+      box.subscribeRefusal = null;
+      for (var i = 0; i < 40 && a.friend.queues.single.ackedBy.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await settle();
+      }
       expect(a.friend.queues.single.ackedBy, [3]);
       await a.store.update(
         6,

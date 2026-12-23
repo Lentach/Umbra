@@ -733,7 +733,6 @@ class BoxClient {
     bool keepAsking = true,
   }) async {
     final socket = _socket;
-    if (socket == null) return const BoxUnknown(BoxUnknownReason.offline);
     for (final q in queues) {
       _asked.putIfAbsent(boxB64(q.rid), () => _Asked.waiting);
     }
