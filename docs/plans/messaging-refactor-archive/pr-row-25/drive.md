@@ -2,6 +2,8 @@
 
 Two release web builds on staging `:3100` (backend 0.2.136): the new one of `29ad5ef5` (code as in `54bdf235`), and master's of `06584875` (#402, merged since, touches no line of the chat list). Three clients, each its own Chrome profile: A on the new build, N and B on master's. B is a friend of both and writes. A and N stay on the chat list, B's chat not open, and take every step at the same time. Both also hold eight more chats, whose last messages are younger than the old ones in B's chat. No phone and no emulator.
 
+Since `54bdf235` the app code of the branch has changed by #403 alone: how the phone's encrypted store writes to the disk. On the web its one new call, `SecureKv.flush`, answers at once and does nothing. So the drive holds for the merged head too.
+
 ## What the chat list says about B
 
 | Step | New build (A) | Master's build (N) |
@@ -38,7 +40,7 @@ The page was read at every frame it drew (about 230 a second); each change of B'
 
 ## The faults
 
-- LL01-LL31: all KILLED, the last 14 on `54bdf235`. The 120 older ones of the files the PR touches, on `d30f86d4`: 119 KILLED, CR99 as recorded.
+- LL01-LL31: all KILLED, the last 14 of them on `54bdf235`. LL32-LL36, the overseer's, were caught by no test at first; four new tests and one more line in a fifth catch them. The 120 older ones of the files the PR touches, on `d30f86d4`: 119 KILLED, CR99 as recorded.
 - The full suite's result stands in the PR.
 
 ## Recipes
