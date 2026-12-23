@@ -452,7 +452,6 @@ export class LinkPreviewService {
         if (totalBytes > MAX_PAGE_BYTES) break;
       }
       reader.cancel();
-      pieces.push(decoder.decode());
 
       page = parseOgMeta(pieces.join(''), finalUrl);
       if (!page.title && !page.imageUrl) return null;
