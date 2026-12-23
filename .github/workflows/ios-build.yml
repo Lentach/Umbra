@@ -80,6 +80,26 @@ jobs:
             --dart-define=BUILD_TIME="$BUILD_TIME" \
             --dart-define=GIPHY_API_KEY="$GIPHY_API_KEY"
 
+      # Dart looks SQLite's functions up in the whole app and takes the first
+      # library that has them. A plugin that brings another SQLite ahead of
+      # SQLCipher would leave the message store unencrypted, and the app then
+      # refuses to open it.
+      - name: Check that SQLCipher comes before any other SQLite
+        working-directory: frontend/build/ios/iphoneos/Runner.app
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          has_sqlite() { [ "$(nm -gU "$1" 2>/dev/null | grep -c ' _sqlite3_open_v2$')" != 0 ]; }
+          if has_sqlite Runner; then fail "a SQLite is built into the app itself"; fi
+          for lib in $(otool -L Runner | awk 'NR > 1 { print $1 }'); do
+            case "$lib" in
+              */SQLCipher) echo "SQLCipher is the first SQLite"; exit 0 ;;
+              */libsqlite3*) fail "the system's SQLite comes before SQLCipher" ;;
+              @rpath/*) if has_sqlite "Frameworks/${lib#@rpath/}"; then fail "$lib brings a SQLite before SQLCipher"; fi ;;
+            esac
+          done
+          fail "SQLCipher is not linked"
+
       # What the build tools wrote into the project: anything here belongs in
       # the repository, or the next build starts from something else.
       - name: Keep what the tools changed

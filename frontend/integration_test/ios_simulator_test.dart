@@ -6,7 +6,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// What only a real iOS build can show: which native libraries the app is
-/// linked with. Runs on an iPhone simulator, in CI (`ios-build.yml`):
+/// linked with. The store is opened by hand here; the app's own opener
+/// (`openPlatformContentKv`) has no iPhone path yet. Runs on an iPhone
+/// simulator, in CI (`ios-build.yml`):
 ///
 ///   cd frontend && flutter test integration_test/ios_simulator_test.dart -d `simulator id`
 void main() {
