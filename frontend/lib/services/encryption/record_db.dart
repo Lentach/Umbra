@@ -58,10 +58,11 @@ abstract class RecordDb {
   /// two connections that WRITE can damage the file (SQLite before 3.51.3).
   Future<bool> canListRows(Iterable<String> kids);
 
-  /// Upsert many rows in one transaction. All-or-nothing — a rotation batch
-  /// must never half-apply, or an interrupted rotation strands rows under a
-  /// kid the bookkeeping believes drained.
-  Future<bool> putMany(List<RecordRow> rows);
+  /// Writes re-sealed [rows] back, each only where the row is still filed
+  /// under [fromKid]: one deleted since it was read is not made again, one
+  /// written since is not touched. One transaction, all or nothing. Answers
+  /// whether it committed, not how many rows it still found.
+  Future<bool> resealMany(String fromKid, List<RecordRow> rows);
 
   Future<String?> getMeta(String k);
 
@@ -152,10 +153,10 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   @override
-  Future<bool> putMany(List<RecordRow> batch) async {
+  Future<bool> resealMany(String fromKid, List<RecordRow> batch) async {
     if (_takeFailure()) return false;
     for (final row in batch) {
-      rows[row.k] = row;
+      if (rows[row.k]?.kid == fromKid) rows[row.k] = row;
     }
     return true;
   }

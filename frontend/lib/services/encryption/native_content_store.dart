@@ -683,7 +683,11 @@ class NativeContentStore implements ContentKv {
             if (newSealed == null) return _retryLater('reseal');
             resealed.add(RecordRow(k: row.k, kid: newKid, sealed: newSealed));
           }
-          if (resealed.isNotEmpty && !await _db.putMany(resealed)) {
+          // The app deletes and edits meanwhile. The old kid is enough to know
+          // a row that is still the one read above: no write under it is left
+          // in flight, and every later one takes `newKid`.
+          if (resealed.isNotEmpty &&
+              !await _db.resealMany(entry.key, resealed)) {
             return _retryLater('commit');
           }
         }

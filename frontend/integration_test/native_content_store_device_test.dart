@@ -20,6 +20,7 @@ import 'package:fireplace/services/encryption/content_key_manager.dart';
 import 'package:fireplace/services/encryption/content_kv_opener_stub.dart'
     if (dart.library.io) 'package:fireplace/services/encryption/content_kv_opener_io.dart';
 import 'package:fireplace/services/encryption/native_content_store.dart';
+import 'package:fireplace/services/encryption/record_db.dart';
 import 'package:fireplace/services/encryption/sealed_audio_codec.dart';
 import 'package:fireplace/services/secure_kv.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
@@ -154,19 +155,143 @@ void main() {
     await expectLater(db.loadAll(), throwsA(anything));
   });
 
+  // The app goes on while the rows are re-sealed. Of the first batch nothing
+  // is left; of the later ones some rows change before the batch is written
+  // back, and some while it is being written.
+  test('what is changed during the re-seal stays so', () async {
+    final prefs = await SharedPreferences.getInstance();
+    _expectNoOldRecords(prefs);
+    final support = await getApplicationSupportDirectory();
+    final file = File('${support.path}/fp_itest_busy.db');
+    _deleteDb(file);
+    final hex = (await realKeys().dbKeyHex())!.hex;
+    final keys = ContentKeyManager(
+      const FlutterSecureStorageKv(
+        FlutterSecureStorage(webOptions: WebOptions(dbName: 'FireplaceE2E')),
+      ),
+      keyPrefix: 'fp_itest_busy_key_',
+    );
+    Future<Iterable<String>> kids() async =>
+        (await keys.inventory())!.keys.keys;
+    Future<ContentDb> connect() async => ContentDb(
+      NativeDatabase.createInBackground(
+        file,
+        isolateSetup: _useSqlCipher,
+        setup: _unlock(hex),
+      ),
+    );
+    late _BusyDriftDb db;
+    Future<NativeContentStore> openStore() async => NativeContentStore.open(
+      db: db = _BusyDriftDb(await connect(), connect),
+      keys: keys,
+      legacyPrefs: prefs,
+      audioResealer: (_, _, _) async => true,
+      // Only this test starts a rotation.
+      rotationDebounce: const Duration(hours: 1),
+      rotationDeadline: const Duration(hours: 1),
+    );
+    var store = await openStore();
+    addTearDown(() async {
+      await store.close();
+      for (final kid in await kids()) {
+        await keys.destroyContentKey(kid);
+      }
+      _deleteDb(file);
+    });
+
+    /// What the store has to hold; null: the row is gone.
+    final texts = <String, String?>{
+      'e2e_995_boxunsent_v1_temp_1760000000000_1_995': '{"content":"unsent"}',
+      for (var i = 0; i < 300; i++) 'e2e_995_decrypted_${1000 + i}': '{"c":"$i"}',
+    };
+    Future<void> expectStored() async {
+      Map<String, String?> held() => {
+        for (final k in texts.keys) k: store.getString(k),
+      };
+      expect(held(), texts, reason: 'the app did it');
+      await store.close();
+      store = await openStore();
+      expect(held(), texts, reason: 'after a restart');
+    }
+
+    for (final MapEntry(:key, :value) in texts.entries) {
+      expect(await store.setString(key, value!), isTrue);
+    }
+    const before = 'e2e_995_decrypted_1';
+    await store.setString(before, '{"c":"deleted before"}');
+    await store.remove(before);
+    final oldKid = store.debugActiveKid;
+
+    /// Deletes, edits, or deletes and writes new, by [turn].
+    Future<void> change(String k, int turn) async {
+      if (turn != 1) {
+        texts[k] = null;
+        expect(await store.remove(k), isTrue);
+      }
+      if (turn != 0) {
+        texts[k] = '{"c":"new $turn"}';
+        expect(await store.setString(k, texts[k]!), isTrue);
+      }
+    }
+
+    var batches = 0;
+    final changes = <Future<void>>[];
+    db
+      ..beforeWrite = (rows) async {
+        final whole = batches++ == 0;
+        for (var i = 0; i < rows.length; i += whole ? 1 : 8) {
+          await change(rows[i], i ~/ (whole ? 1 : 8) % 3);
+        }
+      }
+      ..whileWriting = (rows) {
+        if (batches == 1) return; // nothing of it is left
+        for (var i = 4; i < rows.length; i += 8) {
+          changes.add(change(rows[i], i ~/ 8 % 3));
+        }
+      };
+    await store.rotateNow();
+    await Future.wait(changes);
+    db
+      ..beforeWrite = null
+      ..whileWriting = null;
+
+    expect(batches, greaterThan(3));
+    expect(changes.length, greaterThan(15));
+    expect(await kids(), isNot(contains(oldKid)));
+    await expectStored();
+
+    // A row the database refuses in the middle of a batch: nothing of the
+    // batch moves, and the next try moves it all.
+    final left = [
+      for (final MapEntry(:key, :value) in texts.entries)
+        if (value != null) key,
+    ]..sort();
+    await change(left.removeAt(0), 0);
+    final kid = store.debugActiveKid;
+    Future<int> rowsLeft() async => (await db.rowsByKid(kid, 1000)).length;
+    expect(await rowsLeft(), left.length);
+    final other = await connect();
+    await other.customStatement(
+      'CREATE TRIGGER refuse BEFORE UPDATE ON content_records '
+      "WHEN old.k = '${left[20]}' BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    await store.rotateNow();
+    expect(E2ePersistentDiag.entries.last, contains('{stage: commit}'));
+    expect(await rowsLeft(), left.length);
+    await other.customStatement('DROP TRIGGER refuse');
+    await other.close();
+    await store.rotateNow();
+    expect(store.rotationPending, isFalse);
+    expect(await kids(), [store.debugActiveKid]);
+    await expectStored();
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   // The store opens with every message and deleting one works, but "which
   // rows are left under this key?" gets no answer. Own file and own keys: the
   // app's store is not touched.
   test('one damaged page of the index costs no message', () async {
     final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getKeys().where(
-        (k) => k.startsWith('e2e_') && k != E2ePersistentDiag.storageKey,
-      ),
-      isEmpty,
-      reason: 'a store takes old records over, and this one is thrown away: '
-          'run the whole file, the first test takes them into the real one',
-    );
+    _expectNoOldRecords(prefs);
     final support = await getApplicationSupportDirectory();
     final file = File('${support.path}/fp_itest_damaged.db');
     _deleteDb(file);
@@ -324,6 +449,34 @@ void main() {
     expect(reopened.getString('e2e_${uid}_decrypted_1'), '{"c":"new"}');
     await reopened.close();
   });
+}
+
+/// For a test with a store of its own.
+void _expectNoOldRecords(SharedPreferences prefs) => expect(
+  prefs.getKeys().where(
+    (k) => k.startsWith('e2e_') && k != E2ePersistentDiag.storageKey,
+  ),
+  isEmpty,
+  reason: 'a store takes old records over, and this one is thrown away: '
+      'run the whole file, the first test takes them into the real one',
+);
+
+/// The real database, and what the app does while it writes a batch of a
+/// rotation back.
+class _BusyDriftDb extends DriftRecordDb {
+  _BusyDriftDb(super._db, super._connect) : super.over();
+
+  Future<void> Function(List<String> rows)? beforeWrite;
+  void Function(List<String> rows)? whileWriting;
+
+  @override
+  Future<bool> resealMany(String fromKid, List<RecordRow> rows) async {
+    final names = [for (final row in rows) row.k];
+    await beforeWrite?.call(names);
+    final written = super.resealMany(fromKid, rows);
+    whileWriting?.call(names);
+    return written;
+  }
 }
 
 void _useSqlCipher() => sqlite3_open.open.overrideFor(

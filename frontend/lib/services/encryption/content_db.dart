@@ -246,13 +246,18 @@ class DriftRecordDb implements RecordDb {
   }
 
   @override
-  Future<bool> putMany(List<RecordRow> rows) async {
+  Future<bool> resealMany(String fromKid, List<RecordRow> rows) async {
     try {
       await _db.transaction(() async {
         for (final row in rows) {
-          await _db
-              .into(_db.contentRecords)
-              .insertOnConflictUpdate(_companion(row));
+          await (_db.update(_db.contentRecords)
+                ..where((t) => t.k.equals(row.k) & t.kid.equals(fromKid)))
+              .write(
+                ContentRecordsCompanion(
+                  kid: Value(row.kid),
+                  v: Value(row.sealed),
+                ),
+              );
         }
       });
       return true;
