@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
@@ -23,6 +25,17 @@ class _Encryption extends EncryptionProvider {
   final EncryptionService store;
   String inbound = '{}';
   int recordReads = 0;
+
+  /// While set, a purge of whole chats waits for it before it removes anything.
+  Completer<void>? purgeHold;
+
+  @override
+  Future<PlaintextPurgeResult> purgeConversations(
+    Iterable<int> conversationIds,
+  ) async {
+    await purgeHold?.future;
+    return super.purgeConversations(conversationIds);
+  }
 
   @override
   Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() {
@@ -260,6 +273,17 @@ void main() {
       ..clearMessages();
   }
 
+  /// A message of [chat]'s friend whose time is over.
+  MessageModel ranOut(int chat) => MessageModel(
+    id: nextLocal++,
+    content: 'gone',
+    senderId: chat == _bobChat ? _bobId : 3,
+    senderUsername: '',
+    conversationId: chat,
+    createdAt: now,
+    expiresAt: now.subtract(const Duration(seconds: 1)),
+  );
+
   List<int> listOrder() => [
     for (final c in conversations.sortedConversations) c.id,
   ];
@@ -267,7 +291,11 @@ void main() {
   group('stored box messages at E2E ready (cold start)', () {
     test('the newest stored box message is the last message, shown from '
         'its plaintext, and orders the list', () async {
-      await fromBob('older box', wire: 'wire-1', ago: const Duration(minutes: 3));
+      await fromBob(
+        'older box',
+        wire: 'wire-1',
+        ago: const Duration(minutes: 3),
+      );
       final newest = await fromBob('newest box', wire: 'wire-2');
 
       await coldStart();
@@ -359,6 +387,79 @@ void main() {
       expect(conversations.lastMessages[_bobChat]?.id, live);
     });
 
+    test('last messages that run out while the app is open leave the newest '
+        'stored one, and the store is asked once', () async {
+      final live = await storedFromBob(
+        'still here',
+        wire: 'wire-1',
+        ago: const Duration(minutes: 8),
+      );
+      await coldStart();
+      conversations
+        ..updateLastMessage(_bobChat, ranOut(_bobChat))
+        ..updateLastMessage(_carolChat, ranOut(_carolChat));
+      final unread = conversations.getUnreadCount(_bobChat);
+      final reads = encryption.recordReads;
+
+      provider.removeExpiredMessages();
+      expect(conversations.lastMessages, isEmpty, reason: 'gone at once');
+      await pump();
+      expect(conversations.lastMessages[_bobChat]?.id, live);
+      expect(conversations.lastMessages, isNot(contains(_carolChat)));
+      expect(conversations.getUnreadCount(_bobChat), unread);
+
+      // The timer comes every second: from now on nothing is new.
+      var drawn = 0;
+      conversations.addListener(() => drawn++);
+      provider.addListener(() => drawn++);
+      for (var second = 0; second < 3; second++) {
+        provider.removeExpiredMessages();
+        await pump();
+      }
+      expect(drawn, 0);
+      expect(encryption.recordReads, reads + 1);
+    });
+
+    // A long history takes a while to remove, and until then it can be read.
+    test('a last message that runs out in a chat being cleared brings no '
+        'cleared one back', () async {
+      await storedFromBob(
+        'cleared',
+        wire: 'wire-1',
+        ago: const Duration(minutes: 8),
+      );
+      final carols = await storedFromBob(
+        'kept',
+        wire: 'wire-2',
+        ago: const Duration(minutes: 8),
+        conversationId: _carolChat,
+        from: 3,
+      );
+      await coldStart();
+      final hold = encryption.purgeHold = Completer<void>();
+      provider.clearChatHistory(_bobChat);
+      conversations
+        ..updateLastMessage(_bobChat, ranOut(_bobChat))
+        ..updateLastMessage(_carolChat, ranOut(_carolChat));
+      provider.removeExpiredMessages();
+      await pump();
+      expect(conversations.lastMessages, isNot(contains(_bobChat)));
+      expect(conversations.lastMessages[_carolChat]?.id, carols);
+      hold.complete();
+      await pump(200);
+      expect(conversations.lastMessages, isNot(contains(_bobChat)));
+
+      final after = await storedFromBob(
+        'written after the clear',
+        wire: 'wire-3',
+        ago: const Duration(minutes: 1),
+      );
+      conversations.updateLastMessage(_bobChat, ranOut(_bobChat));
+      provider.removeExpiredMessages();
+      await pump();
+      expect(conversations.lastMessages[_bobChat]?.id, after);
+    });
+
     test('an expired box message is never the last message', () async {
       final live = await storedFromBob(
         'still here',
@@ -421,33 +522,35 @@ void main() {
       expect(conversations.getUnreadCount(chat), 1);
     });
 
-    test('a chat made over the box that was deleted here gets no badge',
-        () async {
-      final chat = localConversationIdFor(5);
-      await store.update(
-        5,
-        (_) => ContactRecord(
-          userId: 5,
-          username: 'erin',
-          tag: '0005',
-          state: ContactState.friend,
-          boxOrigin: ContactBoxOrigin(at: DateTime.utc(2026, 9, 27)),
-          settings: const ContactSettings(chatHidden: true),
-        ),
-      );
-      await store.settled;
-      await storedFromBob(
-        'hi erin',
-        wire: 'wire-e',
-        ago: Duration.zero,
-        conversationId: chat,
-        from: 5,
-      );
+    test(
+      'a chat made over the box that was deleted here gets no badge',
+      () async {
+        final chat = localConversationIdFor(5);
+        await store.update(
+          5,
+          (_) => ContactRecord(
+            userId: 5,
+            username: 'erin',
+            tag: '0005',
+            state: ContactState.friend,
+            boxOrigin: ContactBoxOrigin(at: DateTime.utc(2026, 9, 27)),
+            settings: const ContactSettings(chatHidden: true),
+          ),
+        );
+        await store.settled;
+        await storedFromBob(
+          'hi erin',
+          wire: 'wire-e',
+          ago: Duration.zero,
+          conversationId: chat,
+          from: 5,
+        );
 
-      await coldStart();
+        await coldStart();
 
-      expect(conversations.getUnreadCount(chat), 0);
-    });
+        expect(conversations.getUnreadCount(chat), 0);
+      },
+    );
 
     test('a chat shown before the restart has no badge after it', () async {
       await fromBob('read here', wire: 'wire-1', ago: Duration.zero);
@@ -528,21 +631,23 @@ void main() {
       expect(conversations.getUnreadCount(_bobChat), 1);
     });
 
-    test('the chat on screen when the stored rows are read gets no badge',
-        () async {
-      await storedFromBob('unread', wire: 'wire-1', ago: Duration.zero);
-      provider.dispose();
-      encryption = _Encryption(await openService());
-      conversations = newConversations();
-      seedConversations(conversations, snapshot());
-      conversations.openConversation(_bobChat);
-      await store.settled;
-      provider = newProvider();
+    test(
+      'the chat on screen when the stored rows are read gets no badge',
+      () async {
+        await storedFromBob('unread', wire: 'wire-1', ago: Duration.zero);
+        provider.dispose();
+        encryption = _Encryption(await openService());
+        conversations = newConversations();
+        seedConversations(conversations, snapshot());
+        conversations.openConversation(_bobChat);
+        await store.settled;
+        provider = newProvider();
 
-      await provider.applyStoredBoxLastMessages();
+        await provider.applyStoredBoxLastMessages();
 
-      expect(conversations.getUnreadCount(_bobChat), 0);
-    });
+        expect(conversations.getUnreadCount(_bobChat), 0);
+      },
+    );
 
     test('a later reconnect keeps the live state and reads no record '
         'again', () async {

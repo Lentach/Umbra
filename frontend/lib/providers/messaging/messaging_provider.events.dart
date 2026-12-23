@@ -73,6 +73,8 @@ extension MessagingEvents on MessagingProvider {
     // Safe to fire and forget: purgeConversations routes through
     // purgeLocalPlaintext, which writes a durable backlog entry before it
     // touches anything, so an interrupted purge is retried on the next launch.
-    firePurge(encryption.purgeConversations(targets));
+    final purge = encryption.purgeConversations(targets);
+    firePurge(purge);
+    _chatRows.clearing(targets, purge);
   }
 }
