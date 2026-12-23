@@ -138,8 +138,8 @@ class _ChatList extends ConversationsProvider {
   void revealChat(int conversationId) => log.add('chat $conversationId shows');
 
   @override
-  void incrementUnreadCount(int conversationId, {int? boxId}) =>
-      log.add('chat $conversationId unread by $boxId');
+  void countHeldUnread(int conversationId, int localId) =>
+      log.add('chat $conversationId unread by $localId');
 
   @override
   void postHiddenArrivalCard(int conversationId) =>

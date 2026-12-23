@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -74,6 +75,16 @@ class _BoxEncryption extends EncryptionProvider {
   }
 
   bool e2eReady = true;
+
+  /// While set, the read of every stored message waits for it.
+  Completer<void>? recordsHeld;
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() async {
+    final records = await super.allLocalMessageRecords();
+    await recordsHeld?.future;
+    return records;
+  }
 
   @override
   bool get isE2EReady => e2eReady;
@@ -576,6 +587,11 @@ void main() {
       conversations.contactStore = store;
     }
 
+    /// The same disk, and nobody is put back into it.
+    Future<void> reopenStoreWithout() async {
+      store = await openContactStore(const [], resetPrefs: false);
+    }
+
     void hiddenCards() {
       posts = 0;
       provider.boxHiddenNotifier = BoxHiddenNotifier(
@@ -802,9 +818,8 @@ void main() {
         _conv(10, 2, 'bob'),
         _conv(11, 3, 'carol'),
       ]);
-      conversations
-        ..setClientVisible(false)
-        ..updateUnreadCount(10, 4);
+      conversations.setClientVisible(false);
+      arriveUnread(conversations, 10, 4);
       provider = newProvider();
       hiddenCards();
       final frame = await calmFrame();
@@ -829,6 +844,217 @@ void main() {
       expect(conversations.rowTimeOf(10), isNull);
       expect(conversations.getUnreadCount(10), 0);
       expect(posts, 0);
+    });
+
+    // Program §10 row 34: before the restart the badge counted for good what
+    // was no message, and after it the held messages not at all.
+    group('counts as unread', () {
+      const nowhere = 99;
+
+      /// What `BoxInbox` does with a row: finished once the reader says so.
+      Future<bool> offer(BoxInboxEntry row) async {
+        final done = await deliver(row, bob());
+        if (done) await store.markInboxConsumed(row);
+        return done;
+      }
+
+      /// The app starts again on the same disk, the chat list on screen.
+      Future<void> restart({Completer<void>? readingFor}) async {
+        await reopenStore();
+        conversations = ConversationsProvider()
+          ..setCurrentUserId(1)
+          ..contactStore = store;
+        seedConversations(conversations, [
+          _conv(10, 2, 'bob'),
+          _conv(11, 3, 'carol'),
+        ]);
+        encryption.recordsHeld = readingFor;
+        provider = newProvider();
+        viewing(nowhere);
+        final started = provider.applyStoredBoxLastMessages();
+        await pump();
+        if (readingFor == null) await started;
+      }
+
+      /// As the chat screen: opens the chat, then its first page.
+      Future<void> openAndLeave(int chat) async {
+        viewing(chat);
+        provider.getMessages(chat);
+        await pump();
+        conversations.closeConversation();
+        viewing(nowhere);
+        provider.clearMessages();
+      }
+
+      void receipt() => encryption.inbound = jsonEncode(
+        E2eEnvelope.buildReceipt(E2eReceiptKind.delivered, ['wire-0000009']),
+      );
+
+      for (final (name, frameOf) in [('calm', calmFrame), ('red', redFrame)]) {
+        test('$name: again after a restart, until its chat was opened, and '
+            'then for good', () async {
+          viewing(nowhere);
+          expect(await offer(await frameOf()), isFalse);
+          expect(conversations.getUnreadCount(10), 1);
+
+          await restart();
+          expect(conversations.getUnreadCount(10), 1);
+          await restart();
+          expect(conversations.getUnreadCount(10), 1);
+
+          await openAndLeave(10);
+          expect(conversations.getUnreadCount(10), 0);
+          await restart();
+          expect(conversations.getUnreadCount(10), 0);
+          expect(await offer(store.pendingInbox.single), isFalse);
+          expect(conversations.getUnreadCount(10), 0);
+        });
+      }
+
+      test('not when it came into the chat on screen; again at the start when '
+          'the app was hidden meanwhile', () async {
+        viewing(10);
+        expect(await offer(await calmFrame()), isFalse);
+        await restart();
+        expect(conversations.getUnreadCount(10), 0);
+
+        viewing(10);
+        conversations.setClientVisible(false);
+        final hidden = await store.journalDelivery(
+          rid: 'rid',
+          id: 'hidden',
+          peerUserId: 2,
+          senderDeviceId: 1,
+          signal: store.pendingInbox.single.signal!,
+          receivedAt: receivedAt,
+        );
+        expect(await offer(hidden!), isFalse);
+        await restart();
+        expect(conversations.getUnreadCount(10), 1);
+      });
+
+      test('one that turns out to be no message stops counting once it is '
+          "read, and the other chat's number does not move", () async {
+        viewing(nowhere);
+        envelope('from carol');
+        expect(await deliver(entry(peer: 3), _peer(3, conversationId: 11)), isTrue);
+        final frame = await redFrame();
+        expect(await offer(frame), isFalse);
+        expect(conversations.unreadCounts, {10: 1, 11: 1});
+
+        expect(await encryption.acknowledgePeerIdentity(2), isTrue);
+        receipt();
+        var told = 0;
+        conversations.addListener(() => told++);
+        expect(await offer(frame), isTrue);
+
+        expect(conversations.getUnreadCount(10), 0);
+        expect(conversations.getUnreadCount(11), 1);
+        expect(told, isPositive, reason: "the app icon's number follows");
+      });
+
+      test('a text counts once: held, then stored, then after a restart',
+          () async {
+        viewing(nowhere);
+        // Written at a device's first start: nothing older counts after one.
+        await encryption.boxSeenMarks();
+        final later = DateTime.now().toUtc().add(const Duration(seconds: 1));
+        final frame = (await store.journalDelivery(
+          rid: 'rid',
+          id: 'later',
+          peerUserId: 2,
+          senderDeviceId: 1,
+          signal: (await pinFriendAndForge()).signal!,
+          receivedAt: later,
+        ))!;
+        expect(await offer(frame), isFalse);
+        expect(await encryption.acknowledgePeerIdentity(2), isTrue);
+        envelope('hello again', sentAt: later, msgId: 'wire-0000001');
+        expect(await offer(frame), isTrue);
+        expect(conversations.getUnreadCount(10), 1);
+
+        await restart();
+        expect(conversations.getUnreadCount(10), 1);
+      });
+
+      test('a text and its deletion, both held, count nothing once both are '
+          'read', () async {
+        viewing(nowhere);
+        final text = await redFrame();
+        expect(await offer(text), isFalse);
+        final deletion = (await store.journalDelivery(
+          rid: 'rid',
+          id: 'deletion',
+          peerUserId: 2,
+          senderDeviceId: 1,
+          signal: text.signal!,
+          receivedAt: receivedAt,
+        ))!;
+        expect(await offer(deletion), isFalse);
+        expect(conversations.getUnreadCount(10), 2);
+
+        expect(await encryption.acknowledgePeerIdentity(2), isTrue);
+        final sentAt = DateTime.now();
+        envelope('regretted', sentAt: sentAt, msgId: 'wire-0000001');
+        expect(await offer(text), isTrue);
+        encryption.inbound = jsonEncode(
+          E2eEnvelope.buildAction(
+            E2eEnvelope.typeDelete,
+            targetSender: 2,
+            targetWire: 'wire-0000001',
+            sentAt: sentAt,
+          ),
+        );
+        expect(await offer(deletion), isTrue);
+        expect(conversations.getUnreadCount(10), 0);
+      });
+
+      test('a frame read while the start still reads the store is not counted '
+          'again', () async {
+        viewing(nowhere);
+        final frame = await redFrame();
+        expect(await offer(frame), isFalse);
+        final reading = Completer<void>();
+        await restart(readingFor: reading);
+        expect(await encryption.acknowledgePeerIdentity(2), isTrue);
+        receipt();
+        expect(await offer(frame), isTrue);
+
+        reading.complete();
+        await pump();
+        expect(conversations.getUnreadCount(10), 0);
+      });
+
+      test('a friend taken out takes the number along, also at the next '
+          'start', () async {
+        viewing(nowhere);
+        expect(await offer(await calmFrame()), isFalse);
+        await store.remove(2);
+        conversations.removeConversationsForUser(2);
+        expect(conversations.unreadCounts.values, everyElement(0));
+
+        await reopenStoreWithout();
+        conversations = ConversationsProvider()
+          ..setCurrentUserId(1)
+          ..contactStore = store;
+        seedConversations(conversations, [_conv(10, 2, 'bob')]);
+        provider = newProvider();
+        viewing(nowhere);
+        await provider.applyStoredBoxLastMessages();
+        expect(conversations.getUnreadCount(10), 0);
+      });
+
+      test('a cleared chat keeps what waits for the key', () async {
+        viewing(nowhere);
+        final frame = await calmFrame();
+        expect(await offer(frame), isFalse);
+        arriveUnread(conversations, 10, 2);
+        expect(conversations.getUnreadCount(10), 3);
+
+        provider.clearChatHistory(10);
+        await pump();
+        expect(conversations.getUnreadCount(10), 1);
+      });
     });
   });
 

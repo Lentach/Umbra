@@ -199,12 +199,12 @@ class ConversationsProvider extends ChangeNotifier {
     return true;
   }
 
-  /// Installs [conversations] with their unread counts and last messages as
-  /// a store hydration would. Tests only.
+  /// Installs [conversations] with the ids of their unread messages and their
+  /// last ones as a store hydration would. Tests only.
   @visibleForTesting
   void debugSeed(
     List<ConversationModel> conversations, {
-    Map<int, int> unread = const {},
+    Map<int, Set<int>> unread = const {},
     Map<int, MessageModel> lastMessages = const {},
   }) {
     _hydrated = true;
@@ -212,8 +212,8 @@ class ConversationsProvider extends ChangeNotifier {
     _unread
       ..clear()
       ..addAll({
-        for (final MapEntry(key: chat, value: count) in unread.entries)
-          chat: {for (var n = 1; n <= count; n++) -n: (held: false, until: null)},
+        for (final MapEntry(key: chat, value: ids) in unread.entries)
+          chat: {for (final id in ids) id: (held: false, until: null)},
       });
     _lastMessages
       ..clear()
@@ -1071,14 +1071,27 @@ class ConversationsProvider extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
+  /// Chat [conversationId] is on screen: the frames held for it were seen
+  /// ([ContactStoreInbox.markHeldSeen]).
+  void markHeldSeen(int conversationId) {
+    final store = _store;
+    if (store == null) return;
+    for (final record in store.all) {
+      if (record.chatId == conversationId) {
+        unawaited(store.markHeldSeen(record.userId));
+      }
+    }
+  }
+
   /// The frames that still wait for a friend's new key and were told once
-  /// (decision 161) count again after a restart, from the journal.
+  /// (decision 161) count again after a restart, from the journal, unless
+  /// their chat was on screen since.
   void seedHeldUnread() {
     final store = _store;
     if (store == null) return;
     var changed = false;
     for (final entry in store.pendingInbox) {
-      if (!entry.heldAnnounced) continue;
+      if (!entry.heldAnnounced || entry.heldSeen) continue;
       final friend = store.byUserId(entry.peerUserId);
       final chat = friend?.chatId;
       if (friend?.state != ContactState.friend || chat == null) continue;

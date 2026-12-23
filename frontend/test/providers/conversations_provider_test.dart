@@ -569,9 +569,8 @@ void main() {
           ..postHiddenArrivalCard(10);
         expect(cards().last['count'], 2);
 
-        provider
-          ..updateUnreadCount(10, 5)
-          ..postHiddenArrivalCard(10);
+        arriveUnread(provider, 10, 5);
+        provider.postHiddenArrivalCard(10);
         expect(cards().last['count'], 5);
       });
 
@@ -855,9 +854,8 @@ void main() {
     test('the same answer is written once', () async {
       final chats = await over([peer(2, muted: true)]);
 
-      chats
-        ..updateUnreadCount(chats.conversations.single.id, 3)
-        ..refreshChats();
+      arriveUnread(chats, chats.conversations.single.id, 3);
+      chats.refreshChats();
 
       expect(written, [kWakeUpMutedForever]);
     });
@@ -873,10 +871,11 @@ void main() {
     test('a session whose store is closed writes nothing: what the last '
         'open session left stands', () {
       written = [];
-      ConversationsProvider(wakeUpMute: (value) async => written.add(value))
-        ..setCurrentUserId(1)
-        ..hydrateFromStore()
-        ..updateUnreadCount(10, 1);
+      final chats =
+          ConversationsProvider(wakeUpMute: (value) async => written.add(value))
+            ..setCurrentUserId(1)
+            ..hydrateFromStore();
+      arriveUnread(chats, 10, 1);
 
       expect(written, isEmpty);
     });
@@ -949,7 +948,7 @@ void main() {
       expect(attempts, [kWakeUpMutedForever]);
 
       fail = false;
-      chats.updateUnreadCount(chats.conversations.single.id, 1);
+      arriveUnread(chats, chats.conversations.single.id, 1);
       await Future<void>.delayed(Duration.zero);
 
       expect(attempts, [kWakeUpMutedForever, kWakeUpMutedForever]);
@@ -1002,7 +1001,7 @@ void main() {
         final chat = chats.conversations.single.id;
         chats
           ..updateLastMessage(chat, said(chat, 2, 'the last words'))
-          ..incrementUnreadCount(chat, boxId: kFirstLocalMessageId + 2)
+          ..countUnread(said(chat, 2, 'the last words'))
           ..applyBoxPin(chat, pin, shown: said(chat, 1, 'the pinned words'));
         await store.settled;
         String? pinned() =>

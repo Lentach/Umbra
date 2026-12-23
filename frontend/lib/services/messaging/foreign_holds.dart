@@ -239,6 +239,7 @@ final class BoxForeignHolds implements ForeignHolds {
     }
     _chats.postHiddenArrivalCard(chat);
     if (chat == (_chats.activeConversationId ?? _timeline.openConversationId)) {
+      if (_chats.isClientVisible != false) _chats.markHeldSeen(chat);
       _alerts.sound();
     }
   }

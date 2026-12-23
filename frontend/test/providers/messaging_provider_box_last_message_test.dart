@@ -680,14 +680,72 @@ void main() {
 
     test('a message found stored and then shown live in the list counts '
         'once (the pass read its record before it was shown)', () {
-      const id = kFirstLocalMessageId + 99;
+      final message = MessageModel(
+        id: kFirstLocalMessageId + 99,
+        content: 'both ways',
+        senderId: _bobId,
+        senderUsername: 'bob',
+        conversationId: _bobChat,
+        createdAt: now,
+      );
 
       conversations
-        ..seedBoxUnread({
-          _bobChat: {id},
-        })
-        ..incrementUnreadCount(_bobChat, boxId: id);
+        ..seedUnread([message])
+        ..countUnread(message);
 
+      expect(conversations.getUnreadCount(_bobChat), 1);
+    });
+
+    // Program §10 row 32: nothing ever took a message out of the number.
+    test('a text deleted for everyone before it was read counts no more, live '
+        'and after a restart', () async {
+      Future<void> deletedByBob(String wire) async {
+        encryption.inbound = jsonEncode(
+          E2eEnvelope.buildAction(
+            E2eEnvelope.typeDelete,
+            targetSender: _bobId,
+            targetWire: wire,
+            sentAt: now,
+          ),
+        );
+        final localId = nextLocal++;
+        final entry = BoxInboxEntry(
+          rid: 'rid',
+          id: 'm$localId',
+          localId: localId,
+          peerUserId: _bobId,
+          senderDeviceId: 1,
+          signal: '2:AQID',
+          receivedAt: now,
+          acked: true,
+        );
+        expect(await provider.consumeBoxEntry(entry, _bob), isTrue);
+        await pump();
+      }
+
+      for (final n in [1, 2, 3]) {
+        await fromBob('text $n', wire: 'wire-000000$n', ago: Duration.zero);
+      }
+      expect(conversations.getUnreadCount(_bobChat), 3);
+      var told = 0;
+      conversations.addListener(() => told++);
+
+      await deletedByBob('wire-0000002');
+      expect(conversations.getUnreadCount(_bobChat), 2);
+      expect(told, isPositive, reason: "the app icon's number follows");
+
+      await coldStart();
+      expect(conversations.getUnreadCount(_bobChat), 2);
+      await deletedByBob('wire-0000003');
+      expect(conversations.getUnreadCount(_bobChat), 1);
+    });
+
+    test('an unread message that runs out counts no more', () async {
+      await fromBob('stays', wire: 'wire-1', ago: Duration.zero);
+      conversations.countUnread(ranOut(_bobChat));
+      expect(conversations.getUnreadCount(_bobChat), 2);
+
+      provider.removeExpiredMessages();
       expect(conversations.getUnreadCount(_bobChat), 1);
     });
 

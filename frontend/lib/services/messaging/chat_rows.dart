@@ -943,10 +943,13 @@ final class BoxChatRows implements ChatRows {
   /// seen mark for it, so a restart counts only what was sent later
   /// (decision 73, E73a). Never `tick: read`: that is receipt state, set
   /// only once a peer took our `rcpt r` (E61d). Written when it moves on.
+  /// A frame held for this chat has no send time and carries a mark of its
+  /// own ([ChatDirectory.markHeldSeen]).
   void _markSeen(int conversationId) {
     final own = _account.userId;
     if (own == null || _chats.isClientVisible == false) return;
     if (conversationId != _viewing) return;
+    _chats.markHeldSeen(conversationId);
     DateTime? upTo;
     for (final m in _timeline.rows) {
       if (m.conversationId != conversationId ||

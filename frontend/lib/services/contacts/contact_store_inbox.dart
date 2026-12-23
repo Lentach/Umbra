@@ -46,6 +46,7 @@ class BoxInboxEntry {
     this.carriedList,
     this.carriedClaim,
     this.heldAnnounced = false,
+    this.heldSeen = false,
   });
 
   /// The queue (base64url) and the box's message id on it.
@@ -92,6 +93,13 @@ class BoxInboxEntry {
   /// drops the mark, so a later build tells once more.
   final bool heldAnnounced;
 
+  /// Its chat was on screen since: the frame counts no more in the badge a
+  /// restart makes again from these rows. The frame's own sign and no time of
+  /// the chat's, since it cannot be told when a frame that is not read was
+  /// sent. Written only when true, and a build without the field drops it,
+  /// as [heldAnnounced].
+  final bool heldSeen;
+
   bool get consumed => signal == null;
 
   String get _slot => '$rid.$id';
@@ -111,12 +119,14 @@ class BoxInboxEntry {
     'list': ?carriedList,
     'claim': ?carriedClaim,
     if (heldAnnounced) 'held': true,
+    if (heldSeen) 'seen': true,
   };
 
   BoxInboxEntry _with({
     bool? acked,
     bool consume = false,
     bool? heldAnnounced,
+    bool? heldSeen,
   }) => BoxInboxEntry(
     rid: rid,
     id: id,
@@ -131,6 +141,7 @@ class BoxInboxEntry {
     carriedList: consume ? null : carriedList,
     carriedClaim: consume ? null : carriedClaim,
     heldAnnounced: heldAnnounced ?? this.heldAnnounced,
+    heldSeen: heldSeen ?? this.heldSeen,
   );
 
   /// Null for anything this build cannot read — a newer `v`, a web row whose
@@ -167,6 +178,7 @@ class BoxInboxEntry {
               ? json['claim'] as String
               : null,
           heldAnnounced: json['held'] == true,
+          heldSeen: json['seen'] == true,
         );
       }
     } on FormatException {
@@ -339,6 +351,24 @@ extension ContactStoreInbox on ContactStore {
     return ok && claimed;
   }
 
+  /// The chat with [peerUserId] is on screen: the frames of that person told
+  /// as held ([BoxInboxEntry.heldAnnounced]) were seen as far as they can be.
+  /// Written once per row, and only on one that still waits. A write that
+  /// fails costs the badge of the next start, nothing else.
+  Future<void> markHeldSeen(int peerUserId) async {
+    bool owed(BoxInboxEntry e) => e.heldAnnounced && !e.heldSeen && !e.consumed;
+    final told = [
+      for (final e in _inbox.values)
+        if (e.peerUserId == peerUserId && owed(e)) e,
+    ];
+    for (final entry in told) {
+      await _rewriteInbox(
+        entry,
+        (onDisk) => owed(onDisk) ? onDisk._with(heldSeen: true) : onDisk,
+      );
+    }
+  }
+
   /// Drops consumed rows whose ack was never confirmed once the box can no
   /// longer push them ([kBoxRedeliveryWindow]); nothing unconsumed ever goes.
   Future<void> pruneInbox(DateTime now) async {
@@ -355,7 +385,8 @@ extension ContactStoreInbox on ContactStore {
 
   /// Read-modify-write of [entry]'s row under the lock: [change] maps the row
   /// as it is on disk to its next state; a row both consumed and acked, or a
-  /// null result, is deleted. An absent row is already gone: success.
+  /// null result, is deleted, and the very row it was given is not written
+  /// again. An absent row is already gone: success.
   Future<bool> _rewriteInbox(
     BoxInboxEntry entry,
     BoxInboxEntry? Function(BoxInboxEntry onDisk) change,
@@ -379,7 +410,8 @@ extension ContactStoreInbox on ContactStore {
         final done = next == null || (next.consumed && next.acked);
         final ok = done
             ? await kv.remove(key)
-            : await kv.setString(key, jsonEncode(next._toJson()));
+            : identical(next, onDisk) ||
+                  await kv.setString(key, jsonEncode(next._toJson()));
         if (!ok) return false;
         if (_generation == generation) {
           if (done) {
