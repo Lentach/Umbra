@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/services/api_service.dart';
 import 'package:fireplace/services/box/box_device_list_refresh.dart';
+import 'package:fireplace/services/box/box_device_pause.dart';
 import 'package:fireplace/services/box/box_media_fetcher.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/encryption_service.dart';
@@ -148,6 +150,31 @@ class _HeldCrypto extends ReversingMediaCrypto {
     await hold?.future;
     return sealed;
   }
+}
+
+/// A recording whose deletion begins once [_hold] completes.
+class _HeldRecording implements File {
+  _HeldRecording(this._file, this._hold);
+
+  final File _file;
+  final Future<void> _hold;
+
+  /// Its deletion was asked for.
+  bool asked = false;
+
+  @override
+  Future<bool> exists() async {
+    asked = true;
+    await _hold;
+    return _file.exists();
+  }
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      _file.delete(recursive: recursive);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// This device's own copies of what it uploaded, by account.
@@ -1178,6 +1205,69 @@ void main() {
       await nothingLeft();
       expect(recording.existsSync(), isFalse);
     });
+
+    test('a voice note that was uploaded and whose recording was being '
+        'deleted', () async {
+      final recording = await recorded();
+      final deleting = Completer<void>();
+      final held = _HeldRecording(recording, deleting.future);
+      showChat([media('m1', MessageType.voice, url: recording.path)]);
+      outbox.sendStarted('m1', chat);
+      final sending = IOOverrides.runZoned(
+        () => outbox.sendMedia(
+          recipientId: bob,
+          tempId: 'm1',
+          messageType: 'VOICE',
+          bytes: Uint8List.fromList([1, 2, 3]),
+          recording: recording.path,
+        ),
+        createFile: (_) => held,
+      );
+      await settle();
+      expect(box.uploads, hasLength(1));
+      expect(held.asked, isTrue, reason: 'it waits');
+
+      signInAs(next);
+      deleting.complete();
+      expect(await sending, isFalse);
+      await nothingLeft();
+      expect(recording.existsSync(), isFalse);
+    });
+
+    // A device whose queue is full gets one try an hour later, then waits
+    // twice as long. That try is the next account's own.
+    for (final what in ['a text', 'an attachment']) {
+      test('$what that was looking whether others wait does not use up the '
+          "next account's one try at a full device", () async {
+        Future<bool> after(Duration wait, Future<bool> Function() send) =>
+            withClock(Clock.fixed(DateTime.utc(2026).add(wait)), send);
+
+        final read = encryption.waitingReadHold = Completer<void>();
+        photoStarted();
+        final sending = after(
+          kBoxPauseFirstProbeWait,
+          () => what == 'a text' ? send('t1') : sendPhoto(),
+        );
+        await settle();
+        expect(encryption.waitingReads, 1);
+
+        signInAs(next);
+        encryption.waitingReadHold = null;
+        nextBox.full.add(4);
+        showChat([pending('t2')]);
+        expect(await after(Duration.zero, () => send('t2')), isFalse);
+        expect(nextBox.delivered, hasLength(1), reason: 'it was full');
+        nextBox.full.clear();
+
+        read.complete();
+        expect(await sending, isFalse);
+        showChat([pending('t3')]);
+        expect(
+          await after(kBoxPauseFirstProbeWait, () => send('t3')),
+          isTrue,
+        );
+      });
+    }
 
     test('a text whose friend was being looked up, and the log does not name '
         'him', () async {
