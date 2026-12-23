@@ -1019,7 +1019,7 @@ const LAST_LINE = [
   ll('LL21', 'nobody tells the lookup that a chat is being cleared',
     '    _chatRows.clearing(targets, purge);\n', '', LL_START, `${PART}events.dart`),
   ll('LL22', 'a disappearing message runs out in the chat and stays in the list for a day',
-    '    if (last != null) _chats.updateLastMessage(conversationId, last);\n', '', LL_START),
+    '    if (last != null) _chats.updateLastMessage(conversationId, last);\n', ''),
   ll('LL23', 'of two messages of one time the list shows the one before',
     ' || (later == 0 && row.id > held!.id)', ''),
 ];

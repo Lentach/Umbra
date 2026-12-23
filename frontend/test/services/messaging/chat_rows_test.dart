@@ -1371,6 +1371,23 @@ void main() {
     });
   });
 
+  // The chat list has a copy of its own. The read mark brings it the deadline
+  // too, but only once a device took the receipt.
+  test('a countdown starts in the chat list as well when the friend cannot be '
+      'told that his message was read', () async {
+    final row = message(1, ttl: 60);
+    await store(row);
+    showChat([row]);
+    conversations.updateLastMessage(chat, row);
+    box.refuse.add(4);
+
+    rows.markRead(chat);
+    await settle();
+
+    expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.delivered);
+    expect(conversations.lastMessages[chat]?.expiresAt, isNotNull);
+  });
+
   group('a countdown that starts while another change of the row is on its way '
       'stays, in the chat and in the record (program §10 row 23):', () {
     Future<void> expectCounting(MessageModel row) async {

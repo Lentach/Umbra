@@ -460,20 +460,6 @@ void main() {
       expect(conversations.lastMessages[_bobChat]?.id, after);
     });
 
-    test('a disappearing last message runs out in the chat list too once it '
-        'was shown', () async {
-      await storedFromBob(
-        'dying',
-        wire: 'wire-1',
-        ago: const Duration(minutes: 1),
-        disappearAfterSeconds: 60,
-      );
-      await coldStart();
-      expect(conversations.lastMessages[_bobChat]?.expiresAt, isNull);
-      await show(_bobChat);
-      expect(conversations.lastMessages[_bobChat]?.expiresAt, isNotNull);
-    });
-
     test('an expired box message is never the last message', () async {
       final live = await storedFromBob(
         'still here',
