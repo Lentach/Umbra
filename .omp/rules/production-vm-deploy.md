@@ -163,6 +163,32 @@ Apply/rollback commands live in the header comment of `infra/nginx/fireplace.con
 `sudo nginx -t` before `sudo systemctl reload nginx`, and never edit via `ssh … sed` (mangles
 `$host`).
 
+## Way back of a release (no migration in between)
+
+Prepare it on the VM BEFORE the release; `<sha>` = what is live now (`/version`, `/version.json`):
+
+```bash
+docker tag fireplace-backend:latest fireplace-backend:rollback-<sha>
+cp -a ~/fireplace/frontend-build ~/web-rollback-<sha>
+```
+
+Server (11 s on staging, rehearsed 2026-12-23; the script's variables have to be given by hand):
+
+```bash
+cd ~/fireplace && docker tag fireplace-backend:rollback-<sha> fireplace-backend:latest
+APP_VERSION=<its version> GIT_COMMIT=<sha> docker compose --env-file .env -f docker-compose.prod.yml up -d --no-build backend
+```
+
+Web (at once; a folder without `.gz` files is sent uncompressed):
+
+```bash
+cd ~/fireplace && mv -T frontend-build ~/web-bad && mv -T ~/web-rollback-<sha> frontend-build
+```
+
+nginx: the header of `infra/nginx/fireplace.conf`. If the release changed `docker-compose.prod.yml`, check out
+the old commit first. With a migration in between, read the DEPLOY STATE in the diary's `LATEST.md` first: some
+need a script from `migrations/down/` by hand.
+
 ## Contact inbox service (standalone, VM-only)
 
 The landing contact form + owner push inbox is a **separate** service — repo
