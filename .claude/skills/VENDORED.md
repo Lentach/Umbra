@@ -54,6 +54,18 @@ re-running would rewrite `CLAUDE.md`), `domain-modeling`/`improve-codebase-archi
 OMP's own `task`/`hub` fan-out, or stubs from a pipeline we don't run), and `planning-with-files`
 (the installed copy is a `.Codex`-mangled find-replace; `todo` + `.planning/<task>/findings.md` cover it).
 
+## MIT — `shadcn/improve`
+
+`improve`, installed on the owner's word (2026-12-23) from https://github.com/shadcn/improve at commit
+`cac56e1ebd3c279aa9153616cfeac7b174ab90f9` (2026-09-12, version 1.0.0): `skills/improve/SKILL.md` and its three
+`references/`. No scripts. License text: `LICENSE.shadcn-improve.txt` (Copyright (c) 2026 shadcn).
+
+**Local modifications, both in `SKILL.md` — re-apply after a re-pull** (`references/` are byte-identical to upstream
+apart from line endings): the section "House rules for Umbra" above "Hard Rules" (upstream writes its plans into a
+tracked `plans/` folder, which would publish open weaknesses of this app; hands `execute` to `sonnet` by default;
+knows nothing of the feature lock), and the last sentence of the description, which keeps it apart from
+`code-review` and `diagnosing-bugs`.
+
 ## Repo-authored
 
 `umbra-session-end` — the handoff contract enforced by `scripts/verify-context-budget.mjs`.

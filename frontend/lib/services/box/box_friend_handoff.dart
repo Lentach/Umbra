@@ -60,8 +60,10 @@ typedef SessionAnswered = Future<bool> Function(int userId, int deviceId);
 /// kept across connects) — sooner once it is heard from ([friendHeard]). No
 /// queue is created for a friend with no device to hand it to. A pass makes
 /// its queues first, subscribes the new ones in ONE frame, and only then
-/// hands them: a queue the box does not follow yet is never handed.
-/// `rate_limited` stops the pass and runs it again after `retryAfter`.
+/// hands them: a queue the box does not follow yet is never handed. Asking
+/// again for one is [BoxClient]'s alone; once the box follows it, another
+/// pass hands it ([subscribeAnswered]). `rate_limited` on a create or a send
+/// stops the pass and runs it again after `retryAfter`.
 class BoxFriendHandoff {
   BoxFriendHandoff({
     required BoxClient box,
@@ -177,9 +179,8 @@ class BoxFriendHandoff {
   /// `user:device:stage:code` already in the durable log this session.
   final Set<String> _failures = {};
 
-  /// Queues a pass made that the box has not taken a subscribe for yet, by
-  /// rid. None is handed until it has: every later pass asks again first.
-  final Map<String, BoxQueueAuth> _unsubscribed = {};
+  /// The last pass left out a queue the box does not follow yet.
+  bool _waitsForBox = false;
 
   bool _accountReady = false;
   bool _e2eReady = false;
@@ -209,6 +210,12 @@ class BoxFriendHandoff {
   void e2eReady() {
     _e2eReady = true;
     run();
+  }
+
+  /// The box answered a subscribe ([BoxClient.onSubscribeAnswered]): a queue
+  /// the last pass left out may be handed now.
+  void subscribeAnswered() {
+    if (_waitsForBox) run();
   }
 
   /// The request queues a handle lookup of friend [userId] served (E114b),
@@ -496,9 +503,9 @@ class BoxFriendHandoff {
   /// account on a request queue — and sends it; the box's answer.
   Future<BoxResult<void>?> send(
     ({ContactOutbound to, bool viaRequest}) target,
-    BoxFrame frame,
-    {FriendPermit? permit,}
-  ) async {
+    BoxFrame frame, {
+    FriendPermit? permit,
+  }) async {
     final own = _store.userId;
     final sid = boxB64Decode(target.to.sid, kBoxSidBytes);
     final sealPub = boxB64Decode(target.to.sealPub, 32);
@@ -581,8 +588,37 @@ class BoxFriendHandoff {
   }
 
   Future<void> _pass() async {
+    _waitsForBox = false;
+    final made = <BoxQueueAuth>[];
+    List<_Plan>? plans;
+    try {
+      plans = await _plan(made);
+    } finally {
+      // Whatever stopped the plan: the box client asks only for a queue it was
+      // told of.
+      await _box.subscribe(made);
+    }
+    if (plans == null) return;
+    // A handoff invites that device to write into the queue: it goes out only
+    // once the box follows the queue, or what the device writes is not read
+    // before that, and is lost if the box reaps the queue unclaimed.
+    for (final plan in plans) {
+      if (_disposed || !_accountReady) return;
+      if (!_box.follows(plan.queue.rid)) {
+        _waitsForBox = true;
+        continue;
+      }
+      if (!await _handTo(plan.userId, plan.queue, plan.to)) return;
+    }
+  }
+
+  /// Which queue goes to which devices of which friend, every queue made that
+  /// this takes; the new ones are added to [made], for the caller to subscribe
+  /// in ONE frame. Null when the pass has to stop: the account or this object
+  /// is gone, or the box refused a queue for its limit (a retry is armed).
+  Future<List<_Plan>?> _plan(List<BoxQueueAuth> made) async {
     final lookup = liveDevices;
-    if (lookup == null) return;
+    if (lookup == null) return null;
     // EVERY friend, an address held for it or not (E114c): one with a live
     // device no address is held for is looked up below, so a pair that never
     // had a route gets one with no server list.
@@ -603,15 +639,16 @@ class BoxFriendHandoff {
     // Every queue the pass hands is made first, so its new ones go out in
     // ONE subscribe frame (chunked by the client past 256): the box counts
     // subscribe frames, 60 per 15 min per IP.
-    final plans = <({int userId, ContactQueue queue, Map<int, _Target> to})>[];
+    final plans = <_Plan>[];
     // Issue #208: a handoff the friend device never answered takes a request
     // queue — for an enrolled account only, whose frame carries the signed
     // list there.
     final ask = answered;
-    final requireAnswer =
-        ask != null && await ownDeviceList?.call() != null ? ask : null;
+    final requireAnswer = ask != null && await ownDeviceList?.call() != null
+        ? ask
+        : null;
     for (var i = 0; i < friends.length; i++) {
-      if (_disposed || !_accountReady) return;
+      if (_disposed || !_accountReady) return null;
       final live = lists[i];
       final userId = friends[i];
       // A quiet pass with no held list hands nobody; each device's next
@@ -621,7 +658,7 @@ class BoxFriendHandoff {
       // when it held our queue, our queue moves on without it (E50e).
       final revoked = await revokedDevices?.call(userId);
       if (revoked != null && revoked.isNotEmpty) {
-        await _rotateAwayFromRevoked(userId, revoked);
+        await _rotateAwayFromRevoked(userId, revoked, made);
       }
       await _retireExpired(userId, live.difference(revoked ?? const {}));
       var targets = await _handoffTargets(
@@ -655,7 +692,7 @@ class BoxFriendHandoff {
           !_addressesAsked.contains(userId) &&
           _lookupDue(userId)) {
         await lookupAddresses(userId);
-        if (_disposed || !_accountReady) return;
+        if (_disposed || !_accountReady) return null;
         targets = await _handoffTargets(
           userId,
           live,
@@ -667,44 +704,20 @@ class BoxFriendHandoff {
       switch (await _keys.ensureInbound(userId, subscribe: false)) {
         case InboundQueueCreated(:final queue):
           if (!hadQueue) {
-            if (QueueKeys.authOf(queue) case final auth?) {
-              _unsubscribed[queue.rid] = auth;
-            }
+            if (QueueKeys.authOf(queue) case final auth?) made.add(auth);
             // A new queue gets its push notifier (E9) like every contact
             // queue.
             _queueCreated();
           }
           plans.add((userId: userId, queue: queue, to: targets));
         case InboundQueueNotCreated(:final answer):
-          if (!_refused(answer, 'create', userId: userId)) return;
+          if (!_refused(answer, 'create', userId: userId)) return null;
         case InboundQueueNotStored():
           continue;
       }
     }
     noteRoutes();
-    // A handoff invites that device to write into the queue: it goes out
-    // only once the box follows the queue, or what the device writes is not
-    // read before the next connect. A queue an earlier pass could not
-    // subscribe is asked for again here.
-    if (_unsubscribed.isNotEmpty) {
-      if (_disposed) return;
-      final asked = {..._unsubscribed};
-      final answer = await _box.subscribe(asked.values);
-      if (answer is BoxOk) {
-        _unsubscribed.removeWhere((rid, _) => asked.containsKey(rid));
-      } else if (!_refused(
-        answer,
-        'subscribe',
-        extra: {'queues': asked.length},
-      )) {
-        return;
-      }
-    }
-    for (final plan in plans) {
-      if (_disposed || !_accountReady) return;
-      if (_unsubscribed.containsKey(plan.queue.rid)) continue;
-      if (!await _handTo(plan.userId, plan.queue, plan.to)) return;
-    }
+    return plans;
   }
 
   /// Slice (e), E50e, for friend [userId] whose verified list names the
@@ -719,7 +732,11 @@ class BoxFriendHandoff {
   /// Only a device the list NAMES revoked counts, never one it merely does
   /// not name: another tab of this device may have adopted a newer list
   /// (a new device's handoff) that this tab's list predates.
-  Future<void> _rotateAwayFromRevoked(int userId, Set<int> revoked) async {
+  Future<void> _rotateAwayFromRevoked(
+    int userId,
+    Set<int> revoked,
+    List<BoxQueueAuth> made,
+  ) async {
     final record = _store.byUserId(userId);
     if (record == null) return;
     if (record.outbound.any((o) => revoked.contains(o.peerDeviceId))) {
@@ -740,9 +757,7 @@ class BoxFriendHandoff {
         lead.takenBy.any(revoked.contains)) {
       final next = await _keys.rotateInbound(userId, lead, now: _now());
       if (next != null) {
-        if (QueueKeys.authOf(next) case final auth?) {
-          _unsubscribed[next.rid] = auth;
-        }
+        if (QueueKeys.authOf(next) case final auth?) made.add(auth);
         _queueCreated();
         E2eDiagLog.add('BOX_FRIEND_QUEUE_ROTATED', {'peer': userId});
       }
@@ -909,15 +924,8 @@ class BoxFriendHandoff {
     String stage, {
     int? userId,
     int? device,
-    Map<String, Object?> extra = const {},
   }) {
-    _failed(
-      stage,
-      _codeOf(answer),
-      userId: userId,
-      device: device,
-      extra: extra,
-    );
+    _failed(stage, _codeOf(answer), userId: userId, device: device);
     if (answer is! BoxRefused<Object?> || answer.code != BoxCode.rateLimited) {
       return true;
     }
@@ -963,3 +971,5 @@ class BoxFriendHandoff {
 }
 
 typedef _Target = ({ContactOutbound to, bool viaRequest});
+
+typedef _Plan = ({int userId, ContactQueue queue, Map<int, _Target> to});

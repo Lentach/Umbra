@@ -6,7 +6,7 @@ Rewritten 2026-09-14 after the audit. One rule to remember: **`.claude/skills/` 
 
 | Layer | File | Effect |
 |---|---|---|
-| The set | `.claude/skills/*/SKILL.md` | 23 skills (20 listed + 3 `/skill:`-only). Tracked → every worktree gets them |
+| The set | `.claude/skills/*/SKILL.md` | 24 skills (21 listed + 3 `/skill:`-only). Tracked → every worktree gets them |
 | The gate | `.omp/config.yml` → `skills.enableAgentsUser: false` | Mutes the machine-wide `~/.agents/skills` tree **for this repo only**; other repos on the box keep it. Project config is merged over global (`omp://settings.md` § Precedence) and is loaded from the CWD's `.omp/` — **always start `omp` at the repo root** |
 | Tracked-ness | `.gitignore` → `!.omp/config.yml` | Without this negation the gate is machine-local and `fireplace-0a` / future worktrees silently differ. `git check-ignore -v .omp/config.yml` must print the `!` line |
 | Routing | `.omp/rules/*.md` (+ `.claude/rules/*.md`) | Edit-time triggers: the rule fires when a matching file is edited and names the skill to read |
@@ -39,6 +39,7 @@ Verified after the change: a fresh headless session (`omp -p --tools read`) list
 | `resolving-merge-conflicts` | Mid-merge/rebase in this shared worktree | Pocock |
 | `grilling` | Stress-testing a plan before building it | Pocock |
 | `codebase-design`, `design-an-interface` | Module shape, seams, "design it twice" | Pocock |
+| `improve` | "Audit the code", "what could be better", ideas for the roadmap, a plan for another agent. Reads only; writes to `.planning/improve/`, never into the public tree. Our house rules stand on top of the file | shadcn |
 | `research` | Docs/API facts from primary sources | Pocock |
 | `prototype` | Throwaway code to answer a design question | Pocock |
 | `qa`, `request-refactor-plan` | Turning a conversation into GitHub issues via `gh` | Pocock |
@@ -46,7 +47,7 @@ Verified after the change: a fresh headless session (`omp -p --tools read`) list
 | `umbra-session-end` | Task end — the handoff the pre-commit gate enforces | repo-authored |
 | `umbra-session-start` | Fresh session on existing work — reads the per-worktree `NEXT.md` baton `umbra-session-end` step 6 leaves (falls back to LATEST), checks drift, reports, waits. OMP `/handoff` is the in-conversation alternative | repo-authored |
 
-Licenses travel with the copies: `.claude/skills/LICENSE.dash_skills.txt` (Apache-2.0), `.claude/skills/LICENSE.mattpocock-skills.txt` (MIT). Provenance, SHAs and the not-vendored list: `.claude/skills/VENDORED.md`.
+Licenses travel with the copies: `.claude/skills/LICENSE.dash_skills.txt` (Apache-2.0), `.claude/skills/LICENSE.mattpocock-skills.txt` (MIT), `.claude/skills/LICENSE.shadcn-improve.txt` (MIT). Provenance, SHAs and the not-vendored list: `.claude/skills/VENDORED.md`.
 
 ## 3. Routing rules
 
@@ -111,6 +112,7 @@ What OMP took from `.omp/`, and what Claude Code reads instead (audit and fixes:
 - **Add a skill:** `.claude/skills/<name>/SKILL.md` with `name` + `description` frontmatter, one level deep (nested paths are not discovered). Record provenance and license in `VENDORED.md`. If it should fire on file edits, add the rule to both trees (`.omp/rules`, `.claude/rules`).
 - **Update dash_skills:** re-pull by SHA (no release tags) and bump the SHA in `VENDORED.md`.
 - **Update Pocock skills:** `npx skills update` in `~/.agents`, then re-copy. It 404s on `design-an-interface`, `qa`, `request-refactor-plan` — upstream deleted those, so our copies are the maintained ones.
+- **Update `improve`:** copy again from upstream by SHA, then put back the two local changes named in `VENDORED.md`.
 - **Cost discipline:** ~100 tokens of metadata per listed skill on every turn, listing budget ≈1% of context, least-invoked descriptions dropped first on overflow. A skill that never fires makes the ones that do harder to find. Hidden (`disable-model-invocation: true`) skills cost nothing in the list.
 - **Machine hygiene (optional, outside the repo):** `~/.agents/skills` held 38 skills for other projects on 2026-09-14 (the tree was gone from this PC by 2026-12-14; `enableAgentsUser: false` still guards a machine that has it). The gate makes them irrelevant here. Two were deleted outright as actively harmful: the `.Codex`-mangled `planning-with-files` (its body asserted "Codex shipped three new turn-loop primitives" and cited `anthropics/Codex` issues) and the stale `~/.claude/skills/flutter-frontend-design` (personal beats project in Claude Code, so it would have won over the committed copy).
 
