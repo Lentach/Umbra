@@ -4,12 +4,11 @@ import '../../utils/message_ids.dart';
 
 /// Where a peer stands with this account. Exactly one per record.
 ///
-/// [former]: a server list stopped naming the peer, but the record holds
-/// queue material no server can re-supply ([ContactRecord.queues] private
-/// halves, [ContactRecord.outbound] send addresses). Absence from a list is
-/// INFERRED, not an event, so the record is kept, hidden from every list, and
-/// becomes whatever the next list names it again. A build older than
-/// metadata-privacy PR1.2 cannot read this state: it counts the row
+/// [former]: no contact any more. With a queue ([ContactRecord.queues], whose
+/// auth key is on this record alone) it is kept, hidden from every list,
+/// until the box confirmed that queue deleted. Without one it is the MARK of
+/// a person taken out on this device ([ContactRecord.isMark]). A build older
+/// than metadata-privacy PR1.2 cannot read this state: it counts the row
 /// undetermined (and its contact backup then refuses to upload).
 enum ContactState { friend, pendingIn, pendingOut, blocked, former }
 
@@ -204,20 +203,19 @@ class ContactQueue {
     Map<int, DateTime>? handedAt,
     List<int>? takenBy,
     List<int>? quietCleared,
-  }) =>
-      ContactQueue(
-        rid: rid,
-        sid: sid,
-        nid: nid,
-        authPriv: authPriv,
-        sealPriv: sealPriv,
-        sealPub: sealPub,
-        ackedBy: ackedBy ?? this.ackedBy,
-        handedAt: handedAt ?? this.handedAt,
-        takenBy: takenBy ?? this.takenBy,
-        retiredAt: retiredAt,
-        quietCleared: quietCleared ?? this.quietCleared,
-      );
+  }) => ContactQueue(
+    rid: rid,
+    sid: sid,
+    nid: nid,
+    authPriv: authPriv,
+    sealPriv: sealPriv,
+    sealPub: sealPub,
+    ackedBy: ackedBy ?? this.ackedBy,
+    handedAt: handedAt ?? this.handedAt,
+    takenBy: takenBy ?? this.takenBy,
+    retiredAt: retiredAt,
+    quietCleared: quietCleared ?? this.quietCleared,
+  );
 
   Map<String, dynamic> toJson() => {
     'rid': rid,
@@ -669,6 +667,17 @@ class ContactRecord {
     this.reannounced = true,
   });
 
+  /// What `ContactStore` keeps in place of [userId]'s record once the person
+  /// is taken out here: who, and when. No name, no address, no setting.
+  ContactRecord.mark({required int userId, required DateTime at})
+    : this(
+        userId: userId,
+        username: '',
+        tag: '',
+        state: ContactState.former,
+        boxOrigin: ContactBoxOrigin(at: at),
+      );
+
   factory ContactRecord.fromUser(UserModel user, ContactState state) =>
       ContactRecord(
         userId: user.id,
@@ -742,6 +751,17 @@ class ContactRecord {
   /// (`ContactStore.reannounceOwn`), so a kill can neither lose the
   /// re-announce nor repeat it. Device-local: the backup drops it.
   final bool reannounced;
+
+  /// Nobody stands behind this record: it says that the person was taken out
+  /// on this device ([ContactRecord.mark]). `ContactStore` alone reads it as
+  /// that; everybody else finds no record there.
+  bool get isMark => state == ContactState.former && queues.isEmpty;
+
+  /// Whether [json], one stored row, is an [isMark].
+  static bool isMarkJson(Map<String, dynamic>? json) =>
+      json != null &&
+      json['state'] == ContactState.former.name &&
+      (json['queues'] as List<dynamic>? ?? const []).isEmpty;
 
   /// The chat of this contact: its server conversation, else — a friendship
   /// made over the box (owner decision 52) — its local id. The contact

@@ -10,6 +10,7 @@ import '../api_exception.dart';
 import '../api_service.dart';
 import '../auth_token_store.dart';
 import 'contact_backup.dart';
+import 'contact_record.dart';
 import 'contact_store.dart';
 
 /// A password change was abandoned because the contact backup's re-wrap
@@ -334,10 +335,11 @@ class ContactBackupService {
   /// life's view, never this device's.
   bool Function()? mayPublish;
 
-  /// Writes every restored contact the store does NOT already hold, and the
-  /// account's own profile when the store has none. Upgrade-only by
-  /// construction: a local record always wins, because it is newer than any
-  /// blob by definition (the blob was written FROM a local record).
+  /// Writes every restored contact this device has LOST
+  /// (`ContactStoreEnded.lost`), and the account's own profile when the store
+  /// has none. Upgrade-only by construction: a local record always wins,
+  /// because it is newer than any blob by definition (the blob was written
+  /// FROM a local record), and so does the mark of a person taken out here.
   ///
   /// Returns how many rows it wrote.
   Future<int> applyRestore() async {
@@ -355,19 +357,13 @@ class ContactBackupService {
 
     final missing = [
       for (final record in payload.contacts)
-        if (store.byUserId(record.userId) == null) record,
+        if (store.lost(record)) record,
     ];
     if (missing.isNotEmpty) {
-      final byId = {for (final r in missing) r.userId: r};
-      final ok = await store.reconcile(
-        byId.keys,
-        // `current` is DISK truth read inside the lock, so a record that
-        // landed between the check above and the lock still wins.
-        (peerId, current) => current ?? byId[peerId],
-      );
+      final ok = await store.restore(missing);
       await store.settled;
       if (!ok) {
-        // The rows are NOT on disk. `reconcile` answers false on a refused
+        // The rows are NOT on disk. `restore` answers false on a refused
         // commit — the exact failure of the storage-flaky device that is the
         // only one ever to reach here. KEEPING the payload keeps uploads
         // blocked, so a store view that is missing those peers can never
@@ -379,6 +375,14 @@ class ContactBackupService {
       }
     }
     _pendingRestore = null;
+    // The copy is older than a removal made here. The upload that removal owed
+    // is still to come, or was lost with a session that could not open the
+    // backup ([_dirty] is memory only): owed again then, by the same random
+    // delay. One that has its time already keeps it.
+    if (payload.contacts.any(store.endedHere)) scheduleUpload();
+    await store.forgetEnded(
+      stillNamed: {for (final c in payload.contacts) c.userId},
+    );
     if (store.self == null && payload.self != null) {
       await store.setSelf(payload.self!);
     }
@@ -682,7 +686,11 @@ class ContactBackupService {
     final payload = ContactBackupPayload(
       userId: userId,
       self: store.self,
-      contacts: store.all,
+      // A `former` record waits only for its queue's delete: no contact.
+      contacts: [
+        for (final record in store.all)
+          if (record.state != ContactState.former) record,
+      ],
     );
     final fingerprint = jsonEncode(payload.toJson());
     if (fingerprint == _uploadedPayload) {

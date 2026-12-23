@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:fireplace/services/backup/history_backup.dart';
 import 'package:fireplace/services/backup/history_backup_service.dart';
+import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
@@ -150,6 +151,30 @@ void main() {
       // Control records are machinery, not history; restoring them would
       // reinstate a retired-key set the device has moved past.
       expect(payload.records.containsKey('e2e_7_retired_v1'), isFalse);
+    });
+
+    test('an export leaves out the mark of a person taken out: no contact to '
+        'count, and nothing another store may learn', () async {
+      String row(ContactRecord record) => jsonEncode(record.toJson());
+      final mark = ContactRecord.mark(userId: 41, at: DateTime.utc(2026, 12));
+      await kv.setString('e2e_7_contact_v1_41', row(mark));
+      await kv.setString(
+        'e2e_7_contact_v1_42',
+        row(
+          const ContactRecord(
+            userId: 42,
+            username: 'peer',
+            tag: '0042',
+            state: ContactState.friend,
+          ),
+        ),
+      );
+
+      final counts = await service.exportAndShare(userId: 7, passphrase: 'pw');
+
+      expect(counts.contacts, 1);
+      final payload = await _codec().open(emitted!, 'pw');
+      expect(payload.contacts.keys, ['e2e_7_contact_v1_42']);
     });
 
     test('an import writes missing rows and NEVER overwrites a live one',

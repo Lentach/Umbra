@@ -587,7 +587,7 @@ void main() {
       a.session.runPass();
       await settle();
 
-      expect(a.friend.queues, isEmpty);
+      expect(a.store.byUserId(a.friendId)?.queues ?? const [], isEmpty);
       expect(box.normalCreates(a.socket), 1, reason: 'the self-queue only');
       expect(b.outboundOf(2), isNull);
     });

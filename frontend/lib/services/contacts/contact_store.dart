@@ -13,6 +13,7 @@ import '../encryption/session_cross_context_lock.dart';
 import 'contact_record.dart';
 
 part 'contact_store_alive.dart';
+part 'contact_store_ended.dart';
 part 'contact_store_inbox.dart';
 part 'contact_store_lookups.dart';
 part 'contact_store_owed_deletes.dart';
@@ -53,6 +54,10 @@ class ContactStoreUnavailable implements Exception {
 ///    key was lost, garbage) is UNDETERMINED: skipped, counted, never
 ///    deleted, and never turned into "no contacts". The first server list or
 ///    the PR2.4 restore rewrites it.
+///  * A person taken out ([remove]) leaves a MARK in the row
+///    ([ContactRecord.isMark]), so a restore of an older copy can tell "taken
+///    out here" from "lost here" (`contact_store_ended.dart`). The mark is
+///    the row, so it goes with the store it speaks of.
 ///  * Every write is read-modify-write under ONE cross-context lock per
 ///    account (web tabs) and one in-process queue (everywhere), re-reading
 ///    ground truth inside the lock so a concurrent tab's write is never
@@ -63,10 +68,12 @@ class ContactStore {
     UserModel? Function()? selfProfile,
     SessionCrossContextLockRunner lock = runSessionCrossContextLocked,
     bool Function(ContentKv kv) accepts = contactStoreAccepts,
+    DateTime Function()? now,
   }) : _open = open,
        _selfProfile = selfProfile,
        _lock = lock,
-       _accepts = accepts;
+       _accepts = accepts,
+       _now = now ?? DateTime.now;
 
   final Future<ContentKv> Function() _open;
 
@@ -77,6 +84,7 @@ class ContactStore {
   final UserModel? Function()? _selfProfile;
   final SessionCrossContextLockRunner _lock;
   final bool Function(ContentKv kv) _accepts;
+  final DateTime Function() _now;
 
   static String keyPrefix(int userId) => 'e2e_${userId}_contact_v1_';
   static String recordKey(int userId, int peerUserId) =>
@@ -134,6 +142,10 @@ class ContactStore {
   int? _userId;
   ContentKv? _kv;
   final Map<int, ContactRecord> _records = <int, ContactRecord>{};
+
+  /// Who was taken out on this device, and when: the rows that are a mark.
+  /// Only the restore asks (`contact_store_ended.dart`).
+  final Map<int, DateTime> _ended = <int, DateTime>{};
   UserModel? _self;
   bool _selfPending = false;
   ContactQueue? _requestQueue;
@@ -264,6 +276,7 @@ class ContactStore {
     final self = selfKey(userId);
     var undetermined = 0;
     final loaded = <int, ContactRecord>{};
+    final ended = <int, DateTime>{};
     final request = _decodeRequest(rows.remove(requestQueueKey(userId)));
     final books = [
       for (final row in _bookRows) row.loader(rows.remove(row.key(userId))),
@@ -283,12 +296,16 @@ class ContactStore {
         continue;
       }
       final peerId = int.tryParse(key.substring(prefix.length));
-      final record = peerId == null ? null : _decode(value, peerId).record;
-      if (record == null) {
+      final row = peerId == null
+          ? const _Decoded(null)
+          : _decode(value, peerId);
+      if (row.record case final record?) {
+        loaded[peerId!] = record;
+      } else if (row.endedAt case final at?) {
+        ended[peerId!] = at;
+      } else {
         undetermined++;
-        continue;
       }
-      loaded[peerId!] = record;
     }
     if (undetermined > 0) {
       E2ePersistentDiag.record('CONTACT_STORE_UNDETERMINED', {
@@ -314,6 +331,9 @@ class ContactStore {
     _records
       ..clear()
       ..addAll(loaded);
+    _ended
+      ..clear()
+      ..addAll(ended);
     final profile = _selfProfile?.call();
     if (profile != null && profile.id == userId) {
       // The auth profile never holds the end-to-end photo (the server does
@@ -353,6 +373,7 @@ class ContactStore {
     }
     _undetermined = 0;
     _records.clear();
+    _ended.clear();
     _inbox.clear();
   }
 
@@ -379,7 +400,9 @@ class ContactStore {
     return record.copyWith(
       outbound: [for (final o in record.outbound) tag(o)],
       boxOrigin: servedUntagged
-          ? origin!.copyWith(addresses: [for (final a in origin.addresses) tag(a)])
+          ? origin!.copyWith(
+              addresses: [for (final a in origin.addresses) tag(a)],
+            )
           : null,
     );
   }
@@ -494,9 +517,25 @@ class ContactStore {
   /// see. Any other unreadable row (lost seal key, garbage) is replaced when
   /// a mutation names its peer: the server payload is strictly more than the
   /// nothing it held.
+  ///
+  /// A mark ([ContactRecord.isMark]) is nobody: [mutate] gets null for it,
+  /// and what it returns replaces it; [sweep] never sees one. A record that
+  /// comes out as one is written as one, stripped and stamped now; a [sweep]
+  /// that returns null leaves none.
   Future<bool> reconcile(
     Iterable<int> peerUserIds,
     ContactRecord? Function(int peerUserId, ContactRecord? current) mutate, {
+    ContactRecord? Function(ContactRecord unlisted)? sweep,
+  }) => _reconcile(
+    peerUserIds,
+    (peerId, current) => mutate(peerId, current.record),
+    sweep: sweep,
+  );
+
+  /// [reconcile], with the row as it was read: a mark told from no row.
+  Future<bool> _reconcile(
+    Iterable<int> peerUserIds,
+    ContactRecord? Function(int peerUserId, _Decoded current) mutate, {
     ContactRecord? Function(ContactRecord unlisted)? sweep,
   }) {
     final kv = _kv;
@@ -512,7 +551,8 @@ class ContactStore {
         final prefix = keyPrefix(userId);
         var ok = true;
 
-        Future<void> write(int peerId, String key, ContactRecord next) async {
+        Future<void> write(int peerId, String key, ContactRecord kept) async {
+          final next = kept.isMark ? _markOf(kept) : kept;
           final encoded = jsonEncode(next.toJson());
           if (encoded != rows[key]) {
             if (!await kv.setString(key, encoded)) {
@@ -521,7 +561,7 @@ class ContactStore {
             }
             _mutated = true;
           }
-          if (_generation == generation) _records[peerId] = next;
+          if (_generation == generation) _hold(peerId, next);
         }
 
         Future<void> erase(int peerId, String key) async {
@@ -538,7 +578,7 @@ class ContactStore {
           final key = recordKey(userId, peerId);
           final current = _decode(rows[key], peerId);
           if (current.unsupported) continue;
-          final next = mutate(peerId, current.record);
+          final next = mutate(peerId, current);
           if (next != null) await write(peerId, key, next);
         }
 
@@ -560,21 +600,21 @@ class ContactStore {
     );
   }
 
-  /// Deletes the record. Removing an absent record succeeds.
+  /// Takes the person out: ONE write puts the mark ([ContactRecord.mark]) in
+  /// place of the record and of all it held, so no kill leaves neither.
+  /// Taking out somebody with no record succeeds and marks nobody.
   Future<bool> remove(int peerUserId) {
-    final kv = _kv;
-    final userId = _userId;
     final generation = _generation;
-    if (kv == null || userId == null) return Future.value(false);
-    return _serial(
-      () => _lock(lockName(userId), () async {
-        if (_generation != generation) return false;
-        final ok = await kv.remove(recordKey(userId, peerUserId));
-        if (ok) _mutated = true;
-        if (ok && _generation == generation) _records.remove(peerUserId);
-        return ok;
-      }),
-    );
+    return _reconcile([peerUserId], (_, current) {
+      final shown = _generation == generation ? _records[peerUserId] : null;
+      final record = current.record ?? (current.endedAt == null ? shown : null);
+      if (record == null) {
+        // Another tab took out the person this view still shows.
+        if (shown != null) _records.remove(peerUserId);
+        return null;
+      }
+      return record.copyWith(state: ContactState.former, queues: const []);
+    });
   }
 
   /// Records this account's own profile (see [self]).
@@ -872,7 +912,8 @@ class ContactStore {
 
   /// A row as this build sees it. `unsupported` = a newer build wrote it (or
   /// its body names another peer): present, opaque, and off limits to every
-  /// mutation. `record` null with `unsupported` false = absent or unreadable.
+  /// mutation. `endedAt` = a mark ([ContactRecord.isMark]) and its moment.
+  /// All three unset = absent or unreadable.
   static _Decoded _decode(Object? raw, int peerUserId) {
     if (raw is! String) return const _Decoded(null);
     try {
@@ -884,9 +925,12 @@ class ContactStore {
       }
       final record = ContactRecord.fromJson(decoded);
       // The key names the peer; a body that disagrees is not this contact.
-      return record.userId == peerUserId
-          ? _Decoded(record)
-          : const _Decoded(null, unsupported: true);
+      if (record.userId != peerUserId) {
+        return const _Decoded(null, unsupported: true);
+      }
+      return record.isMark
+          ? _Decoded(null, endedAt: record.boxOrigin?.at ?? _longAgo)
+          : _Decoded(record);
     } on Object {
       return const _Decoded(null);
     }
@@ -926,10 +970,11 @@ typedef SelfPhotoState = ({ProfilePhotoRef? avatar, bool pending});
 typedef _DecodedSelf = ({UserModel user, bool pending});
 
 class _Decoded {
-  const _Decoded(this.record, {this.unsupported = false});
+  const _Decoded(this.record, {this.unsupported = false, this.endedAt});
 
   final ContactRecord? record;
   final bool unsupported;
+  final DateTime? endedAt;
 }
 
 /// When [ContactStore._updateBook] writes the book its mutate kept.

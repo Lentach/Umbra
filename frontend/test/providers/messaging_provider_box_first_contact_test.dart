@@ -1123,6 +1123,16 @@ void main() {
           username: 'alice',
           tag: '0001',
           state: ContactState.former,
+          queues: [
+            ContactQueue(
+              rid: 'r',
+              sid: 's',
+              nid: 'n',
+              authPriv: 'a',
+              sealPriv: 'sp',
+              sealPub: 'p',
+            ),
+          ],
         ),
       );
       await alice.reader.sendBoxFriendRequest(bob.searchEntry);
@@ -1132,6 +1142,37 @@ void main() {
       expect(await bob.enc.hasSessionWith(1), isFalse);
     },
   );
+
+  test('both sides of an ended friendship stay out of a restore of an older '
+      'contact backup, and either can ask again (program row 47)', () async {
+    await befriend();
+    final aliceHad = alice.recordOf(5)!;
+    final bobHad = bob.recordOf(1)!;
+    await alice.endWith(5, block: false);
+    await settle();
+
+    // What `ContactBackupService.applyRestore` asks and does at the start.
+    expect(alice.store.lost(aliceHad), isFalse);
+    expect(bob.store.lost(bobHad), isFalse, reason: 'the goodbye he read');
+    await alice.store.restore([aliceHad]);
+    await bob.store.restore([bobHad]);
+    expect(alice.recordOf(5), isNull);
+    expect(bob.recordOf(1), isNull);
+
+    expect(
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry),
+      FirstContactSend.sent,
+    );
+    await settle();
+    expect(bob.recordOf(1)?.state, ContactState.pendingIn);
+    expect(bob.recordOf(1)?.username, 'alice');
+    expect(
+      await bob.reader.acceptBoxFriendRequest(1),
+      FirstContactAccept.accepted,
+    );
+    await settle();
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+  });
 
   test(
     'both asking at once is an accept on each side (E15f): the sessions '

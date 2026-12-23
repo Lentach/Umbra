@@ -120,7 +120,9 @@ class HistoryBackupService {
       final value = entry.value;
       if (value is! String) continue;
       if (key.startsWith(contactPre)) {
-        contacts[key] = value;
+        // The mark of a person taken out speaks of THIS store, and is no
+        // contact to count.
+        if (!ContactRecord.isMarkJson(_decode(value))) contacts[key] = value;
       } else if (key.startsWith(recordPre) || key.startsWith(rawPre)) {
         records[key] = value;
       }
