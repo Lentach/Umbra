@@ -3,21 +3,33 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:fireplace/services/auth_token_store.dart';
+import 'package:fireplace/services/box/box_media_store_io.dart';
 import 'package:fireplace/services/encryption/content_db.dart';
+import 'package:fireplace/services/encryption/content_kv_opener_stub.dart'
+    if (dart.library.io) 'package:fireplace/services/encryption/content_kv_opener_io.dart';
+import 'package:fireplace/services/encryption/native_content_store.dart';
+import 'package:fireplace/services/iphone_keychain_io.dart';
+import 'package:fireplace/services/local_data_eraser.dart';
+import 'package:fireplace/services/passcode_store.dart';
 import 'package:fireplace/services/recovery_phrase_export.dart';
 import 'package:fireplace/utils/download_utils_io.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/utils/plaintext_temp_sweep_io.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// What only a running iOS app can show: which native libraries it is linked
-/// with, which folders the plugins write to, and the app's own native half.
-/// The store is opened by hand here; the app's own opener
-/// (`openPlatformContentKv`) has no iPhone path yet. Runs on an iPhone
-/// simulator, in CI (`ios-build.yml`):
+/// with, where its secrets end up, which folders the plugins write to, and the
+/// app's own native half. Runs on an iPhone simulator, in CI
+/// (`ios-build.yml`). The app deleted and installed again:
+/// `ios_reinstall_test.dart`.
 ///
 ///   cd frontend && flutter test integration_test/ios_simulator_test.dart -d `simulator id`
 void main() {
@@ -47,6 +59,104 @@ void main() {
     final file = await DriftRecordDb.databaseFile();
     final head = await File(file.path).openRead(0, 15).first;
     expect(String.fromCharCodes(head), isNot('SQLite format 3'));
+  });
+
+  // Through the app's own classes, with nothing handed in: what is asked is
+  // whether an iPhone takes the phones' way.
+  group('login, passcode, keys and records', () {
+    const words = ['itest-access', 'itest-refresh', 'itest-salt', 'itest-text'];
+    const secure = FlutterSecureStorage();
+
+    /// This app's Keychain entries: those kept with [protection], or all.
+    Future<Map<String, String>> keychain([String? protection]) =>
+        MethodChannelFlutterSecureStorage().readAll(
+          options: {
+            'accountName': AppleOptions.defaultAccountName,
+            'accessibility': ?protection,
+          },
+        );
+
+    /// One of everything the phone keeps.
+    Future<NativeContentStore> fill() async {
+      await AuthTokenStore().write(access: words[0], refresh: words[1]);
+      await DevicePasscodeStore().saveCredential(
+        mode: PasscodeMode.digits6,
+        salt: utf8.encode(words[2]),
+        verifier: utf8.encode(words[2]),
+        iterations: 1,
+      );
+      await deviceBoxMediaStore().put(1, Uint8List(16), utf8.encode(words[3]));
+      final store = await openPlatformContentKv() as NativeContentStore;
+      expect(await store.setString('e2e_1_decrypted_1', words[3]), isTrue);
+      return store;
+    }
+
+    setUpAll(prepareIphoneKeychain);
+
+    test('lie in the Keychain, bound to this phone, or in SQLCipher', () async {
+      await fill();
+
+      final prefs = await SharedPreferences.getInstance();
+      final plain = [for (final key in prefs.getKeys()) prefs.get(key)].join(' ');
+      for (final word in [...words, base64Encode(utf8.encode(words[2]))]) {
+        expect(plain, isNot(contains(word)));
+      }
+      final all = await keychain();
+      expect(
+        all.keys,
+        containsAll([
+          'jwt_token',
+          'refresh_token',
+          DevicePasscodeStore.saltKey,
+          DevicePasscodeStore.verifierKey,
+          'fp_content_db_key_v1',
+        ]),
+      );
+      expect(await keychain('first_unlock_this_device'), all);
+    });
+
+    // An entry some code wrote before `main` put its class in front.
+    test("with the plugin's own protection are found, replaced and deleted", () async {
+      Future<void> plant() => MethodChannelFlutterSecureStorage().write(
+        key: 'itest-old',
+        value: 'old',
+        options: const {
+          'accountName': AppleOptions.defaultAccountName,
+          'accessibility': 'unlocked',
+        },
+      );
+
+      await plant();
+      expect(await keychain('unlocked'), {'itest-old': 'old'});
+      expect(await secure.readAll(), contains('itest-old'));
+      await secure.write(key: 'itest-old', value: 'new');
+      expect(await keychain('unlocked'), isEmpty);
+      expect(await secure.read(key: 'itest-old'), 'new');
+
+      await secure.delete(key: 'itest-old');
+      await plant();
+      await secure.delete(key: 'itest-old');
+      expect(await keychain(), isNot(contains('itest-old')));
+    });
+
+    test('are all gone after "erase everything"', () async {
+      final store = await fill();
+
+      final report = await DeviceLocalDataEraser().eraseEverything();
+      await store.close();
+
+      expect(report.failed, isEmpty);
+      expect(await keychain(), isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys(), {E2ePersistentDiag.storageKey});
+      final support = await getApplicationSupportDirectory();
+      final left = [
+        for (final entry in support.listSync())
+          entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+      ];
+      expect(left.where((name) => name.startsWith('fp_content.db')), isEmpty);
+      expect(left, isNot(contains('box_media')));
+    });
   });
 
   group('the copies the pickers leave', () {

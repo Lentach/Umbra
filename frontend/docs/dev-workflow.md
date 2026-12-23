@@ -46,7 +46,7 @@ Headless accounts run the REAL `ApiService`+`SocketService`+`EncryptionService` 
 ## On-device acceptance
 
 On-device acceptance (`integration_test/` — also a sibling of `test/`, so the default suite never
-picks it up; needs a running emulator or phone, and CANNOT run in CI). Four files; two carry the
+picks it up; needs a running emulator or phone, so the Android ones cannot run in CI). Two carry the
 E2E-critical reasons to exist:
 
 - `native_content_store_device_test.dart` (17 tests) — the encrypted content store. The only check
@@ -62,6 +62,12 @@ E2E-critical reasons to exist:
   fails. It constructs `EncryptionService` TWICE over the same on-device storage; the second
   construction is the relaunch. Re-run after touching the persisted session-rebuild intent, the
   identity-warning set, or the device-list rollback pin.
+- `ios_simulator_test.dart`, `ios_attachment_doors_test.dart`, `ios_reinstall_test.dart` — what only a
+  running iPhone app shows: SQLCipher is the SQLite it is linked with, the secrets lie in the
+  Keychain bound to the phone, an erase empties every store, the pickers' folders, the clipboard,
+  the share sheet, the app deleted and installed again. They run on a GitHub-hosted Mac
+  (`.github/workflows/ios-build.yml`), with the content store test above and the native
+  `RunnerTests`: nobody here has a Mac.
 - `video_probe_device_test.dart` (3 tests) + `video_transcode_device_test.dart` (2 tests) — the
   native video probe and the MediaCodec transcode, both fed a real container pushed to
   `/data/local/tmp/clip.mp4`; an absent fixture SKIPS rather than fails.

@@ -170,7 +170,20 @@ jobs:
           set -euo pipefail
           flutter pub get
           flutter test -d "$SIMULATOR" integration_test/ios_simulator_test.dart \
-            integration_test/ios_attachment_doors_test.dart
+            integration_test/ios_attachment_doors_test.dart \
+            integration_test/native_content_store_device_test.dart
+
+      # `flutter test` removes the app when it ends, so the second run meets
+      # what a deleted app leaves behind.
+      - name: Delete the app and install it again
+        if: success() || failure()
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          for run in 1 2; do
+            flutter test -d "$SIMULATOR" --dart-define=RUN=$run \
+              integration_test/ios_reinstall_test.dart
+          done
 
       # The run above leaves its own start file in the project's settings. The
       # build settings are Flutter's own, so what it built is used again.
