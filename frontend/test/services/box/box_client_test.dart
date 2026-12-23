@@ -663,6 +663,31 @@ void main() {
       });
     });
 
+    // A start asks three questions at once.
+    test('keeps its wait when another question meanwhile gets its ok', () {
+      fakeAsync((clock) {
+        ready(clock);
+        answer = null;
+        final first = _queue(1);
+        final second = _queue(2);
+        subscribe(clock, [first]);
+        subscribe(clock, [second]);
+        socket.emitted[0].answer(broken);
+        clock.flushMicrotasks();
+        socket.emitted[1].answer(_subscribed());
+        clock.flushMicrotasks();
+        expect((follows(first), follows(second)), (false, true));
+        answer = _subscribed();
+        clock.elapse(const Duration(minutes: 10));
+        expect(asked.skip(2), [
+          [
+            30,
+            rids([first]),
+          ],
+        ]);
+      });
+    });
+
     test('a time the box names replaces a shorter wait that runs already', () {
       fakeAsync((clock) {
         ready(clock);

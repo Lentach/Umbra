@@ -956,6 +956,56 @@ void main() {
     },
   );
 
+  // Past the cap of the socket it is not asked for again on this connection.
+  test(
+    'a queue the box does not follow holds back its own friend alone',
+    () async {
+      await a.start();
+      await b.start();
+      await a.store.update(
+        6,
+        (_) => const ContactRecord(
+          userId: 6,
+          username: 'friend6',
+          tag: '0006',
+          state: ContactState.friend,
+        ),
+      );
+      final handed = <int>[];
+      a.session
+        ..friendLiveDevices = ((_) async => {3})
+        ..encryptForFriend =
+            ((user, device, json, {fresh = false, permit}) async {
+              handed.add(user);
+              return null;
+            })
+        ..takeServedAddresses(5, a._served())
+        ..takeServedAddresses(6, a._served());
+      final route = box.sockets.respond!;
+      String? capped;
+      box.sockets.respond = (socket, f) {
+        if (f.event != 'subscribe') return route(socket, f);
+        final subs = f.frame['subs']! as List<Object?>;
+        // The first queue of the pass, which is the first it would hand out.
+        capped ??= (subs.first! as Map)['rid'] as String;
+        return {
+          'ok': true,
+          'refused': [
+            {'rid': capped, 'code': 'limit'},
+          ],
+        };
+      };
+
+      a.session.runPass();
+      await settle();
+
+      final held = a.store.all.singleWhere(
+        (r) => r.queues.any((q) => q.rid == capped),
+      );
+      expect(handed.toSet(), {5, 6}.difference({held.userId}));
+    },
+  );
+
   // Issue #205: a revoked device subscribes nothing any more.
   test(
     'a device revoked while a pass makes its queues subscribes none of them',
