@@ -91,7 +91,7 @@ void main() {
         verifier: utf8.encode(words[2]),
         iterations: 1,
       );
-      await deviceBoxMediaStore().put(1, Uint8List(16), utf8.encode(words[3]));
+      await deviceBoxMediaStore().put(1, Uint8List(32), utf8.encode(words[3]));
       await AudioCacheStore.replaceAtomically(
         (await AudioCacheStore.createTarget(1, 1))!,
         utf8.encode(words[3]),
