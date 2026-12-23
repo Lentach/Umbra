@@ -104,19 +104,24 @@ abstract interface class ChatRows {
   /// delete-for-me, or the local half of [deleteForEveryone].
   void deleteHere(int messageId, int conversationId);
 
-  /// The chat list lost the last message of [conversationId] (deleted, or run
+  /// The chat list lost the last message of each of [chats] (deleted, or run
   /// out): the newest one left on this device takes its place, from the open
-  /// chat's rows or else from the store. One that arrives meanwhile wins.
-  void showLastLeft(int conversationId);
+  /// chat's rows or else from the store, read once for all of them. A message
+  /// that arrives meanwhile wins.
+  void showLastLeft(Iterable<int> chats);
 
-  /// Whether stored [row] may be its chat's last message in the list at
-  /// [now], here and at a launch: not deleted here, nor for everyone
-  /// ([tombstoned], should its record outlive that), nor run out.
-  bool mayBeLast(
-    MessageModel row,
+  /// The rows of [records], every chat's box records, that the chat list may
+  /// show or count at [now], here and at a launch: not deleted here, nor for
+  /// everyone ([tombstoned], should a record outlive that), nor run out.
+  List<MessageModel> showable(
+    Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
   );
+
+  /// The stored messages of [chats] are being removed by [purge]: no lookup
+  /// for the chat list reads them before it is over.
+  void clearing(Iterable<int> chats, Future<void> purge);
 
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
   /// (E17c); never awaited.
@@ -179,6 +184,20 @@ String? reactionOf(Map<String, List<int>> reactions, int reactor) {
     if (value.contains(reactor)) return key;
   }
   return null;
+}
+
+/// The newest of [rows] in each chat, by the order a chat shows them in: the
+/// time, then the id.
+Map<int, MessageModel> newestPerChat(Iterable<MessageModel> rows) {
+  final newest = <int, MessageModel>{};
+  for (final row in rows) {
+    final held = newest[row.conversationId];
+    final later = held == null ? 1 : row.createdAt.compareTo(held.createdAt);
+    if (later > 0 || (later == 0 && row.id > held!.id)) {
+      newest[row.conversationId] = row;
+    }
+  }
+  return newest;
 }
 
 /// Now, in whole ms: an action's `ts` and the state it leaves here must
@@ -300,6 +319,9 @@ final class BoxChatRows implements ChatRows {
   /// Per chat, the seen mark this session last wrote (decision 73, E73a): a
   /// show that moves nothing writes nothing.
   final Map<int, int> _seenMarked = {};
+
+  /// Per chat cleared this session, the end of its purge ([clearing]).
+  final Map<int, Future<void>> _cleared = {};
 
   /// The chat on screen: the one the chat list names, else the one last
   /// opened (the list may lag it briefly).
@@ -681,7 +703,7 @@ final class BoxChatRows implements ChatRows {
     _timeline.removeWhere((m) => m.id == messageId);
 
     if (_chats.lastMessage(conversationId)?.id == messageId) {
-      showLastLeft(conversationId);
+      showLastLeft([conversationId]);
     }
 
     changed.raise();
@@ -691,47 +713,64 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  void showLastLeft(int conversationId) {
-    final left = _newest(
-      _timeline.rows.where((m) => m.conversationId == conversationId),
-    );
-    if (left != null) {
-      _chats.updateLastMessage(conversationId, left);
-      return;
-    }
-    // Only the open chat's rows are held in RAM (program §10 row 25).
-    _chats.seekLastMessage(conversationId);
-    unawaited(_offerLastStored(conversationId));
-  }
-
-  Future<void> _offerLastStored(int conversationId) async {
-    final stored = await _records.rowsOf(conversationId);
-    final tombstoned = await _rows.boxTombstoneSnapshot();
-    if (tombstoned == null) return;
-    final now = DateTime.now();
-    final left = _newest(stored.where((m) => mayBeLast(m, now, tombstoned)));
-    if (left != null) _chats.offerLastMessage(left);
-  }
-
-  static MessageModel? _newest(Iterable<MessageModel> rows) {
-    MessageModel? newest;
-    for (final row in rows) {
-      if (newest == null || row.createdAt.isAfter(newest.createdAt)) {
-        newest = row;
+  void showLastLeft(Iterable<int> chats) {
+    final questions = <int, Object>{};
+    late final open = newestPerChat(_timeline.rows);
+    for (final chat in chats) {
+      final left = open[chat];
+      if (left != null) {
+        _chats.updateLastMessage(chat, left);
+      } else if (_chats.seekLastMessage(chat) case final question?) {
+        // Not open: its rows are in the store alone (program §10 row 25).
+        questions[chat] = question;
       }
     }
-    return newest;
+    if (questions.isNotEmpty) unawaited(_answerFromStore(questions));
+  }
+
+  Future<void> _answerFromStore(Map<int, Object> questions) async {
+    await Future.wait([for (final chat in questions.keys) ?_cleared[chat]]);
+    final records = await _rows.allLocalMessageRecords();
+    final tombstoned = await _rows.boxTombstoneSnapshot();
+    if (records == null || tombstoned == null) return;
+    final left = newestPerChat(showable(records, DateTime.now(), tombstoned));
+    for (final MapEntry(key: chat, value: question) in questions.entries) {
+      if (left[chat] case final row?) _chats.offerLastMessage(question, row);
+    }
   }
 
   @override
-  bool mayBeLast(
-    MessageModel row,
+  List<MessageModel> showable(
+    Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
   ) {
-    if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) return false;
-    final wire = _records.wireKeyOf(row.senderId, row.wireId);
-    return wire == null || !tombstoned(wire);
+    bool lives(MessageModel row) {
+      if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) {
+        return false;
+      }
+      final wire = _records.wireKeyOf(row.senderId, row.wireId);
+      return wire == null || !tombstoned(wire);
+    }
+
+    final rows = <MessageModel>[];
+    for (final MapEntry(key: id, value: record) in records.entries) {
+      final chat = record[PlaintextRecordCodec.conversationIdKey];
+      if (chat is! int) continue;
+      final row = _records.rowOf(id, chat, record, _chats.chat(chat));
+      if (row != null && lives(row)) rows.add(row);
+    }
+    return rows;
+  }
+
+  @override
+  void clearing(Iterable<int> chats, Future<void> purge) {
+    // Its failure is [firePurge]'s to note: what it left behind a launch
+    // finds too, until the backlog takes it.
+    final over = purge.then<void>((_) {}, onError: (Object _) {});
+    for (final chat in chats) {
+      _cleared[chat] = over;
+    }
   }
 
   @override
@@ -854,6 +893,8 @@ final class BoxChatRows implements ChatRows {
     if (conversationId != _viewing) return;
     final own = _account.userId;
     final now = wholeMsNow();
+    final lastId = _chats.lastMessage(conversationId)?.id;
+    MessageModel? last;
     var started = false;
     for (var i = 0; i < _timeline.rows.length; i++) {
       final m = _timeline.rows[i];
@@ -869,12 +910,15 @@ final class BoxChatRows implements ChatRows {
       final shown = m.copyWith(expiresAt: now.add(Duration(seconds: ttl)));
       _timeline.replaceAt(i, shown);
       started = true;
+      if (shown.id == lastId) last = shown;
       _rows.cacheDecryption(shown.id, shown);
       // An unsaved row's next store must not undo the start.
       _timeline.patchUnsaved(shown);
       unawaited(_records.persist(shown));
     }
     if (!started) return;
+    // The chat list has a copy of its own, which must run out as well.
+    if (last != null) _chats.updateLastMessage(conversationId, last);
     _timeline.refreshCacheIfWarm(conversationId, DateTime.now());
     changed.raise();
   }

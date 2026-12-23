@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
@@ -24,15 +26,15 @@ class _Encryption extends EncryptionProvider {
   String inbound = '{}';
   int recordReads = 0;
 
-  /// The chats whose records were read on their own.
-  final List<int> chatReads = [];
+  /// While set, a purge of whole chats waits for it before it removes anything.
+  Completer<void>? purgeHold;
 
   @override
-  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
-    int conversationId,
-  ) {
-    chatReads.add(conversationId);
-    return super.localMessageRecords(conversationId);
+  Future<PlaintextPurgeResult> purgeConversations(
+    Iterable<int> conversationIds,
+  ) async {
+    await purgeHold?.future;
+    return super.purgeConversations(conversationIds);
   }
 
   @override
@@ -271,6 +273,17 @@ void main() {
       ..clearMessages();
   }
 
+  /// A message of [chat]'s friend whose time is over.
+  MessageModel ranOut(int chat) => MessageModel(
+    id: nextLocal++,
+    content: 'gone',
+    senderId: chat == _bobChat ? _bobId : 3,
+    senderUsername: '',
+    conversationId: chat,
+    createdAt: now,
+    expiresAt: now.subtract(const Duration(seconds: 1)),
+  );
+
   List<int> listOrder() => [
     for (final c in conversations.sortedConversations) c.id,
   ];
@@ -376,51 +389,69 @@ void main() {
 
     test('last messages that run out while the app is open leave the newest '
         'stored one, and the store is asked once', () async {
-      Future<int> dying(String text, String wire, {int from = _bobId}) =>
-          storedFromBob(
-            text,
-            wire: wire,
-            ago: const Duration(minutes: 1),
-            disappearAfterSeconds: 60,
-            conversationId: from == _bobId ? _bobChat : _carolChat,
-            from: from,
-            extra: {
-              // Runs out 400 ms from now.
-              'ttlFrom': DateTime.now()
-                  .subtract(const Duration(seconds: 60))
-                  .add(const Duration(milliseconds: 400))
-                  .millisecondsSinceEpoch,
-            },
-          );
       final live = await storedFromBob(
         'still here',
         wire: 'wire-1',
         ago: const Duration(minutes: 8),
       );
-      final bobs = await dying('gone', 'wire-2');
-      final carols = await dying('gone too', 'wire-3', from: 3);
       await coldStart();
-      expect(conversations.lastMessages[_bobChat]?.id, bobs);
-      expect(conversations.lastMessages[_carolChat]?.id, carols);
+      conversations
+        ..updateLastMessage(_bobChat, ranOut(_bobChat))
+        ..updateLastMessage(_carolChat, ranOut(_carolChat));
       final unread = conversations.getUnreadCount(_bobChat);
+      final reads = encryption.recordReads;
 
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      encryption.chatReads.clear();
       provider.removeExpiredMessages();
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(conversations.lastMessages, isEmpty, reason: 'gone at once');
+      await pump();
+      expect(conversations.lastMessages[_bobChat]?.id, live);
+      expect(conversations.lastMessages, isNot(contains(_carolChat)));
+      expect(conversations.getUnreadCount(_bobChat), unread);
+
       // The timer comes every second: from now on nothing is new.
       var drawn = 0;
       conversations.addListener(() => drawn++);
+      provider.addListener(() => drawn++);
       for (var second = 0; second < 3; second++) {
         provider.removeExpiredMessages();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await pump();
       }
-
       expect(drawn, 0);
-      expect(conversations.lastMessages[_bobChat]?.id, live);
-      expect(conversations.lastMessages[_carolChat]?.id, isNot(carols));
-      expect(encryption.chatReads, [_bobChat, _carolChat]);
-      expect(conversations.getUnreadCount(_bobChat), unread);
+      expect(encryption.recordReads, reads + 1);
+    });
+
+    // A long history takes a while to remove, and until then it can be read.
+    test('a last message that runs out in a chat being cleared brings no '
+        'cleared one back', () async {
+      await storedFromBob(
+        'cleared',
+        wire: 'wire-1',
+        ago: const Duration(minutes: 8),
+      );
+      await coldStart();
+      final hold = encryption.purgeHold = Completer<void>();
+      provider.clearChatHistory(_bobChat);
+      conversations.updateLastMessage(_bobChat, ranOut(_bobChat));
+      provider.removeExpiredMessages();
+      await pump();
+      expect(conversations.lastMessages, isNot(contains(_bobChat)));
+      hold.complete();
+      await pump(200);
+      expect(conversations.lastMessages, isNot(contains(_bobChat)));
+    });
+
+    test('a disappearing last message runs out in the chat list too once it '
+        'was shown', () async {
+      await storedFromBob(
+        'dying',
+        wire: 'wire-1',
+        ago: const Duration(minutes: 1),
+        disappearAfterSeconds: 60,
+      );
+      await coldStart();
+      expect(conversations.lastMessages[_bobChat]?.expiresAt, isNull);
+      await show(_bobChat);
+      expect(conversations.lastMessages[_bobChat]?.expiresAt, isNotNull);
     });
 
     test('an expired box message is never the last message', () async {

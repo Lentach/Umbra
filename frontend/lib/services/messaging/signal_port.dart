@@ -181,6 +181,10 @@ abstract interface class MessageRows {
     int conversationId,
   );
 
+  /// [localMessageRecords] of every chat, read once; each record names its
+  /// chat (`PlaintextRecordCodec.conversationIdKey`).
+  Future<Map<int, Map<String, dynamic>>>? allLocalMessageRecords();
+
   /// Whether the encryption layer is wired yet; until it is, every other
   /// member does nothing and answers null.
   bool get isWired;
@@ -430,6 +434,10 @@ final class EncryptionSignalPort
   Future<Map<int, Map<String, dynamic>>>? localMessageRecords(
     int conversationId,
   ) => provider?.localMessageRecords(conversationId);
+
+  @override
+  Future<Map<int, Map<String, dynamic>>>? allLocalMessageRecords() =>
+      provider?.allLocalMessageRecords();
 
   @override
   Future<bool?>? recordExists(int messageId) =>

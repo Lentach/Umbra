@@ -72,6 +72,18 @@ class _RowsEncryption extends ScriptedSendEncryption {
     return record;
   }
 
+  /// Each read of every chat's records takes the next one: what it read is
+  /// answered only once that completes.
+  final List<Completer<void>> readHolds = [];
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() async {
+    final hold = readHolds.isEmpty ? null : readHolds.removeAt(0);
+    final records = await super.allLocalMessageRecords();
+    await hold?.future;
+    return records;
+  }
+
   /// While set, a purge waits for it before it removes anything.
   Completer<void>? purgeHold;
 
@@ -1111,7 +1123,17 @@ void main() {
       expect(conversations.lastMessages[carolChat]?.id, newest.id);
     });
 
-    // Program §10 row 25: only the open chat's rows are held in RAM.
+    test('leaves the later stored one of two sent in the same millisecond, as '
+        'the chat shows them', () {
+      final at = base.add(const Duration(seconds: 1));
+      final all = [message(1, sentAt: at), message(2, sentAt: at), message(3)];
+      showChat(all);
+      conversations.updateLastMessage(chat, all[2]);
+      rows.deleteHere(all[2].id, chat);
+      expect(conversations.lastMessages[chat]?.id, all[1].id);
+    });
+
+    // Program §10 row 25: the rows of such a chat are in the store alone.
     group('in a chat that is not open', () {
       /// Carol's messages [all] are stored and the newest is the chat list's.
       Future<void> stored(List<MessageModel> all) async {
@@ -1216,15 +1238,75 @@ void main() {
         });
       }
 
-      test('one that arrives while the records are read stays the last '
-          'one', () async {
+      test('one that arrives while the records are read stays the last one, '
+          'whatever its clock says', () async {
         final all = [carols(1), carols(2)];
         await stored(all);
         rows.deleteHere(all[1].id, carolChat);
-        final arrived = carols(3);
+        final arrived = carols(3, sentAt: base);
         conversations.updateLastMessage(carolChat, arrived);
         await settle();
         expect(preview(), arrived.id);
+      });
+
+      test('a newer one a catch-up brings while the records are read '
+          'stays', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        final brought = carols(3);
+        conversations.applyNewerLastMessages({carolChat: brought});
+        await settle();
+        expect(preview(), brought.id);
+      });
+
+      // The first answer was read before the chat was cleared, or under the
+      // account that left.
+      for (final (what, meanwhile) in <(String, void Function())>[
+        (
+          'the chat was cleared',
+          () => conversations.updateLastMessage(carolChat, null),
+        ),
+        ('another account signed in', () => conversations.onConnect(false)),
+      ]) {
+        test('an answer read before $what does not settle the question asked '
+            'after it', () async {
+          final all = [carols(1), carols(2)];
+          await stored(all);
+          final before = Completer<void>();
+          final after = Completer<void>();
+          encryption.readHolds.addAll([before, after]);
+          rows.deleteHere(all[1].id, carolChat);
+          await settle();
+          meanwhile();
+          final late = carols(3);
+          conversations.updateLastMessage(carolChat, late);
+          rows.deleteHere(late.id, carolChat);
+          await settle();
+
+          before.complete();
+          await settle();
+          expect(preview(), isNull);
+          after.complete();
+          await settle();
+        });
+      }
+
+      test('one that runs out while the records are read is not '
+          'shown', () async {
+        final dying = carols(
+          2,
+          ttl: 60,
+        ).copyWith(expiresAt: wholeMsNow().add(const Duration(seconds: 1)));
+        final all = [carols(1), dying, carols(3)];
+        await stored(all);
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        rows.deleteHere(all[2].id, carolChat);
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        hold.complete();
+        await settle();
+        expect(preview(), all[0].id);
       });
     });
 

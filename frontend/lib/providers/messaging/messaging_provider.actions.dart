@@ -154,9 +154,10 @@ extension MessagingActions on MessagingProvider {
   /// caches and the chat list, which shows the newest one left instead.
   /// Called every second by the chat list's timer.
   void removeExpiredMessages() {
-    final expired = _timeline.expire(DateTime.now());
-    final chats = _conversationsProvider?.pruneExpiredLastMessages();
-    chats?.forEach(_chatRows.showLastLeft);
+    final now = DateTime.now();
+    final expired = _timeline.expire(now);
+    final chats = _conversationsProvider?.chatsWithExpiredLast(now);
+    _chatRows.showLastLeft(chats ?? const []);
     if (expired) notifyListeners();
   }
 }

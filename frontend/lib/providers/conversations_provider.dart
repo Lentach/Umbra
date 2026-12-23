@@ -39,10 +39,10 @@ class ConversationsProvider extends ChangeNotifier {
   bool _storedBoxPassClaimed = false;
   final Map<int, MessageModel> _lastMessages = {};
 
-  /// The chats whose last message is being looked up in the store
-  /// ([seekLastMessage]). A message, a cleared chat, a wipe or a sign-out
-  /// meanwhile takes the chat out: the answer comes too late then.
-  final Set<int> _lastSought = {};
+  /// The open question per chat whose last message is being looked up in the
+  /// store ([seekLastMessage]). A message, a cleared chat, a wipe or a
+  /// sign-out meanwhile ends it: its answer comes too late then.
+  final Map<int, Object> _lastSought = {};
 
   /// When the newest HELD frame of a chat arrived (decision 161): a friend's
   /// frame under a new identity has no message row, yet its chat shows that
@@ -917,16 +917,20 @@ class ConversationsProvider extends ChangeNotifier {
   }
 
   /// The chat shows no last message, and the newest one left is being looked
-  /// up in the store; the answer comes by [offerLastMessage].
-  void seekLastMessage(int conversationId) {
+  /// up in the store; the answer comes with this question by
+  /// [offerLastMessage].
+  Object seekLastMessage(int conversationId) {
     updateLastMessage(conversationId, null);
-    _lastSought.add(conversationId);
+    return _lastSought[conversationId] = Object();
   }
 
-  /// The store's answer to [seekLastMessage], unless it comes too late.
-  void offerLastMessage(MessageModel message) {
+  /// The store's answer to [question], unless it comes too late. A catch-up
+  /// does not end a question, so a newer message of one stays.
+  void offerLastMessage(Object question, MessageModel message) {
     final chat = message.conversationId;
-    if (_lastSought.remove(chat)) applyNewerLastMessages({chat: message});
+    if (!identical(_lastSought[chat], question)) return;
+    _lastSought.remove(chat);
+    applyNewerLastMessages({chat: message});
   }
 
   /// This device's stored plaintext was wiped: everything here that copies it
@@ -1012,19 +1016,11 @@ class ConversationsProvider extends ChangeNotifier {
       ) ??
       false;
 
-  /// Prunes expired [lastMessages], notifies listeners when the map changes
-  /// and names the chats that lost theirs.
-  List<int> pruneExpiredLastMessages() {
-    final now = DateTime.now();
-    final expired = [
-      for (final MapEntry(:key, :value) in _lastMessages.entries)
-        if (isMessageExpired(value, now)) key,
-    ];
-    if (expired.isEmpty) return const [];
-    expired.forEach(_lastMessages.remove);
-    notifyListeners();
-    return expired;
-  }
+  /// The chats whose last message has run out at [now].
+  List<int> chatsWithExpiredLast(DateTime now) => [
+    for (final MapEntry(:key, :value) in _lastMessages.entries)
+      if (isMessageExpired(value, now)) key,
+  ];
 
   // ---------- Lifecycle ----------
 
