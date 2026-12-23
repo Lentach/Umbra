@@ -641,6 +641,22 @@ describe('LinkPreviewService', () => {
       expect(await service.fetchPreview(video)).toBeNull();
     });
 
+    it.each(['.', ')!', ",'*", '?:;', '…”’»'])(
+      'is asked about without the signs after it in a sentence: %s',
+      async (signs) => {
+        youTubeAnswers('Not Found', tags, 404);
+        const link = 'https://youtu.be/a_b-_';
+
+        const result = await service.fetchPreview(`see ${link}${signs}`);
+
+        expect(result?.url).toBe(link + signs);
+        expect(fetched().slice(0, 2)).toEqual([
+          `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`,
+          link,
+        ]);
+      },
+    );
+
     it.each(['https://notyoutube.com/a', 'https://youtube.com.example.com/a'])(
       'is not a link to %s',
       async (link) => {

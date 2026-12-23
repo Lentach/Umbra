@@ -285,6 +285,9 @@ function parseOgMeta(html: string, pageUrl: string): Card {
 
 const YOUTUBE = /^((www|m|music)\.)?youtube\.com$|^youtu\.be$/;
 
+/** What follows a link in a sentence. No YouTube link ends in one of these. */
+const AFTER_A_LINK = ".,;:!?)'*…”’»";
+
 /** YouTube's address for link cards (oEmbed): a small JSON about a link. */
 const YOUTUBE_CARD = 'https://www.youtube.com/oembed?format=json&url=';
 
@@ -429,9 +432,13 @@ export class LinkPreviewService {
     url: string,
     signal: AbortSignal,
   ): Promise<Card | null> {
-    const card = await this.askYouTube(url);
+    let end = url.length;
+    while (AFTER_A_LINK.includes(url[end - 1])) end--;
+    const link = url.slice(0, end);
+
+    const card = await this.askYouTube(link);
     if (card) return card;
-    const page = await this.readPage(url, signal);
+    const page = await this.readPage(link, signal);
     return page?.imageUrl ? page : null;
   }
 
