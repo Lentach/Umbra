@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fireplace/utils/download_utils_io.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -34,6 +35,59 @@ void main() {
 
     expect(saved('photo.png').readAsBytesSync(), [1, 2, 3]);
     expect(File('${docs.path}/photo.png').existsSync(), isFalse);
+  });
+
+  // Nobody can open an iPhone app's documents, and iCloud backs them up.
+  group('iPhone: the share sheet', () {
+    const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(shareChannel, null);
+    });
+
+    for (final (answer, saved) in [
+      ('com.apple.UIKit.activity.SaveToCameraRoll', true),
+      ('com.apple.DocumentManagerUICore.SaveToFiles', true),
+      ('com.apple.UIKit.activity.Message', false),
+      ('', false),
+    ]) {
+      test('answered with "$answer": saved = $saved, and no copy stays',
+          () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        late File offered;
+        messenger.setMockMethodCallHandler(shareChannel, (call) async {
+          final paths = (call.arguments as Map)['paths'] as List;
+          offered = File(paths.single as String);
+          expect(offered.readAsBytesSync(), [1, 2, 3]);
+          return answer;
+        });
+
+        expect(await saveBytesAsDownload([1, 2, 3], 'photo.png'), saved);
+
+        expect(offered.uri.pathSegments.last, 'photo.png');
+        expect(offered.parent.existsSync(), isFalse);
+        expect(docs.listSync(), isEmpty);
+      });
+    }
+
+    test('that cannot open leaves no copy and says so', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      late File offered;
+      messenger.setMockMethodCallHandler(shareChannel, (call) async {
+        final paths = (call.arguments as Map)['paths'] as List;
+        offered = File(paths.single as String);
+        throw PlatformException(code: 'error');
+      });
+
+      await expectLater(
+        saveBytesAsDownload([1], 'photo.png'),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(offered.parent.existsSync(), isFalse);
+    });
   });
 
   // UI-03: a second save under the same name must not replace the first.

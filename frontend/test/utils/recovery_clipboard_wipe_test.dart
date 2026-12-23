@@ -241,24 +241,52 @@ void main() {
     expect(methods(), ['cancelClipboardWipe']);
   });
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-    wipeTest('$platform: no channel call at all, the background timer still '
-        'defers to the resume', platform, (tester) async {
-      clip = 'alpha beta';
-      wipe.track('alpha beta');
-      background(tester);
-      await tester.pump(const Duration(seconds: 61));
-      await tester.pump();
-      expect(wipe.pending, isTrue);
-      expect(clip, 'alpha beta');
+  wipeTest('without a native half: no channel call at all, the background '
+      'timer still defers to the resume', TargetPlatform.macOS, (tester) async {
+    clip = 'alpha beta';
+    wipe.track('alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(wipe.pending, isTrue);
+    expect(clip, 'alpha beta');
 
-      foreground(tester);
-      await tester.pump();
-      await tester.pump();
-      expect(clip, '');
-      expect(channelCalls, isEmpty);
-    });
-  }
+    foreground(tester);
+    await tester.pump();
+    await tester.pump();
+    expect(clip, '');
+    expect(channelCalls, isEmpty);
+  });
+
+  // iOS asks the person before an app may read what another app copied.
+  // Mutation: drop the iPhone branch of `_attempt`.
+  wipeTest('iPhone: the native half is asked, the clipboard is never read',
+      TargetPlatform.iOS, (tester) async {
+    clip = 'copied in another app';
+    wipe.track('alpha beta');
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    expect(methods(), ['clearCopied']);
+    expect(reads, 0);
+    expect(clip, 'copied in another app');
+    expect(wipe.pending, isFalse);
+  });
+
+  wipeTest('iPhone: a wipe that falls due in the background waits for the '
+      'resume', TargetPlatform.iOS, (tester) async {
+    wipe.track('alpha beta');
+    background(tester);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(channelCalls, isEmpty);
+
+    foreground(tester);
+    await tester.pump();
+    expect(methods(), ['clearCopied']);
+    expect(reads, 0);
+    expect(wipe.pending, isFalse);
+  });
 
   wipeTest('stock Android: the blind clear worked, so the focused empty read '
       'settles the phrase and no later resume reads again',
@@ -316,7 +344,7 @@ void main() {
   });
 
   wipeTest('off Android an empty read after the background timer defers',
-      TargetPlatform.iOS, (tester) async {
+      TargetPlatform.macOS, (tester) async {
     clip = 'alpha beta';
     wipe.track('alpha beta');
     background(tester);

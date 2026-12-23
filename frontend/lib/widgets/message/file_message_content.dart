@@ -50,8 +50,11 @@ class _FileMessageContentState extends State<FileMessageContent> {
       // were deleted with the session, so a write now would leave a fresh
       // plaintext one behind (A3-MSG-A-04).
       if (!context.mounted) return;
-      await download_utils.saveBytesAsDownload(plain, _filenameFor(l10n));
-      if (context.mounted) {
+      final saved = await download_utils.saveBytesAsDownload(
+        plain,
+        _filenameFor(l10n),
+      );
+      if (saved && context.mounted) {
         showTopSnackBar(context, l10n.documentDownloaded);
       }
     } catch (_) {

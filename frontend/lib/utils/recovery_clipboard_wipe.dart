@@ -5,10 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../services/recovery_phrase_export.dart';
 
-/// How long the copied words stay on the clipboard before they are taken back
-/// (only while the clipboard still holds exactly them).
-const Duration kRecoveryClipboardClear = Duration(seconds: 60);
-
 /// Android only: how long after [kRecoveryClipboardClear] the system alarm
 /// clears the clipboard if Dart did not settle the words. The margin keeps a
 /// foreground "something else is there, keep it" from being followed by a
@@ -43,7 +39,10 @@ const Duration kRecoveryClipboardBackstopMargin = Duration(seconds: 5);
 ///    ([kRecoveryClipboardBackstopMargin] after the timer) that tries the
 ///    same blind clear when the process is frozen or gone. It is a second
 ///    best-effort attempt, not a settle: it is cancelled whenever the phrase
-///    is really settled here (see the rules above) or by [reset].
+///    is really settled here (see the rules above) or by [reset];
+///  * on an iPhone none of this reads the clipboard: the native half knows
+///    whether anything was copied since, and the clip expires by itself when
+///    the app is not there to clear it.
 ///
 /// A process-wide singleton, because the observer that waits for the app to
 /// come back must outlive the screen that asked.
@@ -143,6 +142,11 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
     _timer = null;
     final phrase = _phrase;
     if (phrase == null) return;
+    if (PlatformRecoveryPhraseExport.isIPhone) {
+      await PlatformRecoveryPhraseExport.clearCopied();
+      if (_phrase == phrase) _settle();
+      return;
+    }
     ClipboardData? data;
     var readFailed = false;
     try {
