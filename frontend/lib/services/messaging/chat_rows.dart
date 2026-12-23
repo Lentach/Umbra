@@ -674,12 +674,36 @@ final class BoxChatRows implements ChatRows {
               .toList()
             ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       _chats.updateLastMessage(conversationId, remaining.lastOrNull);
+      // Only the open chat's rows are held in RAM (program §10 row 25).
+      if (remaining.isEmpty) unawaited(_lastLineFromStore(conversationId));
     }
 
     changed.raise();
     // Reflect deletion in a warm cache; an emptied chat loses its entry
     // ([Timeline.cacheChat]).
     _timeline.refreshCacheIfWarm(conversationId, DateTime.now());
+  }
+
+  /// The chat list shows the newest message this device stores for
+  /// [conversationId], by the rules of a launch: none deleted here, none
+  /// deleted for everyone whose record outlived that, none that ran out.
+  Future<void> _lastLineFromStore(int conversationId) async {
+    final user = _account.userId;
+    final stored = [...await _records.rowsOf(conversationId)]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    for (final row in stored) {
+      final wire = _records.wireKeyOf(row.senderId, row.wireId);
+      final gone = wire != null && (await _rows.boxTombstoned(wire) ?? false);
+      // Chat and message ids mean something else in another account.
+      if (_account.userId != user) return;
+      if (gone ||
+          _timeline.isDeleted(row.id) ||
+          isMessageExpired(row, DateTime.now())) {
+        continue;
+      }
+      _chats.offerLastMessage(row);
+      return;
+    }
   }
 
   @override

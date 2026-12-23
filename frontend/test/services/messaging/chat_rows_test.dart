@@ -239,6 +239,9 @@ void main() {
   /// The shell is gone.
   late void Function() dispose;
 
+  /// Another account is signed in from now on.
+  late void Function(int user) signIn;
+
   /// Five minutes ago, in whole ms: number n was sent n seconds later.
   late DateTime base;
 
@@ -344,6 +347,7 @@ void main() {
       log.add('report');
       return on;
     };
+    signIn = (user) => account.userId = user;
     dispose = () {
       if (account.disposed) return;
       account.dispose();
@@ -1161,6 +1165,36 @@ void main() {
         rows.deleteHere(all[2].id, carolChat);
         await settle();
         expect(preview(), all[0].id);
+      });
+
+      test('one deleted for everyone whose record outlived that is not shown '
+          'again', () async {
+        final all = [carols(1), carols(2), carols(3)];
+        await stored(all);
+        await encryption.addBoxTombstone(wireOf(all[1]));
+        rows.deleteHere(all[2].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('two deleted in one turn leave the one before them', () async {
+        final all = [carols(1), carols(2), carols(3)];
+        await stored(all);
+        rows
+          ..deleteHere(all[2].id, carolChat)
+          ..deleteHere(all[1].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('a sign-in to another account while the records are read shows '
+          'nothing there', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        signIn(own + 1);
+        await settle();
+        expect(preview(), isNull);
       });
 
       test('one that arrives while the records are read stays the last '
