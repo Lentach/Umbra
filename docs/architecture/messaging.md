@@ -38,7 +38,7 @@ flowchart TD
 ```
 
 Facts behind the picture:
-- On a connect as a DIFFERENT user `ConnectionProvider` calls `clearAll` on encryption, friends, chat list and messaging, then `onConnect(false)` on each: two notifications and two epoch bumps in messaging [lead, `CP:361-376`].
+- On a connect as a DIFFERENT user `ConnectionProvider` calls `clearAll` on encryption, friends, chat list and messaging, then `onConnect(false)` on each: two notifications and two epoch bumps in messaging [lead, `CP:361-376`]. `_releaseAccountState` calls the same `clearAll` for a sign-out and for a new device life. It keeps the id of the open chat; a sign-out closes that chat right after (`clearMessages` in `disconnect`, #409).
 - The box subscribes nothing until the account socket confirmed the session (`holdSubscribes`, `CP:543-544`) [lead].
 - Only `ConnectionProvider` calls `MessagingProvider` from provider code; it hands 20 tear-offs of its methods to other objects, 18 of them extension methods [map, unchecked].
 - One upward import from a box service to a provider: `S/box_client.dart:13` → `providers/chat_reconnect_manager.dart` [lead].

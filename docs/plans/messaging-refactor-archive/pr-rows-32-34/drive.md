@@ -40,7 +40,7 @@ The friend had lost its storage and signed in again; its texts wait behind the l
 
 ## The app looked at again
 
-A minimised window stays visible for this Chrome, so a script TOLD the page it is hidden, with the chat open. Two disappearing texts came; their clocks began with the look a minute later, and after a new start there was no number. Master's build did the same: the race that could leave a number there did not show (tests only).
+With the chat open both windows were really minimised (the driver detached first, or the page stays "visible": `traps.md`), the release build 0.2.137 beside 0.2.136. Both pages said `hidden`. Two disappearing texts came and waited 40 seconds; their clocks began with the look (54 of 60 seconds left a moment later), and after a new start there was no number. 0.2.136 did the same: the race that could leave a number there did not show (tests only).
 
 ## Not driven: tests only
 
