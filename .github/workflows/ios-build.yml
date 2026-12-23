@@ -25,10 +25,6 @@ on:
       - 'frontend/lib/services/passcode_store.dart'
       - 'frontend/lib/services/local_data_*.dart'
       - 'frontend/lib/services/encryption/content_*.dart'
-  # TEMPORARY, while the branch has no pull request.
-  push:
-    branches:
-      - feat/ios-native
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
