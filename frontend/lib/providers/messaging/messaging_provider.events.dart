@@ -33,7 +33,9 @@ extension MessagingEvents on MessagingProvider {
     if (_editingMessage?.conversationId == conversationId) {
       _editingMessage = null;
     }
-    _conversationsProvider?.updateLastMessage(conversationId, null);
+    _conversationsProvider
+      ?..updateLastMessage(conversationId, null)
+      ..dropStoredUnread(conversationId);
 
     notifyListeners();
     _timeline.dropCache(conversationId);

@@ -78,7 +78,11 @@ abstract interface class ChatDirectory {
 
   /// Message [boxId] is one more unread one in chat [conversationId]; counted
   /// once.
-  void incrementUnreadCount(int conversationId, {required int boxId});
+  void countHeldUnread(int conversationId, int localId);
+
+  /// Message [localId] is gone, read or not: its chat's badge counts it no
+  /// longer.
+  void dropUnread(int localId);
 
   /// Something arrived in chat [conversationId] while the page is hidden: the
   /// web page asks for its card (decision 76). Nothing while it is visible.
@@ -163,8 +167,11 @@ final class ConversationsChatDirectory implements ChatDirectory {
   void revealChat(int conversationId) => provider?.revealChat(conversationId);
 
   @override
-  void incrementUnreadCount(int conversationId, {required int boxId}) =>
-      provider?.incrementUnreadCount(conversationId, boxId: boxId);
+  void countHeldUnread(int conversationId, int localId) =>
+      provider?.countHeldUnread(conversationId, localId);
+
+  @override
+  void dropUnread(int localId) => provider?.dropUnread(localId);
 
   @override
   void postHiddenArrivalCard(int conversationId) =>

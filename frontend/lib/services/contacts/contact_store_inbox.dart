@@ -316,8 +316,11 @@ extension ContactStoreInbox on ContactStore {
       _rewriteInbox(entry, (e) => e._with(acked: true));
 
   /// The app is finished with [entry] — shown, or refused for good.
-  Future<bool> markInboxConsumed(BoxInboxEntry entry) =>
-      _rewriteInbox(entry, (e) => e._with(consume: true));
+  Future<bool> markInboxConsumed(BoxInboxEntry entry) async {
+    final ok = await _rewriteInbox(entry, (e) => e._with(consume: true));
+    if (ok) onInboxConsumed?.call(entry.localId);
+    return ok;
+  }
 
   /// Claims the ONE announcement of the held frame with local id [localId]
   /// (decision 161): true only for the call that wrote the mark on a row still

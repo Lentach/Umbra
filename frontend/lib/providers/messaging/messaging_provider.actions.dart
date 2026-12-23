@@ -151,13 +151,15 @@ extension MessagingActions on MessagingProvider {
       : Future.value(false);
 
   /// Remove messages whose expiresAt has passed, from the open chat, the
-  /// caches and the chat list, which shows the newest one left instead.
+  /// caches, the badges and the chat list, which shows the newest one left
+  /// instead.
   /// Called every second by the chat list's timer.
   void removeExpiredMessages() {
     final now = DateTime.now();
     final expired = _timeline.expire(now);
     final chats = _conversationsProvider?.chatsWithExpiredLast(now);
     _chatRows.showLastLeft(chats ?? const []);
+    _conversationsProvider?.dropExpiredUnread(now);
     if (expired) notifyListeners();
   }
 }

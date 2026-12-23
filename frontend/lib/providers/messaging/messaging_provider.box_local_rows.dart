@@ -31,7 +31,6 @@ extension MessagingBoxLocalRows on MessagingProvider {
     // what a chat never shown here counts from.
     final seen = await enc.boxSeenMarks();
     final records = await enc.allLocalMessageRecords();
-    if (records.isEmpty) return;
     final tombstoned = await enc.boxTombstoneSnapshot();
     if (_account.disposed ||
         convs != _conversationsProvider ||
@@ -39,18 +38,18 @@ extension MessagingBoxLocalRows on MessagingProvider {
       return;
     }
     final rows = _chatRows.showable(records, DateTime.now(), tombstoned);
-    final unread = <int, Set<int>>{};
-    for (final row in rows) {
-      final chat = row.conversationId;
-      if (seen != null &&
-          row.senderId != user &&
-          row.createdAt.millisecondsSinceEpoch >
-              (seen.chats[chat] ?? seen.base)) {
-        (unread[chat] ??= {}).add(row.id);
-      }
-    }
+    // The held frames last, in the turn of the count: one read meanwhile is
+    // no longer in the journal.
     convs
       ..applyNewerLastMessages(newestPerChat(rows))
-      ..seedBoxUnread(unread);
+      ..seedUnread([
+        for (final row in rows)
+          if (seen != null &&
+              row.senderId != user &&
+              row.createdAt.millisecondsSinceEpoch >
+                  (seen.chats[row.conversationId] ?? seen.base))
+            row,
+      ])
+      ..seedHeldUnread();
   }
 }

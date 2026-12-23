@@ -210,6 +210,10 @@ class ContactStore {
   /// emits nothing.
   void Function()? onChanged;
 
+  /// The app is finished with the journal row of this local id
+  /// ([ContactStoreInbox.markInboxConsumed]).
+  void Function(int localId)? onInboxConsumed;
+
   bool get isOpen => _kv != null;
   int? get userId => _userId;
 

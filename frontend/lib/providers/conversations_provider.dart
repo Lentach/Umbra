@@ -17,6 +17,11 @@ import '../services/push_sw_channel_stub.dart'
     if (dart.library.html) '../services/push_sw_channel_web.dart';
 import '../services/wake_up_mute.dart';
 
+/// Why an unread message counts: [held], its frame waits unread for a key the
+/// person has not confirmed (decision 161); else its row is stored, until
+/// [until] when it disappears.
+typedef _Unread = ({bool held, DateTime? until});
+
 /// ConversationsProvider — owns conversation list state, active conversation,
 /// unread counts, and pending-open navigation pattern.
 /// [ConnectionProvider] coordinates; this provider holds conversation list and active chat.
@@ -24,14 +29,14 @@ class ConversationsProvider extends ChangeNotifier {
   // ---------- State ----------
   List<ConversationModel> _conversations = [];
   int? _activeConversationId;
-  final Map<int, int> _unreadCounts = {}; // conversationId -> count
 
-  /// Unread box messages (local ids, decision 14) per chat, by id: counted
-  /// live ([incrementUnreadCount]) or, once per session, from the stored
-  /// rows ([seedBoxUnread], decision 73). The count is this device's alone.
-  /// Opening the chat clears them. By id, so a row counted both ways counts
-  /// once.
-  final Map<int, Set<int>> _boxUnread = {};
+  /// The unread messages of each chat by local id (decision 14); its badge is
+  /// how many there are, on this device alone. An id is here while its frame
+  /// waits as an announced hold or its stored row is unread: counted live
+  /// ([countUnread], [countHeldUnread]) or once per session from the store
+  /// and the journal ([seedUnread], [seedHeldUnread], decision 73). Opening
+  /// the chat clears them.
+  final Map<int, Map<int, _Unread>> _unread = {};
 
   /// The session's stored-row pass (`MessagingBoxLocalRows.applyStoredBoxLastMessages`)
   /// has started: it rebuilds state only a fresh connect or [clearAll] drops,
@@ -70,7 +75,12 @@ class ConversationsProvider extends ChangeNotifier {
   /// The client-owned contact list, when this session could open it. The
   /// conversation row's settings (timer, mute, pin) and its legacy server id
   /// live on the peer's record; see [hydrateFromStore].
-  ContactStore? contactStore;
+  ContactStore? get contactStore => _contactStore;
+  ContactStore? _contactStore;
+  set contactStore(ContactStore? store) {
+    _contactStore = store;
+    store?.onInboxConsumed = _frameFinished;
+  }
 
   ContactStore? get _store {
     final store = contactStore;
@@ -199,9 +209,12 @@ class ConversationsProvider extends ChangeNotifier {
   }) {
     _hydrated = true;
     _conversations = [for (final c in conversations) _withBoxPinShown(c)];
-    _unreadCounts
+    _unread
       ..clear()
-      ..addAll(unread);
+      ..addAll({
+        for (final MapEntry(key: chat, value: count) in unread.entries)
+          chat: {for (var n = 1; n <= count; n++) -n: (held: false, until: null)},
+      });
     _lastMessages
       ..clear()
       ..addAll(lastMessages);
@@ -476,9 +489,13 @@ class ConversationsProvider extends ChangeNotifier {
   /// notification-tap navigation and the unread badge flush read this.
   bool get hasLoadedConversations => _hydrated;
 
-  Map<int, int> get unreadCounts => _unreadCounts;
+  Map<int, int> get unreadCounts => {
+    for (final MapEntry(key: chat, value: ids) in _unread.entries)
+      chat: ids.length,
+  };
 
-  int getUnreadCount(int conversationId) => _unreadCounts[conversationId] ?? 0;
+  int getUnreadCount(int conversationId) =>
+      _unread[conversationId]?.length ?? 0;
 
   /// Returns conversation by id, or null if not found.
   ConversationModel? getConversationById(int id) =>
@@ -841,10 +858,7 @@ class ConversationsProvider extends ChangeNotifier {
   /// [notifyListeners] during build throws and can race [messageHistory].
   void openConversation(int? conversationId, {bool notify = true}) {
     _activeConversationId = conversationId;
-    if (conversationId != null) {
-      _unreadCounts[conversationId] = 0;
-      _boxUnread.remove(conversationId);
-    }
+    _unread.remove(conversationId);
     _postActiveConversationToSw();
     if (notify) {
       notifyListeners();
@@ -860,8 +874,7 @@ class ConversationsProvider extends ChangeNotifier {
   /// will call openConversation (avoids double getMessages on desktop).
   void setActiveConversation(int conversationId) {
     _activeConversationId = conversationId;
-    _unreadCounts[conversationId] = 0;
-    _boxUnread.remove(conversationId);
+    _unread.remove(conversationId);
     notifyListeners();
     _postActiveConversationToSw();
   }
@@ -948,8 +961,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastSought.clear();
     _boxPinShown.clear();
     _prePinState.clear();
-    _unreadCounts.clear();
-    _boxUnread.clear();
+    _unread.keys.toList().forEach(_dropStored);
     _conversations = [
       for (final c in _conversations)
         c.pinnedMessageId == null && c.pinnedMessagePreview == null
@@ -976,20 +988,66 @@ class ConversationsProvider extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  /// Update the unread count for a conversation (called by MessagingProvider).
-  void updateUnreadCount(int conversationId, int count) {
-    _unreadCounts[conversationId] = count;
+  /// [message] arrived in a chat that is not on screen. One that was counted
+  /// while its frame was held counts on, as a stored one now.
+  void countUnread(MessageModel message) {
+    if (_countStored(message)) notifyListeners();
+  }
+
+  bool _countStored(MessageModel message) {
+    final ids = _unread[message.conversationId] ??= {};
+    final before = ids.length;
+    ids[message.id] = (held: false, until: messageExpiryDeadline(message));
+    return ids.length != before;
+  }
+
+  /// The frame [localId] of [conversationId] waits for a key the person has
+  /// not confirmed (decision 161). What it is cannot be told before it is
+  /// read; one that is no message stops counting then ([_frameFinished]).
+  void countHeldUnread(int conversationId, int localId) {
+    if (_countHeld(conversationId, localId)) notifyListeners();
+  }
+
+  bool _countHeld(int conversationId, int localId) {
+    final ids = _unread[conversationId] ??= {};
+    final before = ids.length;
+    ids.putIfAbsent(localId, () => (held: true, until: null));
+    return ids.length != before;
+  }
+
+  /// The app is finished with the frame [localId]: read, or refused for good.
+  /// A message was counted as a stored one before this.
+  void _frameFinished(int localId) =>
+      _dropUnreadWhere((id, unread) => id == localId && unread.held);
+
+  /// Message [localId] is gone from this device.
+  void dropUnread(int localId) => _dropUnreadWhere((id, _) => id == localId);
+
+  /// The unread messages that ran out at [now] count no longer.
+  void dropExpiredUnread(DateTime now) =>
+      _dropUnreadWhere((_, unread) => unread.until?.isBefore(now) ?? false);
+
+  void _dropUnreadWhere(bool Function(int id, _Unread unread) gone) {
+    var changed = false;
+    _unread.removeWhere((_, ids) {
+      final before = ids.length;
+      ids.removeWhere(gone);
+      changed |= ids.length != before;
+      return ids.isEmpty;
+    });
+    if (changed) notifyListeners();
+  }
+
+  /// The stored messages of [conversationId] are gone from this device; what
+  /// waits for a key is not.
+  void dropStoredUnread(int conversationId) {
+    _dropStored(conversationId);
     notifyListeners();
   }
 
-  /// Increment the unread count for a conversation by 1. [boxId]: the
-  /// message is a box message ([_boxUnread]), counted once.
-  void incrementUnreadCount(int conversationId, {int? boxId}) {
-    if (boxId != null && !(_boxUnread[conversationId] ??= {}).add(boxId)) {
-      return;
-    }
-    _unreadCounts[conversationId] = (_unreadCounts[conversationId] ?? 0) + 1;
-    notifyListeners();
+  void _dropStored(int conversationId) {
+    final ids = _unread[conversationId]?..removeWhere((_, u) => !u.held);
+    if (ids != null && ids.isEmpty) _unread.remove(conversationId);
   }
 
   /// Claims this session's stored-row pass: true once until a fresh
@@ -1000,22 +1058,38 @@ class ConversationsProvider extends ChangeNotifier {
     return _storedBoxPassClaimed = true;
   }
 
-  /// The stored peer box messages not shown here yet, per chat (decision
-  /// 73, at the session's first E2E ready): each one not counted yet adds
-  /// to its chat's badge. Never the chat on screen, nor a chat made over
-  /// the box that was deleted here (it comes back with its next message).
-  void seedBoxUnread(Map<int, Set<int>> unread) {
+  /// The stored peer messages [rows] were not shown here yet (decision 73, at
+  /// the session's first E2E ready, and after a catch-up): each one not
+  /// counted yet adds to its chat's badge. Never the chat on screen, nor a
+  /// chat deleted here (it comes back with its next message).
+  void seedUnread(Iterable<MessageModel> rows) {
     var changed = false;
-    for (final MapEntry(key: id, value: ids) in unread.entries) {
-      if (id == _activeConversationId || _hiddenLocalChat(id)) continue;
-      final held = _boxUnread[id] ??= {};
-      final added = ids.where(held.add).length;
-      if (added == 0) continue;
-      _unreadCounts[id] = (_unreadCounts[id] ?? 0) + added;
-      changed = true;
+    for (final row in rows) {
+      if (!_mayCount(row.conversationId)) continue;
+      if (_countStored(row)) changed = true;
     }
     if (changed) notifyListeners();
   }
+
+  /// The frames that still wait for a friend's new key and were told once
+  /// (decision 161) count again after a restart, from the journal.
+  void seedHeldUnread() {
+    final store = _store;
+    if (store == null) return;
+    var changed = false;
+    for (final entry in store.pendingInbox) {
+      if (!entry.heldAnnounced) continue;
+      final friend = store.byUserId(entry.peerUserId);
+      final chat = friend?.chatId;
+      if (friend?.state != ContactState.friend || chat == null) continue;
+      if (_mayCount(chat) && _countHeld(chat, entry.localId)) changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  bool _mayCount(int conversationId) =>
+      conversationId != _activeConversationId &&
+      !_hiddenLocalChat(conversationId);
 
   bool _hiddenLocalChat(int conversationId) =>
       _store?.all.any(
@@ -1039,8 +1113,7 @@ class ConversationsProvider extends ChangeNotifier {
       _lastMessages.clear();
       _lastSought.clear();
       _heldArrivals.clear();
-      _unreadCounts.clear();
-      _boxUnread.clear();
+      _unread.clear();
       _hiddenArrivals.clear();
       _storedBoxPassClaimed = false;
       _boxPins.clear();
@@ -1066,8 +1139,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastMessages.clear();
     _lastSought.clear();
     _heldArrivals.clear();
-    _unreadCounts.clear();
-    _boxUnread.clear();
+    _unread.clear();
     _hiddenArrivals.clear();
     _storedBoxPassClaimed = false;
     _boxPins.clear();
@@ -1097,8 +1169,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastMessages.remove(convId);
     _lastSought.remove(convId);
     _heldArrivals.remove(convId);
-    _unreadCounts.remove(convId);
-    _boxUnread.remove(convId);
+    _unread.remove(convId);
     _boxPinShown.remove(convId);
     _prePinState.remove(convId);
     if (_activeConversationId == convId) {
