@@ -1,12 +1,21 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:fireplace/services/encryption/content_db.dart';
+import 'package:fireplace/services/recovery_phrase_export.dart';
+import 'package:fireplace/utils/download_utils_io.dart';
+import 'package:fireplace/utils/plaintext_temp_sweep_io.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-/// What only a real iOS build can show: which native libraries the app is
-/// linked with. The store is opened by hand here; the app's own opener
+/// What only a running iOS app can show: which native libraries it is linked
+/// with, which folders the plugins write to, and the app's own native half.
+/// The store is opened by hand here; the app's own opener
 /// (`openPlatformContentKv`) has no iPhone path yet. Runs on an iPhone
 /// simulator, in CI (`ios-build.yml`):
 ///
@@ -38,5 +47,92 @@ void main() {
     final file = await DriftRecordDb.databaseFile();
     final head = await File(file.path).openRead(0, 15).first;
     expect(String.fromCharCodes(head), isNot('SQLite format 3'));
+  });
+
+  group('the copies the pickers leave', () {
+    File put(String name, DateTime modified) =>
+        File('${Directory.systemTemp.path}/$name')
+          ..writeAsBytesSync([1, 2, 3])
+          ..setLastModifiedSync(modified);
+
+    // file_picker empties the folder it copies picked files to.
+    test('lie in the folder Dart calls the system temp folder', () async {
+      final copy = put('probe.jpg', DateTime.now());
+
+      await FilePicker.clearTemporaryFiles();
+
+      expect(copy.existsSync(), isFalse);
+    });
+
+    test('are gone after the next launch, whatever they are called', () async {
+      final now = DateTime.now();
+      final old = put('IMG_0001.HEIC', now.subtract(const Duration(hours: 1)));
+      final fresh = put('IMG_0002.HEIC', now.add(const Duration(hours: 1)));
+      addTearDown(fresh.deleteSync);
+
+      await sweepStalePlaintextTempFiles();
+
+      expect(old.existsSync(), isFalse);
+      expect(fresh.existsSync(), isTrue, reason: 'picked after the launch');
+    });
+  });
+
+  group('copied recovery words', () {
+    const channel = PlatformRecoveryPhraseExport.channel;
+
+    Future<String> clipboard() async =>
+        (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+
+    test('leave the clipboard by themselves', () async {
+      await channel.invokeMethod<void>('copySensitive', {
+        'text': 'alpha beta',
+        'lifetimeMs': 1000,
+      });
+      expect(await clipboard(), 'alpha beta');
+
+      await Future<void>.delayed(const Duration(seconds: 2));
+
+      expect(await clipboard(), isEmpty);
+    });
+
+    test('are taken back, but nothing copied after them is', () async {
+      Future<void> copyWords() =>
+          const PlatformRecoveryPhraseExport().copyWords('alpha beta');
+
+      await copyWords();
+      expect(await clipboard(), 'alpha beta');
+      await channel.invokeMethod<void>('clearCopied');
+      expect(await clipboard(), isEmpty);
+
+      await copyWords();
+      await Clipboard.setData(const ClipboardData(text: 'something else'));
+      await channel.invokeMethod<void>('clearCopied');
+      expect(await clipboard(), 'something else');
+    });
+  });
+
+  // The last one: nobody is there to close the sheet, so it stays open.
+  test('a saved picture is offered in the share sheet, and nothing of it is '
+      "written to the app's documents", () async {
+    List<File> photosIn(Directory dir) => [
+      for (final entry in dir.listSync(recursive: true))
+        if (entry is File && entry.path.endsWith('/photo.png')) entry,
+    ];
+
+    unawaited(
+      saveBytesAsDownload(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9Q'
+          'DwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        ),
+        'photo.png',
+      ),
+    );
+    await Future<void>.delayed(const Duration(seconds: 5));
+
+    expect(photosIn(await getApplicationDocumentsDirectory()), isEmpty);
+    // The copy for the sheet goes as soon as the sheet closes or does not
+    // open: still there, it is open.
+    expect(photosIn(Directory.systemTemp), hasLength(1));
   });
 }

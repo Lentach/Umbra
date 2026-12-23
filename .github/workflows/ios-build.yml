@@ -170,3 +170,14 @@ jobs:
           set -euo pipefail
           flutter pub get
           flutter test integration_test/ios_simulator_test.dart -d "$SIMULATOR"
+
+      # The run above leaves its own start file in the project's settings.
+      - name: Run the native tests
+        if: success() || failure()
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          flutter build ios --simulator --debug --config-only
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -destination "id=$SIMULATOR" -only-testing:RunnerTests \
+            CODE_SIGNING_ALLOWED=NO | grep -E "error:|Test (Case|Suite)|\*\* TEST|XCTAssert"
