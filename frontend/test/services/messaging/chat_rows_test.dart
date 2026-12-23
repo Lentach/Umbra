@@ -1111,6 +1111,70 @@ void main() {
       expect(conversations.lastMessages[carolChat]?.id, newest.id);
     });
 
+    // Program §10 row 25: only the open chat's rows are held in RAM.
+    group('in a chat that is not open', () {
+      /// Carol's messages [all] are stored and the newest is the chat list's.
+      Future<void> stored(List<MessageModel> all) async {
+        for (final m in all) {
+          await store(m);
+        }
+        conversations.updateLastMessage(carolChat, all.last);
+      }
+
+      MessageModel carols(int n, {int? ttl, DateTime? sentAt}) =>
+          message(n, from: carol, at: carolChat, ttl: ttl, sentAt: sentAt);
+
+      int? preview() => conversations.lastMessages[carolChat]?.id;
+
+      test('deleted for everyone, leaves the chat list the newest stored '
+          'one', () async {
+        final all = [carols(1), carols(2), carols(3)];
+        await stored(all);
+        await rows.deleteForEveryone(carolChat, wireOf(all[2]));
+        await settle();
+        expect(preview(), all[1].id);
+        await rows.deleteForEveryone(carolChat, wireOf(all[1]));
+        await settle();
+        expect(preview(), all[0].id);
+        await rows.deleteForEveryone(carolChat, wireOf(all[0]));
+        await settle();
+        expect(conversations.lastMessages, isNot(contains(carolChat)));
+      });
+
+      test('its text is gone from the chat list at once', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        expect(preview(), isNull);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('no message that has run out is shown again', () async {
+        final old = base.subtract(const Duration(days: 2));
+        final all = [
+          carols(1),
+          carols(2, ttl: 60, sentAt: old.add(const Duration(days: 1))),
+          carols(3),
+        ];
+        await stored([carols(1, sentAt: old), all[1], all[2]]);
+        rows.deleteHere(all[2].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('one that arrives while the records are read stays the last '
+          'one', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        final arrived = carols(3);
+        conversations.updateLastMessage(carolChat, arrived);
+        await settle();
+        expect(preview(), arrived.id);
+      });
+    });
+
     test(
       'takes its words out of the replies to it, shown and stored',
       () async {
