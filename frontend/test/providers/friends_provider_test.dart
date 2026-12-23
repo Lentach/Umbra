@@ -699,6 +699,15 @@ void main() {
           expect(kept?.queues.single.rid, 'r');
           expect(friends.blockedUsers, isEmpty);
           expect(events(), isEmpty);
+
+          // The queue is gone and the record with it: an older copy of the
+          // contacts does not block the person again.
+          await store.reconcile(
+            const [],
+            (_, current) => current,
+            sweep: (_) => null,
+          );
+          expect(store.lost(record(10, ContactState.blocked)), isFalse);
         },
       );
     });

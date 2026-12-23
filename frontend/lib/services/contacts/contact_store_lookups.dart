@@ -1,25 +1,48 @@
 part of 'contact_store.dart';
 
-/// The `boxlook_v1` row: when each friend was last looked up by handle for the
-/// request queues of its devices, per friend.
+/// The `boxlook_v1` row: what this install remembers of people beside their
+/// records. [at]: when each friend was last looked up by handle for the
+/// request queues of its devices. [ended]: who was taken out here, and when
+/// (`contact_store_ended.dart`); a build before it reads the row without it
+/// and drops it with its next write.
 class _LookupBook {
-  const _LookupBook(this.at);
+  const _LookupBook(this.at, {this.ended = const {}});
 
   static const _LookupBook empty = _LookupBook({});
 
   final Map<int, DateTime> at;
+  final Map<int, DateTime> ended;
+
+  _LookupBook withLookups(Map<int, DateTime> at) =>
+      _LookupBook(at, ended: ended);
+
+  _LookupBook withEnded(Map<int, DateTime> ended) =>
+      _LookupBook(at, ended: ended);
 
   String encode() => jsonEncode({
     'v': ContactStore.friendLookupVersion,
-    'f': {
-      for (final MapEntry(key: id, value: stamp) in at.entries)
-        '$id': stamp.millisecondsSinceEpoch,
-    },
+    'f': _stampsToJson(at),
+    if (ended.isNotEmpty) 'end': _stampsToJson(ended),
   });
+
+  static Map<String, int> _stampsToJson(Map<int, DateTime> stamps) => {
+    for (final MapEntry(key: id, value: stamp) in stamps.entries)
+      '$id': stamp.millisecondsSinceEpoch,
+  };
+
+  static Map<int, DateTime> _stampsFromJson(Object? raw) => {
+    if (raw is Map<String, dynamic>)
+      for (final MapEntry(:key, :value) in raw.entries)
+        if ((int.tryParse(key), value) case (
+          final int id,
+          final int ms,
+        ) when ms > 0)
+          id: DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+  };
 
   /// Null = a newer build's row (off limits). Absent or unreadable reads
   /// [empty]: every friend is then asked once more, which costs one lookup and
-  /// never withholds one.
+  /// never withholds one, and nobody counts as taken out.
   static _LookupBook? decode(Object? raw) {
     if (raw is! String) return empty;
     try {
@@ -27,14 +50,10 @@ class _LookupBook {
       if (decoded is! Map<String, dynamic>) return empty;
       final v = decoded['v'];
       if (v is int && v > ContactStore.friendLookupVersion) return null;
-      final friends = decoded['f'];
-      if (friends is! Map<String, dynamic>) return empty;
-      return _LookupBook({
-        for (final MapEntry(:key, :value) in friends.entries)
-          if ((int.tryParse(key), value) case (final int id, final int ms)
-              when ms > 0)
-            id: DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
-      });
+      return _LookupBook(
+        _stampsFromJson(decoded['f']),
+        ended: _stampsFromJson(decoded['end']),
+      );
     } on Object {
       return empty;
     }
@@ -49,7 +68,7 @@ class _LookupBook {
 /// `e2e_<uid>_boxlook_v1`, outside `contact_v1_` with the other box rows: it is
 /// THIS install's view, so no backup and no history file carries it, and it
 /// never leaves the device. Sealed on web: it names the friends this device
-/// looked up and when.
+/// looked up and whom it took out, and when.
 ///
 /// Same kv, lock, `_generation` close semantics and newer-build refusal as
 /// every other row here; never fires [ContactStore.onChanged].
@@ -71,7 +90,7 @@ extension ContactStoreFriendLookups on ContactStore {
   ) {
     final held = book.at[userId];
     if (held != null && held.isAtSameMomentAs(at)) return book;
-    return _LookupBook({...book.at, userId: at});
+    return book.withLookups({...book.at, userId: at});
   });
 
   /// Every stamp of an account outside [friends] goes (a friendship that
@@ -79,7 +98,7 @@ extension ContactStoreFriendLookups on ContactStore {
   Future<bool> pruneFriendLookups(Set<int> friends) => _updateLookups(
     (book) => book.at.keys.every(friends.contains)
         ? book
-        : _LookupBook({
+        : book.withLookups({
             for (final MapEntry(:key, :value) in book.at.entries)
               if (friends.contains(key)) key: value,
           }),

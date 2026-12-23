@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -15,14 +16,30 @@ class _CountingKv implements ContentKv {
   _CountingKv(this._inner);
 
   final ContentKv _inner;
+
+  /// Commits of any kind, and what each was, in order.
   int writes = 0;
+  final List<String> log = [];
+
+  /// Keys whose writes and removals are refused.
+  bool Function(String key) refuse = (_) => false;
+
+  /// A refused write throws, as a full localStorage does.
+  bool throws = false;
+
+  /// The storage cannot be read at all.
+  bool blind = false;
+
+  /// Every write waits for this once it is on its way.
+  Future<void> Function()? onWrite;
 
   @override
   Future<void> reload() => _inner.reload();
 
   @override
-  Future<Map<String, Object>?> authoritativeSnapshot() =>
-      _inner.authoritativeSnapshot();
+  Future<Map<String, Object>?> authoritativeSnapshot() => blind
+      ? Future.error(StateError('no storage'))
+      : _inner.authoritativeSnapshot();
 
   @override
   String? getString(String key) => _inner.getString(key);
@@ -37,8 +54,11 @@ class _CountingKv implements ContentKv {
   Set<String> getKeys() => _inner.getKeys();
 
   @override
-  Future<bool> setString(String key, String value) {
+  Future<bool> setString(String key, String value) async {
     writes++;
+    if (refuse(key)) return throws ? throw StateError('quota') : false;
+    log.add('set $key');
+    await onWrite?.call();
     return _inner.setString(key, value);
   }
 
@@ -46,7 +66,12 @@ class _CountingKv implements ContentKv {
   Future<bool> setInt(String key, int value) => _inner.setInt(key, value);
 
   @override
-  Future<bool> remove(String key) => _inner.remove(key);
+  Future<bool> remove(String key) {
+    writes++;
+    if (refuse(key)) return Future.value(false);
+    log.add('remove $key');
+    return _inner.remove(key);
+  }
 }
 
 ContactRecord _friend(int id, {String name = 'peer'}) => ContactRecord(
@@ -268,6 +293,342 @@ void main() {
     expect(await store.remove(11), isTrue);
   });
 
+  group('a person taken out', () {
+    const book = 'e2e_7_boxlook_v1';
+    final began = DateTime.utc(2026, 12);
+    final ended = DateTime.utc(2026, 12, 20);
+    late DateTime now;
+
+    ContactStore open() => ContactStore(
+      open: () async => kv,
+      lock: <T>(_, action) => action(),
+      accepts: (_) => true,
+      now: () => now,
+    );
+
+    /// A friend made over the box at [at].
+    ContactRecord met(int id, DateTime at) =>
+        _friend(id).copyWith(boxOrigin: ContactBoxOrigin(at: at));
+
+    String row(int id) => 'e2e_7_contact_v1_$id';
+
+    setUp(() async {
+      now = ended;
+      store = open();
+      await store.open(7);
+      await store.update(11, (_) => met(11, began));
+      await store.update(12, (_) => met(12, began));
+      kv.log.clear();
+    });
+
+    test(
+      'is marked first, then the record goes: who and when, nothing else',
+      () async {
+        expect(await store.remove(11), isTrue);
+
+        expect(kv.log, ['set $book', 'remove ${row(11)}']);
+        expect(jsonDecode(kv.getString(book)!), {
+          'v': 1,
+          'f': isEmpty,
+          'end': {'11': ended.millisecondsSinceEpoch},
+        });
+        expect(store.byUserId(11), isNull);
+        expect(store.lost(met(11, began)), isFalse);
+      },
+    );
+
+    test('is marked first as well where the record is hidden for its queue, '
+        'or swept', () async {
+      await store.update(
+        11,
+        (r) => r!.copyWith(state: ContactState.former, queues: [_queue(1)]),
+        takenOut: true,
+      );
+      expect(kv.log, ['set $book', 'set ${row(11)}']);
+      kv.log.clear();
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (r) => r.userId == 12 ? null : r,
+        takenOut: true,
+      );
+      expect(kv.log, ['set $book', 'remove ${row(12)}']);
+      expect(store.lost(met(12, began)), isFalse);
+    });
+
+    test('is marked although the row can no longer be read', () async {
+      await kv.setString(row(11), 'sealed under a key that is gone');
+      expect(await store.remove(11), isTrue);
+      expect(kv.containsKey(row(11)), isFalse);
+      expect(store.lost(met(11, began)), isFalse);
+    });
+
+    test('somebody with no record marks nobody', () async {
+      expect(await store.remove(99), isTrue);
+      expect(kv.containsKey(book), isFalse);
+      expect(store.lost(met(99, began)), isTrue);
+    });
+
+    test('stays a contact when the removal is refused', () async {
+      kv.refuse = (k) => k == row(11);
+      expect(await store.remove(11), isFalse);
+      expect(store.byUserId(11)?.state, ContactState.friend);
+      // As after a kill between the two writes: the record wins.
+      store = open();
+      await store.open(7);
+      expect(store.byUserId(11)?.state, ContactState.friend);
+      expect(store.lost(met(11, began)), isFalse);
+      expect(store.endedHere(met(11, began)), isFalse);
+    });
+
+    for (final (how, breaks) in [
+      ('is refused', (_CountingKv kv) => kv.refuse = (k) => k == book),
+      (
+        'throws',
+        (_CountingKv kv) => kv
+          ..throws = true
+          ..refuse = (k) => k == book,
+      ),
+      ('cannot be read', (_CountingKv kv) => kv.blind = true),
+    ]) {
+      test(
+        'goes all the same, and leaves no mark, when its row $how',
+        () async {
+          breaks(kv);
+          expect(await store.remove(11), isTrue);
+          expect(store.byUserId(11), isNull);
+          expect(kv.containsKey(row(11)), isFalse);
+          expect(
+            store.lost(met(11, began)),
+            isTrue,
+            reason: 'as after a start',
+          );
+        },
+      );
+    }
+
+    for (final (what, step) in [
+      ('a removal', (ContactStore s) => s.remove(11)),
+      ('a restore', (ContactStore s) => s.restore([met(13, began)])),
+    ]) {
+      test('$what that ends once another account is signed in leaves that '
+          'account alone', () async {
+        final parked = Completer<void>();
+        final gate = Completer<void>();
+        kv.onWrite = () {
+          if (!parked.isCompleted) parked.complete();
+          return gate.future;
+        };
+        final running = step(store);
+        final queued = store.restore([met(14, began)]);
+        await parked.future;
+        store.close();
+        await store.open(8);
+        gate.complete();
+        await running;
+
+        expect(await queued, isFalse);
+        expect(kv.containsKey(row(14)), isFalse);
+        expect(store.all, isEmpty);
+        expect(store.lost(met(11, began)), isTrue, reason: 'not its mark');
+      });
+    }
+
+    test('a second time counts from then', () async {
+      await store.remove(11);
+      final again = ended.add(const Duration(days: 2));
+      now = again.add(const Duration(days: 1));
+      await store.update(11, (_) => met(11, again));
+      await store.remove(11);
+      expect(store.lost(met(11, again)), isFalse);
+    });
+
+    test('the mark survives a restart, a lookup of a friend and a request the '
+        'person sends afterwards', () async {
+      await store.remove(11);
+      await store.noteFriendLookup(12, now);
+      await store.pruneFriendLookups({});
+      store = open();
+      await store.open(7);
+      expect(store.lost(met(11, began)), isFalse);
+      expect(store.undeterminedCount, 0);
+
+      // Asked again, and thrown out by the cap of kept requests.
+      await store.update(
+        11,
+        (_) => met(11, now).copyWith(state: ContactState.pendingIn),
+      );
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (r) => r.userId == 11 ? null : r,
+      );
+      expect(store.byUserId(11), isNull);
+      expect(store.lost(met(11, began)), isFalse);
+    });
+
+    test('a record that goes by itself leaves no mark; one the person ended '
+        'does, from the moment it is hidden for its queue', () async {
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (r) => r.userId == 12 ? null : r,
+      );
+      expect(store.lost(met(12, began)), isTrue);
+
+      await store.update(
+        11,
+        (r) => r!.copyWith(state: ContactState.former, queues: [_queue(1)]),
+        takenOut: true,
+      );
+      // Days later the box confirms the queue deleted.
+      now = ended.add(const Duration(days: 5));
+      await store.update(11, (r) => r!.copyWith(queues: const []));
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (_) => null,
+      );
+      expect(store.lost(met(11, began)), isFalse);
+      expect(
+        store.lost(met(11, ended.add(const Duration(days: 1)))),
+        isTrue,
+        reason: 'made again on our other device before the queue went',
+      );
+    });
+
+    test('a restore brings back who was lost, not who was taken out', () async {
+      await store.remove(11);
+      final copy = [met(11, began), met(12, began), met(13, began)];
+      expect(copy.where(store.lost).map((r) => r.userId), [13]);
+      expect(copy.where(store.endedHere).map((r) => r.userId), [11]);
+
+      var changes = 0;
+      store.onChanged = () => changes++;
+      expect(await store.restore(copy), isTrue);
+      expect(changes, 1);
+      expect(store.byUserId(11), isNull);
+      expect(store.byUserId(13)?.state, ContactState.friend);
+    });
+
+    test('a friendship that began after the end is restored; one from before '
+        'the box is not', () async {
+      await store.remove(11);
+      final again = met(11, ended.add(const Duration(minutes: 1)));
+      expect(await store.restore([_friend(11)]), isTrue);
+      expect(store.all.map((r) => r.userId), [12]);
+
+      expect(store.lost(again), isTrue);
+      expect(await store.restore([again]), isTrue);
+      expect(store.byUserId(11)?.state, ContactState.friend);
+    });
+
+    test('a clock that stood in the future when they met keeps the person '
+        'out all the same', () async {
+      final future = ended.add(const Duration(days: 900));
+      await store.update(11, (_) => met(11, future));
+      await store.remove(11);
+      expect(store.lost(met(11, future)), isFalse);
+    });
+
+    test(
+      'what another tab did meanwhile counts, not the view of this one',
+      () async {
+        final other = open();
+        await other.open(7);
+        await other.update(14, (_) => met(14, began));
+        await other.remove(14);
+        await other.update(15, (_) => _friend(15, name: 'newer'));
+
+        expect(
+          store.lost(met(14, began)),
+          isTrue,
+          reason: 'this tab is behind',
+        );
+        expect(await store.restore([met(14, began), met(15, began)]), isTrue);
+        expect(store.byUserId(14), isNull);
+        expect(kv.containsKey(row(14)), isFalse);
+        expect(store.byUserId(15)?.username, 'newer');
+      },
+    );
+
+    test("a restore leaves a newer build's row alone and says when a write "
+        'was refused', () async {
+      await kv.setString(row(16), '{"v":99}');
+      kv.refuse = (k) => k == row(17);
+      expect(await store.restore([met(16, began), met(17, began)]), isFalse);
+      expect(kv.getString(row(16)), '{"v":99}');
+      expect(store.byUserId(17), isNull);
+    });
+
+    test(
+      "a newer build's book is left alone: the person goes without a mark",
+      () async {
+        await kv.setString(book, '{"v":99}');
+        expect(await store.remove(11), isTrue);
+        expect(store.byUserId(11), isNull);
+        expect(kv.getString(book), '{"v":99}');
+      },
+    );
+
+    test('a map nobody can read costs only itself', () async {
+      await store.remove(11);
+      final at = ended.millisecondsSinceEpoch;
+      await kv.setString(book, '{"v":1,"f":7,"end":{"11":$at,"x":1,"13":"y"}}');
+      store = open();
+      await store.open(7);
+      expect(store.lost(met(11, began)), isFalse);
+      expect(store.lost(met(13, began)), isTrue);
+
+      await kv.setString(book, '{"v":1,"f":{"12":$at},"end":7}');
+      store = open();
+      await store.open(7);
+      expect(store.friendLookedUpAt(12), ended);
+      expect(store.lost(met(11, began)), isTrue);
+    });
+
+    test('a book nothing can read any more marks nobody', () async {
+      await store.remove(11);
+      await kv.setString(book, 'sealed under a key that is gone');
+      store = open();
+      await store.open(7);
+      expect(store.lost(met(11, began)), isTrue);
+      expect(store.undeterminedCount, 0);
+    });
+
+    group('the mark goes', () {
+      Future<bool> marked() async {
+        store = open();
+        await store.open(7);
+        return !store.lost(met(11, began));
+      }
+
+      test('30 days later, once the copy names the person no more', () async {
+        await store.remove(11);
+        now = ended.add(const Duration(days: 30));
+        await store.forgetEnded(stillNamed: const {});
+        expect(await marked(), isTrue, reason: 'not before');
+
+        now = ended.add(const Duration(days: 30, minutes: 1));
+        await store.forgetEnded(stillNamed: const {11});
+        expect(await marked(), isTrue, reason: 'still named');
+
+        await store.noteFriendLookup(12, now);
+        await store.forgetEnded(stillNamed: const {12});
+        expect(await marked(), isFalse);
+        expect(store.friendLookedUpAt(12), now);
+      });
+
+      test('when they are friends again, though the copy names them', () async {
+        await store.remove(11);
+        await store.update(11, (_) => met(11, now));
+        now = ended.add(const Duration(days: 31));
+        await store.forgetEnded(stillNamed: const {11});
+        expect(kv.getString(book), isNot(contains('end')));
+      });
+    });
+  });
+
   test('a backend the platform gate refuses leaves the store closed', () async {
     final refusing = ContactStore(
       open: () async => kv,
@@ -319,30 +680,33 @@ void main() {
     expect(store.self, isNull);
   });
 
-  test('onChanged fires for a real change and stays silent for a no-op', () async {
-    await store.open(7);
-    var fired = 0;
-    store.onChanged = () => fired++;
+  test(
+    'onChanged fires for a real change and stays silent for a no-op',
+    () async {
+      await store.open(7);
+      var fired = 0;
+      store.onChanged = () => fired++;
 
-    await store.update(42, (_) => _friend(42, name: 'bob'));
-    expect(fired, 1);
+      await store.update(42, (_) => _friend(42, name: 'bob'));
+      expect(fired, 1);
 
-    // The reconnect shape: the same server list, written through again.
-    await store.reconcile([42], (_, _) => _friend(42, name: 'bob'));
-    expect(
-      fired,
-      1,
-      reason: 'an unchanged reconcile must not schedule a backup upload',
-    );
+      // The reconnect shape: the same server list, written through again.
+      await store.reconcile([42], (_, _) => _friend(42, name: 'bob'));
+      expect(
+        fired,
+        1,
+        reason: 'an unchanged reconcile must not schedule a backup upload',
+      );
 
-    await store.update(42, (_) => _friend(42, name: 'robert'));
-    expect(fired, 2);
+      await store.update(42, (_) => _friend(42, name: 'robert'));
+      expect(fired, 2);
 
-    await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
-    expect(fired, 3);
-    await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
-    expect(fired, 3);
-  });
+      await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
+      expect(fired, 3);
+      await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
+      expect(fired, 3);
+    },
+  );
 
   group('notifier registration', () {
     late ContentKv kv;
