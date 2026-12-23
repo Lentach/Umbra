@@ -1641,6 +1641,21 @@ void main() {
       expect(shown(row)?.expiresAt, isNotNull);
     });
 
+    test('is not read then when its rows are only left over', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+      view(null);
+      begin();
+
+      rows.shownAgain();
+      await settle();
+
+      expect(log, isEmpty);
+      expect(shown(row)?.expiresAt, isNull);
+      expect(encryption.seen, isEmpty);
+    });
+
     test(
       'while another chat is on screen starts, reports and marks nothing',
       () async {

@@ -1240,7 +1240,9 @@ const UNREAD = [
   un('UN37', 'the frames held for a chat that was deleted here count again once it is back',
     '    markHeldSeen(conversationId);\n    _removeConversationById(conversationId);\n', '    _removeConversationById(conversationId);\n'),
   un('UN38', 'the app looked at again reports the chat on screen, and the rest of the reading waits',
-    '  void shownAgain() => markRead(_viewing);\n', '  void shownAgain() => _report(_viewing);\n', [...CR_TESTS, ...HELD_TESTS], ROWS_FILE),
+    '    if (open != null) markRead(open);\n', '    if (open != null) _report(open);\n', [...CR_TESTS, ...HELD_TESTS], ROWS_FILE),
+  un('UN39', 'a chat that left the screen is read when the app is looked at again: its disappearing messages go unseen',
+    '    final open = _chats.activeConversationId;\n    if (open != null) markRead(open);\n', '    markRead(_viewing);\n', CR_TESTS, ROWS_FILE),
 ];
 
 // Row 26: a queue whose subscribe got no ok is owed, and BoxClient alone asks again.

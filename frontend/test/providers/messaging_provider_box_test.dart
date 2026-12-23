@@ -1745,10 +1745,12 @@ void main() {
         );
         expect(unread, isNot(contains('ttlFrom')));
 
-        conversations.setClientVisible(true);
+        // The app looked at again shows it; the reload that follows is one
+        // more show.
         final before = DateTime.now();
-        provider.markConversationRead(10);
+        conversations.setClientVisible(true);
         final after = DateTime.now();
+        provider.markConversationRead(10);
         await pump();
 
         final shown = provider.messages.singleWhere((m) => m.id == row.id);

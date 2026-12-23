@@ -93,8 +93,8 @@ class BoxInboxEntry {
   /// drops the mark, so a later build tells once more.
   final bool heldAnnounced;
 
-  /// Its chat was on screen since: the frame counts no more in the badge a
-  /// restart makes again from these rows. The frame's own sign and no time of
+  /// Its chat was on screen since, or was deleted here: the frame counts no
+  /// more in the badge a restart makes again from these rows. The frame's own sign and no time of
   /// the chat's, since it cannot be told when a frame that is not read was
   /// sent. Written only when true, and a build without the field drops it,
   /// as [heldAnnounced].
@@ -351,8 +351,9 @@ extension ContactStoreInbox on ContactStore {
     return ok && claimed;
   }
 
-  /// The chat with [peerUserId] is on screen: the frames of that person told
-  /// as held ([BoxInboxEntry.heldAnnounced]) were seen as far as they can be.
+  /// The chat with [peerUserId] is on screen, or was deleted here: the frames
+  /// of that person told as held ([BoxInboxEntry.heldAnnounced]) were seen as
+  /// far as they can be.
   /// Written once per row, and only on one that still waits. A write that
   /// fails costs the badge of the next start, nothing else.
   Future<void> markHeldSeen(int peerUserId) async {

@@ -813,8 +813,14 @@ final class BoxChatRows implements ChatRows {
   @override
   void reportShown() => _report(_viewing);
 
+  /// The active chat alone, not [_viewing]: the rows can still be those of a
+  /// chat that left the screen another way (program §10 row 51), and reading
+  /// it would destroy a disappearing message nobody saw.
   @override
-  void shownAgain() => markRead(_viewing);
+  void shownAgain() {
+    final open = _chats.activeConversationId;
+    if (open != null) markRead(open);
+  }
 
   /// This device shows [conversationId] and marks it read: one `rcpt r` to
   /// the peer naming its box messages shown here that this device has not

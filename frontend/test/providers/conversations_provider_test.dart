@@ -233,8 +233,7 @@ void main() {
     test('a chat shown beside the list is read like an opened one', () {
       final provider = buildProviderWithSampleData();
       arriveUnread(provider, 10, 3);
-      final before = provider.getUnreadCount(10);
-      expect(before, greaterThanOrEqualTo(3));
+      expect(provider.getUnreadCount(10), 4, reason: 'one was there before');
 
       provider.setActiveConversation(10);
       expect(provider.getUnreadCount(10), 0);

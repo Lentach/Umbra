@@ -1090,7 +1090,7 @@ class ConversationsProvider extends ChangeNotifier {
 
   /// The frames that still wait for a friend's new key and were told once
   /// (decision 161) count again after a restart, from the journal, unless
-  /// their chat was on screen since.
+  /// their chat was on screen since or was deleted here.
   void seedHeldUnread() {
     final store = _store;
     if (store == null) return;

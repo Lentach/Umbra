@@ -30,9 +30,12 @@ void seedConversations(
 }
 
 /// Ids no message of a test has (its own count up from 1, or from the first
-/// local id).
-Iterable<int> _unreadIds(int count) =>
-    Iterable.generate(count, (n) => -1000000 - n);
+/// local id), new ones at every call.
+List<int> _unreadIds(int count) => [
+  for (var n = 0; n < count; n++) --_lastUnreadId,
+];
+
+int _lastUnreadId = -1000000;
 
 /// [count] messages from [senderId] arrive in chat [conversationId], which is
 /// not on screen.
