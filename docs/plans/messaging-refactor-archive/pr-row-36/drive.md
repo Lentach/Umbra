@@ -38,5 +38,6 @@ The answer to a web request of the send was held back in the page, the account s
 ## Recipes
 
 - A page "Secure your account" can cover the first screen after a sign-in: a helper that waits for a button behind it loses 15 s, and a GIF gives up after 20.
-- About 25 sign-ins in ten minutes and the server answers "too many attempts"; restarting the staging backend clears it.
+- 30 sign-ins in 15 minutes per address, then the server answers "too many attempts"; restarting the staging backend clears it.
+- The kit's `accept` knows one waiting invitation and does not scroll: with friends in the list the button lies below the window, `wheel(n, 600)` first.
 - Two drive commands sent side by side meet on one client: one after the other.
