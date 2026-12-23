@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
-import 'package:flutter_test/flutter_test.dart';
-
 import 'package:fireplace/services/encryption/content_db.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 /// A database that opens and then refuses every question.
 class _RefusingExecutor implements QueryExecutor {

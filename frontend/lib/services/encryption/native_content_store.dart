@@ -166,7 +166,18 @@ class NativeContentStore implements ContentKv {
       throw const ContentStoreUnavailable('inventory');
     }
 
+    // Every question to the database comes before the first new key: when one
+    // gets no answer the open fails with nothing changed, and the next one
+    // starts from the same state.
     final metaKid = await _db.getMeta(_metaActiveKid);
+    _shredGen = int.tryParse(await _db.getMeta(_metaShredGen) ?? '') ?? 0;
+    // Absent done-marker defaults to ZERO, not to the current gen: a store
+    // that stamped an obligation and died before its first rotation would
+    // otherwise reopen "clean" and silently lose the shred it owes.
+    _shredDoneGen =
+        int.tryParse(await _db.getMeta(_metaShredDoneGen) ?? '') ?? 0;
+    final rows = await _db.loadAll();
+
     var lostActiveKey = false;
     if (metaKid == null) {
       // Fresh store: mint and arm before anything can be sealed.
@@ -194,15 +205,7 @@ class NativeContentStore implements ContentKv {
         ..[armed.kid] = armed.raw;
     }
 
-    _shredGen = int.tryParse(await _db.getMeta(_metaShredGen) ?? '') ?? 0;
-    // Absent done-marker defaults to ZERO, not to the current gen: a store
-    // that stamped an obligation and died before its first rotation would
-    // otherwise reopen "clean" and silently lose the shred it owes.
-    _shredDoneGen =
-        int.tryParse(await _db.getMeta(_metaShredDoneGen) ?? '') ?? 0;
-
     // Build the read view, detecting unreadable rows as we go.
-    final rows = await _db.loadAll();
     final unreadableByUid = <int, Set<int>>{};
     var unreadableRows = 0;
     for (final row in rows) {
@@ -558,6 +561,24 @@ class NativeContentStore implements ContentKv {
 
   bool get rotationPending => _shredGen != _shredDoneGen;
 
+  static const int _batchRows = 64;
+
+  /// The next rows still filed under [kid], at most one batch and without the
+  /// [skipped] ones; null when the database did not answer. An empty list is
+  /// what lets a key be destroyed, so a failed read must never look like one.
+  Future<List<RecordRow>?> _rowsLeft(String kid, Set<String> skipped) async {
+    try {
+      // Skipped rows stay under [kid] and may all sort first: ask past them.
+      final rows = await _db.rowsByKid(kid, _batchRows + skipped.length);
+      return rows
+          .where((r) => !skipped.contains(r.k))
+          .take(_batchRows)
+          .toList();
+    } on Object {
+      return null; // a closed database answers with an Error
+    }
+  }
+
   Future<void> _stampShred() async {
     _shredGen++;
     if (!await _db.setMeta(_metaShredGen, '$_shredGen')) {
@@ -594,6 +615,12 @@ class NativeContentStore implements ContentKv {
       final inventory = await _keys.inventory();
       if (inventory == null) return _retryLater('inventory');
 
+      // Asked before a new key is made: a damaged page refuses every retry,
+      // and each would leave one more key behind.
+      for (final kid in {..._rawKeys.keys, ...inventory.keys.keys}) {
+        if (await _rowsLeft(kid, const {}) == null) return _retryLater('read');
+      }
+
       final ({String kid, Uint8List raw}) armed;
       try {
         armed = await _mintAndArm();
@@ -623,8 +650,8 @@ class NativeContentStore implements ContentKv {
       final corruptByUid = <int, Set<int>>{};
       for (final entry in retiring.entries) {
         while (true) {
-          final rows = await _db.rowsByKid(entry.key, 64);
-          final pending = rows.where((r) => !skipped.contains(r.k)).toList();
+          final pending = await _rowsLeft(entry.key, skipped);
+          if (pending == null) return _retryLater('read');
           if (pending.isEmpty) break;
           final resealed = <RecordRow>[];
           for (final row in pending) {
@@ -671,10 +698,9 @@ class NativeContentStore implements ContentKv {
       // being destroyed by it.
       if (!await _sealedWritesIdle()) return _retryLater('quiesce');
       for (final kid in retiring.keys) {
-        final left = await _db.rowsByKid(kid, 64);
-        if (left.any((r) => !skipped.contains(r.k))) {
-          return _retryLater('late-rows');
-        }
+        final left = await _rowsLeft(kid, skipped);
+        if (left == null) return _retryLater('read');
+        if (left.isNotEmpty) return _retryLater('late-rows');
       }
 
       // Only now is nothing live left under the old keys: destroy them. THIS
@@ -721,7 +747,17 @@ class NativeContentStore implements ContentKv {
   }
 
   void _retryLater(String stage) {
-    E2ePersistentDiag.record('ROTATION_RETRY', {'stage': stage});
+    final data = {'stage': stage};
+    if (stage == 'read') {
+      // A damaged page refuses every retry: one line, not the whole log.
+      E2ePersistentDiag.recordDeduped(
+        'ROTATION_RETRY',
+        data,
+        matchAll: const ['{stage: read}'],
+      );
+    } else {
+      E2ePersistentDiag.record('ROTATION_RETRY', data);
+    }
     if (!_closed) {
       _deadline?.cancel();
       _deadline = Timer(_rotationDeadline, () => unawaited(rotateNow()));

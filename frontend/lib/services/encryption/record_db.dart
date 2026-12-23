@@ -36,6 +36,9 @@ class RecordRow {
 /// Every mutation answers whether it durably committed. `false`/throw both
 /// mean "assume it is not on disk" — callers gate on it exactly like the
 /// SharedPreferences commit results.
+///
+/// A read that could not be answered THROWS; an empty answer means there is
+/// nothing. A content key is destroyed on the strength of "no rows left".
 abstract class RecordDb {
   /// Every row. Called once at open to build the read view.
   Future<List<RecordRow>> loadAll();
@@ -91,19 +94,16 @@ class InMemoryRecordDb implements RecordDb {
     return false;
   }
 
-  bool _takeReadFailure() {
+  void _takeReadFailure() {
     if (failNextReads > 0) {
       failNextReads--;
-      return true;
+      Error.throwWithStackTrace(readError, StackTrace.current);
     }
-    return false;
   }
 
   @override
   Future<List<RecordRow>> loadAll() async {
-    if (_takeReadFailure()) {
-      Error.throwWithStackTrace(readError, StackTrace.current);
-    }
+    _takeReadFailure();
     return rows.values.toList();
   }
 
@@ -123,7 +123,7 @@ class InMemoryRecordDb implements RecordDb {
 
   @override
   Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
-    if (_takeReadFailure()) return const []; // as DriftRecordDb does today
+    _takeReadFailure();
     final matching = rows.values.where((r) => r.kid == kid).toList()
       ..sort((a, b) => a.k.compareTo(b.k));
     return matching.take(limit).toList();
@@ -140,7 +140,7 @@ class InMemoryRecordDb implements RecordDb {
 
   @override
   Future<String?> getMeta(String k) async {
-    if (_takeReadFailure()) return null; // as DriftRecordDb does today
+    _takeReadFailure();
     return meta[k];
   }
 

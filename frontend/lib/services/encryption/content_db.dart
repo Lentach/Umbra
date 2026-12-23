@@ -208,19 +208,15 @@ class DriftRecordDb implements RecordDb {
 
   @override
   Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
-    try {
-      final rows =
-          await (_db.select(_db.contentRecords)
-                ..where((t) => t.kid.equals(kid))
-                ..orderBy([(t) => OrderingTerm.asc(t.k)])
-                ..limit(limit))
-              .get();
-      return rows
-          .map((r) => RecordRow(k: r.k, kid: r.kid, sealed: r.v, intValue: r.vi))
-          .toList();
-    } catch (_) {
-      return const [];
-    }
+    final rows =
+        await (_db.select(_db.contentRecords)
+              ..where((t) => t.kid.equals(kid))
+              ..orderBy([(t) => OrderingTerm.asc(t.k)])
+              ..limit(limit))
+            .get();
+    return rows
+        .map((r) => RecordRow(k: r.k, kid: r.kid, sealed: r.v, intValue: r.vi))
+        .toList();
   }
 
   @override
@@ -241,14 +237,10 @@ class DriftRecordDb implements RecordDb {
 
   @override
   Future<String?> getMeta(String k) async {
-    try {
-      final row = await (_db.select(
-        _db.contentMetaRows,
-      )..where((t) => t.k.equals(k))).getSingleOrNull();
-      return row?.v;
-    } catch (_) {
-      return null;
-    }
+    final row = await (_db.select(
+      _db.contentMetaRows,
+    )..where((t) => t.k.equals(k))).getSingleOrNull();
+    return row?.v;
   }
 
   @override

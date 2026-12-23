@@ -49,7 +49,7 @@ On-device acceptance (`integration_test/` — also a sibling of `test/`, so the 
 picks it up; needs a running emulator or phone, and CANNOT run in CI). Four files; two carry the
 E2E-critical reasons to exist:
 
-- `native_content_store_device_test.dart` (8 tests) — the encrypted content store. The only check
+- `native_content_store_device_test.dart` (10 tests) — the encrypted content store. The only check
   that exercises the REAL Android Keystore, the REAL SQLCipher `.so` from the APK and the REAL
   native webcrypto — the host VM has no webcrypto native (no MSVC), so those crypto assertions are
   `skip`ped in `flutter test` and only run here. Re-run after touching anything under
