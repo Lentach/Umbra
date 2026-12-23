@@ -28,7 +28,7 @@ import '../widgets/settings_console.dart';
 class PasscodeUnlockScreen extends StatefulWidget {
   const PasscodeUnlockScreen({super.key, required this.onErase});
 
-  /// Destroys every local store, then signs out. Injected so this screen
+  /// Signs out, then destroys every local store. Injected so this screen
   /// never reaches for AuthProvider itself (and stays mountable in a widget
   /// test with only PasscodeProvider in scope).
   final Future<LocalDataEraseReport> Function() onErase;
@@ -42,7 +42,10 @@ class _PasscodeUnlockScreenState extends State<PasscodeUnlockScreen> {
   String? _error;
   bool _erasePanelOpen = false;
   bool _erasing = false;
-  bool _erasePartial = false;
+
+  /// What the last erase came to; null before one and while one runs. Only an
+  /// erase that left the lock standing is ever read here.
+  LocalDataEraseReport? _lastErase;
   bool _enrolledHint = false;
   Timer? _cooldownTicker;
 
@@ -106,7 +109,7 @@ class _PasscodeUnlockScreenState extends State<PasscodeUnlockScreen> {
     if (!_confirmationTyped(l10n)) return;
     setState(() {
       _erasing = true;
-      _erasePartial = false;
+      _lastErase = null;
     });
     final report = await widget.onErase();
     if (!mounted) return;
@@ -114,7 +117,7 @@ class _PasscodeUnlockScreenState extends State<PasscodeUnlockScreen> {
       _erasing = false;
       // A destructive action that promised a clean slate must admit when it
       // did not get one, or the user walks away believing data is gone.
-      _erasePartial = !report.complete;
+      _lastErase = report;
     });
   }
 
@@ -178,10 +181,12 @@ class _PasscodeUnlockScreenState extends State<PasscodeUnlockScreen> {
               color: colorScheme.onSurface,
             ),
           ),
-          if (_erasePartial) ...[
+          if (_lastErase case final report? when !report.complete) ...[
             const SizedBox(height: 12),
             Text(
-              l10n.passcodeErasePartial,
+              report.started
+                  ? l10n.passcodeErasePartial
+                  : l10n.passcodeEraseNothing,
               key: const Key('passcode-erase-partial'),
               textAlign: TextAlign.center,
               style: RpgTheme.bodyFont(fontSize: 13, color: colorScheme.error),
@@ -197,7 +202,7 @@ class _PasscodeUnlockScreenState extends State<PasscodeUnlockScreen> {
                     ? null
                     : () => setState(() {
                         _erasePanelOpen = false;
-                        _erasePartial = false;
+                        _lastErase = null;
                         _confirm.clear();
                       }),
                 child: Text(l10n.cancel),

@@ -21,12 +21,20 @@ const String _sessionKey = 'wake-session';
 /// its copy when it acts on a revocation. The worker also stamps the record
 /// (`liveAt`, `attemptAt`) to pace its checks, so an unchanged session is left
 /// as it is: a rewrite would reset them.
+///
+/// [wanted] is asked once the database is open, which can take the browser any
+/// time: a sign-out since then has removed the record for good.
 Future<void> writeWakeSession({
   required String refresh,
   required String api,
+  required bool Function() wanted,
 }) async {
   final db = await _openDb();
   if (db == null) return;
+  if (!wanted()) {
+    db.close();
+    return;
+  }
   final done = Completer<void>();
   try {
     final store = db

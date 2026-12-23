@@ -53,7 +53,10 @@ extension AuthSessionLifecycle on AuthProvider {
     }
     _token = access;
     _refreshToken = refresh;
+    final epoch = _sessionEpoch;
     _refreshPersisted = await _tokens.write(access: access, refresh: refresh);
+    // Signed out while they were being stored.
+    if (epoch != _sessionEpoch) return;
     _restoreUserFromAccessJwt(access);
     onAccessTokenChanged?.call(access);
     // A fresher token for the SAME account: enough to flush an upload a 401
@@ -183,13 +186,17 @@ extension AuthSessionLifecycle on AuthProvider {
   /// destroying a refresh token the server still honors (user 54's row was
   /// valid to 2027 while he sat on a login screen). They clear the SESSION,
   /// never the STORE; the next cold boot re-reads storage and recovers.
-  Future<void> _clearLocalAuthState(
+  ///
+  /// True when the stored login is gone; always false without
+  /// [wipeStoredTokens].
+  Future<bool> _clearLocalAuthState(
     String reason, {
     required String source,
     Object? error,
     bool wipeStoredTokens = true,
   }) async {
     _sessionEpoch++;
+    _endedSessions++;
     _logSessionEnd(reason, source: source, error: error);
     _cancelSessionRefreshTimer();
     _isRestoringSession = false;
@@ -201,6 +208,7 @@ extension AuthSessionLifecycle on AuthProvider {
     _statusCode = null;
     _isError = false;
     Future<bool>? savedCopiesGone;
+    var loginGone = false;
     if (wipeStoredTokens) {
       // A logout that wipes the store wipes the content key with it, by
       // design: the next password login unwraps it again from the server
@@ -214,15 +222,21 @@ extension AuthSessionLifecycle on AuthProvider {
       // Best effort; the future never throws.
       savedCopiesGone = download_utils.deleteSavedDownloads();
       await _contactBackup.clear();
-      await _tokens.clear();
+      loginGone = await _tokens.clear();
       // The emoji picker's recent list is device-wide, not per account.
       await clearRecentEmoji();
     }
     await clearPwaAppBadgeOnLogout();
     notifyListeners();
-    if (savedCopiesGone != null && !await savedCopiesGone) {
+    // Not without an end: an erase goes on only after this.
+    if (savedCopiesGone != null &&
+        !await savedCopiesGone.timeout(
+          AuthProvider._savedCopiesLimit,
+          onTimeout: () => false,
+        )) {
       E2ePersistentDiag.record('SAVED_COPIES_DELETE_FAILED', {});
     }
+    return loginGone;
   }
 
   /// A refresh the server refused ends the session. Refused as `Device
@@ -247,7 +261,9 @@ extension AuthSessionLifecycle on AuthProvider {
     }
     final userId = _currentUser?.id ?? _accessUserId(access ?? _token);
     final refused = _refreshToken;
+    final epoch = _sessionEpoch;
     final stored = await _tokens.read();
+    if (epoch != _sessionEpoch) return;
     await _clearLocalAuthState('device_revoked', source: source, error: error);
     // After the clear, which resets the status surface.
     _statusCode = AuthStatusCode.deviceRevoked;
@@ -317,6 +333,10 @@ extension AuthSessionLifecycle on AuthProvider {
   }
 
   Future<void> _loadSavedToken() async {
+    // A sign-out can come before this is done. What began here then changes
+    // nothing any more: asked after every wait, however it ended, here and in
+    // the two phases.
+    final ended = _endedSessions;
     try {
       var saved = await _tokens.read();
       // Bounded retry-before-decide: a read that ERRORS is not a logout —
@@ -331,6 +351,7 @@ extension AuthSessionLifecycle on AuthProvider {
         await Future<void>.delayed(_tokenReadRetryDelays[i]);
         saved = await _tokens.read();
       }
+      if (ended != _endedSessions) return;
       if (saved.readFailed) {
         // Storage answered with errors on every attempt. Concede the boot to
         // the login screen but LEAVE THE STORE UNTOUCHED — the next launch
@@ -352,11 +373,11 @@ extension AuthSessionLifecycle on AuthProvider {
           savedToken != null && !_isAccessExpired(savedToken);
 
       // Phase 1: get a usable access token (refresh if missing/expired).
-      if (await _restoreAccessOnBoot(savedToken)) return;
+      if (await _restoreAccessOnBoot(savedToken, ended)) return;
       if (_token == null) return;
 
       // Phase 2: hydrate the current user (one refresh retry on a 401).
-      if (await _hydrateCurrentUserOnBoot()) return;
+      if (await _hydrateCurrentUserOnBoot(ended)) return;
 
       // PR2.4: no password on this door, so this resolve can only succeed
       // through the CACHED content key — which is the point. It costs one
@@ -401,55 +422,58 @@ extension AuthSessionLifecycle on AuthProvider {
 
   /// Boot phase 1: ensure [_token] holds a usable access JWT. When a refresh
   /// token exists and the saved access is missing/expired, refresh; otherwise
-  /// restore the saved access. Returns true if the session was cleared and the
-  /// caller must abort. [savedToken] is the persisted (possibly expired) access.
-  Future<bool> _restoreAccessOnBoot(String? savedToken) async {
+  /// restore the saved access. Returns true if the session ended, refused by
+  /// the server or since [_endedSessions] was [ended], and the caller must
+  /// abort. [savedToken] is the persisted (possibly expired) access.
+  Future<bool> _restoreAccessOnBoot(String? savedToken, int ended) async {
     if (_refreshToken != null &&
         (savedToken == null || _isAccessExpired(savedToken))) {
+      Object? failure;
       try {
         await _refreshSessionLocked();
-      } on SessionRefreshInvalidException catch (e) {
+      } on Object catch (e) {
+        failure = e;
+      }
+      if (ended != _endedSessions) return true;
+      if (failure == null) return false;
+      if (failure is SessionRefreshInvalidException) {
         await _endRefusedSession(
-          e,
+          failure,
           reason: 'refresh_invalid',
           source: 'boot',
           access: savedToken,
         );
         return true;
-      } on SessionRefreshTransientException {
-        if (savedToken != null) {
-          _restoreSavedAccessToken(savedToken);
-        }
-      } catch (e) {
-        if (savedToken != null) {
-          _restoreSavedAccessToken(savedToken);
-        } else {
-          debugPrint(
-            '[auth-session-restore] source=boot outcome=transient_without_access '
-            'hasRefresh=true errorType=${e.runtimeType}',
-          );
-        }
       }
-    } else if (savedToken != null) {
-      _restoreSavedAccessToken(savedToken);
+      if (savedToken == null) {
+        debugPrint(
+          '[auth-session-restore] source=boot outcome=transient_without_access '
+          'hasRefresh=true errorType=${failure.runtimeType}',
+        );
+      }
     }
+    if (savedToken != null) _restoreSavedAccessToken(savedToken);
     return false;
   }
 
   /// Boot phase 2: fetch the current user for the restored [_token]. On a 401,
   /// try exactly one refresh + refetch; a transient failure falls back to the
-  /// JWT claims. Returns true if the session was cleared and the caller must abort.
-  Future<bool> _hydrateCurrentUserOnBoot() async {
+  /// JWT claims. Returns true if the session ended, refused by the server or
+  /// since [_endedSessions] was [ended], and the caller must abort.
+  Future<bool> _hydrateCurrentUserOnBoot(int ended) async {
     try {
       final userData = await _api.fetchMe(_token!);
+      if (ended != _endedSessions) return true;
       _currentUser = _withOwnAvatar(UserModel.fromJson(userData));
     } on Exception catch (e) {
+      if (ended != _endedSessions) return true;
       if (e is ApiException && e.statusCode == 401) {
         if (_refreshToken != null) {
           try {
             await _refreshSessionLocked();
             if (_token != null) {
               final userData = await _api.fetchMe(_token!);
+              if (ended != _endedSessions) return true;
               _currentUser = _withOwnAvatar(UserModel.fromJson(userData));
             }
           } on SessionRefreshInvalidException catch (refreshError) {
@@ -479,6 +503,6 @@ extension AuthSessionLifecycle on AuthProvider {
         }
       }
     }
-    return false;
+    return ended != _endedSessions;
   }
 }

@@ -1,6 +1,13 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart'
-    show debugPrint, defaultTargetPlatform, kIsWeb, TargetPlatform, ValueNotifier;
+    show
+        TargetPlatform,
+        ValueNotifier,
+        debugPrint,
+        defaultTargetPlatform,
+        kIsWeb,
+        protected,
+        visibleForTesting;
 
 import '../push_android_stub.dart'
     if (dart.library.io) 'android_fcm_local_notifications.dart'
@@ -60,6 +67,21 @@ class PushService {
 
   PushService();
 
+  /// How long the push part of a sign-out may take ([unregister]), and so how
+  /// long the next sign-in's push setup can wait for it.
+  static const Duration signOutLimit = Duration(seconds: 15);
+
+  static Future<void>? _signOut;
+
+  /// The push part of the last sign-out, while it runs. Whoever takes a
+  /// subscription or a token for a new session waits for it first: that
+  /// sign-out would delete what the new session was just given.
+  ///
+  /// One for the whole process, because every provider and screen holds a
+  /// [PushService] of its own. A delete that ends even after [signOutLimit]
+  /// can still cost the new session its push until the next start.
+  static Future<void>? get signingOut => _signOut;
+
   /// Sets up local push handling after WebSocket connect: web refreshes its
   /// existing browser subscription and listens for notification clicks;
   /// Android asks for permission and readies the local notification channel
@@ -76,6 +98,7 @@ class PushService {
   Future<void> initialize({
     void Function(int conversationId)? onNavigateToConversation,
   }) async {
+    await signingOut;
     if (kIsWeb) {
       await _refreshExistingWebSubscription();
       if (onNavigateToConversation != null) {
@@ -118,10 +141,22 @@ class PushService {
     }
   }
 
-  /// Logout: drops this device's push subscription (web: unsubscribes the
-  /// browser subscription; native: cancels the listeners and deletes the FCM
-  /// token). Local only, the server is never called.
-  Future<void> unregister() async {
+  /// Sign-out: drops this device's push subscription, within [signOutLimit].
+  /// Our server is never called. Nobody has to wait for it but the next
+  /// sign-in ([signingOut]).
+  Future<void> unregister() {
+    final signOut = dropRegistration().timeout(signOutLimit, onTimeout: () {});
+    _signOut = signOut;
+    return signOut.whenComplete(() {
+      if (identical(_signOut, signOut)) _signOut = null;
+    });
+  }
+
+  /// Web: unsubscribes the browser subscription; native: deletes the FCM
+  /// token. Never throws.
+  @protected
+  @visibleForTesting
+  Future<void> dropRegistration() async {
     if (kIsWeb) {
       if (!_webPushBridge.isSupported) return;
       webPushNeedsTap.value = false;
@@ -156,6 +191,8 @@ class PushService {
       );
     }
 
+    // No detour when none runs: a browser asks only shortly after the tap.
+    if (signingOut case final running?) await running;
     try {
       final payload = await _webPushBridge.requestSubscriptionFromUserGesture(
         vapidPublicKey: _vapidKey,

@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -12,9 +12,14 @@ import 'secure_kv.dart';
 import 'wake_session_stub.dart'
     if (dart.library.html) 'wake_session_web.dart';
 
-/// Writes the record the push worker reads (see [AuthTokenStore]).
+/// Writes the record the push worker reads (see [AuthTokenStore]). A writer
+/// that had to wait asks [wanted] right before it writes.
 typedef WakeSessionWriter =
-    Future<void> Function({required String refresh, required String api});
+    Future<void> Function({
+      required String refresh,
+      required String api,
+      required bool Function() wanted,
+    });
 
 /// Where the JWT + refresh token live at rest.
 ///
@@ -58,6 +63,15 @@ class AuthTokenStore {
   final WakeSessionWriter _wakeSessionWriter;
   final Future<void> Function() _wakeSessionClearer;
 
+  /// How long either may take. A sign-out waits for its turn behind them, and
+  /// a browser can leave an IndexedDB request without an answer.
+  static const Duration _wakeSessionLimit = Duration(seconds: 2);
+
+  /// Counts the writes and removals of that record by every store: the app has
+  /// several, the browser one record. A write it held up is not wanted once
+  /// another came: behind a removal it would put the login back.
+  static int _wakeSessionStep = 0;
+
   /// The refresh token last mirrored by this instance's [read].
   String? _mirroredRefresh;
 
@@ -66,8 +80,13 @@ class AuthTokenStore {
     if (refresh == null || refresh.isEmpty) return;
     if (once && _mirroredRefresh == refresh) return;
     _mirroredRefresh = refresh;
+    final step = ++_wakeSessionStep;
     try {
-      await _wakeSessionWriter(refresh: refresh, api: AppConfig.baseUrl);
+      await _wakeSessionWriter(
+        refresh: refresh,
+        api: AppConfig.baseUrl,
+        wanted: () => step == _wakeSessionStep,
+      ).timeout(_wakeSessionLimit);
     } on Object {
       _mirroredRefresh = null;
     }
@@ -75,10 +94,28 @@ class AuthTokenStore {
 
   Future<void> _forgetWakeSession() async {
     _mirroredRefresh = null;
+    _wakeSessionStep++;
     try {
-      await _wakeSessionClearer();
+      await _wakeSessionClearer().timeout(_wakeSessionLimit);
     } on Object {
       // Removed again by the next logout.
+    }
+  }
+
+  /// Writes and removals take turns. A write stores two tokens and tries
+  /// again after a refusal, so a removal that overtook it would leave that
+  /// write's login behind it.
+  Future<void>? _lastTurn;
+
+  Future<T> _inTurn<T>(Future<T> Function() step) async {
+    final before = _lastTurn;
+    final done = Completer<void>();
+    _lastTurn = done.future;
+    if (before != null) await before;
+    try {
+      return await step();
+    } finally {
+      done.complete();
     }
   }
 
@@ -124,10 +161,11 @@ class AuthTokenStore {
   /// survives its own eviction.
   static const String _contactBackupKeyKey = 'contact_backup_ck';
 
-  /// Retry cadence for [read]: storage plugins fail transiently (Android
-  /// Keystore after OS updates/backup restores; browser storage under early
-  /// boot contention). Three quick attempts before conceding.
-  static const List<Duration> _readRetryDelays = [
+  /// Retry cadence for [read] and [removeLogin]: storage plugins fail
+  /// transiently (Android Keystore after OS updates/backup restores; browser
+  /// storage under early boot contention). Three quick attempts before
+  /// conceding.
+  static const List<Duration> _retryDelays = [
     Duration(milliseconds: 150),
     Duration(milliseconds: 400),
   ];
@@ -137,9 +175,9 @@ class AuthTokenStore {
   /// clear anything in response.
   Future<({String? access, String? refresh, bool readFailed})> read() async {
     Object? lastError;
-    for (var attempt = 0; attempt <= _readRetryDelays.length; attempt++) {
+    for (var attempt = 0; attempt <= _retryDelays.length; attempt++) {
       if (attempt > 0) {
-        await Future<void>.delayed(_readRetryDelays[attempt - 1]);
+        await Future<void>.delayed(_retryDelays[attempt - 1]);
       }
       try {
         final r = await _readOnce();
@@ -172,7 +210,7 @@ class AuthTokenStore {
     var access = await _secure.read(_accessKey);
     var refresh = await _secure.read(_refreshKey);
     if (access == null && refresh == null) {
-      final migrated = await _migrateFromPrefs();
+      final migrated = await _inTurn(_migrateFromPrefs);
       access = migrated.access;
       refresh = migrated.refresh;
     } else {
@@ -204,7 +242,10 @@ class AuthTokenStore {
 
   /// False when storage refused the write, after a retry: the store then
   /// holds the previous session, which a rotating caller must not move past.
-  Future<bool> write({required String access, required String refresh}) async {
+  Future<bool> write({required String access, required String refresh}) =>
+      _inTurn(() => _write(access, refresh));
+
+  Future<bool> _write(String access, String refresh) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         await _writeOnce(access, refresh);
@@ -237,22 +278,54 @@ class AuthTokenStore {
     await _removePrefsCopies();
   }
 
-  Future<void> clear() async {
+  /// Removes the stored login and nothing else. True once BOTH tokens are
+  /// known to be gone: with either of them left, the next start signs in
+  /// again. A store that refuses for a moment is asked as often as [read]
+  /// asks it; the access token goes first, so a store that refuses for good
+  /// still holds the one a session can be restored from.
+  Future<bool> removeLogin() => _inTurn(() async {
+    for (var attempt = 0; attempt <= _retryDelays.length; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(_retryDelays[attempt - 1]);
+      }
+      try {
+        if (await _removeLoginOnce()) return true;
+      } on Object {
+        // Asked again, then reported below.
+      }
+    }
+    E2ePersistentDiag.record('AUTH_TOKEN_REMOVE_FAILED', {
+      'platform': _useSecure ? 'secure' : 'prefs',
+    });
+    return false;
+  });
+
+  Future<bool> _removeLoginOnce() async {
+    // The login itself on web, a pre-migration copy on native. Neither store
+    // keeps the other's half alive by refusing. Preferences read from memory,
+    // so their removal's own verdict counts; the keystore is read back.
+    var gone = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      gone = await prefs.remove(_accessKey) && await prefs.remove(_refreshKey);
+    } on Object {
+      // Not gone: asked again.
+    }
+    if (!_useSecure) return gone;
+    await _secure.delete(_accessKey);
+    await _secure.delete(_refreshKey);
+    return gone &&
+        await _secure.read(_accessKey) == null &&
+        await _secure.read(_refreshKey) == null;
+  }
+
+  /// Ends the stored session: the login ([removeLogin], whose verdict this
+  /// is) and what lives only as long as it does.
+  Future<bool> clear() async {
+    final gone = await removeLogin();
     await _forgetWakeSession();
     await clearContactBackupKey();
-    if (!_useSecure) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(_accessKey);
-        await prefs.remove(_refreshKey);
-      } catch (_) {}
-      return;
-    }
-    try {
-      await _secure.delete(_accessKey);
-      await _secure.delete(_refreshKey);
-    } catch (_) {}
-    await _removePrefsCopies();
+    return gone;
   }
 
   /// The cached contact-backup content key for [userId], or null when there

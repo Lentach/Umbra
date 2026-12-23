@@ -1,13 +1,17 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
+import '../providers/connection_provider.dart';
 import '../providers/encryption_provider.dart';
 import '../providers/passcode_provider.dart';
 import '../screens/passcode_unlock_screen.dart';
 import '../screens/storage_loss_screen.dart';
 import '../services/backup/storage_loss.dart';
 import '../services/local_data_eraser.dart';
+import '../utils/erase_this_device.dart';
 import '../utils/privacy_curtain.dart';
 import 'input/composer_keyboard_signals.dart';
 import 'passcode_curtain.dart';
@@ -101,21 +105,23 @@ class PasscodeGate extends StatelessWidget {
     );
   }
 
-  /// The only way past a forgotten code (owner ruling 2026-09-04): destroy
-  /// every local store, then sign out.
-  ///
-  /// Order matters. The eraser clears the passcode flag before the credential
-  /// (see `services/local_data_eraser.dart`), then the provider re-reads the
-  /// now-empty store so the gate opens, and only then does the logout run —
-  /// a failing logout must not leave the user staring at a lock screen they
-  /// already told us they cannot satisfy.
-  Future<LocalDataEraseReport> _erase(BuildContext context) async {
-    final passcode = context.read<PasscodeProvider>();
+  /// The only way past a forgotten code (owner ruling 2026-09-04): sign out,
+  /// destroy every local store, and only then lift the gate
+  /// ([eraseThisDevice] holds the order). A login that cannot be removed keeps
+  /// the gate down and everything as it is; the person can try again.
+  Future<LocalDataEraseReport> _erase(BuildContext context) {
     final auth = context.read<AuthProvider>();
-    final report = await (_eraser ?? DeviceLocalDataEraser()).eraseEverything();
-    await passcode.initialize();
-    await auth.logout();
-    return report;
+    final connection = context.read<ConnectionProvider>();
+    final l10n = AppLocalizations.of(context);
+    return eraseThisDevice(
+      signOut: auth.logoutForErase,
+      disconnect: () => connection.disconnect(isLogout: true),
+      eraser: _eraser ?? DeviceLocalDataEraser(),
+      reportPartial: () => auth.showNotice(
+        kIsWeb ? l10n.logoutErasePartial : l10n.erasePartialDevice,
+      ),
+      rereadPasscode: context.read<PasscodeProvider>().initialize,
+    );
   }
 }
 

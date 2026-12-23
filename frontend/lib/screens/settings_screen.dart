@@ -34,6 +34,7 @@ import 'recovery_key_screen.dart';
 import 'secure_account_screen.dart';
 import 'passcode_lock_screen.dart';
 import '../utils/account_lock_arming.dart';
+import '../utils/erase_this_device.dart';
 import '../utils/instant_opaque_route.dart';
 import 'user_card_screen.dart';
 
@@ -416,13 +417,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   /// Logout. On web the person may also erase this browser's data; the
-  /// default keeps it (keys persist through logout by design).
-  ///
-  /// The erase runs BEFORE `auth.logout()`, the order of the forgotten-passcode
-  /// erase (`PasscodeGate._erase`): the passcode provider re-reads the emptied
-  /// store first, and a failing erase still ends in a logout. The session
-  /// (tokens in RAM) is what `logout()` still needs to unregister push and
-  /// revoke the refresh token.
+  /// default keeps it (keys persist through logout by design). The erase is
+  /// the forgotten passcode's ([eraseThisDevice]), and what it could not
+  /// remove is said on the login screen: this one is gone by then.
   Future<void> _logout() async {
     final conn = context.read<ConnectionProvider>();
     final auth = context.read<AuthProvider>();
@@ -435,19 +432,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (choice == null || !mounted) return;
       erase = choice == LogoutChoice.eraseBrowserData;
     }
-    conn.disconnect(isLogout: true);
     if (erase) {
-      final report = await (widget._eraser ?? DeviceLocalDataEraser())
-          .eraseEverything();
-      await passcode.initialize();
-      if (!report.complete && mounted) {
+      final report = await eraseThisDevice(
+        signOut: auth.logoutForErase,
+        disconnect: () => conn.disconnect(isLogout: true),
+        eraser: widget._eraser ?? DeviceLocalDataEraser(),
+        reportPartial: () => auth.showNotice(l10n.logoutErasePartial),
+        rereadPasscode: passcode.initialize,
+      );
+      if (!report.started && mounted) {
         showTopSnackBar(
           context,
-          l10n.logoutErasePartial,
+          l10n.passcodeEraseNothing,
           backgroundColor: errorColor,
         );
       }
+      return;
     }
+    conn.disconnect(isLogout: true);
     final loggedOut = auth.logout();
     if (mounted && Navigator.of(context).canPop()) {
       Navigator.pop(context);

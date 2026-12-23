@@ -23,9 +23,16 @@ enum LocalDataEraseArm {
 /// What a wipe actually managed to destroy.
 @immutable
 class LocalDataEraseReport {
-  const LocalDataEraseReport({required this.failed});
+  const LocalDataEraseReport({required this.failed}) : started = true;
+
+  /// The erase stopped before its first store: nothing was touched.
+  const LocalDataEraseReport.notStarted()
+    : failed = LocalDataEraseArm.values,
+      started = false;
 
   final List<LocalDataEraseArm> failed;
+
+  final bool started;
 
   bool get complete => failed.isEmpty;
 }
@@ -52,6 +59,9 @@ abstract class LocalDataEraser {
 /// `utils/origin_storage_wipe_web.dart` for the citations. On Android an
 /// uninstall would work, but a user staring at a lock screen should not have
 /// to leave the app to escape it.
+///
+/// Never called on its own: `eraseThisDevice` (`utils/erase_this_device.dart`)
+/// signs out and closes the connection first.
 ///
 /// Every arm is best-effort and isolated, and the ORDER is load-bearing:
 /// preferences (which hold `passcode_enabled`) go first, so a keystore that
