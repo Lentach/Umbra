@@ -3310,7 +3310,8 @@ that is the designed outcome).
     a friend queue can raise these signals with forged frames (the Android card stays behind the
     10 s throttle; the web card is one per frame, as for normal messages); a friend's new install
     sends its first frame at login, so the announcement can precede its first message; the unread
-    mark is not restored after a restart (a calm hold's list preview is). **Clipboard:** on
+    mark is restored after a restart since 2026-12-23, until the chat was opened (it was not
+    before; decision 161), as a calm hold's list preview is. **Clipboard:** on
     Android the 60 s timer of (xci) also clears WITHOUT a read when the app is not resumed, and Copy
     schedules one inexact system alarm (65 s, `RecoveryClipboardWipeReceiver`) for a frozen or dead
     process; a blind clear is never proof, so the words stay pending (RAM only: while the process
