@@ -428,16 +428,36 @@ void main() {
         wire: 'wire-1',
         ago: const Duration(minutes: 8),
       );
+      final carols = await storedFromBob(
+        'kept',
+        wire: 'wire-2',
+        ago: const Duration(minutes: 8),
+        conversationId: _carolChat,
+        from: 3,
+      );
       await coldStart();
       final hold = encryption.purgeHold = Completer<void>();
       provider.clearChatHistory(_bobChat);
-      conversations.updateLastMessage(_bobChat, ranOut(_bobChat));
+      conversations
+        ..updateLastMessage(_bobChat, ranOut(_bobChat))
+        ..updateLastMessage(_carolChat, ranOut(_carolChat));
       provider.removeExpiredMessages();
       await pump();
       expect(conversations.lastMessages, isNot(contains(_bobChat)));
+      expect(conversations.lastMessages[_carolChat]?.id, carols);
       hold.complete();
       await pump(200);
       expect(conversations.lastMessages, isNot(contains(_bobChat)));
+
+      final after = await storedFromBob(
+        'written after the clear',
+        wire: 'wire-3',
+        ago: const Duration(minutes: 1),
+      );
+      conversations.updateLastMessage(_bobChat, ranOut(_bobChat));
+      provider.removeExpiredMessages();
+      await pump();
+      expect(conversations.lastMessages[_bobChat]?.id, after);
     });
 
     test('a disappearing last message runs out in the chat list too once it '

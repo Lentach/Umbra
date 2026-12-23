@@ -722,20 +722,32 @@ final class BoxChatRows implements ChatRows {
         _chats.updateLastMessage(chat, left);
       } else if (_chats.seekLastMessage(chat) case final question?) {
         // Not open: its rows are in the store alone (program §10 row 25).
-        questions[chat] = question;
+        if (_cleared[chat] case final over?) {
+          // Its records can be read until the purge is over.
+          unawaited(over.then((_) => _answerFromStore({chat: question})));
+        } else {
+          questions[chat] = question;
+        }
       }
     }
     if (questions.isNotEmpty) unawaited(_answerFromStore(questions));
   }
 
   Future<void> _answerFromStore(Map<int, Object> questions) async {
-    await Future.wait([for (final chat in questions.keys) ?_cleared[chat]]);
     final records = await _rows.allLocalMessageRecords();
     final tombstoned = await _rows.boxTombstoneSnapshot();
     if (records == null || tombstoned == null) return;
+    // The rows of the other chats would be built for nothing.
+    records.removeWhere(
+      (_, r) =>
+          !questions.containsKey(r[PlaintextRecordCodec.conversationIdKey]),
+    );
     final left = newestPerChat(showable(records, DateTime.now(), tombstoned));
     for (final MapEntry(key: chat, value: question) in questions.entries) {
-      if (left[chat] case final row?) _chats.offerLastMessage(question, row);
+      if (left[chat] case final row?) {
+        // A chat opened meanwhile started its countdown on the row it holds.
+        _chats.offerLastMessage(question, _inRam(row.id, chat) ?? row);
+      }
     }
   }
 

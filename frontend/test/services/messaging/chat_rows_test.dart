@@ -1292,6 +1292,23 @@ void main() {
         });
       }
 
+      test('its countdown is not lost when the chat is opened while the '
+          'records are read', () async {
+        final all = [carols(1, ttl: 60), carols(2)];
+        await stored(all);
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        showChat([all[0]], at: carolChat);
+        view(carolChat);
+        rows.startCountdowns(carolChat);
+        hold.complete();
+        await settle();
+        expect(preview(), all[0].id);
+        expect(conversations.lastMessages[carolChat]?.expiresAt, isNotNull);
+      });
+
       test('one that runs out while the records are read is not '
           'shown', () async {
         final dying = carols(
