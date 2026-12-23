@@ -57,7 +57,10 @@ class _FakeMediaCrypto extends MediaCryptoService {
   /// mid-flight while later ones go through.
   Future<void>? gate;
 
-  /// Called when an encryption starts waiting on [gate].
+  /// Called when an encryption starts waiting on [gate]. A test waits for this
+  /// before it opens the gate, not for a fixed time: a send that gets there
+  /// later goes on in the test's own zone, which stands still while `runAsync`
+  /// waits for that send.
   final void Function()? onParked;
 
   @override
@@ -1152,7 +1155,12 @@ void main() {
   testWidgets('switching chats while a staged image sends keeps the caption '
       'out of the new chat', (tester) async {
     final gate = Completer<void>();
-    final h = await pumpComposer(tester, encryptGate: gate.future);
+    var parked = false;
+    final h = await pumpComposer(
+      tester,
+      encryptGate: gate.future,
+      onEncryptParked: () => parked = true,
+    );
     seedConversations(h.convs, [
       for (final (id, peerId, peer) in [(10, 2, 'bob'), (11, 3, 'carol')])
         {
@@ -1179,8 +1187,9 @@ void main() {
     late Future<void> sending;
     await tester.runAsync(() async {
       sending = state.sendForTest();
-      // Let the image reach its parked encryption.
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      while (!parked) {
+        await Future<void>.delayed(Duration.zero);
+      }
     });
     // The user opens another chat mid-send; the pane rebuilds this same
     // composer for it.
@@ -1216,8 +1225,16 @@ void main() {
       ConversationsProvider convs,
     })
   >
-  stageAndPark(WidgetTester tester, Completer<void> gate) async {
-    final h = await pumpComposer(tester, encryptGate: gate.future);
+  stageAndPark(
+    WidgetTester tester,
+    Completer<void> gate,
+    void Function() onParked,
+  ) async {
+    final h = await pumpComposer(
+      tester,
+      encryptGate: gate.future,
+      onEncryptParked: onParked,
+    );
     h.key.currentState!.attachmentControllerForTest.stage(
       bytes: kTinyPng,
       mimeType: 'image/png',
@@ -1231,11 +1248,14 @@ void main() {
   testWidgets('composer unmounted mid-send, chat still open: the caption is '
       'still sent', (tester) async {
     final gate = Completer<void>();
-    final h = await stageAndPark(tester, gate);
+    var parked = false;
+    final h = await stageAndPark(tester, gate, () => parked = true);
     late Future<void> sending;
     await tester.runAsync(() async {
       sending = h.key.currentState!.sendForTest();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      while (!parked) {
+        await Future<void>.delayed(Duration.zero);
+      }
     });
     _barVisible.value = false;
     await tester.pump();
@@ -1249,11 +1269,14 @@ void main() {
   testWidgets('composer unmounted mid-send and the chat left: no caption in '
       'any chat, and the user is told', (tester) async {
     final gate = Completer<void>();
-    final h = await stageAndPark(tester, gate);
+    var parked = false;
+    final h = await stageAndPark(tester, gate, () => parked = true);
     late Future<void> sending;
     await tester.runAsync(() async {
       sending = h.key.currentState!.sendForTest();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      while (!parked) {
+        await Future<void>.delayed(Duration.zero);
+      }
     });
     _barVisible.value = false;
     await tester.pump();
@@ -1313,10 +1336,12 @@ void main() {
   testWidgets('another account signed in while a staged image went out: its '
       'caption is not sent', (tester) async {
     final gate = Completer<void>();
+    var parked = false;
     late void Function() switchAccount;
     final h = await pumpComposer(
       tester,
       encryptGate: gate.future,
+      onEncryptParked: () => parked = true,
       onImageTaken: () => switchAccount(),
     );
     final messaging = tester
@@ -1334,7 +1359,9 @@ void main() {
     late Future<void> sending;
     await tester.runAsync(() async {
       sending = state.sendForTest();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      while (!parked) {
+        await Future<void>.delayed(Duration.zero);
+      }
     });
     _barVisible.value = false;
     await tester.pump();

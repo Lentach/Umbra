@@ -36,7 +36,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   /// The status line to show, localized here because the provider has no
   /// locale. A code always wins over [AuthProvider.statusMessage]: the latter
-  /// is the pre-localized channel used for the device-revoked notice, and the
+  /// is the pre-localized channel ([AuthProvider.showNotice]), and the
   /// provider clears one whenever it sets the other.
   String? _statusText(AuthProvider auth, AppLocalizations l10n) {
     final code = auth.statusCode;
@@ -268,8 +268,8 @@ class _AuthScreenState extends State<AuthScreen> {
                           ],
                           // The provider holds no locale, so it reports a CODE
                           // and this layer picks the words. `statusMessage` is
-                          // the pre-localized channel (the device-revoked
-                          // notice), so a code always wins when both are set.
+                          // the pre-localized channel, so a code always wins
+                          // when both are set.
                           if (_statusText(authProvider, l10n)
                               case final text?) ...[
                             const SizedBox(height: 16),

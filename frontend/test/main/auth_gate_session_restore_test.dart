@@ -11,6 +11,7 @@ import 'package:fireplace/services/api_service.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/boot_honeycomb.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -21,6 +22,16 @@ const _expiredAccessJwt =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsInVzZXJuYW1lIjoidGVzdCIsInRhZyI6IjAwMDAiLCJleHAiOjE1MTYyMzkwMjJ9.4Adcj3UFYzPUBaY63_UWOshvRZQZjm7uI9uWGQ8RrXc';
 
 void main() {
+  // A session that ends waits for the files saved out of chats to be deleted.
+  // This host has no folder for them and would not say so.
+  setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => throw PlatformException(code: 'no_directory'),
+        );
+  });
+
   testWidgets('AuthGate hides login while a saved session is restoring', (
     tester,
   ) async {

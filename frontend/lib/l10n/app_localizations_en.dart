@@ -2099,6 +2099,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passcodeErasePartial => 'Not everything was erased. Try again.';
 
   @override
+  String get passcodeEraseNothing => 'Nothing was erased. Try again.';
+
+  @override
+  String get erasePartialDevice =>
+      'Not all data could be removed from this device.';
+
+  @override
   String passcodeAttemptsLeft(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
