@@ -151,7 +151,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 ### Steps 2.4 and 2.5: Releases 4 and 5. DESIGN GATE each.
 
 - 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the incoming profile frames (`_takeFriendProfile`, `_takeOwnProfile`, `_afterProfileChange`, left in `messaging_provider.profile.dart` by 2.2-3 with their two notifications), the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
-- **The order since 2026-12-23 (program §2.1 item 64):** one cure for the account-switch rows of §10 (19, 20, 21, 33), then catch-up and first contact, then the Android box-crypto part of #376 as its own behavioural PR, then the reader alone, then the rest of 2.5.
+- **The order since 2026-12-23 (program §2.1 items 64 and 67):** row 54 of §10 if it can be made to happen (the cure for the account-switch rows 19, 20, 21 and 33 is dropped), then catch-up and first contact, then the Android box-crypto part of #376 as its own behavioural PR, then the reader alone, then the rest of 2.5.
 - 2.5 (as re-cut by the release-4 design: the relay sending, `alive` and the three seals named below move in 2.4 already) sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
 ### Rows 26, 25, 32 and 34 of program §10: now, beside phase 2 (program §2.1 item 64)
