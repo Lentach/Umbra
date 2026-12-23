@@ -166,7 +166,7 @@ UI-04 has no fix record but is fixed in code (the audio-cache purge runs before 
 | MC-04 | already caught by an existing test in `connection_provider_lifecycle_test.dart` |
 | MB-2 | the code is gone: the receipts-off gate in `onBoxReadsIdle` was removed on purpose in 0.2.113 (commit `acf5c894`, honest ticks) |
 | MC-05 | parked: `[web-only: retire with §7]` code, not touched |
-| MC-W6 | open, accepted: no test proves that logout unregisters push. A test needs `AuthProvider` to take its push service from outside, an app-code change the owner chose not to ship for a test alone |
+| MC-W6 | closed 2026-12-23: `AuthProvider` takes its push service from outside, and `frontend/test/widgets/erase_signs_out_first_test.dart` fails when a logout does not unregister push |
 
 BOX-02 got four tests (O-19); the 0.2.116 review's flag gap got one.
 

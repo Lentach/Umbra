@@ -6,7 +6,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
 # App version: semver only (0.0.1, 0.0.2, 0.0.3, …). Bump PATCH by +1 on each release (see root CLAUDE.md §5).
 # Do not add a +suffix here — that is Flutter build metadata, not our user-visible version.
-version: 0.2.136
+version: 0.2.137
 
 environment:
   sdk: ^3.10.7
@@ -124,6 +124,11 @@ dependencies:
   # entry. Already resolved in the lock through lottie, so this is promotion,
   # not a new pin.
   archive: ^4.0.0
+  # Link cards (lib/services/link_preview_service.dart): the letters behind
+  # HTML's code names (`&oacute;`). ONLY that table. Already resolved in the
+  # lock through flutter_local_notifications, so this is promotion, not a new
+  # pin.
+  xml: ^7.0.1
 
 dependency_overrides:
   # libsignal_protocol_dart 0.8.2 (the latest release) trial-decrypts on a

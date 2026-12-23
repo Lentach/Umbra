@@ -72,6 +72,18 @@ class _RowsEncryption extends ScriptedSendEncryption {
     return record;
   }
 
+  /// Each read of every chat's records takes the next one: what it read is
+  /// answered only once that completes.
+  final List<Completer<void>> readHolds = [];
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() async {
+    final hold = readHolds.isEmpty ? null : readHolds.removeAt(0);
+    final records = await super.allLocalMessageRecords();
+    await hold?.future;
+    return records;
+  }
+
   /// While set, a purge waits for it before it removes anything.
   Completer<void>? purgeHold;
 
@@ -1111,6 +1123,302 @@ void main() {
       expect(conversations.lastMessages[carolChat]?.id, newest.id);
     });
 
+    test('leaves the later stored one of two sent in the same millisecond, as '
+        'the chat shows them', () {
+      final at = base.add(const Duration(seconds: 1));
+      final all = [message(1, sentAt: at), message(2, sentAt: at), message(3)];
+      showChat(all);
+      conversations.updateLastMessage(chat, all[2]);
+      rows.deleteHere(all[2].id, chat);
+      expect(conversations.lastMessages[chat]?.id, all[1].id);
+    });
+
+    // Program §10 row 25: the rows of such a chat are in the store alone.
+    group('in a chat that is not open', () {
+      /// Carol's messages [all] are stored and the newest is the chat list's.
+      Future<void> stored(List<MessageModel> all) async {
+        for (final m in all) {
+          await store(m);
+        }
+        conversations.updateLastMessage(carolChat, all.last);
+      }
+
+      MessageModel carols(int n, {int? ttl, DateTime? sentAt}) =>
+          message(n, from: carol, at: carolChat, ttl: ttl, sentAt: sentAt);
+
+      int? preview() => conversations.lastMessages[carolChat]?.id;
+
+      test('deleted for everyone, leaves the chat list the newest stored '
+          'one', () async {
+        final all = [carols(1), carols(2), carols(3)];
+        await stored(all);
+        await rows.deleteForEveryone(carolChat, wireOf(all[2]));
+        await settle();
+        expect(preview(), all[1].id);
+        await rows.deleteForEveryone(carolChat, wireOf(all[1]));
+        await settle();
+        expect(preview(), all[0].id);
+        await rows.deleteForEveryone(carolChat, wireOf(all[0]));
+        await settle();
+        expect(conversations.lastMessages, isNot(contains(carolChat)));
+      });
+
+      test('its text is gone from the chat list at once', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        expect(preview(), isNull);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('no message that has run out is shown again', () async {
+        final old = base.subtract(const Duration(days: 2));
+        final all = [
+          carols(1),
+          carols(2, ttl: 60, sentAt: old.add(const Duration(days: 1))),
+          carols(3),
+        ];
+        await stored([carols(1, sentAt: old), all[1], all[2]]);
+        rows.deleteHere(all[2].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('one deleted for everyone whose record outlived that is not shown '
+          'again', () async {
+        final all = [carols(1), carols(2), carols(3)];
+        await stored(all);
+        await encryption.addBoxTombstone(wireOf(all[1]));
+        rows.deleteHere(all[2].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('two deleted in one turn leave the one before them', () async {
+        final all = [carols(1), carols(2), carols(3)];
+        await stored(all);
+        rows
+          ..deleteHere(all[2].id, carolChat)
+          ..deleteHere(all[1].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('the last ones of two chats that run out in one moment leave each '
+          'chat its own older one', () async {
+        MessageModel ranOut(MessageModel m) => m.copyWith(expiresAt: base);
+        final bobs = [message(1), ranOut(message(2, ttl: 60))];
+        final hers = [carols(3), ranOut(carols(4, ttl: 60))];
+        for (final m in bobs) {
+          await store(m);
+        }
+        await stored(hers);
+        conversations.updateLastMessage(chat, bobs[1]);
+        rows.showLastLeft([chat, carolChat]);
+        await settle();
+        expect(conversations.lastMessages[chat]?.id, bobs[0].id);
+        expect(preview(), hers[0].id);
+      });
+
+      test('one of several chats cleared together leaves nothing until their '
+          'purge is over', () async {
+        final purge = Completer<void>();
+        rows.clearing([chat, carolChat], purge.future);
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        expect(preview(), isNull);
+        purge.complete();
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('one of a chat whose purge failed leaves the one before '
+          'it', () async {
+        final purge = Future<void>.error(StateError('disk full'))..ignore();
+        rows.clearing([carolChat], purge);
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      // The rows of a cleared chat are not marked deleted one by one, and
+      // chat ids mean something else in another account.
+      for (final (what, meanwhile) in <(String, void Function())>[
+        (
+          'the chat is cleared',
+          () => conversations.updateLastMessage(carolChat, null),
+        ),
+        (
+          'all stored messages are wiped',
+          () => conversations.onLocalHistoryWiped(),
+        ),
+        ('the account signs out', () => conversations.clearAll()),
+        ('another one signs in', () => conversations.onConnect(false)),
+        (
+          'the chat is deleted',
+          () => conversations.deleteConversation(carolChat),
+        ),
+        (
+          'the friend is removed',
+          () => conversations.removeConversationsForUser(carol),
+        ),
+      ]) {
+        test('nothing comes back when $what while the records are '
+            'read', () async {
+          final all = [carols(1), carols(2)];
+          await stored(all);
+          rows.deleteHere(all[1].id, carolChat);
+          meanwhile();
+          await settle();
+          expect(preview(), isNull);
+        });
+      }
+
+      test('one that arrives while the records are read stays the last one, '
+          'whatever its clock says', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        final arrived = carols(3, sentAt: base);
+        conversations.updateLastMessage(carolChat, arrived);
+        await settle();
+        expect(preview(), arrived.id);
+      });
+
+      test('a newer one a catch-up brings while the records are read '
+          'stays', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        final brought = carols(3);
+        conversations.applyNewerLastMessages({carolChat: brought});
+        expect(conversations.rowTimeOf(carolChat), brought.createdAt);
+        await settle();
+        expect(preview(), brought.id);
+      });
+
+      // The first answer was read before the chat was cleared, or under the
+      // account that left.
+      for (final (what, meanwhile) in <(String, void Function())>[
+        (
+          'the chat was cleared',
+          () => conversations.updateLastMessage(carolChat, null),
+        ),
+        ('another account signed in', () => conversations.onConnect(false)),
+      ]) {
+        test('an answer read before $what does not settle the question asked '
+            'after it', () async {
+          final all = [carols(1), carols(2)];
+          await stored(all);
+          final before = Completer<void>();
+          final after = Completer<void>();
+          encryption.readHolds.addAll([before, after]);
+          rows.deleteHere(all[1].id, carolChat);
+          await settle();
+          meanwhile();
+          final late = carols(3);
+          conversations.updateLastMessage(carolChat, late);
+          rows.deleteHere(late.id, carolChat);
+          await settle();
+
+          before.complete();
+          await settle();
+          expect(preview(), isNull);
+          after.complete();
+          await settle();
+        });
+      }
+
+      test('its countdown is not lost when the chat is opened while the '
+          'records are read', () async {
+        final all = [carols(1, ttl: 60), carols(2)];
+        await stored(all);
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        showChat([all[0]], at: carolChat);
+        view(carolChat);
+        rows.startCountdowns(carolChat);
+        hold.complete();
+        await settle();
+        expect(preview(), all[0].id);
+        expect(conversations.lastMessages[carolChat]?.expiresAt, isNotNull);
+      });
+
+      test('one that runs out while the records are read is not '
+          'shown', () async {
+        final dying = carols(
+          2,
+          ttl: 60,
+        ).copyWith(expiresAt: wholeMsNow().add(const Duration(seconds: 1)));
+        final all = [carols(1), dying, carols(3)];
+        await stored(all);
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        rows.deleteHere(all[2].id, carolChat);
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        hold.complete();
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      // A chat without a last message sorts by the day it was made.
+      for (final (what, left) in [
+        ('the one before it', 1),
+        ('nothing', null),
+      ]) {
+        test('its chat keeps its place in the list while the records are read '
+            'and moves once, when $what is left', () async {
+          conversations.updateLastMessage(chat, message(5));
+          final last = carols(9);
+          await stored([if (left != null) carols(left), last]);
+          List<int> order() => [
+            for (final c in conversations.sortedConversations) c.id,
+          ];
+          expect(order(), [carolChat, chat]);
+          final told = <List<int>>[];
+          conversations.addListener(() => told.add(order()));
+
+          rows.deleteHere(last.id, carolChat);
+          await settle();
+
+          expect(told, [
+            [carolChat, chat],
+            [chat, carolChat],
+          ]);
+          expect(preview(), left == null ? isNull : carols(left).id);
+        });
+      }
+
+      for (final everywhere in [false, true]) {
+        test('one deleted ${everywhere ? 'for everyone' : 'here'} while the '
+            'records are read for the one after it is never shown', () async {
+          final all = [carols(1), carols(2), carols(3)];
+          await stored(all);
+          final hold = Completer<void>();
+          encryption.readHolds.add(hold);
+          final shown = <int?>[];
+          conversations.addListener(() => shown.add(preview()));
+
+          rows.deleteHere(all[2].id, carolChat);
+          await settle();
+          everywhere
+              ? await rows.deleteForEveryone(carolChat, wireOf(all[1]))
+              : rows.deleteHere(all[1].id, carolChat);
+          hold.complete();
+          await settle();
+
+          expect(shown, [null, all[0].id]);
+        });
+      }
+    });
+
     test(
       'takes its words out of the replies to it, shown and stored',
       () async {
@@ -1153,6 +1461,37 @@ void main() {
         ['{error: Bad state: disk full}'],
       );
     });
+  });
+
+  // The chat list has a copy of its own. The read mark brings it the deadline
+  // too, but only once a device took the receipt.
+  test('a countdown starts in the chat list as well when the friend cannot be '
+      'told that his message was read', () async {
+    final row = message(1, ttl: 60);
+    await store(row);
+    showChat([row]);
+    conversations.updateLastMessage(chat, row);
+    box.refuse.add(4);
+
+    rows.markRead(chat);
+    await settle();
+
+    expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.delivered);
+    expect(conversations.lastMessages[chat]?.expiresAt, isNotNull);
+  });
+
+  test('a countdown that starts on an older message leaves the chat list its '
+      'last one', () async {
+    final older = message(1, ttl: 60);
+    final newest = message(2, from: own);
+    showChat([older, newest]);
+    conversations.updateLastMessage(chat, newest);
+
+    rows.startCountdowns(chat);
+    await settle();
+
+    expect(shown(older)?.expiresAt, isNotNull);
+    expect(conversations.lastMessages[chat]?.id, newest.id);
   });
 
   group('a countdown that starts while another change of the row is on its way '
@@ -1276,12 +1615,44 @@ void main() {
       rows
         ..markRead(chat)
         ..reportShown()
+        ..shownAgain()
         ..startCountdowns(chat);
       await rows.mergeStored(chat);
       await settle();
 
       expect(shown(row)?.expiresAt, isNull);
       expect(reported(), isEmpty);
+      expect(encryption.seen, isEmpty);
+    });
+
+    test('is read as a whole once the app is visible again', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+      conversations.setClientVisible(false);
+      begin();
+      rows.markRead(chat);
+      expect(log, isEmpty);
+
+      conversations.setClientVisible(true);
+      rows.shownAgain();
+      expect(log, ['store 1', 'report', 'seen']);
+      await settle();
+      expect(shown(row)?.expiresAt, isNotNull);
+    });
+
+    test('is not read then when its rows are only left over', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+      view(null);
+      begin();
+
+      rows.shownAgain();
+      await settle();
+
+      expect(log, isEmpty);
+      expect(shown(row)?.expiresAt, isNull);
       expect(encryption.seen, isEmpty);
     });
 

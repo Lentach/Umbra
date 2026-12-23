@@ -37,7 +37,11 @@ void main() {
     'POST /auth/logout',
   };
 
-  List<String> flowSeen() => calls.where(flow.contains).toList();
+  /// The server hears of the logout in the background: nobody waits for it.
+  Future<List<String>> flowSeen() async {
+    await pumpEventQueue();
+    return calls.where(flow.contains).toList();
+  }
 
   /// When set, the first `GET /users/me` after the DELETE waits for it.
   Completer<void>? probeHold;
@@ -156,7 +160,7 @@ void main() {
       ),
     );
 
-    expect(flowSeen(), ['POST /users/verify-password']);
+    expect(await flowSeen(), ['POST /users/verify-password']);
     expect(auth.isLoggedIn, isTrue, reason: 'nothing happened to the session');
   });
 
@@ -172,7 +176,7 @@ void main() {
     );
 
     expect(deleted, isTrue);
-    expect(flowSeen(), [
+    expect(await flowSeen(), [
       'POST /users/verify-password',
       'seal',
       'DELETE /users/account',
@@ -247,7 +251,7 @@ void main() {
     );
 
     expect(deleted, isTrue);
-    expect(flowSeen(), [
+    expect(await flowSeen(), [
       'POST /users/verify-password',
       'seal',
       'DELETE /users/account',
@@ -266,7 +270,7 @@ void main() {
     );
 
     expect(deleted, isTrue);
-    expect(flowSeen(), [
+    expect(await flowSeen(), [
       'POST /users/verify-password',
       'seal',
       'DELETE /users/account',
@@ -295,7 +299,7 @@ void main() {
         throwsA(isA<Exception>()),
       );
 
-      expect(flowSeen(), [
+      expect(await flowSeen(), [
         'POST /users/verify-password',
         'seal',
         'DELETE /users/account',
@@ -322,7 +326,7 @@ void main() {
 
     expect(deleted, isTrue);
     expect(probesAfterDelete(), hasLength(1));
-    expect(flowSeen(), [
+    expect(await flowSeen(), [
       'POST /users/verify-password',
       'seal',
       'DELETE /users/account',
@@ -345,7 +349,7 @@ void main() {
     );
 
     expect(probesAfterDelete(), hasLength(1));
-    expect(flowSeen(), [
+    expect(await flowSeen(), [
       'POST /users/verify-password',
       'seal',
       'DELETE /users/account',
@@ -366,7 +370,7 @@ void main() {
     );
 
     expect(probesAfterDelete(), hasLength(1));
-    expect(flowSeen(), [
+    expect(await flowSeen(), [
       'POST /users/verify-password',
       'seal',
       'DELETE /users/account',
@@ -416,7 +420,7 @@ void main() {
     );
 
     expect(probesAfterDelete(), isEmpty);
-    expect(flowSeen(), isNot(contains('send')));
+    expect(await flowSeen(), isNot(contains('send')));
     expect(auth.isLoggedIn, isTrue);
   });
 
@@ -475,6 +479,6 @@ void main() {
     );
 
     expect(sealed, isFalse);
-    expect(flowSeen(), isEmpty);
+    expect(await flowSeen(), isEmpty);
   });
 }

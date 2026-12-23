@@ -1421,6 +1421,429 @@ void main() {
       expect(backend.puts, hasLength(before + 1));
     });
   });
+
+  // Program §10 row 47: the restore took "not on this device" for "lost here"
+  // and brought back everybody taken out since the server's copy was written.
+  group('a person taken out here stays out after a restart', () {
+    // Six hours away: nothing uploads by itself while a test runs.
+    const jitter = Duration(hours: 6);
+    const due = 'contact_backup_due_7';
+    int inFiveHours() =>
+        DateTime.now().add(const Duration(hours: 5)).millisecondsSinceEpoch;
+
+    /// The due time passes while the app is closed.
+    Future<void> passDue() async =>
+        (await SharedPreferences.getInstance()).setInt(due, 1);
+
+    /// One start of the app: the real store, `FriendsProvider` and connect
+    /// over the same disk (`kv`, prefs, tokens). [password]: a typed login.
+    Future<
+      ({
+        ContactStore store,
+        FriendsProvider friends,
+        ContactBackupService backup,
+        void Function() kill,
+      })
+    >
+    start({String? password, Duration uploadJitter = jitter}) async {
+      final opened = ContactStore(
+        open: () async => kv,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      final svc = ContactBackupService(
+        api: ApiService(baseUrl: 'http://t', httpClient: backend.client()),
+        tokens: tokens,
+        codec: ContactBackupCodec(kdf: kdf, sealer: FakeContentSealer()),
+        uploadJitter: uploadJitter,
+        random: _MaxRandom(),
+      );
+      final friends = FriendsProvider();
+      final connection = ConnectionProvider(socketService: _MuteSocket())
+        ..setProviders(
+          encryption: EncryptionProvider(),
+          friends: friends,
+          conversations: ConversationsProvider(),
+          messaging: MessagingProvider(),
+          contactStore: opened,
+          contactBackup: svc,
+        );
+      await svc.onSession(userId: 7, token: 'jwt', password: password);
+      await connection.connect(7, 'jwt', 'http://t', immediate: true);
+      await pumpEventQueue();
+      expect(svc.state, ContactBackupState.ready);
+      return (
+        store: opened,
+        friends: friends,
+        backup: svc,
+        kill: connection.disconnect,
+      );
+    }
+
+    /// The people the server's copy names now.
+    Future<Map<int, ContactState>> copy() async {
+      final key = (await tokens.readContactBackupKey(7))!;
+      final payload =
+          await ContactBackupCodec(
+            kdf: kdf,
+            sealer: FakeContentSealer(),
+          ).openPayload(
+            base64Url.decode(key.ck.padRight((key.ck.length + 3) & ~3, '=')),
+            backend.row!['blob'] as String,
+          );
+      return {for (final c in payload.contacts) c.userId: c.state};
+    }
+
+    /// 41 and 42 are on the device and in the server's copy.
+    Future<void> bothKnown({ContactRecord? first}) async {
+      final contacts = [first ?? _friend(41), _friend(42)];
+      await seedRow(password: 'pw', contacts: contacts);
+      for (final c in contacts) {
+        await store.update(c.userId, (_) => c);
+      }
+      await store.settled;
+    }
+
+    test('unfriended, and the upload is not due yet', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      expect(await a.friends.unfriend(41), isTrue);
+      await a.store.settled;
+      final puts = backend.puts.length;
+      a.kill();
+
+      final b = await start();
+      addTearDown(b.kill);
+      expect(b.store.byUserId(41), isNull);
+      expect(b.friends.friends.map((f) => f.id), [42]);
+      expect(
+        backend.puts,
+        hasLength(puts),
+        reason: 'no upload at once: its moment would tell when (#346)',
+      );
+    });
+
+    test('unblocked, and the copy still knows the block', () async {
+      await bothKnown(
+        first: _friend(41).copyWith(state: ContactState.blocked),
+      );
+      final a = await start(password: 'pw');
+      a.friends.unblockUser(41);
+      await a.store.settled;
+      a.kill();
+
+      final b = await start();
+      addTearDown(b.kill);
+      expect(b.friends.blockedUsers, isEmpty);
+      expect(b.store.byUserId(41), isNull);
+    });
+
+    test('the upload fell due while the app was closed: it goes out at the '
+        'start, without the person', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      await pumpEventQueue();
+      a.kill();
+      await passDue();
+
+      final b = await start();
+      addTearDown(b.kill);
+      await pumpEventQueue();
+      expect(b.store.byUserId(41), isNull);
+      expect(await copy(), {42: ContactState.friend});
+    });
+
+    test('an upload that failed is made again after the start', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      backend.nextPutStatus = 500;
+      expect(await a.backup.flushOwedNow(), isFalse);
+      expect(await copy(), contains(41), reason: 'the server said 500');
+      a.kill();
+      await passDue();
+
+      final b = await start();
+      addTearDown(b.kill);
+      await pumpEventQueue();
+      expect(b.store.byUserId(41), isNull);
+      expect(await copy(), {42: ContactState.friend});
+    });
+
+    test('signed out and in again', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      a.kill();
+      await a.backup.clear();
+
+      final b = await start(password: 'pw');
+      addTearDown(b.kill);
+      expect(b.store.byUserId(41), isNull);
+      expect(b.store.byUserId(42)?.state, ContactState.friend);
+    });
+
+    test('a copy that still names the person, with no upload owed any more, '
+        'owes one again, by the random delay', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      await pumpEventQueue();
+      a.kill();
+      // What a removal under a backup that could not be opened leaves behind:
+      // it was owed in memory only.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(due);
+
+      final puts = backend.puts.length;
+      final b = await start();
+      addTearDown(b.kill);
+      await pumpEventQueue();
+      expect(backend.puts, hasLength(puts), reason: 'not at once');
+      expect(prefs.getInt(due), greaterThan(inFiveHours()));
+      expect(await b.backup.flushOwedNow(), isTrue);
+      expect(await copy(), {42: ContactState.friend});
+    });
+
+    test('a start whose copy is right owes no upload', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.store.settled;
+      await a.backup.flushOwedNow();
+      a.kill();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt(due), isNull);
+
+      final puts = backend.puts.length;
+      final b = await start();
+      addTearDown(b.kill);
+      await b.store.settled;
+      await pumpEventQueue();
+      expect(b.store.all, hasLength(2));
+      expect(prefs.getInt(due), isNull);
+      expect(backend.puts, hasLength(puts));
+    });
+
+    test('short starts one after the other keep ONE due time', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      await pumpEventQueue();
+      a.kill();
+      final prefs = await SharedPreferences.getInstance();
+      final owed = prefs.getInt(due);
+      expect(owed, isNotNull);
+
+      for (var i = 0; i < 3; i++) {
+        // Any new draw would be earlier than the one that stands.
+        final b = await start(uploadJitter: const Duration(hours: 1));
+        await pumpEventQueue();
+        expect(b.store.byUserId(41), isNull);
+        expect(prefs.getInt(due), owed);
+        b.kill();
+      }
+    });
+
+    test('our other device writes its older copy after ours', () async {
+      await bothKnown();
+      final older = {...backend.row!};
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      expect(await a.backup.flushOwedNow(), isTrue);
+      expect(await copy(), {42: ContactState.friend});
+      a.kill();
+      backend.row = {...older, 'rev': (backend.row!['rev'] as int) + 1};
+
+      final b = await start();
+      addTearDown(b.kill);
+      expect(b.store.byUserId(41), isNull);
+      expect(b.store.byUserId(42)?.state, ContactState.friend);
+    });
+
+    test('made friends again on our other device, which this one never heard '
+        'of: restored, and kept in the copy', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      a.kill();
+      await seedRow(
+        password: 'pw',
+        contacts: [
+          _friend(41).copyWith(
+            boxOrigin: ContactBoxOrigin(
+              at: DateTime.now().add(const Duration(seconds: 5)),
+            ),
+          ),
+          _friend(42),
+        ],
+      );
+
+      final b = await start(password: 'pw');
+      addTearDown(b.kill);
+      expect(b.store.byUserId(41)?.state, ContactState.friend);
+      expect(await b.backup.flushOwedNow(), isTrue);
+      expect(await copy(), contains(41));
+    });
+
+    test('a record that only waits for its queue to be deleted is in no copy, '
+        'and one in an older copy is nobody', () async {
+      await bothKnown();
+      const queue = ContactQueue(
+        rid: 'r',
+        sid: 's',
+        nid: 'n',
+        authPriv: 'a',
+        sealPriv: 'sp',
+        sealPub: 'p',
+      );
+      final a = await start(password: 'pw');
+      await a.store.update(
+        41,
+        (r) => r!.copyWith(state: ContactState.former, queues: [queue]),
+        takenOut: true,
+      );
+      expect(await a.backup.flushOwedNow(), isTrue);
+      expect(await copy(), {42: ContactState.friend});
+      a.kill();
+      await a.backup.clear();
+
+      await seedRow(
+        password: 'pw',
+        contacts: [
+          _friend(43).copyWith(state: ContactState.former),
+          _friend(44),
+        ],
+      );
+      final b = await start(password: 'pw');
+      addTearDown(b.kill);
+      expect(b.store.byUserId(44)?.state, ContactState.friend);
+      expect(b.store.byUserId(43), isNull);
+    });
+
+    test('a mark is forgotten at a start 30 days later whose copy names the '
+        'person no more', () async {
+      await bothKnown();
+      final a = await start(password: 'pw');
+      await a.friends.unfriend(41);
+      await a.store.settled;
+      await pumpEventQueue();
+      final book = ContactStore.friendLookupKey(7);
+      final longAgo = DateTime.now().subtract(const Duration(days: 31));
+      final stored = jsonDecode(kv.getString(book)!) as Map<String, dynamic>;
+      stored['end'] = {'41': longAgo.millisecondsSinceEpoch};
+      await kv.setString(book, jsonEncode(stored));
+      a.kill();
+
+      final b = await start();
+      await b.store.settled;
+      expect(kv.getString(book), contains('end'), reason: 'still named');
+      expect(await b.backup.flushOwedNow(), isTrue);
+      b.kill();
+
+      final c = await start();
+      addTearDown(c.kill);
+      await c.store.settled;
+      expect(kv.getString(book), isNot(contains('end')));
+    });
+
+    test('a restore the disk refused blocks every upload: the copy keeps who '
+        'is missing here', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41), _friend(42)]);
+      kv = _RefusingKv(kv, ContactStore.recordKey(7, 41));
+      final a = await start(password: 'pw');
+      addTearDown(a.kill);
+      expect(a.store.byUserId(41), isNull);
+      await a.store.update(43, (_) => _friend(43));
+      expect(await a.backup.flushOwedNow(), isFalse);
+      expect(await copy(), {
+        41: ContactState.friend,
+        42: ContactState.friend,
+      });
+    });
+
+    // The worse mistake of the two: a store that was really lost is restored
+    // whole, whatever is left of the time before.
+    group('a lost store is still restored whole', () {
+      Future<void> removedThenKilled() async {
+        await bothKnown();
+        final a = await start(password: 'pw');
+        await a.friends.unfriend(41);
+        await a.store.settled;
+        await pumpEventQueue();
+        a.kill();
+        expect(
+          (await SharedPreferences.getInstance()).getInt(due),
+          isNotNull,
+          reason: 'the owed upload outlives the store: it proves nothing',
+        );
+      }
+
+      test('emptied storage, while the owed upload is still noted', () async {
+        await removedThenKilled();
+        for (final key in kv.getKeys().toList()) {
+          if (key.startsWith('e2e_7_')) await kv.remove(key);
+        }
+
+        final b = await start();
+        addTearDown(b.kill);
+        expect(b.store.all.map((r) => r.userId), unorderedEquals([41, 42]));
+      });
+
+      test('rows nothing can read any more', () async {
+        await removedThenKilled();
+        for (final key in kv.getKeys().toList()) {
+          if (key.startsWith('e2e_7_')) {
+            await kv.setString(key, 'sealed under a key that is gone');
+          }
+        }
+
+        final b = await start();
+        expect(b.store.all.map((r) => r.userId), unorderedEquals([41, 42]));
+        b.kill();
+        // Nothing unreadable is left over: it would stop every later upload.
+        final c = await start();
+        addTearDown(c.kill);
+        expect(c.store.undeterminedCount, 0);
+      });
+    });
+  });
+}
+
+/// Refuses every write of [key].
+class _RefusingKv implements ContentKv {
+  _RefusingKv(this._inner, this.key);
+
+  final ContentKv _inner;
+  final String key;
+
+  @override
+  Future<void> reload() => _inner.reload();
+  @override
+  Future<Map<String, Object>?> authoritativeSnapshot() =>
+      _inner.authoritativeSnapshot();
+  @override
+  String? getString(String key) => _inner.getString(key);
+  @override
+  int? getInt(String key) => _inner.getInt(key);
+  @override
+  bool containsKey(String key) => _inner.containsKey(key);
+  @override
+  Set<String> getKeys() => _inner.getKeys();
+  @override
+  Future<bool> setString(String key, String value) =>
+      key == this.key ? Future.value(false) : _inner.setString(key, value);
+  @override
+  Future<bool> setInt(String key, int value) => _inner.setInt(key, value);
+  @override
+  Future<bool> remove(String key) => _inner.remove(key);
 }
 
 /// Always the top of the range, so the delay is the full jitter.

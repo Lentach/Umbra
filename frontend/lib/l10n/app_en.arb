@@ -813,6 +813,8 @@
   "passcodeEraseAction": "Erase data and sign out",
   "passcodeErasing": "Erasing…",
   "passcodeErasePartial": "Not everything was erased. Try again.",
+  "passcodeEraseNothing": "Nothing was erased. Try again.",
+  "erasePartialDevice": "Not all data could be removed from this device.",
   "passcodeAttemptsLeft": "{count, plural, one{1 attempt left before a cooldown} other{{count} attempts left before a cooldown}}",
   "passcodeLockNowTooltip": "Lock app",
   "passcodeSetUpTooltip": "Set up Passcode Lock",

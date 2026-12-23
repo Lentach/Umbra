@@ -337,6 +337,19 @@ void main() {
         ];
         expect(kept, hasLength(50));
         expect(kept, isNot(contains(100)), reason: 'the oldest');
+        expect(
+          store.lost(
+            ContactRecord(
+              userId: 100,
+              username: 'u0',
+              tag: '0',
+              state: ContactState.pendingIn,
+              boxOrigin: ContactBoxOrigin(at: t0),
+            ),
+          ),
+          isTrue,
+          reason: 'a flood of forged requests must not fill the store',
+        );
         expect(kept, contains(150));
         expect(store.byUserId(999)?.state, ContactState.pendingOut);
       },
@@ -799,8 +812,14 @@ void main() {
       'carries is not ours to drop',
       () async {
         await contact.keep(userId: 342, deviceId: 2, signal: '3:A', claim: ana);
+        final asked = store.byUserId(342)!;
         expect(await contact.decline(342), isTrue);
         expect(store.byUserId(342), isNull);
+        expect(
+          store.lost(asked),
+          isFalse,
+          reason: 'an older copy of the contacts must not ask again',
+        );
 
         await store.update(
           13,

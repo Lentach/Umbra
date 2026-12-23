@@ -47,13 +47,14 @@ extension BoxSessionQueues on BoxSession {
     );
   }
 
-  Future<void> _ensure() async {
+  /// Ensures the request queue; [gone]: the rid the box just refused for good.
+  Future<void> _ensure({String? gone}) async {
     if (_ensuring || _disposed || _revoked || _box.state != BoxState.ready) {
       return;
     }
     _ensuring = true;
     try {
-      final queue = await _keys.ensureRequest();
+      final queue = await _keys.ensureRequest(gone: gone);
       if (_disposed || queue == null) return;
       _request = queue;
       _publish();
@@ -62,12 +63,13 @@ extension BoxSessionQueues on BoxSession {
     }
   }
 
-  Future<void> _ensureSelf() async {
+  /// Ensures the self-queue; [gone] as in [_ensure].
+  Future<void> _ensureSelf({String? gone}) async {
     if (_ensuringSelf || _disposed || _revoked) return;
     if (_box.state != BoxState.ready) return;
     _ensuringSelf = true;
     try {
-      final queue = await _keys.ensureSelf();
+      final queue = await _keys.ensureSelf(gone: gone);
       if (_disposed || queue == null) return;
       // A rotation that landed while this ran is followed on the next read
       // ([_currentSelf]).
@@ -78,14 +80,22 @@ extension BoxSessionQueues on BoxSession {
     }
   }
 
-  /// A reconnect's subscribe refused the request queue or the self-queue:
-  /// it is gone for good. Forgotten here; the `ready` that follows the
-  /// resubscribe ensures it again, which sees the same refusal, drops the
-  /// stored row and creates a replacement.
+  /// The box client's own question found the request queue or the self-queue
+  /// gone for good: dropped and replaced at once. Before the connection is
+  /// ready the ensure does nothing; the `ready` that follows a resubscribe
+  /// runs it, sees the same refusal and replaces the queue then (one that
+  /// meets the limit is owed, and the later question comes back here). On a
+  /// ready connection no other would come.
   void _onLost(BoxRefusal refusal) {
     final rid = boxB64(refusal.rid);
-    if (rid == _request?.rid) _request = null;
-    if (rid == _self?.rid) _self = null;
+    if (rid == _request?.rid) {
+      _request = null;
+      unawaited(_ensure(gone: rid));
+    }
+    if (rid == _self?.rid) {
+      _self = null;
+      unawaited(_ensureSelf(gone: rid));
+    }
   }
 
   void _publish() {

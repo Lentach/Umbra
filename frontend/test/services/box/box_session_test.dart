@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -365,6 +366,220 @@ void main() {
       session.storeOpened();
       await pumpEventQueue();
       expect(subscribedRids(), hasLength(before));
+    });
+
+    /// The own queues the box made so far, under [fakeStart].
+    var created = 0;
+
+    /// A session of account [userId] under the fake clock, up on [sockId],
+    /// with a store of its own. The box answers `subscribe` with [answer], or
+    /// as the healthy one while that answers `serve`, and [followed] gets
+    /// what it took.
+    BoxSession fakeStart(
+      FakeAsync clock, {
+      required Object? Function() answer,
+      required Set<Object?> followed,
+      int userId = 1,
+      String sockId = 'S1',
+    }) {
+      // Opened under the fake clock, or its futures end outside of it.
+      store = ContactStore(
+        open: () async => kv,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      unawaited(store.open(userId));
+      clock.flushMicrotasks();
+      sockets.respond = (_, f) {
+        if (f.event == 'createQueue') {
+          return {'ok': true, ..._address(0x70 + 8 * created++)};
+        }
+        if (f.event != 'subscribe') return {'ok': true};
+        final given = answer();
+        if (given != 'serve') return given;
+        final rids = [
+          for (final s in f.frame['subs']! as List<Object?>) (s! as Map)['rid'],
+        ];
+        followed.addAll(rids.where((rid) => !gone.contains(rid)));
+        return {
+          'ok': true,
+          'refused': [
+            for (final rid in rids)
+              if (gone.contains(rid)) {'rid': rid, 'code': 'auth_failed'},
+          ],
+        };
+      };
+      final started = BoxSession(
+        box: BoxClient(
+          baseUrl: 'http://box.test',
+          // The app's own signer keeps a turn across tests.
+          signer: const Ed25519BoxSigner(),
+          socketFactory: sockets.call,
+        ),
+        store: store,
+        emit: (_, _) {},
+        seal: seal,
+      )..start();
+      sockets.last.serverConnect(sockId);
+      clock.flushMicrotasks();
+      return started;
+    }
+
+    // Program section 10 row 26: what the box may answer instead of ok, each
+    // seen from the real server on a connection that stayed up. The device
+    // looked connected and no message came until the next connection.
+    for (final (way, answer, wait) in <(String, Object?, Duration)>[
+      (
+        'is refused for the limit',
+        {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 900000},
+        const Duration(minutes: 15),
+      ),
+      (
+        'is refused for a fault of the server',
+        {'ok': false, 'code': 'internal'},
+        const Duration(minutes: 1),
+      ),
+      ('is not answered at all', null, const Duration(minutes: 1)),
+    ]) {
+      test('a start whose subscribe $way follows every queue later, on the '
+          'same connection', () {
+        fakeAsync((clock) {
+          created = 0;
+          var healthy = false;
+          final followed = <Object?>{};
+          final started = fakeStart(
+            clock,
+            answer: () => healthy ? 'serve' : answer,
+            followed: followed,
+          );
+          final socket = sockets.last;
+          late ContactQueue friend;
+          unawaited(friendWithQueue(42, 0x50).then((q) => friend = q));
+          clock.flushMicrotasks();
+          started.storeOpened();
+          clock.elapse(const Duration(seconds: 16));
+          expect(followed, isEmpty);
+          healthy = true;
+          clock.elapse(wait);
+
+          expect(socket.disposed, isFalse, reason: 'the same connection');
+          expect(followed, {
+            friend.rid,
+            store.requestQueue!.rid,
+            store.selfQueue!.rid,
+          });
+          started.dispose();
+        });
+      });
+    }
+
+    for (final sameConnection in [true, false]) {
+      test('an own queue the box client finds gone '
+          '${sameConnection ? 'on the same connection' : 'on the next one'} '
+          'is replaced at once, and once', () {
+        fakeAsync((clock) {
+          created = 0;
+          Object? answer = sameConnection
+              ? {'ok': false, 'code': 'internal'}
+              : 'serve';
+          final followed = <Object?>{};
+          final started = fakeStart(
+            clock,
+            answer: () => answer,
+            followed: followed,
+          );
+          final dead = {store.requestQueue!.rid, store.selfQueue!.rid};
+          expect(created, 2);
+          gone.addAll(dead);
+          followed.clear();
+          answer = 'serve';
+          if (sameConnection) {
+            clock.elapse(const Duration(seconds: 30));
+          } else {
+            sockets.last.serverDrop();
+            clock.elapse(const Duration(seconds: 5));
+            sockets.last.serverConnect('S2');
+          }
+          clock.flushMicrotasks();
+
+          final now = {store.requestQueue!.rid, store.selfQueue!.rid};
+          expect(now.intersection(dead), isEmpty);
+          expect(followed, now);
+          clock.elapse(const Duration(hours: 1));
+          expect(created, 4, reason: 'each replaced once');
+          started.dispose();
+        });
+      });
+    }
+
+    // The box has ruled: while a wait runs, asking it once more would not even
+    // go out, and what a stranger sends to the dead queue is lost.
+    test('an own queue found gone while a wait runs is replaced at once', () {
+      fakeAsync((clock) {
+        created = 0;
+        Object? answer = {'ok': false, 'code': 'internal'};
+        final started = fakeStart(clock, answer: () => answer, followed: {});
+        final dead = {store.requestQueue!.rid, store.selfQueue!.rid};
+        gone.addAll(dead);
+        answer = null;
+        clock.elapse(const Duration(seconds: 30));
+        final later = sockets.last.emitted.last;
+        expect(later.event, 'subscribe');
+
+        // Another question meets the limit: 15 minutes in which none goes out.
+        answer = {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 900000};
+        unawaited(friendWithQueue(42, 0x50));
+        clock.flushMicrotasks();
+        started.storeOpened();
+        clock.flushMicrotasks();
+        later.answer({
+          'ok': true,
+          'refused': [
+            for (final rid in dead) {'rid': rid, 'code': 'auth_failed'},
+          ],
+        });
+        clock.elapse(const Duration(seconds: 1));
+        expect(
+          {store.requestQueue!.rid, store.selfQueue!.rid}.intersection(dead),
+          isEmpty,
+        );
+        expect(created, 4);
+        started.dispose();
+      });
+    });
+
+    test('a sign-out while the wait runs leaves no timer, and the next '
+        'account asks for its own queues alone', () {
+      fakeAsync((clock) {
+        created = 0;
+        Object? answer = {
+          'ok': false,
+          'code': 'rate_limited',
+          'retryAfterMs': 900000,
+        };
+        final followed = <Object?>{};
+        final first = fakeStart(
+          clock,
+          answer: () => answer,
+          followed: followed,
+        );
+        clock.elapse(const Duration(minutes: 5));
+        first.dispose();
+        clock.flushMicrotasks();
+        expect(clock.pendingTimers, isEmpty);
+
+        answer = 'serve';
+        final second = fakeStart(
+          clock,
+          answer: () => answer,
+          followed: followed,
+          userId: 2,
+          sockId: 'S2',
+        );
+        clock.elapse(const Duration(hours: 1));
+        expect(followed, {store.requestQueue!.rid, store.selfQueue!.rid});
+        second.dispose();
+      });
     });
 
     test('a store that opens late subscribes them then', () async {

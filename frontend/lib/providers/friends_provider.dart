@@ -724,6 +724,7 @@ class FriendsProvider extends ChangeNotifier {
             (r) => r?.state == ContactState.blocked
                 ? r!.copyWith(state: ContactState.former)
                 : null,
+            takenOut: true,
           );
     unawaited(
       done.then((_) {

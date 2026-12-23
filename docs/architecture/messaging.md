@@ -13,7 +13,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 | `MessagingProvider` | `MP` + 21 `part` files in `providers/messaging/` | 6,012 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since PR 2.4-3 the class keeps 38 (S 10, W 7, M 21: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
 | `ConnectionProvider` | `CP` + 7 parts in `providers/connection/` | 2,148 lines | Owns the ACCOUNT socket, decides fresh connect vs reconnect, builds `BoxSession`, and wires box, messaging, encryption, friends and chat list together [lead] |
 | `BoxSession` | `S/box_session.dart` + 5 parts | 1,813 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements four interfaces the provider sees: `BoxOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
-| `BoxClient` | `S/box_client.dart` | 971 lines | The ONE `/box` socket: one socket (`:224`), one resubscribe map (`:222`), one hold flag (`:237`). Signs five verbs over the socket id (`:543`) [lead] |
+| `BoxClient` | `S/box_client.dart` | 1137 lines | The ONE `/box` socket: one socket (`:272`), one resubscribe map (`:251`), one hold flag (`:285`), one wait before a refused `subscribe` is asked again (`_askTimer`). Signs five verbs over the socket id (`:621`) [lead] |
 | `BoxInbox` | `S/box_inbox.dart` | 411 lines | Journal, ack, then offer each frame to a consumer that answers "finished" or "not yet" [lead] |
 | Other box services | `S/` (38 files in all) | 9,428 lines | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
 | `ContactStore` | `services/contacts/contact_store.dart` + 6 parts | 2,358 lines | Persisted contacts, queue keys, the inbox journal (`boxin_v1`) and eight other `e2e_<uid>_box*` row families [map] |
@@ -38,7 +38,7 @@ flowchart TD
 ```
 
 Facts behind the picture:
-- On a connect as a DIFFERENT user `ConnectionProvider` calls `clearAll` on encryption, friends, chat list and messaging, then `onConnect(false)` on each: two notifications and two epoch bumps in messaging [lead, `CP:361-376`].
+- On a connect as a DIFFERENT user `ConnectionProvider` calls `clearAll` on encryption, friends, chat list and messaging, then `onConnect(false)` on each: two notifications and two epoch bumps in messaging [lead, `CP:361-376`]. `_releaseAccountState` calls the same `clearAll` for a sign-out and for a new device life. It keeps the id of the open chat; a sign-out closes that chat right after (`clearMessages` in `disconnect`, #409).
 - The box subscribes nothing until the account socket confirmed the session (`holdSubscribes`, `CP:543-544`) [lead].
 - Only `ConnectionProvider` calls `MessagingProvider` from provider code; it hands 20 tear-offs of its methods to other objects, 18 of them extension methods [map, unchecked].
 - One upward import from a box service to a provider: `S/box_client.dart:13` → `providers/chat_reconnect_manager.dart` [lead].
@@ -100,7 +100,8 @@ sequenceDiagram
 | First-contact request | Nothing. Sent once by a tap; the pending record lives 30 days shown, 60 held [map] |
 | Request-queue publish (`setRequestQueue`, account socket) | Every app launch (the "published" mark is RAM only) [map] |
 | Catch-up between own devices (`sync_req`) | Once per absence longer than 10 minutes; a lost request or answer waits for the next absence [map] |
-| A queue the box refuses on resubscribe | Request queue and self-queue: replaced. A friend's queue: not handled by the lost-queue listener (`S/box_session_queues.dart:85-89`) [lead] |
+| A queue the box refuses for good, on resubscribe or when it is asked for again | Request queue and self-queue: replaced. A friend's queue: not handled by the lost-queue listener (`S/box_session_queues.dart` `_onLost`) [lead] |
+| A `subscribe` without an ok on a ready connection (limit, server fault, no answer) | Owed: `BoxClient` asks again itself, one frame for all (`_askLater`, `_askOwed`; program §10 row 26) [lead] |
 
 The box answers `{ok:true}` for a send to a queue that does not exist (decisions 167, 168), so "taken" never proves storage [lead].
 

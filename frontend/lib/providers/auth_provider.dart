@@ -32,8 +32,10 @@ class AuthProvider extends ChangeNotifier {
     AuthTokenStore? tokenStore,
     List<Duration>? tokenReadRetryDelays,
     ContactBackupService? contactBackup,
+    PushService? pushService,
     bool? rotateRefreshTokens,
   }) : _api = api ?? ApiService(baseUrl: AppConfig.baseUrl),
+       _pushService = pushService ?? PushService(),
        _tokenReadRetryDelays =
            tokenReadRetryDelays ??
            const [Duration(seconds: 2), Duration(seconds: 5)],
@@ -55,7 +57,7 @@ class AuthProvider extends ChangeNotifier {
 
   final ApiService _api;
   final AuthTokenStore _tokens;
-  final PushService _pushService = PushService();
+  final PushService _pushService;
 
   /// Native asks every refresh to rotate the refresh token (plan B4). Web
   /// does not: its tabs each hold the token in memory and would race each
@@ -113,10 +115,19 @@ class AuthProvider extends ChangeNotifier {
   Future<void>? _sessionRefreshInFlight;
   int _sessionRefreshInFlightEpoch = 0;
 
-  /// Bumped when a session ends ([logout] start, [_clearLocalAuthState]). A
-  /// refresh that began under an older value belongs to a session the user
-  /// or the server already ended: its answer is dropped, never persisted.
+  /// Bumped when a session ends ([_clearLocalAuthState]) or another takes its
+  /// place ([adoptProvisionedSession]). A refresh that began under an older
+  /// value belongs to a session that is no more: its answer is dropped, never
+  /// persisted.
   int _sessionEpoch = 0;
+
+  /// Bumped only when a session ends. A start or a sign-in that is not done
+  /// yet then changes nothing any more. One whose session was merely replaced
+  /// goes on: the account is still signed in.
+  int _endedSessions = 0;
+
+  /// How long a sign-out waits for the files saved out of chats to be deleted.
+  static const Duration _savedCopiesLimit = Duration(seconds: 5);
   bool _isRestoringSession = true;
   String? _lastSessionEndReason;
   String? _recoverableUsername;
@@ -192,10 +203,26 @@ class AuthProvider extends ChangeNotifier {
   /// Installs the deviceId-bound session a §5.1 provisioning ceremony
   /// returned in `provisioningCompleted` (spec §12 item (iii)). Same storage
   /// path as login/refresh — a second token path would drift.
-  Future<void> adoptProvisionedSession(Map<String, dynamic> tokens) {
+  ///
+  /// Throws unless its account is signed in, and still is once the tokens are
+  /// stored: the server's answer can come after a sign-out, and the callers
+  /// connect with what this took.
+  Future<void> adoptProvisionedSession(Map<String, dynamic> tokens) async {
+    final user = _currentUser;
+    if (user == null ||
+        user.id !=
+            AuthSessionLifecycle._accessUserId(
+              tokens['access_token'] as String?,
+            )) {
+      throw StateError('not signed in with the account of this session');
+    }
+    final ended = _endedSessions;
     // The old session's refresh still in flight must not overwrite it.
     _sessionEpoch++;
-    return _persistTokens(tokens);
+    await _persistTokens(tokens);
+    if (ended != _endedSessions) {
+      throw StateError('signed out while this session was being stored');
+    }
   }
 
   /// The server revoked THIS device (multi-device spec §5.5 + amendment
@@ -216,6 +243,12 @@ class AuthProvider extends ChangeNotifier {
     if (_token == null && _currentUser == null) return;
     await _clearLocalAuthState('device_revoked', source: 'deviceRevoked');
     // After the clear, which resets the status surface.
+    showNotice(notice);
+  }
+
+  /// Puts [notice] on the login screen as an error. Localized by the caller:
+  /// only the widget layer holds the locale.
+  void showNotice(String notice) {
     _statusMessage = notice;
     _statusCode = null;
     _isError = true;
@@ -398,21 +431,44 @@ class AuthProvider extends ChangeNotifier {
     return false;
   }
 
-  Future<void> logout() async {
-    _sessionEpoch++;
-    _cancelSessionRefreshTimer();
-    if (_token != null) {
-      await _pushService.unregister();
-    }
+  /// Ends the session on this device and tells the others. True when the
+  /// stored login is gone too ([AuthTokenStore.removeLogin]).
+  ///
+  /// Nobody waits for the push service or the server: each has its own time
+  /// limit, and no answer of theirs changes anything here. A server that never
+  /// hears of it keeps its half of a login this device no longer has, until
+  /// that runs out. Push is told before anybody can sign in again, who then
+  /// waits for it ([PushService.signingOut]).
+  Future<bool> logout() {
+    final signedIn = _token != null;
+    final refreshToken = _refreshToken;
+    // The session has ended by the time this hands back its future.
+    final gone = _clearLocalAuthState('explicit_logout', source: 'logout');
+    if (signedIn) _pushService.unregister().ignore();
+    if (refreshToken != null) _api.logoutRefresh(refreshToken).ignore();
+    return gone;
+  }
 
-    final rt = _refreshToken;
-    if (rt != null) {
-      try {
-        await _api.logoutRefresh(rt);
-      } catch (_) {}
+  /// [logout] as the first step of an erase (`eraseThisDevice`): only when the
+  /// stored login can be removed. Otherwise false, and the session goes on. Its
+  /// login is stored again, because a refused removal can have taken it. (A
+  /// start that still waits for its access token has no pair to store.)
+  ///
+  /// A refresh answered meanwhile stores its login behind that removal:
+  /// [logout] removes it once more, and its verdict is the last word. When
+  /// only this one is refused, the session has ended all the same, and the
+  /// next try finishes it.
+  Future<bool> logoutForErase() async {
+    if (await _tokens.removeLogin()) return logout();
+    final access = _token;
+    final refresh = _refreshToken;
+    if (access != null && refresh != null) {
+      // Refused or not, [_refreshPersisted] stays as it is: the server may
+      // have replaced this token already, its answer lost, and then ends a
+      // session that presents it without asking to rotate.
+      await _tokens.write(access: access, refresh: refresh);
     }
-
-    await _clearLocalAuthState('explicit_logout', source: 'logout');
+    return false;
   }
 
   void clearStatus() {

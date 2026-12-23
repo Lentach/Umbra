@@ -14,7 +14,9 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// tombstone, should its record outlive the delete) or on this device,
   /// nor an expired one. The list keeps whichever last message is newer
   /// ([ConversationsProvider.applyNewerLastMessages]); unread is a peer
-  /// row sent after its chat's seen mark ([EncryptionService.boxSeenMarks]).
+  /// row sent after its chat's seen mark ([EncryptionService.boxSeenMarks]),
+  /// and a frame that waits for a friend's new key and was not seen
+  /// ([ConversationsProvider.seedHeldUnread]).
   ///
   /// Run at E2E ready, but reads the records ONCE per session (the first
   /// E2E ready after a launch or a sign-in,
@@ -31,44 +33,25 @@ extension MessagingBoxLocalRows on MessagingProvider {
     // what a chat never shown here counts from.
     final seen = await enc.boxSeenMarks();
     final records = await enc.allLocalMessageRecords();
-    if (records.isEmpty) return;
     final tombstoned = await enc.boxTombstoneSnapshot();
     if (_account.disposed ||
         convs != _conversationsProvider ||
         user != _account.userId) {
       return;
     }
-    final now = DateTime.now();
-    final newest = <int, MessageModel>{};
-    final unread = <int, Set<int>>{};
-    for (final MapEntry(key: id, value: record) in records.entries) {
-      // Only a box message: an old-path record a launch left on disk is
-      // never shown (decision 99), only swept by the retention pass.
-      if (!isLocalMessageId(id)) continue;
-      final conversationId = record[PlaintextRecordCodec.conversationIdKey];
-      if (conversationId is! int || _timeline.isDeleted(id)) continue;
-      final row = _records.rowOf(
-        id,
-        conversationId,
-        record,
-        convs.getConversationById(conversationId),
-      );
-      if (row == null || isMessageExpired(row, now)) continue;
-      final wire = _records.wireKeyOf(row.senderId, row.wireId);
-      if (wire != null && tombstoned(wire)) continue;
-      final held = newest[conversationId];
-      if (held == null || row.createdAt.isAfter(held.createdAt)) {
-        newest[conversationId] = row;
-      }
-      if (seen != null &&
-          row.senderId != user &&
-          row.createdAt.millisecondsSinceEpoch >
-              (seen.chats[conversationId] ?? seen.base)) {
-        (unread[conversationId] ??= {}).add(id);
-      }
-    }
+    final rows = _chatRows.showable(records, DateTime.now(), tombstoned);
+    // The held frames last, in the turn of the count: one read meanwhile is
+    // no longer in the journal.
     convs
-      ..applyNewerLastMessages(newest)
-      ..seedBoxUnread(unread);
+      ..applyNewerLastMessages(newestPerChat(rows))
+      ..seedUnread([
+        for (final row in rows)
+          if (seen != null &&
+              row.senderId != user &&
+              row.createdAt.millisecondsSinceEpoch >
+                  (seen.chats[row.conversationId] ?? seen.base))
+            row,
+      ])
+      ..seedHeldUnread();
   }
 }

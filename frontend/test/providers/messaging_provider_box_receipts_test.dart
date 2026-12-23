@@ -1034,6 +1034,58 @@ void main() {
       },
     );
 
+    // Program §10 row 51: the list and the chat side by side.
+    test('a chat deleted from the list while it is open is closed: what comes '
+        'in it next is unread, its time does not start, nothing is reported',
+        () async {
+      conversations.openConversation(10);
+      provider
+        ..setActiveConversationIdForTest(null)
+        ..getMessages(10);
+      await pump();
+      // As `ConversationsScreen` deletes a chat.
+      provider.onConversationsRemovedForUser([10]);
+      conversations.deleteConversation(10);
+      await pump();
+      outbox.delivered.clear();
+
+      encryption.inbound = jsonEncode(
+        E2eEnvelope.build(
+          'unseen',
+          msgId: _wire(1),
+          sentAt: DateTime.now().toUtc(),
+          ttl: 60,
+        ),
+      );
+      final unseen = entry();
+      expect(await provider.consumeBoxEntry(unseen, _bob), isTrue);
+      await pump();
+
+      expect(conversations.getUnreadCount(10), 1);
+      expect(receiptFrames('r'), isEmpty);
+      expect(
+        await encryption.store.getDecryptedContent(unseen.localId),
+        isNot(contains('ttlFrom')),
+      );
+    });
+
+    test('a chat deleted from the list leaves the other one, which is open, '
+        'on screen', () async {
+      conversations.openConversation(10);
+      provider
+        ..setActiveConversationIdForTest(null)
+        ..getMessages(10);
+      final shown = await fromBob('still here', wire: _wire(1));
+      provider.onConversationsRemovedForUser([11]);
+      conversations.deleteConversation(11);
+      await pump();
+      expect([for (final m in provider.messages) m.id], [shown]);
+
+      final next = await fromBob('and the next', wire: _wire(2));
+      expect([for (final m in provider.messages) m.id], [shown, next]);
+      expect(conversations.getUnreadCount(10), 0);
+    });
+
     test('a chat on screen while the app was hidden is reported once the '
         'app is visible again', () async {
       conversations.setClientVisible(false);

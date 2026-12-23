@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:fireplace/config/app_config.dart';
 import 'package:fireplace/services/auth_token_store.dart';
@@ -16,6 +19,12 @@ class _FakeSecureKv implements SecureKv {
   bool dropWrites = false;
   bool throwOnRead = false;
   bool throwOnWrite = false;
+
+  /// Fail this many individual writes, then behave.
+  int failWritesRemaining = 0;
+
+  /// The next write waits for this.
+  Completer<void>? writeGate;
 
   /// Fail this many individual reads, then behave — models the transient
   /// plugin faults (Keystore after OS update, early-boot contention) that
@@ -34,18 +43,76 @@ class _FakeSecureKv implements SecureKv {
 
   @override
   Future<void> write(String key, String value) async {
+    final gate = writeGate;
+    writeGate = null;
+    if (gate != null) await gate.future;
     if (throwOnWrite) throw Exception('secure storage write refused');
+    if (failWritesRemaining > 0) {
+      failWritesRemaining--;
+      throw Exception('secure storage write transiently refused');
+    }
     if (dropWrites) return;
     data[key] = value;
   }
 
+  /// A delete of this key "succeeds" but removes nothing.
+  String? keepsOnDelete;
+
+  /// So many deletes work, every later one is refused; null = all work.
+  int? deletesLeft;
+
   @override
   Future<void> delete(String key) async {
-    data.remove(key);
+    final left = deletesLeft;
+    if (left == 0) throw Exception('secure storage delete refused');
+    if (left != null) deletesLeft = left - 1;
+    if (key != keepsOnDelete) data.remove(key);
   }
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(data);
+
+  /// Refuse this many flushes, then behave.
+  int failFlushesRemaining = 0;
+
+  /// Every flush waits for this.
+  Completer<void>? flushGate;
+
+  /// What was on the disk when [flush] last said yes.
+  Map<String, String>? disk;
+
+  @override
+  Future<bool> flush() async {
+    await flushGate?.future;
+    if (failFlushesRemaining > 0) {
+      failFlushesRemaining--;
+      return false;
+    }
+    disk = Map.of(data);
+    return true;
+  }
+}
+
+/// Preferences that let go of nothing.
+class _KeepingPrefs extends InMemorySharedPreferencesStore {
+  _KeepingPrefs({this.throws = false}) : super.empty();
+
+  final bool throws;
+
+  @override
+  Future<bool> remove(String key) async =>
+      throws ? throw StateError('preferences refused') : false;
+}
+
+/// Preferences that cannot be read until [readable].
+class _UnreadablePrefs extends InMemorySharedPreferencesStore {
+  _UnreadablePrefs() : super.empty();
+
+  bool readable = false;
+
+  @override
+  Future<Map<String, Object>> getAll() async =>
+      readable ? super.getAll() : throw StateError('preferences refused');
 }
 
 void main() {
@@ -58,6 +125,15 @@ void main() {
 
   AuthTokenStore prefsStore() =>
       AuthTokenStore(secure: secure, useSecureStorage: false);
+
+  /// Whom the one entry about a refused removal names.
+  String? refusedBy() {
+    final entry = E2ePersistentDiag.entries
+        .where((e) => e.contains('AUTH_TOKEN_REMOVE_FAILED'))
+        .singleOrNull;
+    return RegExp(r'refusedBy: (\w+)').firstMatch(entry ?? '')?.group(1);
+  }
+
   setUp(() async {
     secure = _FakeSecureKv();
     SharedPreferences.setMockInitialValues({});
@@ -81,6 +157,157 @@ void main() {
       expect(prefs.getString('refresh_token'), isNull);
       expect(secure.data, isEmpty, reason: 'never touches secure storage');
     });
+  });
+
+  // A write tries again 150 ms after a refusal. Mutation: call the steps
+  // without `_inTurn`.
+  test('a clear waits for a write that is still being tried', () async {
+    final store = nativeStore();
+    secure.failWritesRemaining = 1;
+    final written = store.write(access: 'a1', refresh: 'r1');
+    await Future<void>.delayed(Duration.zero);
+    expect(secure.failWritesRemaining, 0, reason: 'refused once');
+
+    await store.clear();
+    await written;
+
+    expect(secure.data, isEmpty);
+  });
+
+  // Mutation: read back only one of the two.
+  for (final kept in ['jwt_token', 'refresh_token']) {
+    test('a login whose $kept stays behind is not removed', () async {
+      secure
+        ..data.addAll({'jwt_token': 'a1', 'refresh_token': 'r1'})
+        ..keepsOnDelete = kept;
+
+      expect(await nativeStore().removeLogin(), isFalse);
+      expect(refusedBy(), 'secure');
+    });
+  }
+
+  // Mutation: flush before the deletes, between them, or once behind the
+  // tries.
+  for (final (refusals, gone) in [(0, true), (2, true), (3, false)]) {
+    test('a removal is done once the disk has it, refused $refusals times', () async {
+      secure
+        ..data.addAll({'jwt_token': 'a1', 'refresh_token': 'r1'})
+        ..failFlushesRemaining = refusals;
+
+      expect(await nativeStore().removeLogin(), gone);
+      expect(secure.disk, gone ? isEmpty : isNull);
+      expect(refusedBy(), gone ? isNull : 'disk');
+    });
+  }
+
+  // Mutation: wait for the disk without a limit, or take its silence for a yes.
+  test('a disk that never answers refuses, and holds up nothing behind it', () {
+    fakeAsync((async) {
+      secure.flushGate = Completer<void>();
+      final store = nativeStore();
+      bool? gone;
+      bool? written;
+      unawaited(store.removeLogin().then((g) => gone = g));
+      unawaited(
+        store.write(access: 'a2', refresh: 'r2').then((w) => written = w),
+      );
+
+      async.elapse(const Duration(seconds: 10));
+
+      expect(gone, isFalse);
+      expect(refusedBy(), 'disk');
+      expect(written, isTrue);
+    });
+  });
+
+  // Mutation: remove the refresh token first.
+  test('a keystore that breaks in between still holds the refresh token', () async {
+    secure
+      ..data.addAll({'jwt_token': 'a1', 'refresh_token': 'r1'})
+      ..deletesLeft = 1;
+
+    expect(await nativeStore().removeLogin(), isFalse);
+    expect(secure.data, {'refresh_token': 'r1'});
+  });
+
+  // Mutation: ask the keystore before the preferences.
+  test('a keystore that refuses keeps no copy in the prefs alive', () async {
+    SharedPreferences.setMockInitialValues({
+      'jwt_token': 'a0',
+      'refresh_token': 'r0',
+    });
+    secure.deletesLeft = 0;
+
+    expect(await nativeStore().removeLogin(), isFalse);
+    expect(refusedBy(), 'secure');
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('jwt_token'), isNull);
+    expect(prefs.getString('refresh_token'), isNull);
+  });
+
+  // On a phone the login is in the keystore: a sign-out that stopped at the
+  // preferences would be signed in again at the next start.
+  test('preferences that refuse keep no login in the keystore alive', () async {
+    final store = nativeStore();
+    await store.write(access: 'a1', refresh: 'r1');
+    SharedPreferencesStorePlatform.instance = _KeepingPrefs(throws: true);
+
+    expect(await store.clear(), isFalse);
+
+    expect(secure.data, isEmpty);
+    expect(refusedBy(), 'prefs');
+  });
+
+  // Preferences answer from memory: only the removal's own word tells that
+  // they kept the login. Mutation: ignore that word.
+  test('a login the preferences do not let go of is not removed', () async {
+    SharedPreferencesStorePlatform.instance = _KeepingPrefs();
+    final store = prefsStore();
+    await store.write(access: 'a1', refresh: 'r1');
+
+    expect(await store.removeLogin(), isFalse);
+    expect(refusedBy(), 'prefs');
+  });
+
+  // Mutation: call `_migrateFromPrefs` without `_inTurn`.
+  test('a clear waits for the one-time move out of the prefs', () async {
+    SharedPreferences.setMockInitialValues({
+      'jwt_token': 'a0',
+      'refresh_token': 'r0',
+    });
+    final store = nativeStore();
+    final gate = secure.writeGate = Completer<void>();
+    final read = store.read();
+    await pumpEventQueue();
+    expect(secure.writeGate, isNull, reason: 'the move is under way');
+
+    final cleared = store.clear();
+    await pumpEventQueue();
+    gate.complete();
+    await read;
+
+    expect(await cleared, isTrue);
+    expect(secure.data, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), isEmpty);
+  });
+
+  // That move reads the preferences outside its own `try`. Mutation: end a
+  // turn only when its step answered.
+  test('a move that throws holds up no write and no removal', () async {
+    SharedPreferences.resetStatic();
+    final prefs = _UnreadablePrefs();
+    SharedPreferencesStorePlatform.instance = prefs;
+    final store = nativeStore();
+
+    expect((await store.read()).readFailed, isTrue);
+    expect(await store.write(access: 'a1', refresh: 'r1'), isTrue);
+    expect(secure.data, {'jwt_token': 'a1', 'refresh_token': 'r1'});
+
+    prefs.readable = true;
+    expect(await store.removeLogin(), isTrue);
+    expect(secure.data, isEmpty);
   });
 
   group('native path', () {
@@ -287,10 +514,11 @@ void main() {
     AuthTokenStore mirrored() => AuthTokenStore(
       secure: secure,
       useSecureStorage: false,
-      wakeSessionWriter: ({required refresh, required api}) async {
-        if (failing) throw StateError('IndexedDB refused');
-        written.add((refresh: refresh, api: api));
-      },
+      wakeSessionWriter:
+          ({required refresh, required api, required wanted}) async {
+            if (failing) throw StateError('IndexedDB refused');
+            written.add((refresh: refresh, api: api));
+          },
       wakeSessionClearer: () async {
         if (failing) throw StateError('IndexedDB refused');
         cleared++;
@@ -335,9 +563,10 @@ void main() {
       await AuthTokenStore(
         secure: secure,
         useSecureStorage: true,
-        wakeSessionWriter: ({required refresh, required api}) async {
-          written.add((refresh: refresh, api: api));
-        },
+        wakeSessionWriter:
+            ({required refresh, required api, required wanted}) async {
+              written.add((refresh: refresh, api: api));
+            },
       ).read();
       await pumpEventQueue();
 
@@ -357,13 +586,68 @@ void main() {
       expect(written, isEmpty);
     });
 
+    // Each write and removal waits its turn, so one that waits for ever would
+    // hold up the sign-out behind it. Mutation: drop either limit.
+    test('a copy that never gets an answer holds up no sign-out', () {
+      fakeAsync((async) {
+        Future<void> never() => Completer<void>().future;
+        final store = AuthTokenStore(
+          secure: secure,
+          useSecureStorage: true,
+          wakeSessionWriter:
+              ({required refresh, required api, required wanted}) => never(),
+          wakeSessionClearer: never,
+        );
+        bool? gone;
+        unawaited(store.write(access: 'a1', refresh: 'r1'));
+        unawaited(store.clear().then((g) => gone = g));
+
+        async.elapse(const Duration(seconds: 10));
+
+        expect(gone, isTrue);
+        expect(secure.data, isEmpty);
+      });
+    });
+
+    // The browser can open its database long after it was asked.
+    for (final (name, signsOut, copies) in [
+      ('is not written any more after a sign-out', true, <String>[]),
+      ('is written when nobody signed out since', false, ['r1']),
+    ]) {
+      test('a copy that was held up $name', () {
+        fakeAsync((async) {
+          final opened = Completer<void>();
+          // The app has several stores, the browser one record for all.
+          AuthTokenStore store() => AuthTokenStore(
+            secure: secure,
+            useSecureStorage: true,
+            wakeSessionWriter:
+                ({required refresh, required api, required wanted}) async {
+                  await opened.future;
+                  if (wanted()) written.add((refresh: refresh, api: api));
+                },
+            wakeSessionClearer: () async {},
+          );
+          unawaited(store().write(access: 'a1', refresh: 'r1'));
+          if (signsOut) unawaited(store().clear());
+          async.elapse(const Duration(seconds: 10));
+
+          opened.complete();
+          async.flushMicrotasks();
+
+          expect(written.map((w) => w.refresh), copies);
+        });
+      });
+    }
+
     test('a refused token write leaves no copy of a token that was not stored', () async {
       final store = AuthTokenStore(
         secure: secure..throwOnWrite = true,
         useSecureStorage: true,
-        wakeSessionWriter: ({required refresh, required api}) async {
-          written.add((refresh: refresh, api: api));
-        },
+        wakeSessionWriter:
+            ({required refresh, required api, required wanted}) async {
+              written.add((refresh: refresh, api: api));
+            },
       );
 
       await store.write(access: 'a1', refresh: 'r1');

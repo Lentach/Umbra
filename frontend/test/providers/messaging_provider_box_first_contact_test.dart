@@ -1142,6 +1142,37 @@ void main() {
     },
   );
 
+  test('both sides of an ended friendship stay out of a restore of an older '
+      'contact backup, and either can ask again (program row 47)', () async {
+    await befriend();
+    final aliceHad = alice.recordOf(5)!;
+    final bobHad = bob.recordOf(1)!;
+    await alice.endWith(5, block: false);
+    await settle();
+
+    // What `ContactBackupService.applyRestore` asks and does at the start.
+    expect(alice.store.lost(aliceHad), isFalse);
+    expect(bob.store.lost(bobHad), isFalse, reason: 'the goodbye he read');
+    await alice.store.restore([aliceHad]);
+    await bob.store.restore([bobHad]);
+    expect(alice.recordOf(5), isNull);
+    expect(bob.recordOf(1), isNull);
+
+    expect(
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry),
+      FirstContactSend.sent,
+    );
+    await settle();
+    expect(bob.recordOf(1)?.state, ContactState.pendingIn);
+    expect(bob.recordOf(1)?.username, 'alice');
+    expect(
+      await bob.reader.acceptBoxFriendRequest(1),
+      FirstContactAccept.accepted,
+    );
+    await settle();
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+  });
+
   test(
     'both asking at once is an accept on each side (E15f): the sessions '
     'cross, each side reads the other, and three messages each way read',
@@ -1620,11 +1651,33 @@ void main() {
     box.sockets.respond = (s, f) => f.event == 'deleteQueue'
         ? {'ok': false, 'code': 'internal'}
         : inner(s, f);
+    final asked = alice.recordOf(5)!;
     await alice.session.retireFirstContact(5);
     expect(alice.recordOf(5)?.queues.map((q) => q.rid), [queue.rid]);
     box.sockets.respond = inner;
     await alice.session.retireFirstContact(5);
     expect(alice.recordOf(5), isNull);
+    expect(
+      alice.store.lost(asked),
+      isTrue,
+      reason: 'it ended by age: our other device may have been accepted',
+    );
+  });
+
+  test('an unfriend whose queue the box would not delete keeps the person out '
+      'of a restore all the same (program row 47)', () async {
+    await befriend();
+    final friend = alice.recordOf(5)!;
+    final inner = box.sockets.respond!;
+    box.sockets.respond = (s, f) => f.event == 'deleteQueue'
+        ? {'ok': false, 'code': 'internal'}
+        : inner(s, f);
+    await alice.endWith(5, block: false);
+    expect(alice.recordOf(5)?.state, ContactState.former);
+    box.sockets.respond = inner;
+    await alice.session.retireFirstContact(5);
+    expect(alice.recordOf(5), isNull);
+    expect(alice.store.lost(friend), isFalse);
   });
 
   test('one undeleted queue among several keeps the record', () async {

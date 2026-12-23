@@ -37,6 +37,21 @@ abstract interface class ChatDirectory {
   /// null: it shows none.
   void updateLastMessage(int conversationId, MessageModel? message);
 
+  /// Chat [conversationId] shows no last message in the list while the newest
+  /// one left is looked up in the records; the question to answer with
+  /// [offerLastMessage]. Null while no chat list is wired.
+  Object? seekLastMessage(int conversationId);
+
+  /// The answer to [question]: [message] is the newest one left in chat
+  /// [conversationId], null when none is. It changes nothing when the list
+  /// heard anything else of that chat meanwhile (a message, a cleared chat, a
+  /// sign-out).
+  void offerLastMessage(
+    Object question,
+    int conversationId,
+    MessageModel? message,
+  );
+
   /// The E2E pin of chat [conversationId] (item 4, E19f), an unpin included;
   /// null when it was never written.
   BoxPin? boxPinOf(int conversationId);
@@ -61,9 +76,18 @@ abstract interface class ChatDirectory {
   /// deleted on this device (owner decision 52).
   void revealChat(int conversationId);
 
-  /// Message [boxId] is one more unread one in chat [conversationId]; counted
-  /// once.
-  void incrementUnreadCount(int conversationId, {required int boxId});
+  /// The held frame [localId] of chat [conversationId] was told to the person
+  /// (decision 161): it counts in the chat's badge, once, until the app is
+  /// finished with it or the chat is opened.
+  void countHeldUnread(int conversationId, int localId);
+
+  /// Chat [conversationId] is on screen: the frames held for it were seen, so
+  /// a restart counts them no more. Kept with each frame's journal row.
+  void markHeldSeen(int conversationId);
+
+  /// Message [localId] is gone, read or not: its chat's badge counts it no
+  /// longer.
+  void dropUnread(int localId);
 
   /// Something arrived in chat [conversationId] while the page is hidden: the
   /// web page asks for its card (decision 76). Nothing while it is visible.
@@ -115,6 +139,17 @@ final class ConversationsChatDirectory implements ChatDirectory {
       provider?.updateLastMessage(conversationId, message);
 
   @override
+  Object? seekLastMessage(int conversationId) =>
+      provider?.seekLastMessage(conversationId);
+
+  @override
+  void offerLastMessage(
+    Object question,
+    int conversationId,
+    MessageModel? message,
+  ) => provider?.offerLastMessage(question, conversationId, message);
+
+  @override
   BoxPin? boxPinOf(int conversationId) => provider?.boxPinOf(conversationId);
 
   @override
@@ -137,8 +172,15 @@ final class ConversationsChatDirectory implements ChatDirectory {
   void revealChat(int conversationId) => provider?.revealChat(conversationId);
 
   @override
-  void incrementUnreadCount(int conversationId, {required int boxId}) =>
-      provider?.incrementUnreadCount(conversationId, boxId: boxId);
+  void countHeldUnread(int conversationId, int localId) =>
+      provider?.countHeldUnread(conversationId, localId);
+
+  @override
+  void markHeldSeen(int conversationId) =>
+      provider?.markHeldSeen(conversationId);
+
+  @override
+  void dropUnread(int localId) => provider?.dropUnread(localId);
 
   @override
   void postHiddenArrivalCard(int conversationId) =>

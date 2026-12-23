@@ -254,6 +254,9 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// ours — our own earlier request lapsed into theirs — is hidden at once
   /// and its queue deleted now; one the box did not confirm deleted stays
   /// hidden for the next expiry pass (the record holds its only auth key).
+  /// An unverified one counts as taken out, like a declined one: an older copy
+  /// of the contacts holds no kept frame, so it could only bring back a
+  /// request nobody can ever accept.
   Future<bool> _dropBoxRequest(BoxFirstContactLink link, int userId) async {
     if (!await link.firstContact.decline(userId)) return false;
     // The contact below may be another account's by now, its queue in use.

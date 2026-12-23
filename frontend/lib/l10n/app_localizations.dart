@@ -3698,6 +3698,18 @@ abstract class AppLocalizations {
   /// **'Nie wszystko usunięto. Spróbuj ponownie.'**
   String get passcodeErasePartial;
 
+  /// No description provided for @passcodeEraseNothing.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nic nie usunięto. Spróbuj ponownie.'**
+  String get passcodeEraseNothing;
+
+  /// No description provided for @erasePartialDevice.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie wszystkie dane zostały usunięte z tego urządzenia.'**
+  String get erasePartialDevice;
+
   /// No description provided for @passcodeAttemptsLeft.
   ///
   /// In pl, this message translates to:

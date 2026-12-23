@@ -2134,6 +2134,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get passcodeErasePartial => 'Nie wszystko usunięto. Spróbuj ponownie.';
 
   @override
+  String get passcodeEraseNothing => 'Nic nie usunięto. Spróbuj ponownie.';
+
+  @override
+  String get erasePartialDevice =>
+      'Nie wszystkie dane zostały usunięte z tego urządzenia.';
+
+  @override
   String passcodeAttemptsLeft(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

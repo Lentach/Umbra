@@ -171,6 +171,9 @@ extension ConnectionLifecycle on ConnectionProvider {
       // #205): the store holds their keys, so it closes after that — unless
       // a new session opened it meanwhile.
       unawaited(_releaseAccountState(mayClose: () => _currentUserId == null));
+      // `clearAll` keeps the chat last opened, for a new device life of the
+      // same account. The next account must not find it on screen.
+      _messagingProvider?.clearMessages();
     }
 
     notifyListeners();

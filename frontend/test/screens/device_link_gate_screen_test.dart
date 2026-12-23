@@ -59,8 +59,9 @@ class _FakeAuth extends AuthProvider {
   Future<void> ensureSessionReady() async {}
 
   @override
-  Future<void> logout() async {
+  Future<bool> logout() async {
     logoutCalls++;
+    return true;
   }
 }
 

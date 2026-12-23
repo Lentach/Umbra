@@ -13,6 +13,7 @@ import '../encryption/session_cross_context_lock.dart';
 import 'contact_record.dart';
 
 part 'contact_store_alive.dart';
+part 'contact_store_ended.dart';
 part 'contact_store_inbox.dart';
 part 'contact_store_lookups.dart';
 part 'contact_store_owed_deletes.dart';
@@ -53,6 +54,9 @@ class ContactStoreUnavailable implements Exception {
 ///    key was lost, garbage) is UNDETERMINED: skipped, counted, never
 ///    deleted, and never turned into "no contacts". The first server list or
 ///    the PR2.4 restore rewrites it.
+///  * Whoever takes a PERSON out says so ([remove], `takenOut`): a mark beside
+///    the rows then tells a restore of an older copy "taken out here" from
+///    "lost here" (`contact_store_ended.dart`).
 ///  * Every write is read-modify-write under ONE cross-context lock per
 ///    account (web tabs) and one in-process queue (everywhere), re-reading
 ///    ground truth inside the lock so a concurrent tab's write is never
@@ -63,10 +67,12 @@ class ContactStore {
     UserModel? Function()? selfProfile,
     SessionCrossContextLockRunner lock = runSessionCrossContextLocked,
     bool Function(ContentKv kv) accepts = contactStoreAccepts,
+    DateTime Function()? now,
   }) : _open = open,
        _selfProfile = selfProfile,
        _lock = lock,
-       _accepts = accepts;
+       _accepts = accepts,
+       _now = now ?? DateTime.now;
 
   final Future<ContentKv> Function() _open;
 
@@ -77,6 +83,7 @@ class ContactStore {
   final UserModel? Function()? _selfProfile;
   final SessionCrossContextLockRunner _lock;
   final bool Function(ContentKv kv) _accepts;
+  final DateTime Function() _now;
 
   static String keyPrefix(int userId) => 'e2e_${userId}_contact_v1_';
   static String recordKey(int userId, int peerUserId) =>
@@ -124,7 +131,8 @@ class ContactStore {
   static const int siblingAliveVersion = 1;
 
   /// When each FRIEND was last looked up by handle for its request queues
-  /// (decision 120's 24 h bound, E114n, `contact_store_lookups.dart`): outside
+  /// (decision 120's 24 h bound, E114n, `contact_store_lookups.dart`), and who
+  /// was taken out on this device (`contact_store_ended.dart`): outside
   /// [keyPrefix] for the [requestQueueKey] reasons; no backup carries it, and
   /// it never leaves the device. Inside `e2e_<uid>_`, so account deletion
   /// sweeps it; a sealed family on web.
@@ -201,6 +209,10 @@ class ContactStore {
   /// ever overwriting a good server row, because a store nobody wrote to
   /// emits nothing.
   void Function()? onChanged;
+
+  /// The app is finished with the journal row of this local id
+  /// ([ContactStoreInbox.markInboxConsumed]).
+  void Function(int localId)? onInboxConsumed;
 
   bool get isOpen => _kv != null;
   int? get userId => _userId;
@@ -360,11 +372,16 @@ class ContactStore {
   /// DISK right now (null when absent or unreadable) and returns the record
   /// to keep, or null to leave the row untouched. Returns whether every
   /// write committed; an unchanged record is reported committed without
-  /// touching the store.
+  /// touching the store. [takenOut] as in [reconcile].
   Future<bool> update(
     int peerUserId,
-    ContactRecord? Function(ContactRecord? current) mutate,
-  ) => reconcile([peerUserId], (_, current) => mutate(current));
+    ContactRecord? Function(ContactRecord? current) mutate, {
+    bool takenOut = false,
+  }) => reconcile(
+    [peerUserId],
+    (_, current) => mutate(current),
+    takenOut: takenOut,
+  );
 
   /// [record] with [idk] on every address it holds untagged, else null (no
   /// write). Both lists: the addresses a friend handed us and the request
@@ -494,10 +511,15 @@ class ContactStore {
   /// see. Any other unreadable row (lost seal key, garbage) is replaced when
   /// a mutation names its peer: the server payload is strictly more than the
   /// nothing it held.
+  ///
+  /// [takenOut]: whoever goes here, or turns [ContactState.former], goes
+  /// because a person ended it, not by age or a cap, and no older copy may
+  /// bring them back (`contact_store_ended.dart`).
   Future<bool> reconcile(
     Iterable<int> peerUserIds,
     ContactRecord? Function(int peerUserId, ContactRecord? current) mutate, {
     ContactRecord? Function(ContactRecord unlisted)? sweep,
+    bool takenOut = false,
   }) {
     final kv = _kv;
     final userId = _userId;
@@ -515,6 +537,7 @@ class ContactStore {
         Future<void> write(int peerId, String key, ContactRecord next) async {
           final encoded = jsonEncode(next.toJson());
           if (encoded != rows[key]) {
+            if (takenOut) await _markEnded(kv, userId, generation, next);
             if (!await kv.setString(key, encoded)) {
               ok = false;
               return;
@@ -524,7 +547,8 @@ class ContactStore {
           if (_generation == generation) _records[peerId] = next;
         }
 
-        Future<void> erase(int peerId, String key) async {
+        Future<void> erase(int peerId, String key, ContactRecord gone) async {
+          if (takenOut) await _markEnded(kv, userId, generation, gone);
           if (!await kv.remove(key)) {
             ok = false;
             return;
@@ -550,7 +574,7 @@ class ContactStore {
           if (current == null) continue;
           final next = sweep(current);
           if (next == null) {
-            await erase(peerId, entry.key);
+            await erase(peerId, entry.key, current);
           } else if (!identical(next, current)) {
             await write(peerId, entry.key, next);
           }
@@ -560,7 +584,9 @@ class ContactStore {
     );
   }
 
-  /// Deletes the record. Removing an absent record succeeds.
+  /// Takes the person out and leaves the mark of it
+  /// (`contact_store_ended.dart`). Removing an absent record succeeds and
+  /// marks nobody.
   Future<bool> remove(int peerUserId) {
     final kv = _kv;
     final userId = _userId;
@@ -569,6 +595,8 @@ class ContactStore {
     return _serial(
       () => _lock(lockName(userId), () async {
         if (_generation != generation) return false;
+        final record = _records[peerUserId];
+        if (record != null) await _markEnded(kv, userId, generation, record);
         final ok = await kv.remove(recordKey(userId, peerUserId));
         if (ok) _mutated = true;
         if (ok && _generation == generation) _records.remove(peerUserId);

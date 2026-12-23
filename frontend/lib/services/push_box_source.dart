@@ -11,6 +11,7 @@ import '../utils/e2e_diag_log.dart';
 
 import 'box/box_notifiers.dart';
 import 'box/box_wire.dart';
+import 'push_service.dart';
 import 'web_push_bridge_stub.dart'
     if (dart.library.html) 'web_push_bridge_web.dart';
 
@@ -31,6 +32,7 @@ class PushBoxSource implements BoxPushSource {
   @override
   Future<BoxPushTarget?> target() async {
     try {
+      await PushService.signingOut;
       if (kIsWeb) {
         if (!_bridge.pageVisible) return null;
         final token = await _bridge.boxToken();

@@ -33,9 +33,10 @@ class RecordRow {
 /// [InMemoryRecordDb] with no SQLite on the host. The drift/SQLCipher
 /// implementation below it stays too thin to hide logic.
 ///
-/// Every mutation answers whether it durably committed. `false`/throw both
-/// mean "assume it is not on disk" — callers gate on it exactly like the
-/// SharedPreferences commit results.
+/// Every mutation answers whether it committed. `false`/throw both mean
+/// "assume it is not there" — callers gate on it exactly like the
+/// SharedPreferences commit results. Only [checkpoint] says that what was
+/// committed is on the disk.
 ///
 /// A read that could not be answered THROWS; an empty answer means there is
 /// nothing. A content key is destroyed on the strength of "no rows left".
@@ -58,10 +59,11 @@ abstract class RecordDb {
   /// two connections that WRITE can damage the file (SQLite before 3.51.3).
   Future<bool> canListRows(Iterable<String> kids);
 
-  /// Upsert many rows in one transaction. All-or-nothing — a rotation batch
-  /// must never half-apply, or an interrupted rotation strands rows under a
-  /// kid the bookkeeping believes drained.
-  Future<bool> putMany(List<RecordRow> rows);
+  /// Writes re-sealed [rows] back, each only where the row is still filed
+  /// under [fromKid]: one deleted since it was read is not made again, one
+  /// written since is not touched. One transaction, all or nothing. Answers
+  /// whether it committed, not how many rows it still found.
+  Future<bool> resealMany(String fromKid, List<RecordRow> rows);
 
   Future<String?> getMeta(String k);
 
@@ -69,11 +71,11 @@ abstract class RecordDb {
 
   Future<bool> removeMeta(String k);
 
-  /// Best-effort hygiene after a rotation: checkpoint/truncate the WAL so
-  /// frames holding pre-rotation ciphertext stop accumulating. Defense in
-  /// depth only — the shred guarantee comes from destroying the old key, and
-  /// this must never be load-bearing.
-  Future<void> vacuumHint();
+  /// Puts everything committed so far on the disk, and empties the WAL of the
+  /// ciphertext it still holds. A commit alone is not there yet: a power cut
+  /// can take it back. False when it did not happen, refused or in the way of
+  /// another connection.
+  Future<bool> checkpoint();
 
   Future<void> close();
 }
@@ -152,10 +154,10 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   @override
-  Future<bool> putMany(List<RecordRow> batch) async {
+  Future<bool> resealMany(String fromKid, List<RecordRow> batch) async {
     if (_takeFailure()) return false;
     for (final row in batch) {
-      rows[row.k] = row;
+      if (rows[row.k]?.kid == fromKid) rows[row.k] = row;
     }
     return true;
   }
@@ -181,7 +183,7 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   @override
-  Future<void> vacuumHint() async {}
+  Future<bool> checkpoint() async => true;
 
   @override
   Future<void> close() async {}
