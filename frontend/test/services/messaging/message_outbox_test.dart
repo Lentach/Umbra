@@ -166,7 +166,7 @@ class _HeldRecording implements File {
   Future<bool> exists() async {
     asked = true;
     await _hold;
-    return _file.exists();
+    return _file.existsSync();
   }
 
   @override
