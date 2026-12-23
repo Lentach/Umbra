@@ -249,9 +249,7 @@ class QueueKeys {
   }) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       if (!_store.isOpen || unsupported()) return null;
-      if (gone != null && stored()?.rid == gone && !await drop(gone)) {
-        return null;
-      }
+      if (gone != null && !await drop(gone)) return null;
       final queue = stored() ?? await _createOwn(kind, claim);
       if (queue == null) return null;
       final owned = authOf(queue);

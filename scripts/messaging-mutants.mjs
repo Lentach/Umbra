@@ -1090,7 +1090,7 @@ const BOX_OWED = [
   bo('BO56', 'after a closed connection a new queue still waits for the old time',
     '    _askTimer?.cancel();\n    _askTimer = null;\n  }\n', '    _askTimer?.cancel();\n  }\n'),
   bo('BO57', 'a connection whose set a hold kept back never re-signs it',
-    '        _heldConnection = socket;\n      case BoxRefused() || BoxUnknown():\n', '      case BoxRefused() || BoxUnknown():\n'),
+    '        _heldConnection = socket;\n      case BoxRefused() || BoxUnknown():\n', '        break;\n      case BoxRefused() || BoxUnknown():\n'),
   bo('BO58', 'a queue that is gone still counts as followed',
     '            forget(refusal.rid);\n', '            _set.remove(boxB64(refusal.rid));\n'),
   bo('BO59', 'a caller is not told that its queue is gone',
@@ -1100,7 +1100,16 @@ const BOX_OWED = [
   bo('BO62', 'a queue subscribed under a hold overtakes the re-signing of the set',
     '    if (_subscribesHeld || _askTimer != null) {\n      return const', '    if (_askTimer != null) {\n      return const'),
   bo('BO61', 'an own queue the box ruled gone is asked for again first, and kept while a wait runs',
-    '      if (gone != null && stored()?.rid == gone && !await drop(gone)) {\n        return null;\n      }\n', '', BXS_TESTS, `${BOX}queue_keys.dart`),
+    '      if (gone != null && !await drop(gone)) return null;\n', '', BXS_TESTS, `${BOX}queue_keys.dart`),
+  bo('BO63', 'the frames of a long question that never went out are not owed: the first got no answer',
+    '          _owe(rids);\n          // Offline, nothing went out', '          _owe(chunk);\n          // Offline, nothing went out'),
+  bo('BO64', 'a queue forgotten between two frames of a long question breaks the second',
+    '              if (_set[rid] case final q?)\n', '              if (_set[rid]! case final q)\n'),
+  bo('BO65', 'a refused re-signing leaves a line about a wait that never runs',
+    '    if (_state != BoxState.ready) return;\n    final named', '    final named'),
+  { ...bo('BO66', 'a new connection that answers offline without a hold is kept, never ready',
+    'BoxUnknownReason.offline) when _subscribesHeld:\n', 'BoxUnknownReason.offline):\n'),
+    survives: 'the hold must begin and end within the few microtasks between the check after signing and the answer; no caller does, and no test can place it there' },
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */

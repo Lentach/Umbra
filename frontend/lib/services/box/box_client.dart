@@ -475,7 +475,7 @@ class BoxClient {
 
   /// A fresh connection: re-sign the whole set over its id. Any chunk that
   /// does not answer [BoxOk] drops the connection, and the reconnect backoff
-  /// tries again.
+  /// tries again. A hold that began meanwhile keeps it for the release.
   Future<void> _resubscribe(BoxSocket socket) async {
     final result = await _ask(_set.keys.toList(), _lost.add);
     if (!identical(_socket, socket)) return;
@@ -510,8 +510,10 @@ class BoxClient {
   /// Asks for what is owed once the box may be asked again: after
   /// [retryAfter] when it named a time, else after [_nextWait]. A wait that
   /// runs already is changed only by a time the box names. [why] is for the
-  /// log.
+  /// log. Before the connection is ready there is no wait: [_resubscribe]
+  /// ends it or asks.
   void _askLater(String why, Duration? retryAfter) {
+    if (_state != BoxState.ready) return;
     final named = retryAfter != null && retryAfter > Duration.zero;
     if (!named && _askTimer != null) return;
     final wait = named ? retryAfter : _nextWait;

@@ -83,8 +83,9 @@ extension BoxSessionQueues on BoxSession {
   /// The box client's own question found the request queue or the self-queue
   /// gone for good: dropped and replaced at once. Before the connection is
   /// ready the ensure does nothing; the `ready` that follows a resubscribe
-  /// runs it, sees the same refusal and replaces the queue then. On a ready
-  /// connection no other would come.
+  /// runs it, sees the same refusal and replaces the queue then (one that
+  /// meets the limit is owed, and the later question comes back here). On a
+  /// ready connection no other would come.
   void _onLost(BoxRefusal refusal) {
     final rid = boxB64(refusal.rid);
     if (rid == _request?.rid) {

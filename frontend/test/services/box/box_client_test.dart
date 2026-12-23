@@ -1019,6 +1019,8 @@ void main() {
             rids([kept]),
           ],
         ]);
+        expect(follows(kept), isTrue);
+        expect(follows(gone), isFalse);
       });
     });
 
@@ -1119,13 +1121,32 @@ void main() {
       });
     });
 
+    List<BoxQueueAuth> threeHundred() => [
+      for (var i = 0; i < 300; i++) _queue(i % 256)..rid[1] = i >> 8,
+    ];
+
+    test('a queue forgotten between two frames of a long question is not named '
+        'in the second', () {
+      fakeAsync((clock) {
+        ready(clock);
+        final queues = threeHundred();
+        answer = null;
+        subscribe(clock, queues);
+        box.forget(queues.last.rid);
+        answer = _subscribed();
+        socket.emitted.last.answer(_subscribed());
+        clock.flushMicrotasks();
+        expect(asked.skip(1), [
+          [0, rids(queues.sublist(256, 299))],
+        ]);
+        expect(follows(queues[298]), isTrue);
+      });
+    });
+
     test('only the frame of a long question that got no ok is asked again', () {
       fakeAsync((clock) {
         ready(clock);
-        final queues = [for (var i = 0; i < 300; i++) _queue(i % 256)];
-        for (var i = 0; i < 300; i++) {
-          queues[i].rid[1] = i >> 8;
-        }
+        final queues = threeHundred();
         answer = null;
         subscribe(clock, queues);
         socket.emitted.last.answer(_subscribed());
@@ -1140,26 +1161,51 @@ void main() {
       });
     });
 
-    test(
-      'a long question whose first frame gets no ok is asked again whole',
-      () {
+    for (final (name, miss, at) in [
+      ('is refused', broken, 30),
+      ('gets no answer', null, 45),
+    ]) {
+      test('a long question whose first frame $name is asked again whole', () {
         fakeAsync((clock) {
           ready(clock);
-          final queues = [for (var i = 0; i < 300; i++) _queue(i % 256)];
-          for (var i = 0; i < 300; i++) {
-            queues[i].rid[1] = i >> 8;
-          }
-          answer = broken;
+          final queues = threeHundred();
+          answer = miss;
           subscribe(clock, queues);
+          clock.elapse(const Duration(seconds: 16));
           answer = _subscribed();
           clock.elapse(const Duration(minutes: 10));
           expect(asked.skip(1), [
-            [30, rids(queues.sublist(0, 256))],
-            [30, rids(queues.sublist(256))],
+            [at, rids(queues.sublist(0, 256))],
+            [at, rids(queues.sublist(256))],
           ]);
         });
-      },
-    );
+      });
+    }
+
+    // That connection ends at once: a line naming a wait would be false.
+    test('refused while a new connection re-signs the set, leaves no line and '
+        'no wait', () {
+      fakeAsync((clock) {
+        ready(clock);
+        subscribe(clock, [_queue(1)]);
+        unawaited(E2ePersistentDiag.clear());
+        clock.flushMicrotasks();
+        answer = limited;
+        socket.serverDrop();
+        clock.elapse(const Duration(seconds: 5));
+        sockets.last.serverConnect('S2');
+        clock.flushMicrotasks();
+        expect(asked, hasLength(2));
+        expect(
+          E2ePersistentDiag.entries.where(
+            (line) => line.contains('BOX_SUBSCRIBE_OWED'),
+          ),
+          isEmpty,
+        );
+        box.close();
+        expect(clock.pendingTimers, isEmpty);
+      });
+    });
 
     test('followed already, stays so when another subscribe of it misses', () {
       fakeAsync((clock) {
