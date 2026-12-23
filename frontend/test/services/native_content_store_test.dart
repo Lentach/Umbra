@@ -12,6 +12,7 @@ import 'package:fireplace/services/encryption/content_sealer.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/native_content_store.dart';
 import 'package:fireplace/services/encryption/record_db.dart';
+import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
 
 import '../support/native_webcrypto.dart';
@@ -112,6 +113,46 @@ class _DamagedDb extends InMemoryRecordDb {
 
   @override
   Future<void> close() async => _givenUp = false;
+}
+
+/// What the app does while a batch is re-sealed: told the key the batch is
+/// filed under, and the names of its rows.
+typedef _Meanwhile = Future<void> Function(String kid, List<String> rows);
+
+/// The app goes on while a rotation re-seals.
+class _BusyDb extends InMemoryRecordDb {
+  /// Runs right after a batch was read.
+  _Meanwhile? afterRead;
+
+  /// Runs right before a batch is written back.
+  _Meanwhile? beforeWrite;
+
+  bool _beforeTheNewKey = false;
+  int _writes = 0;
+
+  @override
+  Future<bool> canListRows(Iterable<String> kids) async {
+    _beforeTheNewKey = true; // it lists rows too, but no batch
+    final answer = await super.canListRows(kids);
+    _beforeTheNewKey = false;
+    return answer;
+  }
+
+  @override
+  Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
+    final found = await super.rowsByKid(kid, limit);
+    if (found.isNotEmpty && !_beforeTheNewKey && kid != meta['active_kid']) {
+      await afterRead?.call(kid, [for (final row in found) row.k]);
+    }
+    return found;
+  }
+
+  @override
+  Future<bool> resealMany(String fromKid, List<RecordRow> batch) async {
+    if (++_writes > 20) fail('the pass does not end');
+    await beforeWrite?.call(fromKid, [for (final row in batch) row.k]);
+    return super.resealMany(fromKid, batch);
+  }
 }
 
 void main() {
@@ -523,6 +564,202 @@ void main() {
       expect(retired, contains(41),
           reason: 'renders "no longer stored", never [Decryption failed]');
     });
+  });
+
+  // What the app does to a row while it is being re-sealed is newer than the
+  // batch that is written back.
+  group('a row changed while it is re-sealed', () {
+    const kept = 'e2e_7_decrypted_41';
+    const target = 'e2e_7_decrypted_43';
+    const unsent = 'temp_1760000000000_1_7';
+    late _BusyDb busy;
+    late EncryptionService app;
+
+    Future<void> open() async {
+      store = await openStore();
+      app = EncryptionService()..debugSetContentKv(store!);
+    }
+
+    setUp(() => db = busy = _BusyDb());
+
+    bool keyExists(String kid) => secure.data.containsKey('fp_content_key_$kid');
+
+    /// Three rows, and a deleted one that makes a rotation owed. Answers the
+    /// id of the key they are sealed under.
+    Future<String> oweRotation() async {
+      await open();
+      await store!.setString(kept, '{"c":"kept"}');
+      await store!.setString(target, '{"c":"first"}');
+      await app.saveBoxUnsent(7, unsent, {
+        'c': 10,
+        'at': 1760000000000,
+        'content': 'words',
+        EncryptionService.boxUnsentWaitingKey: 1,
+      });
+      await store!.setString('e2e_7_decrypted_42', '{"c":"deleted before"}');
+      await store!.remove('e2e_7_decrypted_42');
+      return store!.debugActiveKid;
+    }
+
+    /// More rows than one batch holds, in front of the three.
+    Future<List<String>> manyRows() async {
+      final names = [for (var i = 0; i < 200; i++) 'e2e_1_decrypted_$i'];
+      for (final k in names) {
+        await store!.setString(k, '{"c":"first"}');
+      }
+      return names;
+    }
+
+    /// The store holds [texts] (null: no such row), and does after a restart.
+    Future<void> expectStored(Map<String, String?> texts) async {
+      Map<String, String?> held() => {
+        for (final k in texts.keys) k: store!.getString(k),
+      };
+      expect(held(), texts, reason: 'the app did it');
+      await store!.close();
+      await open();
+      expect(held(), texts, reason: 'after a restart');
+    }
+
+    // Sealed under the old key, it would look like the row that was read: the
+    // pass has to wait for it before it reads.
+    test('an edit already on its way when the pass begins is kept', () async {
+      await oweRotation();
+      final sealing = sealer.sealGate = Completer<void>();
+      final edit = store!.setString(target, '{"c":"edit"}');
+      await pumpEventQueue();
+      busy.beforeWrite = (_, _) async {
+        if (!sealing.isCompleted) sealing.complete();
+        await edit;
+      };
+      final pass = store!.rotateNow();
+      await pumpEventQueue();
+      if (!sealing.isCompleted) sealing.complete();
+      expect(await edit, isTrue);
+      await pass;
+
+      await expectStored({target: '{"c":"edit"}'});
+    });
+
+    for (final (moment, plan) in <(
+      String,
+      void Function(_BusyDb, _Meanwhile),
+    )>[
+      ('after the batch was read', (db, act) => db.afterRead = act),
+      ('right before it is written back', (db, act) => db.beforeWrite = act),
+    ]) {
+      group(moment, () {
+        test('a deleted message stays deleted, and is shredded', () async {
+          final oldKid = await oweRotation();
+          plan(busy, (_, rows) async {
+            if (rows.contains(target)) await store!.remove(target);
+          });
+
+          await store!.rotateNow();
+
+          expect(keyExists(oldKid), isFalse, reason: 'the key that sealed it');
+          final midKid = store!.debugActiveKid;
+          expect(store!.rotationPending, isTrue, reason: 'it owes its own');
+          await expectStored({target: null, kept: '{"c":"kept"}'});
+
+          await store!.rotateNow();
+          expect(store!.rotationPending, isFalse);
+          expect(keyExists(midKid), isFalse, reason: 'nor a re-sealed copy');
+        });
+
+        test('an edited message keeps the edit', () async {
+          final oldKid = await oweRotation();
+          plan(busy, (_, _) => store!.setString(target, '{"c":"edit"}'));
+
+          await store!.rotateNow();
+
+          expect(store!.rotationPending, isFalse);
+          expect(keyExists(oldKid), isFalse);
+          await expectStored({target: '{"c":"edit"}', kept: '{"c":"kept"}'});
+        });
+
+        test('a dropped unsent message stays dropped', () async {
+          await oweRotation();
+          expect((await app.boxUnsentWaiting(7)).keys, [unsent]);
+          plan(busy, (_, _) => app.dropBoxUnsent(7, unsent));
+
+          await store!.rotateNow();
+
+          expect(await app.boxUnsentWaiting(7), isEmpty);
+          await expectStored({kept: '{"c":"kept"}'});
+          expect(await app.boxUnsentWaiting(7), isEmpty);
+        });
+
+        test('one deleted and written new is the new one', () async {
+          final oldKid = await oweRotation();
+          plan(busy, (_, _) async {
+            await store!.remove(target);
+            await store!.setString(target, '{"c":"second"}');
+          });
+
+          await store!.rotateNow();
+
+          expect(keyExists(oldKid), isFalse);
+          await expectStored({target: '{"c":"second"}'});
+        });
+
+        test('also in the pass after one that stopped half way', () async {
+          final first = await oweRotation();
+          final texts = <String, String?>{
+            for (final k in await manyRows()) k: '{"c":"first"}',
+          };
+          // One batch moves to the second key, the next one is refused.
+          var moved = false;
+          busy.beforeWrite = (_, _) async {
+            if (moved) busy.failNextWrites = 1;
+            moved = true;
+          };
+          await store!.rotateNow();
+          busy.beforeWrite = null;
+          final second = store!.debugActiveKid;
+          expect(store!.rotationPending, isTrue);
+
+          final under = <String>{};
+          plan(busy, (kid, rows) async {
+            under.add(kid);
+            await store!.remove(rows.first);
+            texts[rows.first] = null;
+            await store!.setString(rows[1], '{"c":"edit"}');
+            texts[rows[1]] = '{"c":"edit"}';
+          });
+          await store!.rotateNow();
+
+          expect(under, {first, second});
+          expect((keyExists(first), keyExists(second)), (false, false));
+          await expectStored(texts);
+        });
+
+        test('a batch of which nothing is left does not end the pass',
+            () async {
+          final oldKid = await oweRotation();
+          final texts = <String, String?>{
+            for (final k in [...await manyRows(), target]) k: '{"c":"first"}',
+          };
+          var whole = 0;
+          plan(busy, (_, rows) async {
+            if (whole > 0) return;
+            whole = rows.length;
+            for (final (i, k) in rows.indexed) {
+              texts[k] = i.isEven ? null : '{"c":"edit"}';
+              i.isEven
+                  ? await store!.remove(k)
+                  : await store!.setString(k, '{"c":"edit"}');
+            }
+          });
+
+          await store!.rotateNow();
+
+          expect(whole, inExclusiveRange(0, texts.length));
+          expect(keyExists(oldKid), isFalse, reason: 'the rest moved too');
+          await expectStored(texts);
+        });
+      });
+    }
   });
 
   // "No answer" is not "nothing there": the second is what lets a key go.
