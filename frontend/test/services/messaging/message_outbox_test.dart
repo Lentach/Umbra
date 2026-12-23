@@ -575,6 +575,7 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
+      outbox.sendStarted('m1', chat);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       expect(
         await outbox.sendMedia(
@@ -607,6 +608,7 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
+      outbox.sendStarted('m1', chat);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       expect(
         await outbox.sendMedia(
@@ -736,6 +738,7 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
+      outbox.sendStarted('m1', chat);
       raises = 0;
       final answer = box.hold = Completer<void>();
 
@@ -891,6 +894,7 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
+      outbox.sendStarted('m1', chat);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       expect(
         await outbox.sendMedia(
@@ -901,6 +905,7 @@ void main() {
         ),
         isFalse,
       );
+      outbox.sendEnded('m1');
       expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
 
       box.uploadAnswer = null;
@@ -1193,17 +1198,23 @@ void main() {
       expect(E2ePersistentDiag.entries, isEmpty);
     });
 
-    test('but the same account signed in again finishes it', () async {
-      final encrypted = crypto.hold = Completer<void>();
-      photoStarted();
-      final sending = sendPhoto();
-      await settle();
+    test('a kind of message that does not say when it starts is refused while '
+        'it is written: nobody could tell whose it is', () {
+      showChat([media('m1', MessageType.image)]);
+      expect(sendPhoto, throwsAssertionError);
+    });
 
+    test('but the same account signed in again finishes it, over its new '
+        'session', () async {
+      photoStarted();
       signInAs(own);
-      encrypted.complete();
-      expect(await sending, isTrue);
+
+      expect(await sendPhoto(), isTrue);
       expect(encryption.encryptCalls, [(bob, 4)]);
+      expect(nextBox.uploads, hasLength(1));
       expect(nextBox.delivered, hasLength(1));
+      expect(box.uploads, isEmpty);
+      expect(box.delivered, isEmpty);
     });
   });
 }

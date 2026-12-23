@@ -148,7 +148,9 @@ abstract interface class MessageOutbox {
   /// The shell added the row of attachment send [tempId] in
   /// [conversationId] and starts its own work (reading the bytes, a GIF
   /// download) before [sendMedia]: from now until [sendEnded] the send is
-  /// running, so a purge of the chat finds it ([dropKeptOfChats]).
+  /// running, so a purge of the chat finds it ([dropKeptOfChats]). It belongs
+  /// to the account signed in now: once that one has signed out, [sendMedia]
+  /// sends nothing.
   void sendStarted(String tempId, int conversationId);
 
   /// The shell's attachment send [tempId] ended (see [sendStarted]).
@@ -542,12 +544,15 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// sends' (see [_boxTempIds]).
   final Map<String, String> _sendTokenByTempId = {};
 
-  /// The chat of each send running now (text or attachment, a retry or the
-  /// pump's included), by tempId, from its start to its end: a chat purged
-  /// while it runs marks it deleted ([dropKeptOfChats]) even when its row is
-  /// neither shown nor in the chat's warm cache, so it writes no kept copy
-  /// when it fails afterwards.
-  final Map<String, int> _runningSendChat = {};
+  /// Each send running now (text or attachment, a retry or the pump's
+  /// included), by tempId, from its start to its end: the account that began it
+  /// and its chat. No reset forgets one.
+  ///
+  /// The account: a send that outlives its sign-out stops ([_outlived]). The
+  /// chat: one purged while the send runs marks it deleted ([dropKeptOfChats])
+  /// even when its row is neither shown nor in the chat's warm cache, so it
+  /// writes no kept copy when it fails afterwards.
+  final Map<String, ({int own, int? chat})> _runningSends = {};
 
   /// TempIds a box send has handed at least one frame to (PR3.1 slice (c)).
   /// Their wire id survives a same-user reconnect: the box may already have
@@ -619,20 +624,27 @@ final class BoxMessageOutbox implements MessageOutbox {
     int? mediaWidth,
     int? mediaHeight,
     String? mediaThumbHash,
-  }) => _sendMediaOverBox(
-    recipientId: recipientId,
-    tempId: tempId,
-    messageType: messageType,
-    bytes: bytes,
-    recording: recording,
-    content: content,
-    effectiveExpiresIn: effectiveExpiresIn,
-    effectiveReplyToId: effectiveReplyToId,
-    mediaDuration: mediaDuration,
-    mediaWidth: mediaWidth,
-    mediaHeight: mediaHeight,
-    mediaThumbHash: mediaThumbHash,
-  );
+  }) {
+    assert(
+      _runningSends.containsKey(tempId),
+      'sendStarted comes before the first wait of a send, or nobody knows '
+      'whose it is',
+    );
+    return _sendMediaOverBox(
+      recipientId: recipientId,
+      tempId: tempId,
+      messageType: messageType,
+      bytes: bytes,
+      recording: recording,
+      content: content,
+      effectiveExpiresIn: effectiveExpiresIn,
+      effectiveReplyToId: effectiveReplyToId,
+      mediaDuration: mediaDuration,
+      mediaWidth: mediaWidth,
+      mediaHeight: mediaHeight,
+      mediaThumbHash: mediaThumbHash,
+    );
+  }
 
   @override
   void fail(String tempId, String reason) => _markMessageFailed(tempId, reason);
@@ -659,10 +671,10 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   void sendStarted(String tempId, int conversationId) =>
-      _runningSendChat[tempId] = conversationId;
+      _noteRunningSend(tempId, conversationId);
 
   @override
-  void sendEnded(String tempId) => _runningSendChat.remove(tempId);
+  void sendEnded(String tempId) => _runningSends.remove(tempId);
 
   @override
   Future<void> dropKeptOfChats(Set<int> conversationIds) =>
@@ -784,7 +796,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     'wireIds': {..._sendTokenByTempId.keys},
     'boxTempIds': {..._boxTempIds},
     'inFlight': {..._boxInFlight},
-    'running': {..._runningSendChat.keys},
+    'running': {..._runningSends.keys},
     'kept': {..._boxUnsentTempIds},
     'mediaBodies': {..._boxMediaBodies.keys},
     'retrySlot': _delayedRetryTempId,
@@ -815,7 +827,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     _sendTokenByTempId[unboxed] = 'wire-$unboxed';
     _boxTempIds.add(tempId);
     _boxInFlight.add(tempId);
-    _runningSendChat[tempId] = 0;
+    _runningSends[tempId] = (own: own, chat: 0);
     _boxUnsentTempIds.add(tempId);
     _boxMediaBodies[tempId] = (
       ciphertext: Uint8List(0),
@@ -958,6 +970,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         changed.raise();
         // The SAME row goes again: its tempId, quote and timer as it was
         // sent, never the composer's current reply, and never a second row.
+        final noted = _noteRunningSend(tempId, message.conversationId);
         try {
           final rawBytes = await file_utils.readFileBytes(url);
           if (rawBytes.length > MediaCryptoService.maxBytes) {
@@ -977,6 +990,8 @@ final class BoxMessageOutbox implements MessageOutbox {
           debugPrint('[MessagingProvider] Voice retry failed: $e');
           _markMessageFailed(tempId, 'Failed to send voice message');
           return false;
+        } finally {
+          if (noted) _runningSends.remove(tempId);
         }
       }
       return false;
@@ -1256,6 +1271,9 @@ final class BoxMessageOutbox implements MessageOutbox {
       _markMessageFailed(tempId, 'Could not send. Try again.');
       return false;
     } catch (e) {
+      // A sign-out fails what the send waited for. The log is kept over a
+      // sign-out, and must not name this account's friend after it.
+      if (_outlived(tempId)) return false;
       _signal.clearPendingPreKeyFetch(recipientId);
       debugPrint('[E2E] Encryption failed: $e');
       E2ePersistentDiag.record('SEND_FAIL', {
@@ -1275,20 +1293,35 @@ final class BoxMessageOutbox implements MessageOutbox {
       if (_isTimeoutError(e)) _scheduleDelayedRetry(tempId);
       return false;
     } finally {
-      if (noted) _runningSendChat.remove(tempId);
+      if (noted) _runningSends.remove(tempId);
     }
   }
 
-  /// Notes [tempId]'s send as running in [conversationId], unless an outer
-  /// attempt (the shell's [sendStarted], an attachment's upload around its
-  /// frames) noted it already.
+  /// Notes [tempId]'s send as running in [conversationId] for the account
+  /// signed in now, unless an outer attempt (the shell's [sendStarted], an
+  /// attachment's upload around its frames) noted it already.
   /// True when this call noted it: it forgets it at its end.
   bool _noteRunningSend(String tempId, int? conversationId) {
-    if (conversationId == null || _runningSendChat.containsKey(tempId)) {
-      return false;
-    }
-    _runningSendChat[tempId] = conversationId;
+    final own = _account.userId;
+    if (own == null || _runningSends.containsKey(tempId)) return false;
+    _runningSends[tempId] = (own: own, chat: conversationId);
     return true;
+  }
+
+  /// Whether the running send [tempId] was begun by an account that is no
+  /// longer the one signed in. It then stops where it is: all it could still
+  /// seal, upload, hold or log would be under the account signed in now, whose
+  /// friend may be the same person. It says nothing, because its row went with
+  /// the sign-out, and what was not sent goes with it (decision 104).
+  ///
+  /// The same account signed in again finishes what it began: the message goes
+  /// out from the person who wrote it, and stopping would lose it unseen.
+  ///
+  /// Asked once a send's waits are over and it would encrypt, upload or seal,
+  /// and before it leaves anything behind for a later attempt.
+  bool _outlived(String tempId) {
+    final begun = _runningSends[tempId];
+    return begun != null && !_account.isLive(begun.own);
   }
 
   void _markMessageFailed(String tempId, String errorMsg) {
@@ -1464,6 +1497,9 @@ final class BoxMessageOutbox implements MessageOutbox {
     int? mediaHeight,
     String? mediaThumbHash,
   }) async {
+    // After every wait before the seal (the page behind a link, the line, the
+    // route): the account signed in at that moment is the one that seals.
+    if (_outlived(tempId)) return false;
     _boxInFlight.add(tempId);
     try {
       if (_peersAllPaused(route, recipientId, tempId)) return false;
@@ -1714,7 +1750,9 @@ final class BoxMessageOutbox implements MessageOutbox {
     // The row is not failed under an upload in flight.
     _boxInFlight.add(tempId);
     var noted = false;
+    var plainVoice = recording;
     try {
+      if (_outlived(tempId)) return false;
       // Before the first await: the row leaves the open rows once the user
       // opens another chat, and the frames still quote and time it.
       final row = _timeline.rowWhere((m) => m.tempId == tempId);
@@ -1769,6 +1807,8 @@ final class BoxMessageOutbox implements MessageOutbox {
           ? await _holdBoxMedia(tempId, bytes, recording)
           : _boxMediaBodies[tempId];
       if (body == null) throw StateError('no held attachment');
+      plainVoice = body.recording;
+      if (_outlived(tempId)) return false;
       // After the hold: the retry uploads what is held here.
       if (_peersAllPaused(route, recipientId, tempId)) return false;
       // Before the upload: a closed gate (a calm hold, a stale address) takes
@@ -1807,24 +1847,43 @@ final class BoxMessageOutbox implements MessageOutbox {
       return false;
     } finally {
       _boxInFlight.remove(tempId);
-      if (noted) _runningSendChat.remove(tempId);
+      // Nobody will try this one again: its plaintext does not stay.
+      if (_outlived(tempId)) await _deleteRecording(tempId, plainVoice);
+      if (noted) _runningSends.remove(tempId);
+    }
+  }
+
+  /// Deletes the plaintext [recording] of voice note [tempId], if it is one.
+  Future<void> _deleteRecording(String tempId, String? recording) async {
+    if (kIsWeb || recording == null) return;
+    try {
+      await file_utils.deleteFileIfExists(recording);
+    } on Object catch (e) {
+      // Left behind like the old path's on a failed delete; the send goes on.
+      e2eFlowLog('BOX_RECORDING_NOT_DELETED', {
+        'tempId': tempId,
+        'error': e.runtimeType.toString(),
+      });
     }
   }
 
   /// Encrypts [bytes] once for the box and holds them under [tempId] for
-  /// every attempt to come (E17b), with the voice note's [recording].
+  /// every attempt to come (E17b), with the voice note's [recording]; a send
+  /// that outlived its sign-out has none, and is not held.
   Future<_BoxMediaBody> _holdBoxMedia(
     String tempId,
     Uint8List bytes,
     String? recording,
   ) async {
     final encrypted = await _mediaCrypto.encrypt(bytes);
-    return _boxMediaBodies[tempId] = (
+    final body = (
       ciphertext: encrypted.ciphertext,
       key: encrypted.keyBase64,
       iv: encrypted.ivBase64,
       recording: recording,
     );
+    if (!_outlived(tempId)) _boxMediaBodies[tempId] = body;
+    return body;
   }
 
   /// Uploads [body] ONCE, padded to a ladder rung, against the FIRST live
@@ -1866,6 +1925,8 @@ final class BoxMessageOutbox implements MessageOutbox {
       ),
       _ => await outbox.uploadMedia(route.targets.first, framed),
     };
+    // The copy of the file below is filed under the account signed in now.
+    if (_outlived(tempId)) return false;
     final Uint8List id;
     final Uint8List? secret;
     switch (answer) {
@@ -1912,19 +1973,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     )) {
       changed.raise();
     }
-    final recording = body.recording;
-    if (!kIsWeb && recording != null) {
-      try {
-        await file_utils.deleteFileIfExists(recording);
-      } on Object catch (e) {
-        // Left behind like the old path's on a failed delete; the send goes
-        // on.
-        e2eFlowLog('BOX_RECORDING_NOT_DELETED', {
-          'tempId': tempId,
-          'error': e.runtimeType.toString(),
-        });
-      }
-    }
+    await _deleteRecording(tempId, body.recording);
     return _encryptAndSend(
       recipientId: recipientId,
       content: content,
@@ -2275,12 +2324,15 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// [tempId] to [friend] waits: nothing was sealed or uploaded for it. The
   /// row fails (so delete works), says it waits, and the pump sends it when
   /// the gate opens. [toEnd] gives it a new place at the end of the line (a
-  /// Retry on an ordinary failed row while the gate is closed).
+  /// Retry on an ordinary failed row while the gate is closed). The line is
+  /// that of the account signed in now: a send that outlived its own joins
+  /// none.
   Future<void> _holdForGate(
     int friend,
     String tempId, {
     bool toEnd = false,
   }) async {
+    if (_outlived(tempId)) return;
     final own = _account.userId;
     e2eFlowLog('BOX_SEND_WAITS', {'tempId': tempId, 'peer': friend});
     _markMessageFailed(tempId, 'Could not send. Try again.');
@@ -2439,8 +2491,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
       if (conversationIds.contains(value.conversationId)) gone.add(key);
     }
-    for (final MapEntry(:key, :value) in _runningSendChat.entries) {
-      if (conversationIds.contains(value)) gone.add(key);
+    for (final MapEntry(:key, :value) in _runningSends.entries) {
+      if (conversationIds.contains(value.chat)) gone.add(key);
     }
     for (final m in [
       ..._timeline.rows,
