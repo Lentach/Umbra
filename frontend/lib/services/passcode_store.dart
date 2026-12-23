@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -130,11 +129,11 @@ abstract class PasscodeStore {
 }
 
 /// Production store. Non-secret bookkeeping always lives in SharedPreferences;
-/// the salt and verifier go to `flutter_secure_storage` on real Android only.
+/// the salt and verifier go to `flutter_secure_storage` on the phones only.
 ///
-/// Same platform rule and the same reasoning as [AuthTokenStore]: Android is
-/// the only shipped native target and its secure storage is genuinely
-/// Keystore-backed, while on web `flutter_secure_storage_web` keeps its own
+/// Same platform rule and the same reasoning as [AuthTokenStore]: a phone's
+/// secure storage is genuinely backed by its Keystore or Keychain, while on
+/// web `flutter_secure_storage_web` keeps its own
 /// master key in the very localStorage it encrypts (see
 /// `services/encryption/signal_stores.dart` class doc) — so there it would be
 /// obfuscation with extra failure modes, not protection. That is exactly why
@@ -143,7 +142,7 @@ abstract class PasscodeStore {
 class DevicePasscodeStore implements PasscodeStore {
   DevicePasscodeStore({SecureKv? secure, bool? useSecureStorage})
     : _secure = secure ?? const FlutterSecureStorageKv(FlutterSecureStorage()),
-      _useSecure = useSecureStorage ?? (!kIsWeb && Platform.isAndroid);
+      _useSecure = useSecureStorage ?? keepsSecretsInSecureStorage;
 
   final SecureKv _secure;
   final bool _useSecure;

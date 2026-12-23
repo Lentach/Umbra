@@ -36,7 +36,7 @@ String? _unavailableRecorded;
 /// on it — a process-wide memo would pin the first test's mock
 /// SharedPreferences under every later test.
 Future<ContentKv> openPlatformContentKv() {
-  if (!Platform.isAndroid) return PrefsContentKv.open();
+  if (!keepsSecretsInSecureStorage) return PrefsContentKv.open();
   return openMemoized(openEncryptedContentKv);
 }
 
