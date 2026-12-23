@@ -118,34 +118,35 @@ jobs:
           path: out-project/
           retention-days: 3
 
-  # TEMPORARY: an empty app, to prove signing and installing before Umbra is
-  # involved. Removed before the pull request.
-  signing-test:
-    name: Build the empty signing test app
+  # What only a running iOS app can show, on an iPhone simulator.
+  simulator:
+    name: iPhone simulator tests
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version-file: frontend/pubspec.yaml
           cache: true
-      - name: Create and build it
+
+      - name: Start a simulator
         run: |
           set -euo pipefail
-          flutter create --platforms=ios --org com.fireplace --project-name signing_test "$RUNNER_TEMP/signing_test"
-          cd "$RUNNER_TEMP/signing_test"
-          flutter build ios --release --no-codesign
-          mkdir -p "$GITHUB_WORKSPACE/out" Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry "$GITHUB_WORKSPACE/out/signing-test-unsigned.ipa" Payload
-      - name: Upload it
-        uses: actions/upload-artifact@v4
-        with:
-          name: signing-test-ipa
-          path: out/
-          if-no-files-found: error
-          retention-days: 14
+          udid=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          test -n "$udid" && test "$udid" != null
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+
+      - name: Run the tests
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter test integration_test/ios_simulator_test.dart -d "$SIMULATOR"
