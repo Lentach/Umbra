@@ -257,13 +257,20 @@ function readTitleTag(html: string): string | null {
 /** One pass over every HTML code that ends in `;`; other text stays. */
 const HTML_CODES = { level: 'html5', scope: 'strict' } as const;
 
-function parseOgMeta(
-  html: string,
-  pageUrl: string,
-): {
+interface Card {
   title: string | null;
   imageUrl: string | null;
-} {
+}
+
+/**
+ * [text] as a title. Through a Buffer: half a character (`&#xD800;`, an emoji
+ * cut at the 200th) becomes U+FFFD. The app cannot draw a text that holds one.
+ */
+function toTitle(text: string): string {
+  return Buffer.from(text.trim().substring(0, 200)).toString();
+}
+
+function parseOgMeta(html: string, pageUrl: string): Card {
   const og = readOgTags(html);
   const title = og.title ?? readTitleTag(html);
   const rawImageUrl = og.image ? decode(og.image, HTML_CODES) : null;
@@ -273,17 +280,17 @@ function parseOgMeta(
     : rawImageUrl && parseUrl(rawImageUrl.trim(), pageUrl)?.href;
   const imageUrl = resolved && isSafeImageUrl(resolved) ? resolved : null;
 
-  return {
-    // Through a Buffer: half a character (`&#xD800;`, an emoji cut at the
-    // 200th) becomes U+FFFD. The app cannot draw a text that holds one.
-    title: title
-      ? Buffer.from(
-          decode(title, HTML_CODES).trim().substring(0, 200),
-        ).toString()
-      : null,
-    imageUrl,
-  };
+  return { title: title ? toTitle(decode(title, HTML_CODES)) : null, imageUrl };
 }
+
+const YOUTUBE = /^((www|m|music)\.)?youtube\.com$|^youtu\.be$/;
+
+/** YouTube's address for link cards (oEmbed): a small JSON about a link. */
+const YOUTUBE_CARD = 'https://www.youtube.com/oembed?format=json&url=';
+
+/** That JSON has less than 1 KB and comes within 0.1 s. */
+const MAX_CARD_BYTES = 64 * 1024;
+const CARD_TIMEOUT_MS = 2000;
 
 /** How much of a page is read at most. YouTube's tags end near 880,000. */
 const MAX_PAGE_BYTES = 1_000_000;
@@ -379,22 +386,8 @@ export class LinkPreviewService {
       const declared = Number(response.headers.get('content-length'));
       if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) return null;
 
-      const reader = response.body?.getReader();
-      if (!reader) return null;
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > MAX_IMAGE_BYTES) {
-          reader.cancel().catch(() => undefined);
-          return null;
-        }
-        chunks.push(value);
-      }
-      if (total === 0) return null;
-      return Buffer.concat(chunks).toString('base64');
+      const image = await this.readBody(response, MAX_IMAGE_BYTES);
+      return image && image.toString('base64');
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       this.logger.debug(`Link preview image fetch failed: ${reason}`);
@@ -404,57 +397,131 @@ export class LinkPreviewService {
     }
   }
 
+  /** The whole body, or null when it is longer than [max] bytes. */
+  private async readBody(
+    response: Response,
+    max: number,
+  ): Promise<Buffer | null> {
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks);
+  }
+
+  /**
+   * The card of a YouTube link. YouTube often answers a page with a bot check
+   * that has no tags and the title " - YouTube"; its card address answers every
+   * time, but does not know channels. So the page comes second, and counts only
+   * with a picture.
+   */
+  private async readYouTubeCard(
+    url: string,
+    signal: AbortSignal,
+  ): Promise<Card | null> {
+    const card = await this.askYouTube(url);
+    if (card) return card;
+    const page = await this.readPage(url, signal);
+    return page?.imageUrl ? page : null;
+  }
+
+  /** What the card address says about [url], or null. Never throws. */
+  private async askYouTube(url: string): Promise<Card | null> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), CARD_TIMEOUT_MS);
+    try {
+      const fetched = await this.fetchFollowingRedirects(
+        YOUTUBE_CARD + encodeURIComponent(url),
+        isFetchableUrl,
+        controller.signal,
+      );
+      const body =
+        fetched && (await this.readBody(fetched.response, MAX_CARD_BYTES));
+      if (!body) return null;
+      const card = JSON.parse(body.toString()) as Record<string, unknown>;
+      const { title, thumbnail_url: imageUrl } = card;
+      return typeof title === 'string' &&
+        typeof imageUrl === 'string' &&
+        isSafeImageUrl(imageUrl)
+        ? { title: toTitle(title), imageUrl }
+        : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async readPage(
+    url: string,
+    signal: AbortSignal,
+  ): Promise<Card | null> {
+    const fetched = await this.fetchFollowingRedirects(
+      url,
+      isFetchableUrl,
+      signal,
+    );
+    if (!fetched) return null;
+    const { response, finalUrl } = fetched;
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/html')) return null;
+
+    // Read until </head> if a title came before it, else on to the end of the
+    // page or MAX_PAGE_BYTES: some pages put their tags behind the head.
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const pieces: string[] = [];
+    let tail = ''; // `</head>` may lie across two pieces
+    let headEnded = false;
+    let totalBytes = 0;
+    const decoder = new TextDecoder();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      const piece = decoder.decode(value, { stream: true });
+      pieces.push(piece);
+      if (!headEnded) {
+        const latest = tail + piece;
+        tail = latest.slice(-6);
+        headEnded = latest.includes('</head>');
+        if (headEnded) {
+          // Only here, not at every piece: that would read it all each time.
+          const text = pieces.join('');
+          const head = text.slice(0, text.indexOf('</head>'));
+          if (parseOgMeta(head, finalUrl).title) break;
+        }
+      }
+      if (totalBytes > MAX_PAGE_BYTES) break;
+    }
+    reader.cancel();
+
+    const page = parseOgMeta(pieces.join(''), finalUrl);
+    return page.title || page.imageUrl ? page : null;
+  }
+
   async fetchPreview(text: string): Promise<LinkPreview | null> {
     const startUrl = text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i)?.[0] ?? null;
     if (!startUrl) return null;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
-    let page: { title: string | null; imageUrl: string | null };
+    let card: Card | null;
     try {
-      const fetched = await this.fetchFollowingRedirects(
-        startUrl,
-        isFetchableUrl,
-        controller.signal,
-      );
-      if (!fetched) return null;
-      const { response, finalUrl } = fetched;
-
-      const contentType = response.headers.get('content-type') ?? '';
-      if (!contentType.includes('text/html')) return null;
-
-      // Read until </head> if a title came before it, else on to the end of the
-      // page or MAX_PAGE_BYTES: some pages put their tags behind the head.
-      const reader = response.body?.getReader();
-      if (!reader) return null;
-      const pieces: string[] = [];
-      let tail = ''; // `</head>` may lie across two pieces
-      let headEnded = false;
-      let totalBytes = 0;
-      const decoder = new TextDecoder();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        totalBytes += value.byteLength;
-        const piece = decoder.decode(value, { stream: true });
-        pieces.push(piece);
-        if (!headEnded) {
-          const latest = tail + piece;
-          tail = latest.slice(-6);
-          headEnded = latest.includes('</head>');
-          if (headEnded) {
-            // Only here, not at every piece: that would read it all each time.
-            const text = pieces.join('');
-            const head = text.slice(0, text.indexOf('</head>'));
-            if (parseOgMeta(head, finalUrl).title) break;
-          }
-        }
-        if (totalBytes > MAX_PAGE_BYTES) break;
-      }
-      reader.cancel();
-
-      page = parseOgMeta(pieces.join(''), finalUrl);
-      if (!page.title && !page.imageUrl) return null;
+      card = YOUTUBE.test(parseUrl(startUrl)?.hostname ?? '')
+        ? await this.readYouTubeCard(startUrl, controller.signal)
+        : await this.readPage(startUrl, controller.signal);
     } catch (err) {
       this.logger.debug(
         `Link preview fetch failed for ${startUrl}: ${err.message}`,
@@ -464,14 +531,15 @@ export class LinkPreviewService {
       clearTimeout(timeout);
     }
 
-    const imageData = page.imageUrl
-      ? await this.fetchImage(page.imageUrl)
+    if (!card) return null;
+
+    const imageData = card.imageUrl
+      ? await this.fetchImage(card.imageUrl)
       : null;
     // Preview is for the link as written in the message (startUrl).
     return {
       url: startUrl,
-      title: page.title,
-      imageUrl: page.imageUrl,
+      ...card,
       ...(imageData ? { imageData } : {}),
     };
   }

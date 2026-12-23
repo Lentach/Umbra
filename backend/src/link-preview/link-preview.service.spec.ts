@@ -532,4 +532,130 @@ describe('LinkPreviewService', () => {
       ).toBe('A');
     });
   });
+
+  // YouTube often answers a page with a bot check: no tags, no picture, and
+  // the title " - YouTube". Its card address (oEmbed) answers every time.
+  describe('a YouTube link', () => {
+    const video = 'https://www.youtube.com/watch?v=abc';
+    const picture = 'https://i.ytimg.com/vi/abc/hqdefault.jpg';
+    const botCheck = '<title> - YouTube</title>';
+    const tags =
+      '<meta property="og:title" content="A channel">' +
+      '<meta property="og:image" content="https://yt3.ggpht.com/a.jpg">';
+
+    /** The card address answers [card] with [status], all else [page]. */
+    function youTubeAnswers(card: unknown, page: string, status = 200) {
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(
+          url.startsWith('https://www.youtube.com/oembed?')
+            ? new Response(JSON.stringify(card), { status })
+            : new Response(page, { headers: { 'content-type': 'text/html' } }),
+        ),
+      );
+    }
+    const fetched = () => fetchMock.mock.calls.map(([url]: [string]) => url);
+
+    it.each([
+      video,
+      'https://youtube.com/shorts/abc',
+      'https://m.youtube.com/watch?v=abc',
+      'https://music.youtube.com/watch?v=abc&list=x',
+      'https://youtu.be/abc?t=42',
+    ])('gets its card from the card address: %s', async (link) => {
+      youTubeAnswers({ title: "Don't &amp; stop", thumbnail_url: picture }, '');
+
+      expect(await service.fetchPreview(`see ${link}`)).toEqual({
+        url: link,
+        title: "Don't &amp; stop", // JSON holds letters, never codes
+        imageUrl: picture,
+      });
+      expect(fetched()).toEqual([
+        `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`,
+        picture,
+      ]);
+    });
+
+    it.each([
+      ['no title', { thumbnail_url: picture }],
+      ['no picture', { title: 'A' }],
+      ['a title that is no text', { title: 7, thumbnail_url: picture }],
+      ['nothing', null],
+      [
+        'a picture at a private address',
+        {
+          title: 'A',
+          thumbnail_url: 'https://127.0.0.1/a.jpg',
+        },
+      ],
+      [
+        'an answer without an end',
+        {
+          title: 'A'.repeat(70_000),
+          thumbnail_url: picture,
+        },
+      ],
+    ])('gets its card from the page: %s', async (_what, card) => {
+      youTubeAnswers(card, tags);
+
+      const result = await service.fetchPreview(video);
+
+      expect(result?.title).toBe('A channel');
+      expect(result?.imageUrl).toBe('https://yt3.ggpht.com/a.jpg');
+    });
+
+    it.each([
+      [
+        'not found (a channel)',
+        () => new Response('Not Found', { status: 404 }),
+      ],
+      ['no JSON', () => new Response('<html>')],
+      ['no connection', () => Promise.reject(new Error('reset'))],
+    ])('gets its card from the page: %s', async (_what, answer) => {
+      youTubeAnswers(null, tags);
+      fetchMock.mockImplementationOnce(answer);
+      expect((await service.fetchPreview(video))?.title).toBe('A channel');
+    });
+
+    it('waits 2 seconds for the card address, then reads the page', async () => {
+      jest.useFakeTimers();
+      try {
+        youTubeAnswers(null, tags);
+        fetchMock.mockImplementationOnce(
+          (_url: string, { signal }: { signal: AbortSignal }) =>
+            new Promise((_answer, reject) => {
+              signal.onabort = () => reject(new Error('aborted'));
+            }),
+        );
+        const result = service.fetchPreview(video);
+        await jest.advanceTimersByTimeAsync(1999);
+        expect(fetched()).toHaveLength(1);
+        await jest.advanceTimersByTimeAsync(1);
+        expect((await result)?.title).toBe('A channel');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('gets no card from the bot check', async () => {
+      youTubeAnswers('Unauthorized', botCheck, 401);
+      expect(await service.fetchPreview(video)).toBeNull();
+    });
+
+    it.each(['https://notyoutube.com/a', 'https://youtube.com.example.com/a'])(
+      'is not a link to %s',
+      async (link) => {
+        youTubeAnswers({ title: 'A', thumbnail_url: picture }, botCheck);
+        expect((await service.fetchPreview(link))?.title).toBe('- YouTube');
+        expect(fetched()).toEqual([link]);
+      },
+    );
+
+    it('has a title of at most 200 characters, without half an emoji', async () => {
+      const long = `${'A'.repeat(199)}\u{1F600}`;
+      youTubeAnswers({ title: long, thumbnail_url: picture }, '');
+      expect((await service.fetchPreview(video))?.title).toBe(
+        `${'A'.repeat(199)}\uFFFD`,
+      );
+    });
+  });
 });
