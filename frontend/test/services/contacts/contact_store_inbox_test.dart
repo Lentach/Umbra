@@ -453,6 +453,18 @@ void main() {
       expect(store.unackedInbox.map((r) => r.id), ['m0', 'm1']);
     });
 
+    test('the end of a row is told once it is on disk, not before', () async {
+      final e = await held('m1');
+      final ended = <int>[];
+      store.onInboxConsumed = ended.add;
+      counting.refuse = true;
+      expect(await store.markInboxConsumed(e), isFalse);
+      expect(ended, isEmpty, reason: 'it is offered again');
+      counting.refuse = false;
+      expect(await store.markInboxConsumed(e), isTrue);
+      expect(ended, [e.localId]);
+    });
+
     test('that cannot be written costs nothing else', () async {
       final e = await held('m1');
       counting.refuse = true;

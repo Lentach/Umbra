@@ -587,11 +587,6 @@ void main() {
       conversations.contactStore = store;
     }
 
-    /// The same disk, and nobody is put back into it.
-    Future<void> reopenStoreWithout() async {
-      store = await openContactStore(const [], resetPrefs: false);
-    }
-
     void hiddenCards() {
       posts = 0;
       provider.boxHiddenNotifier = BoxHiddenNotifier(
@@ -899,8 +894,9 @@ void main() {
 
           await restart();
           expect(conversations.getUnreadCount(10), 1);
+          await openAndLeave(11);
           await restart();
-          expect(conversations.getUnreadCount(10), 1);
+          expect(conversations.getUnreadCount(10), 1, reason: 'not his chat');
 
           await openAndLeave(10);
           expect(conversations.getUnreadCount(10), 0);
@@ -1025,23 +1021,66 @@ void main() {
         expect(conversations.getUnreadCount(10), 0);
       });
 
-      test('a friend taken out takes the number along, also at the next '
-          'start', () async {
-        viewing(nowhere);
-        expect(await offer(await calmFrame()), isFalse);
-        await store.remove(2);
-        conversations.removeConversationsForUser(2);
-        expect(conversations.unreadCounts.values, everyElement(0));
+      for (final (name, left) in [
+        ('taken out', const <ContactRecord>[]),
+        (
+          'blocked',
+          [contactRecord(2, 'bob', ContactState.blocked, box: true)],
+        ),
+      ]) {
+        test('a friend $name takes the number along, also at the next '
+            'start', () async {
+          viewing(nowhere);
+          expect(await offer(await calmFrame()), isFalse);
+          await store.remove(2);
+          conversations.removeConversationsForUser(2);
+          expect(conversations.unreadCounts.values, everyElement(0));
 
-        await reopenStoreWithout();
-        conversations = ConversationsProvider()
-          ..setCurrentUserId(1)
-          ..contactStore = store;
-        seedConversations(conversations, [_conv(10, 2, 'bob')]);
-        provider = newProvider();
+          store = await openContactStore(left, resetPrefs: false);
+          expect(store.pendingInbox, hasLength(1));
+          conversations = ConversationsProvider()
+            ..setCurrentUserId(1)
+            ..contactStore = store;
+          seedConversations(conversations, [_conv(11, 3, 'carol')]);
+          provider = newProvider();
+          viewing(nowhere);
+          await provider.applyStoredBoxLastMessages();
+          expect(conversations.unreadCounts.values, everyElement(0));
+        });
+      }
+
+      test('a frame that waits for another reason and was never told does not '
+          'count', () async {
         viewing(nowhere);
-        await provider.applyStoredBoxLastMessages();
+        await calmFrame();
+        await restart();
+        expect(store.pendingInbox.single.heldAnnounced, isFalse);
         expect(conversations.getUnreadCount(10), 0);
+      });
+
+      test('a text stored just before the app was killed still counts when its '
+          'row is finished at the next start', () async {
+        viewing(nowhere);
+        await encryption.boxSeenMarks();
+        final later = DateTime.now().toUtc().add(const Duration(seconds: 1));
+        final frame = (await store.journalDelivery(
+          rid: 'rid',
+          id: 'later',
+          peerUserId: 2,
+          senderDeviceId: 1,
+          signal: (await pinFriendAndForge()).signal!,
+          receivedAt: later,
+        ))!;
+        expect(await offer(frame), isFalse);
+        expect(await encryption.acknowledgePeerIdentity(2), isTrue);
+        envelope('hello again', sentAt: later, msgId: 'wire-0000001');
+        // Read and stored; the kill comes before the row is finished.
+        expect(await deliver(frame, bob()), isTrue);
+
+        await restart();
+        expect(conversations.getUnreadCount(10), 1);
+        await store.markInboxConsumed(store.pendingInbox.single);
+        expect(conversations.getUnreadCount(10), 1);
       });
 
       test('a cleared chat keeps what waits for the key', () async {
