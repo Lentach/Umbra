@@ -587,6 +587,22 @@ void main() {
       await expectHealed(oldKey);
     });
 
+    test('before the new key: also when only the own connection is dead',
+        () async {
+      store = await openStore();
+      final oldKey = await oweRotation();
+      final before = contentKeys();
+
+      db
+        ..answerFirst = before.length // the second connection
+        ..failNextReads = always;
+      await store!.rotateNow();
+
+      expect(contentKeys(), before);
+      expect(store!.rotationPending, isTrue);
+      await expectHealed(oldKey);
+    });
+
     test('before the new key: the app can still save', () async {
       final damaged = _DamagedDb();
       db = damaged;

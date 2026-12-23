@@ -616,9 +616,11 @@ class NativeContentStore implements ContentKv {
       final inventory = await _keys.inventory();
       if (inventory == null) return _retryLater('inventory');
 
-      // Asked before a new key is made: a damaged page refuses every retry,
-      // and each would leave one more key behind.
-      if (!await _db.canListRows({..._rawKeys.keys, ...inventory.keys.keys})) {
+      // Asked before a new key is made: a database that does not answer
+      // refuses every retry, and each would leave one more key behind. After
+      // the second connection the own one: a write may have ended it.
+      if (!await _db.canListRows({..._rawKeys.keys, ...inventory.keys.keys}) ||
+          await _rowsLeft(_activeKid, const {}) == null) {
         return _retryLater('read');
       }
 

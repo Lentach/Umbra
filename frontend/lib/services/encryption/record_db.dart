@@ -52,9 +52,10 @@ abstract class RecordDb {
   /// Rows sealed under [kid], at most [limit].
   Future<List<RecordRow>> rowsByKid(String kid, int limit);
 
-  /// Whether [rowsByKid] gets an answer for each of [kids], asked on a
-  /// connection of its own: SQLCipher gives a connection up for good at the
-  /// first damaged page it meets, and the app still has to write on this one.
+  /// Whether the rows of each of [kids] can be listed, asked on a connection
+  /// of its own: SQLCipher gives a connection up for good at the first damaged
+  /// page it meets, and the app still has to write on this one. It only reads:
+  /// two connections that WRITE can damage the file (SQLite before 3.51.3).
   Future<bool> canListRows(Iterable<String> kids);
 
   /// Upsert many rows in one transaction. All-or-nothing — a rotation batch
