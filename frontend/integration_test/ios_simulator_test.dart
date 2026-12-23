@@ -38,7 +38,7 @@ void main() {
 
     var db = await DriftRecordDb.open(dbKeyHex: key);
     expect(await db.setMeta('k', 'v'), isTrue);
-    await db.vacuumHint();
+    expect(await db.checkpoint(), isTrue);
     await db.close();
     db = await DriftRecordDb.open(dbKeyHex: key);
     expect(await db.getMeta('k'), 'v');
