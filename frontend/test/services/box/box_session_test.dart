@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -366,6 +367,80 @@ void main() {
       await pumpEventQueue();
       expect(subscribedRids(), hasLength(before));
     });
+
+    // Program section 10 row 26: what the box may answer instead of ok, each
+    // seen from the real server on a connection that stayed up. The device
+    // looked connected and no message came until the next connection.
+    for (final (way, answer, wait) in <(String, Object?, Duration)>[
+      (
+        'is refused for the limit',
+        {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 900000},
+        const Duration(minutes: 15),
+      ),
+      (
+        'is refused for a fault of the server',
+        {'ok': false, 'code': 'internal'},
+        const Duration(minutes: 1),
+      ),
+      ('is not answered at all', null, const Duration(minutes: 1)),
+    ]) {
+      test('a start whose subscribe $way follows every queue later, on the '
+          'same connection', () {
+        fakeAsync((clock) {
+          late ContactQueue friend;
+          // Opened under the fake clock, or its futures end outside of it.
+          store = ContactStore(
+            open: () async => kv,
+            lock: <T>(_, action) => action(),
+            accepts: (_) => true,
+          );
+          unawaited(store.open(1));
+          clock.flushMicrotasks();
+          unawaited(friendWithQueue(42, 0x50).then((q) => friend = q));
+          clock.flushMicrotasks();
+          final serve = sockets.respond!;
+          var healthy = false;
+          final followed = <Object?>{};
+          var created = 0;
+          sockets.respond = (socket, f) {
+            if (f.event == 'createQueue') {
+              return {'ok': true, ..._address(0x70 + 8 * created++)};
+            }
+            if (f.event != 'subscribe') return serve(socket, f);
+            if (!healthy) return answer;
+            followed.addAll([
+              for (final s in f.frame['subs']! as List<Object?>)
+                (s! as Map)['rid'],
+            ]);
+            return serve(socket, f);
+          };
+          final started = BoxSession(
+            box: BoxClient(
+              baseUrl: 'http://box.test',
+              // The app's own signer keeps a turn across tests.
+              signer: const Ed25519BoxSigner(),
+              socketFactory: sockets.call,
+            ),
+            store: store,
+            emit: (_, _) {},
+            seal: seal,
+          )..start();
+          final socket = sockets.last..serverConnect('S1');
+          clock.elapse(const Duration(seconds: 16));
+          expect(followed, isEmpty);
+          healthy = true;
+          clock.elapse(wait);
+
+          expect(socket.disposed, isFalse, reason: 'the same connection');
+          expect(followed, {
+            friend.rid,
+            store.requestQueue!.rid,
+            store.selfQueue!.rid,
+          });
+          started.dispose();
+        });
+      });
+    }
 
     test('a store that opens late subscribes them then', () async {
       final a = await friendWithQueue(42, 0x50);
