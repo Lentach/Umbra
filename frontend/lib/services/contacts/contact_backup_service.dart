@@ -339,7 +339,7 @@ class ContactBackupService {
   /// (`ContactStoreEnded.lost`), and the account's own profile when the store
   /// has none. Upgrade-only by construction: a local record always wins,
   /// because it is newer than any blob by definition (the blob was written
-  /// FROM a local record), and so does the mark of a person taken out here.
+  /// FROM a local record), and a person taken out here stays out.
   ///
   /// Returns how many rows it wrote.
   Future<int> applyRestore() async {

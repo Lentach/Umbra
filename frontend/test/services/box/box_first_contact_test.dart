@@ -53,14 +53,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final t0 = DateTime.utc(2026, 9, 27, 12);
-  late ContentKv kv;
   late ContactStore store;
   late DateTime now;
   late BoxFirstContact contact;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    kv = await PrefsContentKv.open();
+    final kv = await PrefsContentKv.open();
     store = ContactStore(
       open: () async => kv,
       lock: <T>(_, action) => action(),
@@ -339,8 +338,16 @@ void main() {
         expect(kept, hasLength(50));
         expect(kept, isNot(contains(100)), reason: 'the oldest');
         expect(
-          kv.containsKey(ContactStore.recordKey(1, 100)),
-          isFalse,
+          store.lost(
+            ContactRecord(
+              userId: 100,
+              username: 'u0',
+              tag: '0',
+              state: ContactState.pendingIn,
+              boxOrigin: ContactBoxOrigin(at: t0),
+            ),
+          ),
+          isTrue,
           reason: 'a flood of forged requests must not fill the store',
         );
         expect(kept, contains(150));
@@ -602,11 +609,13 @@ void main() {
 
     test(
       'a record that carries a box origin but is not a pending box request '
-      'stays as it is: a friend and a request the server also carries',
+      'stays as it is: a friend, a former contact and a request the server '
+      'also carries',
       () async {
         final origin = ContactBoxOrigin(at: t0, addresses: const [address]);
         for (final (id, state, legacy) in [
           (20, ContactState.friend, const ContactLegacy()),
+          (21, ContactState.former, const ContactLegacy()),
           (22, ContactState.pendingIn, const ContactLegacy(requestId: 77)),
         ]) {
           await store.update(
@@ -809,7 +818,7 @@ void main() {
         expect(
           store.lost(asked),
           isFalse,
-          reason: 'an older contact backup must not ask the user again',
+          reason: 'an older copy of the contacts must not ask again',
         );
 
         await store.update(
@@ -826,24 +835,6 @@ void main() {
         expect(store.byUserId(13)?.state, ContactState.pendingIn);
       },
     );
-
-    test('a friend taken out and asked again in vain stays out of a restore of '
-        'an older contact backup', () async {
-      final friend = ContactRecord(
-        userId: 30,
-        username: 'ana',
-        tag: '0342',
-        state: ContactState.friend,
-        boxOrigin: ContactBoxOrigin(at: t0),
-      );
-      await store.update(30, (_) => friend);
-      await store.remove(30);
-      await contact.asked(userId: 30, profile: ana, addresses: const []);
-      await contact.forget([30]);
-
-      expect(store.byUserId(30), isNull);
-      expect(store.lost(friend), isFalse);
-    });
 
     test(
       'a received request is forgotten 30 d after it began, a sent one only '

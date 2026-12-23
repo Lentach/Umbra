@@ -1123,16 +1123,6 @@ void main() {
           username: 'alice',
           tag: '0001',
           state: ContactState.former,
-          queues: [
-            ContactQueue(
-              rid: 'r',
-              sid: 's',
-              nid: 'n',
-              authPriv: 'a',
-              sealPriv: 'sp',
-              sealPub: 'p',
-            ),
-          ],
         ),
       );
       await alice.reader.sendBoxFriendRequest(bob.searchEntry);
@@ -1652,11 +1642,33 @@ void main() {
     box.sockets.respond = (s, f) => f.event == 'deleteQueue'
         ? {'ok': false, 'code': 'internal'}
         : inner(s, f);
+    final asked = alice.recordOf(5)!;
     await alice.session.retireFirstContact(5);
     expect(alice.recordOf(5)?.queues.map((q) => q.rid), [queue.rid]);
     box.sockets.respond = inner;
     await alice.session.retireFirstContact(5);
     expect(alice.recordOf(5), isNull);
+    expect(
+      alice.store.lost(asked),
+      isTrue,
+      reason: 'it ended by age: our other device may have been accepted',
+    );
+  });
+
+  test('an unfriend whose queue the box would not delete keeps the person out '
+      'of a restore all the same (program row 47)', () async {
+    await befriend();
+    final friend = alice.recordOf(5)!;
+    final inner = box.sockets.respond!;
+    box.sockets.respond = (s, f) => f.event == 'deleteQueue'
+        ? {'ok': false, 'code': 'internal'}
+        : inner(s, f);
+    await alice.endWith(5, block: false);
+    expect(alice.recordOf(5)?.state, ContactState.former);
+    box.sockets.respond = inner;
+    await alice.session.retireFirstContact(5);
+    expect(alice.recordOf(5), isNull);
+    expect(alice.store.lost(friend), isFalse);
   });
 
   test('one undeleted queue among several keeps the record', () async {

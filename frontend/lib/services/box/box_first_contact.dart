@@ -455,7 +455,9 @@ class BoxFirstContact {
       count--;
       bytes -= bytesOf(r);
     }
-    if (evicted.isNotEmpty) await drop(evicted, evicted: true);
+    // Not taken out by the person, and a flood of forged requests must not
+    // fill the store with marks.
+    if (evicted.isNotEmpty) await drop(evicted, takenOut: false);
   }
 
   /// The Signal bytes of a `"{type}:{base64}"` frame, from its length.
@@ -512,19 +514,19 @@ class BoxFirstContact {
   /// theirs — is not forgotten: it holds the only copy of that queue's auth
   /// key. It turns `former` instead, hidden from every list and refusing
   /// new frames, until the box confirmed the queue deleted ([expired] lists
-  /// it at once). One holding none leaves the store's mark, or a restore of
-  /// an older contact backup would ask the user again; not one [evicted] by
-  /// the caps: a flood of forged requests must not fill the store.
-  Future<void> drop(Iterable<int> userIds, {bool evicted = false}) async {
+  /// it at once). [takenOut] as in [ContactStore.reconcile]: a request the
+  /// person declined is not asked again by an older copy of the contacts.
+  Future<void> drop(Iterable<int> userIds, {bool takenOut = true}) async {
     final ids = userIds.toSet();
     await _store.reconcile(
       const [],
       (_, current) => current,
+      takenOut: takenOut,
       sweep: (record) {
         if (!ids.contains(record.userId) || !_pendingOverBox(record)) {
           return record;
         }
-        if (evicted && record.queues.isEmpty) return null;
+        if (record.queues.isEmpty) return null;
         return record.copyWith(
           state: ContactState.former,
           boxOrigin: ContactBoxOrigin(at: record.boxOrigin!.at),
@@ -568,14 +570,12 @@ class BoxFirstContact {
     ];
   }
 
-  /// Ends the records of [userIds] still pending over the box that hold no
-  /// queue of ours any more — a record is the only holder of its queues'
-  /// auth keys, so one still holding a queue stays for the next retire;
-  /// anything else a record became meanwhile is left alone (a dropped one
-  /// became the store's mark as its last queue went). The mark stays here
-  /// too: the request may have taken the place of an older one, a friend
-  /// taken out and asked again in vain. Decided on disk state inside the
-  /// store's lock.
+  /// Removes the records of [userIds] still pending over the box, or
+  /// dropped ([drop]), that hold no queue of ours any more — a record is
+  /// the only holder of its queues' auth keys, so one still holding a
+  /// queue stays for the next retire; anything else a record became
+  /// meanwhile is left alone. Decided on disk state inside the store's
+  /// lock (a sweep: `reconcile`'s mutate never erases).
   Future<void> forget(Iterable<int> userIds) {
     final ids = userIds.toSet();
     if (ids.isEmpty) return Future.value();
@@ -585,11 +585,14 @@ class BoxFirstContact {
       sweep: (record) =>
           ids.contains(record.userId) &&
               record.queues.isEmpty &&
-              _pendingOverBox(record)
-          ? record.copyWith(state: ContactState.former)
+              (_pendingOverBox(record) || _dropped(record))
+          ? null
           : record,
     );
   }
+
+  static bool _dropped(ContactRecord record) =>
+      record.state == ContactState.former && record.boxOrigin != null;
 
   /// A dropped request or an ended box friendship (former or blocked) still
   /// holding a queue the box did not confirm deleted.

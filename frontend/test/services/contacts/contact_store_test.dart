@@ -15,8 +15,16 @@ class _CountingKv implements ContentKv {
   _CountingKv(this._inner);
 
   final ContentKv _inner;
+
+  /// Commits of any kind, and what each was, in order.
   int writes = 0;
-  bool refuse = false;
+  final List<String> log = [];
+
+  /// Keys whose writes and removals are refused.
+  bool Function(String key) refuse = (_) => false;
+
+  /// A refused write throws, as a full localStorage does.
+  bool throws = false;
 
   @override
   Future<void> reload() => _inner.reload();
@@ -40,7 +48,10 @@ class _CountingKv implements ContentKv {
   @override
   Future<bool> setString(String key, String value) {
     writes++;
-    if (refuse) return Future.value(false);
+    if (refuse(key)) {
+      return throws ? Future.error(StateError('quota')) : Future.value(false);
+    }
+    log.add('set $key');
     return _inner.setString(key, value);
   }
 
@@ -48,7 +59,12 @@ class _CountingKv implements ContentKv {
   Future<bool> setInt(String key, int value) => _inner.setInt(key, value);
 
   @override
-  Future<bool> remove(String key) => _inner.remove(key);
+  Future<bool> remove(String key) {
+    writes++;
+    if (refuse(key)) return Future.value(false);
+    log.add('remove $key');
+    return _inner.remove(key);
+  }
 }
 
 ContactRecord _friend(int id, {String name = 'peer'}) => ContactRecord(
@@ -260,7 +276,18 @@ void main() {
     expect(store.byUserId(6), isNull);
   });
 
+  test('remove deletes the row; removing an absent row succeeds', () async {
+    await store.open(7);
+    await store.update(11, (_) => _friend(11));
+
+    expect(await store.remove(11), isTrue);
+    expect(store.byUserId(11), isNull);
+    expect(kv.containsKey('e2e_7_contact_v1_11'), isFalse);
+    expect(await store.remove(11), isTrue);
+  });
+
   group('a person taken out', () {
+    const book = 'e2e_7_boxlook_v1';
     final began = DateTime.utc(2026, 12);
     final ended = DateTime.utc(2026, 12, 20);
     late DateTime now;
@@ -276,9 +303,7 @@ void main() {
     ContactRecord met(int id, DateTime at) =>
         _friend(id).copyWith(boxOrigin: ContactBoxOrigin(at: at));
 
-    Map<String, dynamic> row(int id) =>
-        jsonDecode(kv.getString('e2e_7_contact_v1_$id')!)
-            as Map<String, dynamic>;
+    String row(int id) => 'e2e_7_contact_v1_$id';
 
     setUp(() async {
       now = ended;
@@ -286,94 +311,122 @@ void main() {
       await store.open(7);
       await store.update(11, (_) => met(11, began));
       await store.update(12, (_) => met(12, began));
+      kv.log.clear();
     });
 
-    test('one write leaves the mark in the row: who and when, and nothing '
-        'the record held', () async {
-      final before = kv.writes;
-      expect(await store.remove(11), isTrue);
+    test(
+      'is marked first, then the record goes: who and when, nothing else',
+      () async {
+        expect(await store.remove(11), isTrue);
 
-      expect(kv.writes, before + 1);
-      expect(store.byUserId(11), isNull);
-      expect(store.all.map((r) => r.userId), [12]);
-      final mark = row(11)
-        ..removeWhere((_, v) => v == '' || v is Map && v.isEmpty);
-      expect(mark, {
-        'v': 1,
-        'userId': 11,
-        'state': 'former',
-        'box': {'at': ended.millisecondsSinceEpoch},
-        'ra': true,
-      });
+        expect(kv.log, ['set $book', 'remove ${row(11)}']);
+        expect(jsonDecode(kv.getString(book)!), {
+          'v': 1,
+          'f': isEmpty,
+          'end': {'11': ended.millisecondsSinceEpoch},
+        });
+        expect(store.byUserId(11), isNull);
+        expect(store.lost(met(11, began)), isFalse);
+      },
+    );
 
-      expect(await store.remove(11), isTrue);
-      expect(await store.remove(99), isTrue, reason: 'nobody we know');
-      expect(kv.writes, before + 1);
-      expect(kv.containsKey('e2e_7_contact_v1_99'), isFalse);
+    test('somebody with no record marks nobody', () async {
+      expect(await store.remove(99), isTrue);
+      expect(kv.containsKey(book), isFalse);
+      expect(store.lost(met(99, began)), isTrue);
     });
 
-    test('a refused write takes nobody out', () async {
-      kv.refuse = true;
+    test('stays a contact when the removal is refused', () async {
+      kv.refuse = (k) => k == row(11);
       expect(await store.remove(11), isFalse);
       expect(store.byUserId(11)?.state, ContactState.friend);
-      expect(row(11)['state'], 'friend');
-    });
-
-    test('after a restart nobody is there, for every reader; a new record '
-        'takes the place of the mark', () async {
-      await store.remove(11);
-      store = open();
-      await store.open(7);
-
-      expect(store.byUserId(11), isNull);
-      expect(store.all.map((r) => r.userId), [12]);
-      expect(
-        store.undeterminedCount,
-        0,
-        reason: 'an unreadable row would stop every backup upload',
-      );
-      final swept = <int>[];
-      ContactRecord? seen = _friend(0);
-      await store.reconcile(
-        [11],
-        (_, current) {
-          seen = current;
-          return null;
-        },
-        sweep: (r) {
-          swept.add(r.userId);
-          return r;
-        },
-      );
-      expect(seen, isNull);
-      expect(swept, [12]);
-      expect(store.endedHere(met(11, began)), isTrue, reason: 'mark kept');
-
-      await store.update(11, (_) => met(11, now));
-      expect(store.byUserId(11)?.username, 'peer');
-      expect(store.endedHere(met(11, began)), isFalse);
+      // As after a kill between the two writes: the record wins.
       store = open();
       await store.open(7);
       expect(store.byUserId(11)?.state, ContactState.friend);
+      expect(store.lost(met(11, began)), isFalse);
+      expect(store.endedHere(met(11, began)), isFalse);
     });
 
-    test('a hidden record whose last queue is gone becomes the mark', () async {
+    for (final (how, full) in [('is refused', false), ('throws', true)]) {
+      test('goes all the same when the mark $how: a full disk', () async {
+        kv
+          ..refuse = ((k) => k == book)
+          ..throws = full;
+        expect(await store.remove(11), isTrue);
+        expect(store.byUserId(11), isNull);
+        expect(kv.containsKey(row(11)), isFalse);
+      });
+    }
+
+    test('a second time counts from then', () async {
+      await store.remove(11);
+      final again = ended.add(const Duration(days: 2));
+      now = again.add(const Duration(days: 1));
+      await store.update(11, (_) => met(11, again));
+      await store.remove(11);
+      expect(store.lost(met(11, again)), isFalse);
+    });
+
+    test('the mark survives a restart, a lookup of a friend and a request the '
+        'person sends afterwards', () async {
+      await store.remove(11);
+      await store.noteFriendLookup(12, now);
+      await store.pruneFriendLookups({});
+      store = open();
+      await store.open(7);
+      expect(store.lost(met(11, began)), isFalse);
+      expect(store.undeterminedCount, 0);
+
+      // Asked again, and thrown out by the cap of kept requests.
+      await store.update(
+        11,
+        (_) => met(11, now).copyWith(state: ContactState.pendingIn),
+      );
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (r) => r.userId == 11 ? null : r,
+      );
+      expect(store.byUserId(11), isNull);
+      expect(store.lost(met(11, began)), isFalse);
+    });
+
+    test('a record that goes by itself leaves no mark; one the person ended '
+        'does, from the moment it is hidden for its queue', () async {
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (r) => r.userId == 12 ? null : r,
+      );
+      expect(store.lost(met(12, began)), isTrue);
+
       await store.update(
         11,
         (r) => r!.copyWith(state: ContactState.former, queues: [_queue(1)]),
+        takenOut: true,
       );
-      expect(store.byUserId(11)?.queues, hasLength(1));
+      // Days later the box confirms the queue deleted.
+      now = ended.add(const Duration(days: 5));
       await store.update(11, (r) => r!.copyWith(queues: const []));
-
-      expect(store.byUserId(11), isNull);
-      expect(row(11)['username'], '');
+      await store.reconcile(
+        const [],
+        (_, current) => current,
+        sweep: (_) => null,
+      );
       expect(store.lost(met(11, began)), isFalse);
+      expect(
+        store.lost(met(11, ended.add(const Duration(days: 1)))),
+        isTrue,
+        reason: 'made again on our other device before the queue went',
+      );
     });
 
     test('a restore brings back who was lost, not who was taken out', () async {
       await store.remove(11);
       final copy = [met(11, began), met(12, began), met(13, began)];
       expect(copy.where(store.lost).map((r) => r.userId), [13]);
+      expect(copy.where(store.endedHere).map((r) => r.userId), [11]);
 
       expect(await store.restore(copy), isTrue);
       expect(store.byUserId(11), isNull);
@@ -381,15 +434,15 @@ void main() {
     });
 
     test('a friendship that began after the end is restored; one from before '
-        'the box is not', () async {
+        'the box is not, nor a record that was only hidden', () async {
       await store.remove(11);
       final again = met(11, ended.add(const Duration(minutes: 1)));
-      expect(store.lost(_friend(11)), isFalse);
-      expect(await store.restore([_friend(11)]), isTrue);
-      expect(store.byUserId(11), isNull);
+      final hidden = met(13, began).copyWith(state: ContactState.former);
+      expect(await store.restore([_friend(11), hidden]), isTrue);
+      expect(store.all.map((r) => r.userId), [12]);
+      expect(store.endedHere(hidden), isFalse);
 
       expect(store.lost(again), isTrue);
-      expect(store.endedHere(again), isFalse);
       expect(await store.restore([again]), isTrue);
       expect(store.byUserId(11)?.state, ContactState.friend);
     });
@@ -418,69 +471,68 @@ void main() {
         );
         expect(await store.restore([met(14, began), met(15, began)]), isTrue);
         expect(store.byUserId(14), isNull);
-        expect(row(14)['state'], 'former');
+        expect(kv.containsKey(row(14)), isFalse);
         expect(store.byUserId(15)?.username, 'newer');
-
-        // Taken out by the other tab while this one still shows the person.
-        await other.remove(12);
-        now = ended.add(const Duration(hours: 1));
-        final before = kv.writes;
-        expect(await store.remove(12), isTrue);
-        expect(store.byUserId(12), isNull);
-        expect(kv.writes, before);
-
-        // The row erased by a tab that still runs a build without marks.
-        await kv.remove('e2e_7_contact_v1_11');
-        expect(await store.remove(11), isTrue);
-        expect(store.byUserId(11), isNull);
-        expect(store.lost(met(11, began)), isFalse);
       },
     );
 
-    test("an older build's hidden row without a queue or a moment is nobody "
-        'too', () async {
-      await kv.setString(
-        'e2e_7_contact_v1_16',
-        jsonEncode(
-          _friend(16).copyWith(state: ContactState.former).toJson(),
-        ),
-      );
+    test("a restore leaves a newer build's row alone and says when a write "
+        'was refused', () async {
+      await kv.setString(row(16), '{"v":99}');
+      kv.refuse = (k) => k == row(17);
+      expect(await store.restore([met(16, began), met(17, began)]), isFalse);
+      expect(kv.getString(row(16)), '{"v":99}');
+      expect(store.byUserId(17), isNull);
+    });
+
+    test(
+      "a newer build's book is left alone: the person goes without a mark",
+      () async {
+        await kv.setString(book, '{"v":99}');
+        expect(await store.remove(11), isTrue);
+        expect(store.byUserId(11), isNull);
+        expect(kv.getString(book), '{"v":99}');
+      },
+    );
+
+    test('a book nothing can read any more marks nobody', () async {
+      await store.remove(11);
+      await kv.setString(book, 'sealed under a key that is gone');
       store = open();
       await store.open(7);
-      expect(store.byUserId(16), isNull);
-      expect(store.lost(_friend(16)), isFalse);
-      expect(store.lost(met(16, began)), isTrue);
+      expect(store.lost(met(11, began)), isTrue);
+      expect(store.undeterminedCount, 0);
     });
 
     group('the mark goes', () {
+      Future<bool> marked() async {
+        store = open();
+        await store.open(7);
+        return !store.lost(met(11, began));
+      }
+
       test('30 days later, once the copy names the person no more', () async {
         await store.remove(11);
         now = ended.add(const Duration(days: 30));
         await store.forgetEnded(stillNamed: const {});
-        expect(row(11)['state'], 'former', reason: 'not before');
+        expect(await marked(), isTrue, reason: 'not before');
 
         now = ended.add(const Duration(days: 30, minutes: 1));
         await store.forgetEnded(stillNamed: const {11});
-        expect(row(11)['state'], 'former', reason: 'still named');
+        expect(await marked(), isTrue, reason: 'still named');
 
-        var changes = 0;
-        store.onChanged = () => changes++;
+        await store.noteFriendLookup(12, now);
         await store.forgetEnded(stillNamed: const {12});
-        expect(kv.containsKey('e2e_7_contact_v1_11'), isFalse);
-        expect(store.lost(met(11, began)), isTrue);
-        expect(changes, 0, reason: 'nothing the backup carries changed');
-        expect(store.byUserId(12), isNotNull);
+        expect(await marked(), isFalse);
+        expect(store.friendLookedUpAt(12), now);
       });
 
-      test('never a person another tab made a contact again', () async {
+      test('when they are friends again, though the copy names them', () async {
         await store.remove(11);
-        final other = open();
-        await other.open(7);
-        await other.update(11, (_) => met(11, now));
-
+        await store.update(11, (_) => met(11, now));
         now = ended.add(const Duration(days: 31));
-        await store.forgetEnded(stillNamed: const {});
-        expect(row(11)['state'], 'friend');
+        await store.forgetEnded(stillNamed: const {11});
+        expect(kv.getString(book), isNot(contains('end')));
       });
     });
   });

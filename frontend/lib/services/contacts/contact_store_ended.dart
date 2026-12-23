@@ -1,115 +1,140 @@
 part of 'contact_store.dart';
 
-/// The moment of a mark that names none (an older build's `former` row
-/// without a queue): before every friendship made over the box.
-final DateTime _longAgo = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-
 /// "Taken out here" told from "lost here" (messaging program §10 row 47).
 ///
-/// The server's copy of the contacts is older than the store whenever an
-/// upload is still owed, for hours or for days. A person it names and this
-/// store does not was either taken out here since, or lost with the store.
-/// [ContactStore.remove] leaves a mark in the row, and so does every record
-/// that ends as `former` without a queue; no mark means lost. Never
-/// the other way round: a mark dies with the store it is in (emptied storage,
-/// a new database, a new device life, a lost seal key), and then everybody
-/// comes back. What outlives a store, such as the noted time of an owed
-/// upload, says nothing about it.
+/// The server's copy of the contacts is older than the store while an upload
+/// is still owed, for hours or for days. A person it names and this store does
+/// not was either taken out here since, or lost with the store. Taking
+/// somebody out leaves a mark (who, and when); no mark means lost. Never the
+/// other way round: the marks lie in the store they speak of and go with it
+/// (emptied storage, a new database, a new device life, a lost seal key), and
+/// then everybody comes back. What outlives a store, such as the noted time of
+/// an owed upload, says nothing about it.
+///
+/// They lie in the `boxlook_v1` row ([_LookupBook.ended]) and not in the
+/// person's own: there a request the person sends afterwards would take the
+/// mark's place, and a mark no key opens any more would count as an unreadable
+/// contact, which stops every upload of the copy.
 extension ContactStoreEnded on ContactStore {
   /// Whether [copied], a contact as the server's copy names it, is missing
-  /// here because this device lost it: no record, and not [endedHere].
+  /// here because this device lost it.
   bool lost(ContactRecord copied) =>
       !_records.containsKey(copied.userId) &&
-      _isLost(copied, _ended[copied.userId]);
+      _mayReturn(copied, _lookupRow.book.ended);
 
-  /// Whether [copied] is a person taken out on this device since that
-  /// friendship began.
-  bool endedHere(ContactRecord copied) {
-    final at = _ended[copied.userId];
-    return at != null && _outdated(copied, at);
-  }
-
-  /// A mark loses against a friendship that began after it: made again on
-  /// another device of the account, while this one never heard of it. Its
-  /// begin ([ContactBoxOrigin.at]) is asked and no time that moves later; a
-  /// friendship from before the box has none, and nobody can make one now.
-  /// The two moments may be two devices' clocks: one that is wrong by more
-  /// than the friendship is old brings that one person back.
-  static bool _outdated(ContactRecord copied, DateTime endedAt) =>
-      !(copied.boxOrigin?.at.isAfter(endedAt) ?? false);
-
-  /// A `former` record in a copy (an older build wrote them) is nobody.
-  static bool _isLost(ContactRecord copied, DateTime? endedAt) =>
+  /// Whether the server's copy still names [copied] although the person was
+  /// taken out here: it is older than that. A record held here wins over a
+  /// mark, in both questions (friends again, a removal a kill interrupted).
+  bool endedHere(ContactRecord copied) =>
+      !_records.containsKey(copied.userId) &&
       copied.state != ContactState.former &&
-      (endedAt == null || !_outdated(copied, endedAt));
+      !_mayReturn(copied, _lookupRow.book.ended);
 
-  /// Puts back those of [copy] this device has lost. Decided on the rows as
-  /// they are ON DISK inside the lock: a record that landed meanwhile stays,
-  /// and so does a mark, another tab's included. False when a write was
-  /// refused.
-  Future<bool> restore(Iterable<ContactRecord> copy) {
-    final byId = {for (final record in copy) record.userId: record};
-    return _reconcile(byId.keys, (peerId, current) {
-      final copied = byId[peerId]!;
-      return current.record ??
-          (_isLost(copied, current.endedAt) ? copied : null);
-    });
+  /// A mark holds against everything that began before it, by the begin the
+  /// copy names ([ContactBoxOrigin.at], when the request was made) and no time
+  /// that moves later: what began after it was made on another device of the
+  /// account, and this one never heard of it. A friendship from before the box
+  /// names none, and nobody can make one now. The two moments can be two
+  /// devices' clocks. One that is wrong by more than lies between them brings
+  /// the person back, or keeps a new friendship away until the mark goes.
+  ///
+  /// A `former` record in a copy (older builds wrote them) is no contact.
+  static bool _mayReturn(ContactRecord copied, Map<int, DateTime> ended) {
+    if (copied.state == ContactState.former) return false;
+    final at = ended[copied.userId];
+    return at == null || (copied.boxOrigin?.at.isAfter(at) ?? false);
   }
 
-  /// Erases the marks nothing needs any more: older than the box keeps our
-  /// goodbye for another device of this account ([kBoxRedeliveryWindow]; its
-  /// older copy can name the person until it has read that), and not in
-  /// [stillNamed], the people the server's copy names now.
-  Future<void> forgetEnded({required Set<int> stillNamed}) async {
+  /// Puts back those of [copy] this device has lost, decided on what is ON
+  /// DISK inside the lock: a record that landed meanwhile stays, and a person
+  /// another tab took out stays out. False when a write was refused.
+  Future<bool> restore(Iterable<ContactRecord> copy) {
     final kv = _kv;
     final userId = _userId;
-    if (kv == null || userId == null) return;
-    final now = _now();
-    final due = [
-      for (final MapEntry(key: peerId, value: at) in _ended.entries)
-        if (!stillNamed.contains(peerId) &&
-            now.difference(at) > kBoxRedeliveryWindow)
-          peerId,
-    ];
-    if (due.isEmpty) return;
+    if (kv == null || userId == null) return Future.value(false);
     final generation = _generation;
-    await _serial(
+    return _serial(
       () => _lock(ContactStore.lockName(userId), () async {
         if (_generation != generation) return false;
-        final rows = await ContactStore._readNamespace(kv, userId);
-        for (final peerId in due) {
-          final key = ContactStore.recordKey(userId, peerId);
-          // Somebody again by now: the row is a record.
-          if (ContactStore._decode(rows[key], peerId).endedAt == null) continue;
-          if (await kv.remove(key) && _generation == generation) {
-            _ended.remove(peerId);
+        final bookKey = ContactStore.friendLookupKey(userId);
+        final prefix = ContactStore.keyPrefix(userId);
+        final rows = await ContactStore._readWhere(
+          kv,
+          (k) => k == bookKey || k.startsWith(prefix),
+        );
+        final ended = _LookupBook.decode(rows[bookKey])?.ended ?? const {};
+        var ok = true;
+        for (final copied in copy) {
+          final key = ContactStore.recordKey(userId, copied.userId);
+          final held = ContactStore._decode(rows[key], copied.userId);
+          var record = held.record;
+          if (record == null) {
+            if (held.unsupported || !_mayReturn(copied, ended)) continue;
+            if (!await kv.setString(key, jsonEncode(copied.toJson()))) {
+              ok = false;
+              continue;
+            }
+            _mutated = true;
+            record = copied;
           }
+          if (_generation == generation) _records[copied.userId] = record;
         }
-        // Not [_mutated]: the backup carries no mark.
-        return true;
+        return ok;
       }),
     );
   }
 
-  /// [ended], which became nobody just now, as the mark of it. Its moment is
-  /// never before that friendship's own begin, whatever the clock says.
-  ContactRecord _markOf(ContactRecord ended) {
-    final now = _now();
-    final began = ended.boxOrigin?.at;
-    return ContactRecord.mark(
-      userId: ended.userId,
-      at: began != null && began.isAfter(now) ? began : now,
+  /// Notes that [gone] is taken out, inside the account lock and BEFORE its
+  /// record goes, so a kill between the two leaves a contact. The moment is
+  /// never before the begin the record names, whatever the clock says.
+  ///
+  /// It never stops a removal: a newer build's row is off limits, and a full
+  /// disk takes no mark while the record can still go. The person then goes
+  /// without one, and an older copy can bring them back.
+  Future<void> _markEnded(
+    ContentKv kv,
+    int userId,
+    int generation,
+    ContactRecord gone,
+  ) async {
+    final key = ContactStore.friendLookupKey(userId);
+    final book = _LookupBook.decode(
+      (await ContactStore._readWhere(kv, (k) => k == key))[key],
     );
+    if (book == null) return;
+    final now = _now();
+    final began = gone.boxOrigin?.at;
+    final next = book.withEnded({
+      ...book.ended,
+      gone.userId: began != null && began.isAfter(now) ? began : now,
+    });
+    var written = false;
+    try {
+      written = await kv.setString(key, next.encode());
+    } on Object {
+      // A full localStorage throws.
+    }
+    if (written && _generation == generation) _lookupRow.book = next;
   }
 
-  /// [next], just written, as this session's view of [peerId].
-  void _hold(int peerId, ContactRecord next) {
-    if (next.isMark) {
-      _records.remove(peerId);
-      _ended[peerId] = next.boxOrigin!.at;
-    } else {
-      _records[peerId] = next;
-      _ended.remove(peerId);
-    }
+  /// Drops the marks nothing needs any more. One stays for
+  /// [kBoxRedeliveryWindow]: so long the box keeps our goodbye for another
+  /// device of the account, whose older copy can name the person until it has
+  /// read that. After it, one stays only while the server's copy still names
+  /// the person ([stillNamed]) and they are no friend again.
+  Future<bool> forgetEnded({required Set<int> stillNamed}) {
+    final now = _now();
+    bool needed(int peerId, DateTime at) =>
+        now.difference(at) <= kBoxRedeliveryWindow ||
+        stillNamed.contains(peerId) &&
+            _records[peerId]?.state != ContactState.friend;
+    return _updateLookups(
+      (book) => book.ended.entries.every((e) => needed(e.key, e.value))
+          ? book
+          : book.withEnded({
+              for (final MapEntry(:key, :value) in book.ended.entries)
+                if (needed(key, value)) key: value,
+            }),
+    );
   }
 }

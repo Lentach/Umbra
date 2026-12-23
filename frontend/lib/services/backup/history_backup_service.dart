@@ -120,9 +120,7 @@ class HistoryBackupService {
       final value = entry.value;
       if (value is! String) continue;
       if (key.startsWith(contactPre)) {
-        // The mark of a person taken out speaks of THIS store, and is no
-        // contact to count.
-        if (!ContactRecord.isMarkJson(_decode(value))) contacts[key] = value;
+        contacts[key] = value;
       } else if (key.startsWith(recordPre) || key.startsWith(rawPre)) {
         records[key] = value;
       }
@@ -190,14 +188,9 @@ class HistoryBackupService {
     final recordPre = recordPrefix(userId);
     final rawPre = rawRecordPrefix(userId);
     final contactPre = contactPrefix(userId);
-    final gone = _chatsOfTakenOut(live, payload.contacts, contactPre);
     final rows = {
       for (final MapEntry(:key, :value) in payload.records.entries)
-        if ((key.startsWith(recordPre) || key.startsWith(rawPre)) &&
-            !gone.contains(
-              _decode(value)?[PlaintextRecordCodec.conversationIdKey],
-            ))
-          key: value,
+        if (key.startsWith(recordPre) || key.startsWith(rawPre)) key: value,
     };
     final contactRows = {
       for (final MapEntry(:key, :value) in payload.contacts.entries)
@@ -235,27 +228,6 @@ class HistoryBackupService {
     });
     return (records: records, contacts: contacts);
   }
-
-  /// The chats of the people taken out on this device: their mark holds the
-  /// row, so [importBytes] does not bring them back, and messages of theirs
-  /// would lie here with no chat to show or delete them in. A friend from
-  /// before the box had a chat id only the [file]'s row still knows.
-  static Set<int> _chatsOfTakenOut(
-    Map<String, Object?> live,
-    Map<String, String> file,
-    String contactPre,
-  ) => {
-    for (final MapEntry(:key, :value) in live.entries)
-      if (key.startsWith(contactPre) && value is String)
-        if (int.tryParse(key.substring(contactPre.length)) case final peer?
-            when ContactRecord.isMarkJson(_decode(value))) ...{
-          localConversationIdFor(peer),
-          if (_decode(file[key] ?? '') case {
-            'legacy': {'conversationId': final int chat},
-          })
-            chat,
-        },
-  };
 
   /// Where each LOCAL id the file names lands on this device.
   ///
