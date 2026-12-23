@@ -138,8 +138,12 @@ abstract interface class ChatRows {
   void markRead(int conversationId);
 
   /// The read report alone, for the chat on screen, if any: its device lists
-  /// became ready this connect, or the app is visible again.
+  /// became ready this connect.
   void reportShown();
+
+  /// The app is visible again: the chat on screen, if any, is read now
+  /// ([markRead]), with all that came into it while nobody looked.
+  void shownAgain();
 
   /// Starts the countdown of every received box message in [conversationId]
   /// that has a timer and has not started one (decision 41): the first time
@@ -702,6 +706,7 @@ final class BoxChatRows implements ChatRows {
     if (purge != null) firePurge(purge);
 
     _timeline.removeWhere((m) => m.id == messageId);
+    _chats.dropUnread(messageId);
 
     if (_chats.lastMessage(conversationId)?.id == messageId) {
       showLastLeft([conversationId]);
@@ -807,6 +812,15 @@ final class BoxChatRows implements ChatRows {
 
   @override
   void reportShown() => _report(_viewing);
+
+  /// The active chat alone, not [_viewing]: the rows can still be those of a
+  /// chat that left the screen another way (program §10 row 51), and reading
+  /// it would destroy a disappearing message nobody saw.
+  @override
+  void shownAgain() {
+    final open = _chats.activeConversationId;
+    if (open != null) markRead(open);
+  }
 
   /// This device shows [conversationId] and marks it read: one `rcpt r` to
   /// the peer naming its box messages shown here that this device has not
@@ -942,10 +956,13 @@ final class BoxChatRows implements ChatRows {
   /// seen mark for it, so a restart counts only what was sent later
   /// (decision 73, E73a). Never `tick: read`: that is receipt state, set
   /// only once a peer took our `rcpt r` (E61d). Written when it moves on.
+  /// A frame held for this chat has no send time and carries a mark of its
+  /// own ([ChatDirectory.markHeldSeen]).
   void _markSeen(int conversationId) {
     final own = _account.userId;
     if (own == null || _chats.isClientVisible == false) return;
     if (conversationId != _viewing) return;
+    _chats.markHeldSeen(conversationId);
     DateTime? upTo;
     for (final m in _timeline.rows) {
       if (m.conversationId != conversationId ||

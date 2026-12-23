@@ -705,9 +705,7 @@ class MessagingProvider extends ChangeNotifier {
   /// Wire the ConversationsProvider for lastMessage/unread updates.
   void setConversationsProvider(ConversationsProvider cp) {
     _chats.provider = cp;
-    // The app is looked at again: the chat on screen is read now (slice
-    // (g), E61d).
-    cp.onClientVisible = _chatRows.reportShown;
+    cp.onClientVisible = _chatRows.shownAgain;
   }
 
   /// Wire the socket emit callback so MessagingProvider can send events
@@ -829,7 +827,8 @@ class MessagingProvider extends ChangeNotifier {
     _signalSender.reset(SignalReset.disconnect);
   }
 
-  /// Full reset — called on logout / account deletion.
+  /// Full reset: logout, account deletion and a new device life. The open chat
+  /// stays; the logout closes it by itself ([clearMessages]).
   void clearAll() {
     _timeline.reset(TimelineReset.signOut);
     _signalSender.reset(SignalReset.signOut);

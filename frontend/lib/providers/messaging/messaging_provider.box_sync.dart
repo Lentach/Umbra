@@ -413,7 +413,7 @@ extension MessagingBoxSync on MessagingProvider {
   ) async {
     final marks = await _encryptionProvider?.boxSeenMarks();
     final newest = <int, MessageModel>{};
-    final unread = <int, Set<int>>{};
+    final unread = <MessageModel>[];
     for (final row in stored) {
       final chat = row.conversationId;
       if (convs.getConversationById(chat) == null) continue;
@@ -425,12 +425,12 @@ extension MessagingBoxSync on MessagingProvider {
           row.senderId != user &&
           row.createdAt.millisecondsSinceEpoch >
               (marks.chats[chat] ?? marks.base)) {
-        (unread[chat] ??= {}).add(row.id);
+        unread.add(row);
       }
     }
     convs
       ..applyNewerLastMessages(newest)
-      ..seedBoxUnread(unread);
+      ..seedUnread(unread);
     final viewing =
         _effectiveActiveConversationId ?? _timeline.openConversationId;
     if (newest.containsKey(viewing)) await _chatRows.mergeStored(viewing);
