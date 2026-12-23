@@ -450,14 +450,26 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// [logout] as the first step of an erase (`eraseThisDevice`): only when the
-  /// stored login can be removed. Otherwise false, and the session goes on.
+  /// stored login can be removed. Otherwise false, and the session goes on. Its
+  /// login is stored again, because a refused removal can have taken it. (A
+  /// start that still waits for its access token has no pair to store.)
   ///
   /// A refresh answered meanwhile stores its login behind that removal:
   /// [logout] removes it once more, and its verdict is the last word. When
   /// only this one is refused, the session has ended all the same, and the
   /// next try finishes it.
-  Future<bool> logoutForErase() async =>
-      await _tokens.removeLogin() && await logout();
+  Future<bool> logoutForErase() async {
+    if (await _tokens.removeLogin()) return logout();
+    final access = _token;
+    final refresh = _refreshToken;
+    if (access != null && refresh != null) {
+      // Refused or not, [_refreshPersisted] stays as it is: the server may
+      // have replaced this token already, its answer lost, and then ends a
+      // session that presents it without asking to rotate.
+      await _tokens.write(access: access, refresh: refresh);
+    }
+    return false;
+  }
 
   void clearStatus() {
     _statusMessage = null;

@@ -29,6 +29,9 @@ class _Kv implements SecureKv {
   bool refuseWrites = false;
   int refused = 0;
 
+  /// What [flush] answers.
+  bool flushes = true;
+
   @override
   Future<String?> read(String key) async => data[key];
 
@@ -48,7 +51,7 @@ class _Kv implements SecureKv {
   Future<Map<String, String>> readAll() async => Map.of(data);
 
   @override
-  Future<bool> flush() async => true;
+  Future<bool> flush() async => flushes;
 }
 
 /// A server that rotates `…rt-N` to `…rt-N+1` when asked, and otherwise
@@ -209,6 +212,35 @@ void main() {
       {'refresh_token': 'rt-1', 'rotate': true},
     ]);
     expect(kv.data['refresh_token'], 'rt-2');
+    auth.dispose();
+  });
+
+  // An erase that cannot begin stores the login of its session again. The
+  // server may have replaced that token already, its answer lost: presented
+  // without `rotate` it then counts as an old one, and the session ends.
+  // Mutation: take the refused write for the refused store above.
+  test('a login that an erase could not put back is still rotated', () async {
+    final kv = _Kv()
+      ..data['jwt_token'] = _validAccess
+      ..data['refresh_token'] = 'rt-0';
+    final server = _Server();
+    final auth = AuthProvider(
+      api: server.api(),
+      tokenStore: AuthTokenStore(secure: kv, useSecureStorage: true),
+      rotateRefreshTokens: true,
+    );
+    await _until(
+      () => kv.data['refresh_token'] == 'rt-1',
+      'the rotated token was not stored',
+    );
+    kv
+      ..flushes = false
+      ..refuseWrites = true;
+
+    expect(await auth.logoutForErase(), isFalse);
+    await _refreshNow(auth);
+
+    expect(server.bodies.last, {'refresh_token': 'rt-1', 'rotate': true});
     auth.dispose();
   });
 
