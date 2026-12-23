@@ -1269,6 +1269,20 @@ void main() {
       });
     }
 
+    test('a text whose friend was being looked up and is found', () async {
+      final looked = encryption.holdFor[bob] = Completer<void>();
+      refreshLists();
+      showChat([pending('t1')]);
+      final sending = send('t1');
+      await settle();
+      expect(encryption.encryptCalls, isEmpty, reason: 'it waits');
+
+      signInAs(next);
+      looked.complete();
+      expect(await sending, isFalse);
+      await nothingLeft();
+    });
+
     test('a text whose friend was being looked up, and the log does not name '
         'him', () async {
       final looked = encryption.holdFor[bob] = Completer<void>();

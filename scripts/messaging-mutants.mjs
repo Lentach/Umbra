@@ -908,13 +908,13 @@ const OUTLIVED = [
     '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
 ];
 
-// Row 34: a send that outlived the sign-out of the account that began it.
+// Row 35: a send that outlived the sign-out of the account that began it.
 const SWITCH_TESTS = [`${T}messaging_shell_account_switch_test.dart`];
-const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 34', file, what, find, replace, tests });
+const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 35', file, what, find, replace, tests });
 const SIGN_OUT_CELLS = '        _emittedSendTempIds.clear();\n        _identityRefusedSendTempIds.clear();\n        _pumping.clear();\n';
 const SEND_OUTLIVED = [
   so('SO01', 'a message is sealed by the account signed in when its waits are over',
-    '    if (_outlived(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n', [...SWITCH_TESTS, ...MO]),
+    '    if (_outlived(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
   so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
     '      if (_outlived(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
   so('SO03', 'an attachment whose bytes were read over a sign-out is still encrypted',
@@ -937,9 +937,15 @@ const SEND_OUTLIVED = [
     SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`, [...SWITCH_TESTS, ...MO]),
   so('SO12', 'an attachment may reach the outbox without saying when it started',
     '      _runningSends.containsKey(tempId),\n', '      true,\n'),
+  so('SO14', "a voice note whose recording was deleted over a sign-out is kept as the next account's unsent one",
+    '    if (_outlived(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
+  so('SO15', "a stopped text uses up the next account's one try at a full device",
+    '      // The route asks nobody, but it spends the one try a full device gets.\n      if (_outlived(tempId)) return false;\n', ''),
+  so('SO16', "a stopped attachment uses up the next account's one try at a full device",
+    "      // As in [_encryptAndSend]: the route spends a full device's one try.\n      if (_outlived(tempId)) return false;\n", ''),
   { ...so('SO13', 'a secret note stored over a sign-out is sent by the account signed in now',
     '    if (!_account.isLive(own)) return;\n', '', SWITCH_TESTS, `${PART}send.dart`),
-    survives: 'webcrypto does not run under `flutter test`, so no test reaches the upload of a note; the browser drive of the row 34 PR shows it' },
+    survives: 'webcrypto does not run under `flutter test`, so no test reaches the upload of a note; the browser drive of the row 35 PR shows it' },
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */

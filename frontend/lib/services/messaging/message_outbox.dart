@@ -1062,6 +1062,10 @@ final class BoxMessageOutbox implements MessageOutbox {
     _BoxRowAtSend? boxRowAtSend,
     Map<String, dynamic>? waitingRecord,
   }) async {
+    // A caller that waited (an attachment's upload, the deletion of its
+    // recording) may come after a sign-out: whoever is signed in below is the
+    // account that began this send.
+    if (_outlived(tempId)) return false;
     // The account this send belongs to, read before the first await: a
     // sign-out or account switch while it runs must not see its kept copy
     // (decision 104) written into the next session.
@@ -1228,6 +1232,8 @@ final class BoxMessageOutbox implements MessageOutbox {
         await _holdForGate(recipientId, tempId);
         return false;
       }
+      // The route asks nobody, but it spends the one try a full device gets.
+      if (_outlived(tempId)) return false;
 
       // A reply whose quote the row cannot name would be sent without it:
       // the box would name nothing, so it fails instead. So does a row
@@ -1497,8 +1503,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     int? mediaHeight,
     String? mediaThumbHash,
   }) async {
-    // After every wait before the seal (the page behind a link, the line, the
-    // route): the account signed in at that moment is the one that seals.
+    // After the last wait before the seal, the route's: the account signed in
+    // at that moment is the one that seals.
     if (_outlived(tempId)) return false;
     _boxInFlight.add(tempId);
     try {
@@ -1783,6 +1789,8 @@ final class BoxMessageOutbox implements MessageOutbox {
         await _holdForGate(recipientId, tempId);
         return false;
       }
+      // As in [_encryptAndSend]: the route spends a full device's one try.
+      if (_outlived(tempId)) return false;
       if (outbox == null || addresses.isEmpty) {
         if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
         e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});

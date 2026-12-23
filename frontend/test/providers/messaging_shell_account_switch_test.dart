@@ -21,7 +21,7 @@ class _SlowPhoto extends XFile {
   }
 }
 
-/// Program §10 row 34: what one account began and is still running when another
+/// Program §10 row 35: what one account began and is still running when another
 /// one signed in on this device. Both accounts know Bob and have the chat with
 /// him open, the worst case: the next account could send all of it.
 ///
