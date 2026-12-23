@@ -1,0 +1,151 @@
+name: iOS build
+
+# Builds the iPhone app on a GitHub-hosted Mac and uploads it UNSIGNED, as a
+# workflow artifact. Signing and installing happen on the owner's PC: there is
+# no Apple password, key or certificate in this repository. An unsigned .ipa
+# cannot be installed on any device.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ios-build.yml'
+      - 'frontend/ios/**'
+      - 'frontend/pubspec.yaml'
+      - 'frontend/pubspec.lock'
+  # TEMPORARY, while the branch has no pull request.
+  push:
+    branches:
+      - feat/ios-native
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Same default as build-android.ps1 and release-apk.yml; change them together.
+  BASE_URL: https://fireplace.ignorelist.com
+
+jobs:
+  build:
+    name: Build unsigned iPhone app
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read version
+        id: version
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^version:[[:space:]]*//p' frontend/pubspec.yaml | tr -d '\r')
+          if ! [[ "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::pubspec version '$ver' is not plain MAJOR.MINOR.PATCH"; exit 1
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] ))" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+
+      - name: Show the tools
+        run: xcodebuild -version && pod --version && flutter --version
+
+      - name: Install Flutter dependencies
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Build the unsigned app
+        working-directory: frontend
+        env:
+          # Client-side key that ends up inside every build, as in release-apk.yml.
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+          BUILD_TIME: ${{ steps.version.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --build-number="$VERSION_CODE" \
+            --dart-define=BASE_URL="$BASE_URL" \
+            --dart-define=GIT_COMMIT="$COMMIT" \
+            --dart-define=BUILD_TIME="$BUILD_TIME" \
+            --dart-define=GIPHY_API_KEY="$GIPHY_API_KEY"
+
+      # What the build tools wrote into the project: anything here belongs in
+      # the repository, or the next build starts from something else.
+      - name: Keep what the tools changed
+        if: always()
+        run: |
+          mkdir -p out-project
+          git add -N frontend/ios
+          git diff -- frontend/ios > out-project/ios-project.patch
+          cp frontend/ios/Podfile.lock out-project/ 2>/dev/null || true
+          wc -l out-project/ios-project.patch
+
+      - name: Package the app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out Payload
+          cp -R frontend/build/ios/iphoneos/Runner.app Payload/
+          zip -qry "out/umbra-$VERSION-unsigned.ipa" Payload
+          (cd out && shasum -a 256 "umbra-$VERSION-unsigned.ipa" | tee "umbra-$VERSION-unsigned.ipa.sha256")
+          ls -la out Payload/Runner.app Payload/Runner.app/Frameworks
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: umbra-unsigned-ipa
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload what the tools changed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-project-changes
+          path: out-project/
+          retention-days: 3
+
+  # TEMPORARY: an empty app, to prove signing and installing before Umbra is
+  # involved. Removed before the pull request.
+  signing-test:
+    name: Build the empty signing test app
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - name: Create and build it
+        run: |
+          set -euo pipefail
+          flutter create --platforms=ios --org com.fireplace --project-name signing_test "$RUNNER_TEMP/signing_test"
+          cd "$RUNNER_TEMP/signing_test"
+          flutter build ios --release --no-codesign
+          mkdir -p "$GITHUB_WORKSPACE/out" Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/out/signing-test-unsigned.ipa" Payload
+      - name: Upload it
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-test-ipa
+          path: out/
+          if-no-files-found: error
+          retention-days: 14

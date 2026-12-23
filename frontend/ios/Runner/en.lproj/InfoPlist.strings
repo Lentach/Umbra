@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Umbra uses the camera when you scan a link code or take a photo or video to send.";
+"NSMicrophoneUsageDescription" = "Umbra uses the microphone when you record a voice message or a video.";
+"NSPhotoLibraryAddUsageDescription" = "Umbra adds a photo to your library when you choose to save it.";
+"NSPhotoLibraryUsageDescription" = "Umbra opens your photos when you choose a photo or video to send.";
