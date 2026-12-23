@@ -7,7 +7,8 @@ name: iOS build
 on:
   workflow_dispatch:
   # Any change of the app can break the iPhone. A Mac can take hours to come,
-  # too long for every pull request, so the rest is looked at every night.
+  # too long for every pull request, so the rest is looked at every night (and
+  # by hand: no build goes on an iPhone without a green run on its commit).
   schedule:
     - cron: '23 1 * * *'
   pull_request:
@@ -41,8 +42,41 @@ env:
   BASE_URL: https://fireplace.ignorelist.com
 
 jobs:
+  # A night asks for no Mac when the app is as it was on the last green one.
+  needed:
+    name: Is a Mac needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      mac: ${{ steps.look.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mac=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios-build.yml/runs?event=schedule&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty')
+            if [ -n "$green" ] && git diff --quiet "$green" HEAD -- frontend .github/workflows/ios-build.yml; then
+              mac=false
+            fi
+            echo "last green night: ${green:-none}"
+          fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: Build unsigned iPhone app
+    needs: needed
+    if: needs.needed.outputs.mac == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -153,6 +187,8 @@ jobs:
   # What only a running iOS app can show, on an iPhone simulator.
   simulator:
     name: iPhone simulator tests
+    needs: needed
+    if: needs.needed.outputs.mac == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
