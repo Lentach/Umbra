@@ -10,7 +10,7 @@
 
 .USAGE
   1) One-time: copy deploy-web.config.example.ps1 to deploy-web.config.ps1 and set
-     your VM target (GcloudUser/Instance/Zone). That file is gitignored.
+     your VM target (VmSshTarget). That file is gitignored.
   2) Deploy:           .\deploy-web.ps1
      Build only:       .\deploy-web.ps1 -SkipPublish -SkipVerify
      Re-publish only:  .\deploy-web.ps1 -SkipBuild
@@ -20,7 +20,8 @@
   - Only client-visible values go into the bundle (BASE_URL, VAPID public key, git commit, Giphy key).
     The Giphy key is a low-sensitivity CLIENT key kept OUT of the repo (set via config/env), not a server secret.
   - Never run flutter build web on the VM. Never run docker compose down -v on the VM.
-  - Publishes via a temp dir + atomic swap, and aborts if the upload looks incomplete.
+  - Uploads to a temp dir; scripts/publish-web.sh packs and swaps it in there, and aborts
+    if the upload looks incomplete.
 #>
 [CmdletBinding()]
 param(
@@ -31,17 +32,14 @@ param(
   # NEVER hardcode here (public repo). Empty is allowed only for a build that is not published.
   [string]$GiphyApiKey    = "$env:GIPHY_API_KEY",
   [string]$RemoteDir      = "fireplace", # repo dir on the VM, relative to the SSH user's home
-  # Publish target - set these in deploy-web.config.ps1 (gcloud is recommended for a GCP VM):
-  [string]$GcloudUser     = "",          # SSH/login user on the VM, e.g. "olek292"  (NOT your local Windows user)
-  [string]$GcloudInstance = "",          # GCP instance name, e.g. "fireplace-server"
-  [string]$GcloudZone     = "",          # e.g. "europe-central2-a"
-  [string]$VmSshTarget    = "",          # fallback (OpenSSH): "user@<external-ip>" with SSH-key access
+  # Publish target - set it in deploy-web.config.ps1:
+  [string]$VmSshTarget    = "",          # "user@<server>" with SSH-key access
   [switch]$SkipBuild,
   [switch]$SkipPublish,
   [switch]$SkipVerify
 )
 
-# NOTE: deliberately NOT $ErrorActionPreference='Stop' - native tools (flutter/gcloud/ssh)
+# NOTE: deliberately NOT $ErrorActionPreference='Stop' - native tools (flutter/ssh)
 # write progress to stderr, which Stop would treat as fatal. We check $LASTEXITCODE instead.
 
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -152,43 +150,24 @@ if (-not $SkipBuild) {
   Write-Host "Built frontend/build/web  (commit=$commit, version=$ver; gitCommit injected into version.json)" -ForegroundColor Green
 }
 
-# ---------- publish (PC -> VM staging -> atomic swap) ----------
+# ---------- publish (PC -> VM staging -> pack + swap on the VM) ----------
 if (-not $SkipPublish) {
-  $useGcloud = $GcloudUser -and $GcloudInstance -and $GcloudZone -and (Get-Command gcloud -ErrorAction SilentlyContinue)
-  if (-not $useGcloud -and -not $VmSshTarget) {
-    throw "No publish target. In deploy-web.config.ps1 set GcloudUser+GcloudInstance+GcloudZone (recommended), or VmSshTarget."
+  if (-not $VmSshTarget) {
+    throw "No publish target. Set VmSshTarget in deploy-web.config.ps1."
   }
   Assert-BundleHasGiphyKey
 
-  if ($useGcloud) {
-    # gcloud on Windows uses PuTTY's pscp, which does NOT expand ~ and will not create
-    # the destination dir - so use ABSOLUTE paths and pre-make the staging dir, then scp
-    # the 'web' dir INTO it (-> $stg/web) and swap that into frontend-build.
-    $tgt   = "$GcloudUser@$GcloudInstance"
-    $rHome = "/home/$GcloudUser"
-    $stg   = "$rHome/web-staging"
-    Step "Publish via gcloud ($tgt / $GcloudZone)"
-    Assert-BundleHasBackendVapidKey (gcloud compute ssh $tgt --zone $GcloudZone --command "cd $rHome/$RemoteDir && docker compose -f docker-compose.prod.yml exec -T backend printenv WEB_PUSH_VAPID_PUBLIC_KEY")
-    gcloud compute ssh $tgt --zone $GcloudZone --command "rm -rf $stg; mkdir -p $stg"
-    gcloud compute scp --recurse frontend/build/web "${tgt}:$stg" --zone $GcloudZone
-    if ($LASTEXITCODE -ne 0) { throw "gcloud scp failed (exit=$LASTEXITCODE)." }
-    $swap = "test -f $stg/web/version.json && cd $rHome/$RemoteDir && rm -rf frontend-build && mv $stg/web frontend-build && echo PUBLISHED_OK || (echo ABORT-upload-incomplete; exit 1)"
-    gcloud compute ssh $tgt --zone $GcloudZone --command $swap
-    if ($LASTEXITCODE -ne 0) { throw "Remote swap failed (exit=$LASTEXITCODE). frontend-build left untouched." }
-  }
-  else {
-    # OpenSSH scp expands ~ and creates dirs, so the temp-dir approach works directly.
-    Step "Publish via ssh/scp ($VmSshTarget)"
-    Assert-BundleHasBackendVapidKey (ssh $VmSshTarget "cd ~/$RemoteDir && docker compose -f docker-compose.prod.yml exec -T backend printenv WEB_PUSH_VAPID_PUBLIC_KEY")
-    ssh $VmSshTarget "rm -rf ~/web-staging && mkdir -p ~/web-staging"
-    if ($LASTEXITCODE -ne 0) { throw "ssh staging-dir prep failed (exit=$LASTEXITCODE). Check VmSshTarget / SSH access." }
-    scp -r frontend/build/web "${VmSshTarget}:web-staging"
-    if ($LASTEXITCODE -ne 0) { throw "scp failed (exit=$LASTEXITCODE). Check VmSshTarget / SSH access." }
-    # chmod: Ubuntu 24.04 scp lands dirs 700; nginx (www-data) needs world-readable bundle.
-    $swap2 = "test -f ~/web-staging/web/version.json && cd ~/$RemoteDir && rm -rf frontend-build && mv ~/web-staging/web frontend-build && chmod -R a+rX frontend-build && echo PUBLISHED_OK || (echo ABORT-upload-incomplete; exit 1)"
-    ssh $VmSshTarget $swap2
-    if ($LASTEXITCODE -ne 0) { throw "Remote swap failed (exit=$LASTEXITCODE). frontend-build left untouched." }
-  }
+  Step "Publish via ssh/scp ($VmSshTarget)"
+  Assert-BundleHasBackendVapidKey (ssh $VmSshTarget "cd ~/$RemoteDir && docker compose -f docker-compose.prod.yml exec -T backend printenv WEB_PUSH_VAPID_PUBLIC_KEY")
+  ssh $VmSshTarget "rm -rf ~/web-staging && mkdir -p ~/web-staging"
+  if ($LASTEXITCODE -ne 0) { throw "ssh staging-dir prep failed (exit=$LASTEXITCODE). Check VmSshTarget / SSH access." }
+  scp -r frontend/build/web scripts/publish-web.sh "${VmSshTarget}:web-staging"
+  if ($LASTEXITCODE -ne 0) { throw "scp failed (exit=$LASTEXITCODE). Check VmSshTarget / SSH access." }
+  ssh $VmSshTarget "bash ~/web-staging/publish-web.sh ~/$RemoteDir ~/web-staging"
+  # 255 is ssh's own code: the connection dropped or the script was killed, so
+  # its answer never arrived and it may still have published.
+  if ($LASTEXITCODE -eq 255) { throw "Lost the connection during the publish (exit=255). It may or may not be live - check $BaseUrl/version.json, then run .\deploy-web.ps1 -SkipBuild again." }
+  if ($LASTEXITCODE -ne 0) { throw "Remote publish failed (exit=$LASTEXITCODE). frontend-build left untouched." }
   Write-Host "Published to ~/$RemoteDir/frontend-build on the VM." -ForegroundColor Green
 }
 
@@ -272,8 +251,8 @@ if (-not $SkipVerify) {
       throw "Could not run node for the stale-build gate. Is node on PATH? Deploy is UNVERIFIED."
     }
     if ($smokeExit -ne 0) {
-      throw ("POST-DEPLOY SMOKE FAILED (exit=$smokeExit). The served bundle does NOT match commit $expectCommit.`n" +
-             "  Most likely the publish silently did not run - re-publish WITHOUT rebuilding:  .\deploy-web.ps1 -SkipBuild`n" +
+      throw ("POST-DEPLOY SMOKE FAILED (exit=$smokeExit). The FAIL lines above say what is wrong.`n" +
+             "  If it is the bundle commit ($expectCommit), the publish most likely did not run - re-publish WITHOUT rebuilding:  .\deploy-web.ps1 -SkipBuild`n" +
              "  Do NOT tell anyone to reinstall the PWA or clear site data - that destroys their E2E Signal keys.")
     }
     Write-Host "Smoke passed: the served bundle really is $expectCommit." -ForegroundColor Green
