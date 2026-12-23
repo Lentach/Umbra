@@ -927,7 +927,7 @@ class BoxSession
       if (_store.byUserId(userId) != null) await _store.remove(userId);
       return;
     }
-    await _store.update(userId, (current) {
+    await _store.update(userId, takenOut: !block, (current) {
       if (current == null) return null;
       final origin = current.boxOrigin;
       // Nothing the friendship held stays but an undeleted queue: no
