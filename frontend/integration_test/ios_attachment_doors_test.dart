@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/conversation_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
@@ -15,6 +17,11 @@ import 'package:provider/provider.dart';
 /// Which picker each door asks for: `test/widgets/chat_action_tiles_iphone_doors_test.dart`.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // So that the whole folder can still be run on an Android phone.
+  if (!Platform.isIOS) {
+    test('only on an iPhone', () {}, skip: true);
+    return;
+  }
 
   testWidgets('the gallery door opens a picker that stays open', (
     tester,

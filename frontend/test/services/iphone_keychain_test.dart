@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fireplace/services/iphone_keychain_io.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The two halves of the iPhone's Keychain rules that need no iPhone. What the
@@ -41,6 +42,15 @@ void main() {
       'readAll': null,
       'deleteAll': null,
     });
+  });
+
+  // Mutation: drop the question for the platform. An Android phone's first
+  // start would then delete keys, or its stores would ask the iPhone's class.
+  test('any other device is left alone', () async {
+    final plugin = FlutterSecureStoragePlatform.instance;
+
+    expect(await prepareIphoneKeychain(), isNull);
+    expect(FlutterSecureStoragePlatform.instance, same(plugin));
   });
 
   group('the first start of an installation', () {
@@ -90,6 +100,17 @@ void main() {
 
       final said = await forgetKeysOfDeletedApp(
         store: () async => File('${gone.path}/fp_content.db'),
+        deleteKeys: () async => deletes++,
+      );
+
+      expect(said, startsWith('failed'));
+      expect(deletes, 0);
+    });
+
+    // Mutation: ask for the folder outside the `try`: the app would not open.
+    test('no folder at all: the app starts, and nothing goes', () async {
+      final said = await forgetKeysOfDeletedApp(
+        store: () async => throw const FileSystemException('no folder'),
         deleteKeys: () async => deletes++,
       );
 

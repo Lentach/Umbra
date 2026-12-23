@@ -85,8 +85,9 @@ const String _marker = 'fp_installed';
 /// support folder, which `path_provider` creates) holds neither [_marker] nor
 /// the store. These keys cannot be made again, so that takes a listing that
 /// worked: `exists()` answers "no" to an error too. Where it cannot tell,
-/// nothing is deleted. A delete that fails leaves no marker, and the next start
-/// asks again.
+/// nothing is deleted. A delete that is refused leaves no marker, and the next
+/// start asks again, unless this session made the store: then its keys are in
+/// use and stay, the old ones with them.
 @visibleForTesting
 Future<String?> forgetKeysOfDeletedApp({
   required Future<File> Function() store,

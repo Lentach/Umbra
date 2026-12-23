@@ -74,7 +74,7 @@ E2E-critical reasons to exist:
 
 ```powershell
 cd frontend
-flutter test integration_test -d <deviceId>   # 26 tests, ~2-9 min incl. the gradle build
+flutter test integration_test -d <deviceId>   # Android: 26 tests, ~2-9 min incl. the gradle build; the ios_* files skip
 # or one file:
 flutter test integration_test/identity_recovery_durability_device_test.dart -d <deviceId>
 ```

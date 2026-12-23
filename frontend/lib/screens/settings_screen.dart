@@ -47,8 +47,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// Web only: logout asks whether to also remove this browser's data (audit
   /// 2026-12-14, g1). A native install is one app in its own sandbox: nobody
-  /// else's tab shares it, the keys sit in the Keystore, and uninstalling
-  /// removes them, so Android keeps the one-tap logout.
+  /// else's tab shares it, its keys sit in the Keystore or the Keychain, and
+  /// nothing of them outlives an uninstall that is followed by a new install,
+  /// so the phones keep the one-tap logout.
   final bool offerBrowserErase;
 
   /// Test seam; the real one wipes the device's stores.

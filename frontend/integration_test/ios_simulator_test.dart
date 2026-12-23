@@ -34,6 +34,11 @@ import 'package:sqlite3/sqlite3.dart';
 ///   cd frontend && flutter test integration_test/ios_simulator_test.dart -d `simulator id`
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // So that the whole folder can still be run on an Android phone.
+  if (!Platform.isIOS) {
+    test('only on an iPhone', () {}, skip: true);
+    return;
+  }
 
   test('the SQLite the app is linked with is SQLCipher', () {
     final db = sqlite3.openInMemory();
@@ -91,7 +96,10 @@ void main() {
       return store;
     }
 
-    setUpAll(prepareIphoneKeychain);
+    setUpAll(() async {
+      await prepareIphoneKeychain();
+      await E2ePersistentDiag.init(); // or its note of the erase is not kept
+    });
 
     test('lie in the Keychain, bound to this phone, or in SQLCipher', () async {
       await fill();

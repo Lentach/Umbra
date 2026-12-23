@@ -217,7 +217,8 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
             // this is a security fact about local key/history loss, so it
             // belongs next to the other key-material rows, not under a build
             // string. It is literally true on NATIVE — uninstalling the mobile
-            // app destroys the Signal keys and the SQLCipher store — while an
+            // app destroys the SQLCipher store, and the Signal keys with it (on
+            // an iPhone at the next installation's first start) — while an
             // installed PWA's origin storage usually survives (root
             // `CLAUDE.md` §6), which is why it reads as a warning, not a step.
             ConsoleInfoRow(

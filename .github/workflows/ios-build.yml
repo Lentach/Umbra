@@ -6,12 +6,24 @@ name: iOS build
 # cannot be installed on any device.
 on:
   workflow_dispatch:
+  # Any change of the app can break the iPhone. A Mac can take hours to come,
+  # too long for every pull request, so the rest is looked at every night.
+  schedule:
+    - cron: '23 1 * * *'
   pull_request:
     paths:
       - '.github/workflows/ios-build.yml'
       - 'frontend/ios/**'
-      - 'frontend/pubspec.yaml'
+      - 'frontend/integration_test/**'
       - 'frontend/pubspec.lock'
+      # Where an iPhone keeps its login, keys and records.
+      - 'frontend/lib/main.dart'
+      - 'frontend/lib/services/secure_kv.dart'
+      - 'frontend/lib/services/iphone_keychain_*.dart'
+      - 'frontend/lib/services/auth_token_store.dart'
+      - 'frontend/lib/services/passcode_store.dart'
+      - 'frontend/lib/services/local_data_*.dart'
+      - 'frontend/lib/services/encryption/content_*.dart'
   # TEMPORARY, while the branch has no pull request.
   push:
     branches:

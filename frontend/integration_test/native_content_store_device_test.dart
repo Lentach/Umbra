@@ -575,13 +575,12 @@ void main() {
 
   test('in-memory audio source: load, duration, seek via the range proxy',
       () async {
-    // A synthesized 2-second PCM WAV: real enough for ExoPlayer to parse,
-    // fully deterministic, no asset needed. This drives the exact
+    // What the recorder makes, AAC in an MP4: an iPhone's player goes by the
+    // type it is told, and the app says `audio/mp4`. This drives the exact
     // StreamAudioSource path sealed voice notes play through.
-    final wav = _pcmWav(seconds: 2, sampleRate: 8000);
     final player = NativeVoicePlayer();
     try {
-      await player.setAudioBytes(wav);
+      await player.setAudioBytes(base64Decode(_twoSecondsOfSilence));
       final duration = player.duration;
       expect(duration, isNotNull);
       expect((duration!.inMilliseconds - 2000).abs() < 150, isTrue,
@@ -810,29 +809,23 @@ int _indexOf(Uint8List haystack, Uint8List needle) {
   return -1;
 }
 
-Uint8List _pcmWav({required int seconds, required int sampleRate}) {
-  final samples = seconds * sampleRate;
-  final dataLen = samples * 2;
-  final b = BytesBuilder();
-  void u32(int v) =>
-      b.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
-  void u16(int v) => b.add([v & 0xff, (v >> 8) & 0xff]);
-  b.add('RIFF'.codeUnits);
-  u32(36 + dataLen);
-  b.add('WAVE'.codeUnits);
-  b.add('fmt '.codeUnits);
-  u32(16);
-  u16(1); // PCM
-  u16(1); // mono
-  u32(sampleRate);
-  u32(sampleRate * 2);
-  u16(2);
-  u16(16);
-  b.add('data'.codeUnits);
-  u32(dataLen);
-  for (var i = 0; i < samples; i++) {
-    // Quiet 440 Hz-ish square wave; content is irrelevant, parseability is.
-    u16(((i ~/ 9) % 2 == 0) ? 800 : -800 & 0xffff);
-  }
-  return b.toBytes();
-}
+
+/// `ffmpeg -f lavfi -i anullsrc=r=16000:cl=mono -t 2 -c:a aac -b:a 8k`.
+const _twoSecondsOfSilence =
+    'AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAAtZtb292AAAAbG12aGQAAAAAAAAAAAAA'
+    'AAAAAD6AAAB9AAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAA'
+    'AAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACJXRyYWsAAABcdGtoZAAA'
+    'AAMAAAAAAAAAAAAAAAEAAAAAAAB9AAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAA'
+    'AAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAA'
+    'fQAAAAQAAAEAAAAAAZ1tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAD6AAACBAFXEAAAAAAAt'
+    'aGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAFIbWluZgAAABBz'
+    'bWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAEMc3Ri'
+    'bAAAAGpzdHNkAAAAAAAAAAEAAABabXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAD6AAAAA'
+    'AAA2ZXNkcwAAAAADgICAJQABAASAgIAXQBUAAAAAAB9AAAAB/wWAgIAFFAhW5QAGgICAAQIA'
+    'AAAgc3R0cwAAAAAAAAACAAAAIAAABAAAAAABAAABAAAAABxzdHNjAAAAAAAAAAEAAAABAAAA'
+    'IQAAAAEAAAAUc3RzegAAAAAAAAAEAAAAIQAAABRzdGNvAAAAAAAAAAEAAAMCAAAAGnNncGQB'
+    'AAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAACEAAAABAAAAPXVkdGEA'
+    'AAA1bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAIaWxzdAAA'
+    'AAhmcmVlAAAAjG1kYXQBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH'
+    'ARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEY'
+    'IAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAc=';
