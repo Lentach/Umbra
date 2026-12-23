@@ -73,6 +73,22 @@ void main() {
       });
     }
 
+    // The sender chooses the name. Mutation: hand it on as it came.
+    test('offers a file whose name leads nowhere', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      late File offered;
+      messenger.setMockMethodCallHandler(shareChannel, (call) async {
+        final paths = (call.arguments as Map)['paths'] as List;
+        offered = File(paths.single as String);
+        return '';
+      });
+
+      await saveBytesAsDownload([1], '../../photo.png');
+
+      expect(offered.parent.parent.path, Directory.systemTemp.path);
+      expect(offered.uri.pathSegments.last, 'photo.png');
+    });
+
     test('that cannot open leaves no copy and says so', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       late File offered;

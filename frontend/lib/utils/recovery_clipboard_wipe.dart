@@ -143,8 +143,8 @@ class RecoveryClipboardWipe with WidgetsBindingObserver {
     final phrase = _phrase;
     if (phrase == null) return;
     if (PlatformRecoveryPhraseExport.isIPhone) {
+      _settle();
       await PlatformRecoveryPhraseExport.clearCopied();
-      if (_phrase == phrase) _settle();
       return;
     }
     ClipboardData? data;

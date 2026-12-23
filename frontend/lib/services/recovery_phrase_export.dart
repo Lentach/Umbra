@@ -72,12 +72,10 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
     if (isAndroid) await _tell('cancelClipboardWipe');
   }
 
-  /// iPhone only: takes the words of the last [copyWords] off the clipboard
-  /// unless something was copied since. Decided without reading it: iOS asks
-  /// the person before an app may read what another app copied.
-  static Future<void> clearCopied() async {
-    if (isIPhone) await _tell('clearCopied');
-  }
+  /// Only for an iPhone: takes the words of the last [copyWords] off the
+  /// clipboard unless something was copied since. Decided without reading it:
+  /// iOS asks the person before an app may read what another app copied.
+  static Future<void> clearCopied() => _tell('clearCopied');
 
   static Future<void> _tell(String method, [Object? arguments]) async {
     try {
