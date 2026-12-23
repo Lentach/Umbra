@@ -1047,6 +1047,79 @@ const LAST_LINE = [
     '        _lastMessages[conversationId]?.createdAt ??\n        _lastSought[conversationId]?.at;\n', '        _lastSought[conversationId]?.at ??\n        _lastMessages[conversationId]?.createdAt;\n', CR_TESTS, CONVS),
 ];
 
+// Row 47: a restore tells "taken out here" from "lost here" by the mark a removal leaves in the row.
+const CS = 'frontend/lib/services/contacts/contact_store.dart';
+const CSE = 'frontend/lib/services/contacts/contact_store_ended.dart';
+const CBS = 'frontend/lib/services/contacts/contact_backup_service.dart';
+const BFC = `${BOX}box_first_contact.dart`;
+const HBS = 'frontend/lib/services/backup/history_backup_service.dart';
+const CS_TESTS = ['test/services/contacts/contact_store_test.dart'];
+const CBS_TESTS = ['test/services/contacts/contact_backup_service_test.dart'];
+const BFC_TESTS = ['test/services/box/box_first_contact_test.dart'];
+const rs = (id, what, find, replace, tests = CS_TESTS, file = CSE) => ({ id, pr: 'row 47', file, what, find, replace, tests });
+const REMOVED = [
+  rs('RS01', 'a mark counts for nothing: everybody not here is lost',
+    '      (endedAt == null || !_outdated(copied, endedAt));\n', '      true;\n', [...CBS_TESTS, `${T}messaging_provider_box_first_contact_test.dart`]),
+  rs('RS02', 'the restore goes by the view of this tab, not by the disk',
+    '          (_isLost(copied, current.endedAt) ? copied : null);\n', '          copied;\n'),
+  rs('RS03', 'a record that landed meanwhile loses to the copy',
+    '      return current.record ??\n          (_isLost(copied, current.endedAt) ? copied : null);\n', '      return _isLost(copied, current.endedAt) ? copied : current.record;\n'),
+  rs('RS04', 'a friendship made again after the end stays hidden',
+    '      !(copied.boxOrigin?.at.isAfter(endedAt) ?? false);\n', '      true;\n', [...CS_TESTS, ...CBS_TESTS]),
+  rs('RS05', 'a friendship from before the box outlives its mark',
+    'isAfter(endedAt) ?? false', 'isAfter(endedAt) ?? true'),
+  rs('RS06', 'a clock that stood in the future when they met undoes the mark',
+    '      at: began != null && began.isAfter(now) ? began : now,\n', '      at: now,\n'),
+  rs('RS07', 'a hidden record in an older copy is restored',
+    '      copied.state != ContactState.former &&\n', '', CBS_TESTS),
+  rs('RS08', 'a mark goes at the next start, too early for our other device',
+    '        if (!stillNamed.contains(peerId) &&\n            now.difference(at) > kBoxRedeliveryWindow)\n', '        if (!stillNamed.contains(peerId))\n'),
+  rs('RS09', 'an old mark goes although the copy still names the person',
+    '        if (!stillNamed.contains(peerId) &&\n            now.difference(at)', '        if (now.difference(at)'),
+  rs('RS10', 'the mark is erased by the view of this tab: a contact again goes with it',
+    '          if (ContactStore._decode(rows[key], peerId).endedAt == null) continue;\n', ''),
+  rs('RS11', 'a mark is never forgotten',
+    '    await store.forgetEnded(\n      stillNamed: {for (final c in payload.contacts) c.userId},\n    );\n', '', CBS_TESTS, CBS),
+  rs('RS12', 'the start forgets a mark whatever the copy says',
+    'stillNamed: {for (final c in payload.contacts) c.userId}', 'stillNamed: const {}', CBS_TESTS, CBS),
+  rs('RS13', 'a copy that still names a person taken out is never written again',
+    '    if (payload.contacts.any(store.endedHere)) scheduleUpload();\n', '', CBS_TESTS, CBS),
+  rs('RS14', 'that copy is written at once: its moment tells when',
+    '    if (payload.contacts.any(store.endedHere)) scheduleUpload();\n', '    if (payload.contacts.any(store.endedHere)) _dirty = true;\n', CBS_TESTS, CBS),
+  rs('RS15', 'every start draws a new delay: short starts never upload',
+    '    if (payload.contacts.any(store.endedHere)) scheduleUpload();\n', '    if (payload.contacts.any(store.endedHere)) {\n      _dueAtMs = null;\n      scheduleUpload();\n    }\n', CBS_TESTS, CBS),
+  rs('RS16', 'the copy names a hidden record',
+    '          if (record.state != ContactState.former) record,\n', '          record,\n', CBS_TESTS, CBS),
+  rs('RS17', 'a start does not read the marks',
+    '      ..addAll(ended);\n', ';\n', [...CS_TESTS, ...CBS_TESTS], CS),
+  rs('RS18', 'a mark counts as an unreadable row: no upload goes out any more',
+    '        ended[peerId!] = at;\n', '        ended[peerId!] = at;\n        undetermined++;\n', CS_TESTS, CS),
+  rs('RS19', 'the mark keeps what the record held',
+    '          final next = kept.isMark ? _markOf(kept) : kept;\n', '          final next = kept;\n', CS_TESTS, CS),
+  rs('RS20', 'a mark is a contact for the readers of this session',
+    '    if (next.isMark) {\n', '    if (next.userId < 0) {\n'),
+  rs('RS21', 'a contact again is still taken out for this session',
+    '      _records[peerId] = next;\n      _ended.remove(peerId);\n', '      _records[peerId] = next;\n'),
+  rs('RS22', 'a person another tab took out stays on this screen',
+    '        if (shown != null) _records.remove(peerUserId);\n', '', CS_TESTS, CS),
+  rs('RS23', 'a mark of another tab is stamped again',
+    'current.record ?? (current.endedAt == null ? shown : null);', 'current.record ?? shown;', CS_TESTS, CS),
+  rs('RS24', 'a person whose row an older tab erased leaves no mark',
+    'current.record ?? (current.endedAt == null ? shown : null);', 'current.record;', CS_TESTS, CS),
+  rs('RS25', "an older build's hidden row counts as taken out now",
+    'endedAt: record.boxOrigin?.at ?? _longAgo', 'endedAt: record.boxOrigin?.at ?? DateTime.now()', CS_TESTS, CS),
+  rs('RS26', 'a declined request comes back with an older copy',
+    '        if (evicted && record.queues.isEmpty) return null;\n', '        if (record.queues.isEmpty) return null;\n', BFC_TESTS, BFC),
+  rs('RS27', 'a flood of forged requests fills the store with marks',
+    'await drop(evicted, evicted: true);', 'await drop(evicted);', BFC_TESTS, BFC),
+  rs('RS28', 'a friend taken out and asked again in vain comes back',
+    '          ? record.copyWith(state: ContactState.former)\n          : record,\n', '          ? null\n          : record,\n', BFC_TESTS, BFC),
+  rs('RS29', 'the history file counts and carries the marks',
+    '        if (!ContactRecord.isMarkJson(_decode(value))) contacts[key] = value;\n', '        contacts[key] = value;\n', ['test/services/backup/history_backup_test.dart'], HBS),
+  rs('RS30', 'a mark that was forgotten still counts in this session',
+    '          if (await kv.remove(key) && _generation == generation) {\n            _ended.remove(peerId);\n          }\n', '          await kv.remove(key);\n'),
+];
+
 // Row 26: a queue whose subscribe got no ok is owed, and BoxClient alone asks again.
 const BXC = `${BOX}box_client.dart`;
 const HANDOFF = `${BOX}box_friend_handoff.dart`;
@@ -2961,7 +3034,7 @@ const MUTANTS = [
   ...READS,
   ...OUTLIVED,
   ...SEND_OUTLIVED,
-  ...LAST_LINE,
+  ...LAST_LINE, ...REMOVED,
   ...BOX_OWED,
 ];
 

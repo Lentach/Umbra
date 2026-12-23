@@ -427,6 +427,12 @@ void main() {
         expect(await store.remove(12), isTrue);
         expect(store.byUserId(12), isNull);
         expect(kv.writes, before);
+
+        // The row erased by a tab that still runs a build without marks.
+        await kv.remove('e2e_7_contact_v1_11');
+        expect(await store.remove(11), isTrue);
+        expect(store.byUserId(11), isNull);
+        expect(store.lost(met(11, began)), isFalse);
       },
     );
 
