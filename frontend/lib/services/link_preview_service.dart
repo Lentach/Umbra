@@ -459,7 +459,7 @@ class LinkPreviewService {
           at++;
           continue;
         }
-        final name = html.substring(start, at).toLowerCase();
+        final nameEnd = at;
         String? value;
         if (html.startsWith('="', at) || html.startsWith("='", at)) {
           final end = html.indexOf(html[at + 1], at + 2);
@@ -468,9 +468,9 @@ class LinkPreviewService {
             at = end + 1;
           }
         }
-        if (name == 'property') {
+        if (_isName(html, start, nameEnd, 'property')) {
           property ??= value?.toLowerCase();
-        } else if (name == 'content') {
+        } else if (_isName(html, start, nameEnd, 'content')) {
           content ??= value;
         }
       }
@@ -511,7 +511,19 @@ class LinkPreviewService {
       c == 0x3d ||
       c == 0x22 ||
       c == 0x27 ||
-      (c > 0x7f && String.fromCharCode(c).trim().isEmpty);
+      (c >= 0xa0 && _isWideBlank(c));
+
+  /// A blank outside ASCII.
+  static bool _isWideBlank(int c) =>
+      c == 0xa0 ||
+      c == 0x1680 ||
+      (c >= 0x2000 && c <= 0x200a) ||
+      c == 0x2028 ||
+      c == 0x2029 ||
+      c == 0x202f ||
+      c == 0x205f ||
+      c == 0x3000 ||
+      c == 0xfeff;
 
   /// Whether [text], in small letters, stands at [at], in any letters.
   static bool _isAt(String html, int at, String text) {
@@ -521,6 +533,10 @@ class LinkPreviewService {
     }
     return true;
   }
+
+  /// Whether all from [start] to [end] is [name], in any letters.
+  static bool _isName(String html, int start, int end, String name) =>
+      end - start == name.length && _isAt(html, start, name);
 
   static int _small(int c) => c >= 0x41 && c <= 0x5a ? c + 0x20 : c;
 
@@ -535,31 +551,38 @@ class LinkPreviewService {
     );
   }
 
-  /// One pass over every HTML code that ends in `;`; other text stays.
+  /// [text] with the letters for every HTML code that ends in `;`; the rest
+  /// stays. They fit in its place: no code is shorter than its letters.
   static String _decodeCodes(String text) {
-    final decoded = StringBuffer();
-    var done = 0;
-    var at = text.indexOf('&');
-    while (at != -1) {
-      final start = at + 1;
-      at = start;
-      while (at < text.length && _isInCode(text.codeUnitAt(at))) {
-        at++;
-      }
-      if (at < text.length && text[at] == ';') {
-        final letters = _lettersOf(text.substring(start, at));
+    if (!text.contains('&')) return text;
+    final units = Uint16List(text.length);
+    var length = 0;
+    var at = 0;
+    while (at < text.length) {
+      final unit = text.codeUnitAt(at++);
+      if (unit == _codeStart) {
+        var end = at;
+        while (end < text.length && _isInCode(text.codeUnitAt(end))) {
+          end++;
+        }
+        final letters = end < text.length && text.codeUnitAt(end) == _codeEnd
+            ? _lettersOf(text.substring(at, end))
+            : null;
         if (letters != null) {
-          decoded
-            ..write(text.substring(done, start - 1))
-            ..write(letters);
-          done = at + 1;
+          for (final letter in letters.codeUnits) {
+            units[length++] = letter;
+          }
+          at = end + 1;
+          continue;
         }
       }
-      at = text.indexOf('&', at);
+      units[length++] = unit;
     }
-    decoded.write(text.substring(done));
-    return decoded.toString();
+    return String.fromCharCodes(units, 0, length);
   }
+
+  static const int _codeStart = 0x26; // &
+  static const int _codeEnd = 0x3b; // ;
 
   /// `#`, a digit or a letter.
   static bool _isInCode(int c) =>

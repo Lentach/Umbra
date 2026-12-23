@@ -209,7 +209,7 @@ void main() {
         'A',
         null,
       ),
-      for (final blank in ['\u00a0', '\u3000', '\ufeff'])
+      for (final blank in ['\u00a0', '\u2003', '\u3000', '\ufeff'])
         (
           'blank ${blank.codeUnitAt(0)} between the names',
           '<meta${blank}property="og:title"${blank}content="A">',
@@ -217,6 +217,7 @@ void main() {
           null,
         ),
       ('two og:title tags', og('title', 'A') + og('title', 'B'), 'A', null),
+      ('a title that ends like a code', og('title', 'AT&T'), 'AT&T', null),
       (
         'an empty og:title, then a filled one',
         og('title', '') + og('title', 'B'),
@@ -269,6 +270,13 @@ void main() {
         'a tag that has both attributes twice',
         '<meta property="og:title" property="og:image" content="A" '
             'content="B">',
+        'A',
+        null,
+      ),
+      (
+        'names that only begin like the right ones',
+        '<meta property2="og:image" property="og:title" contents="B" '
+            'content="A">',
         'A',
         null,
       ),
@@ -1111,6 +1119,25 @@ void main() {
       expect(await titleOf('<title>A</title>'), 'A');
       expect(web.clients.where((c) => !c.closed), isEmpty);
     });
+  });
+
+  test('writes no address', () async {
+    final lines = <String?>[];
+    final print = debugPrint;
+    addTearDown(() => debugPrint = print);
+    debugPrint = (line, {wrapWidth}) => lines.add(line);
+    const picture = 'https://a.example/i.png';
+    for (final address in [link, picture]) {
+      web.answers[address] = () =>
+          throw http.ClientException('reset', Uri.parse(address));
+    }
+
+    await web.preview(link);
+    web.page(link, og('image', picture));
+    await web.preview(link);
+
+    expect(lines, hasLength(2));
+    expect(lines.join(), isNot(contains('example')));
   });
 
   // The whole way of a message, from the composer to the friend.
