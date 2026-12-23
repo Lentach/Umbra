@@ -7,6 +7,7 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -175,6 +176,60 @@ void main() {
       expect(counts.contacts, 1);
       final payload = await _codec().open(emitted!, 'pw');
       expect(payload.contacts.keys, ['e2e_7_contact_v1_42']);
+    });
+
+    test('an import of an older file leaves a person taken out here where they '
+        'are, their messages too', () async {
+      Map<String, dynamic> friend(int id, {int? chat}) => ContactRecord(
+        userId: id,
+        username: 'peer$id',
+        tag: '0001',
+        state: ContactState.friend,
+        legacy: ContactLegacy(conversationId: chat),
+      ).toJson();
+      String said(int chat, String text) =>
+          jsonEncode({
+            'content': text,
+            PlaintextRecordCodec.conversationIdKey: chat,
+          });
+      final file = await _codec().seal(
+        HistoryBackupPayload(
+          userId: 7,
+          records: {
+            'e2e_7_decrypted_1': said(localConversationIdFor(41), 'box'),
+            'e2e_7_decrypted_2': said(900, 'before the box'),
+            'e2e_7_decrypted_3': said(localConversationIdFor(43), 'kept'),
+          },
+          contacts: {
+            'e2e_7_contact_v1_41': jsonEncode(friend(41)),
+            'e2e_7_contact_v1_42': jsonEncode(friend(42, chat: 900)),
+            'e2e_7_contact_v1_43': jsonEncode(friend(43)),
+          },
+        ),
+        'pw',
+      );
+      for (final id in [41, 42]) {
+        await kv.setString(
+          'e2e_7_contact_v1_$id',
+          jsonEncode(
+            ContactRecord.mark(userId: id, at: DateTime.utc(2026, 12)).toJson(),
+          ),
+        );
+      }
+
+      final counts = await service.importBytes(
+        userId: 7,
+        bytes: file,
+        passphrase: 'pw',
+      );
+
+      expect(counts, (records: 1, contacts: 1));
+      expect(
+        kv.getKeys().where((k) => k.contains('decrypted')),
+        ['e2e_7_decrypted_3'],
+      );
+      expect(kv.getString('e2e_7_contact_v1_42'), contains('former'));
+      expect(kv.getString('e2e_7_contact_v1_43'), contains('peer43'));
     });
 
     test('an import writes missing rows and NEVER overwrites a live one',

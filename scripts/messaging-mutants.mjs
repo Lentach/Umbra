@@ -1116,6 +1116,10 @@ const REMOVED = [
     '          ? record.copyWith(state: ContactState.former)\n          : record,\n', '          ? null\n          : record,\n', BFC_TESTS, BFC),
   rs('RS29', 'the history file counts and carries the marks',
     '        if (!ContactRecord.isMarkJson(_decode(value))) contacts[key] = value;\n', '        contacts[key] = value;\n', ['test/services/backup/history_backup_test.dart'], HBS),
+  rs('RS31', 'an older history file brings the messages of a person taken out, with no chat to show them in',
+    '            !gone.contains(\n              _decode(value)?[PlaintextRecordCodec.conversationIdKey],\n            ))\n', '            gone.length >= 0)\n', ['test/services/backup/history_backup_test.dart'], HBS),
+  rs('RS32', 'a friend from before the box: the messages come without the friend',
+    '            chat,\n        },\n', '            -1,\n        },\n', ['test/services/backup/history_backup_test.dart'], HBS),
   rs('RS30', 'a mark that was forgotten still counts in this session',
     '          if (await kv.remove(key) && _generation == generation) {\n            _ended.remove(peerId);\n          }\n', '          await kv.remove(key);\n'),
 ];

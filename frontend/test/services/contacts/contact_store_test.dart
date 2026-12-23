@@ -423,6 +423,7 @@ void main() {
 
         // Taken out by the other tab while this one still shows the person.
         await other.remove(12);
+        now = ended.add(const Duration(hours: 1));
         final before = kv.writes;
         expect(await store.remove(12), isTrue);
         expect(store.byUserId(12), isNull);
