@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/models/profile_photo.dart';
@@ -8,8 +9,11 @@ import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
+import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_friends.dart';
+import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
+import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
@@ -276,6 +280,42 @@ class ShellEncryption extends ScriptedSendEncryption {
     return answer! as String;
   }
 
+  // rows 20 and 21
+  /// Every device a session was built with from a bundle a search served.
+  final List<(int, int)> sessionsBuilt = [];
+
+  @override
+  Future<void> buildSessionFromServedBundle(
+    int peerId,
+    int deviceId,
+    Map<String, dynamic> bundle,
+  ) async {
+    sessionsBuilt.add((peerId, deviceId));
+    sessions.add((peerId, deviceId));
+  }
+
+  // rows 20 and 21
+  /// While set for (user, device), a frame sealed for it waits: another tab
+  /// holds the lock of that session. A sign-out ends no such wait.
+  final Map<(int, int), Completer<void>> encryptHold = {};
+
+  @override
+  Future<String> encrypt(
+    int recipientId,
+    String plaintext, {
+    int deviceId = 1,
+    bool Function(String? remoteIdentity)? admit,
+  }) async {
+    final frame = await super.encrypt(
+      recipientId,
+      plaintext,
+      deviceId: deviceId,
+      admit: admit,
+    );
+    await encryptHold[(recipientId, deviceId)]?.future;
+    return frame;
+  }
+
   @override
   Future<void> saveDecryptedContent(
     int messageId,
@@ -378,11 +418,24 @@ class ShellEncryption extends ScriptedSendEncryption {
   /// person's tap; the red bar otherwise.
   bool mayWaitCalmly = false;
 
-  @override
-  Future<bool> calmHoldEligible(int userId) async => mayWaitCalmly;
+  // row 19
+  /// While set, whether a frame may wait calmly is answered once it completes.
+  Completer<void>? eligibleHold;
 
   @override
-  Future<void> holdForeignFrame(int userId, String ciphertext) async {}
+  Future<bool> calmHoldEligible(int userId) async {
+    await eligibleHold?.future;
+    return mayWaitCalmly;
+  }
+
+  // row 19
+  /// The friends whose red bar a held frame put up, a warning that is stored
+  /// for the account signed in.
+  final List<int> redBars = [];
+
+  @override
+  Future<void> holdForeignFrame(int userId, String ciphertext) async =>
+      redBars.add(userId);
 
   // row 27
   /// While set, a frame's key is judged once it completes, by what holds then.
@@ -487,6 +540,11 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
 
   final Map<int, ContactRecord> _contacts;
 
+  // rows 20 and 21
+  /// The account of this session signed out: it answers nobody and does
+  /// nothing more, as a disposed `BoxSession`, and its contact store is closed.
+  bool ended = false;
+
   /// Every friend's device our device list was sent to.
   final List<(int, int)> listsSent = [];
 
@@ -498,13 +556,16 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   final List<String> acts = [];
 
   @override
-  late final BoxFirstContact firstContact = _ShellFirstContact(_contacts);
+  late final BoxFirstContact firstContact = _ShellFirstContact(
+    _contacts,
+    closed: () => ended,
+  );
 
   @override
   bool get onBox => true;
 
   @override
-  ContactRecord? contactOf(int userId) => _contacts[userId];
+  ContactRecord? contactOf(int userId) => ended ? null : _contacts[userId];
 
   @override
   bool awaitingRekeyFrom(int deviceId) => false;
@@ -551,6 +612,7 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
     required String sealPub,
     required String? learnedUnder,
   }) async {
+    if (ended) return FriendWrite.retryLater;
     handoffsTaken.add((userId, deviceId));
     acts.add('takeFriendHandoff');
     return FriendWrite.stored;
@@ -565,12 +627,56 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
     required E2eProfile profile,
     required String? learnedUnder,
   }) async {
+    if (ended) return FriendWrite.retryLater;
     acts.add('acceptFirstContact');
     return FriendWrite.stored;
   }
 
   @override
-  void firstContactFriend(int userId) => acts.add('firstContactFriend');
+  void firstContactFriend(int userId) {
+    if (!ended) acts.add('firstContactFriend');
+  }
+
+  // rows 20 and 21
+  @override
+  Future<ContactQueue?> firstContactQueue(int userId) async =>
+      const ContactQueue(
+        rid: 'rid-offered',
+        sid: 'sid-offered',
+        nid: 'nid-offered',
+        authPriv: 'auth',
+        sealPriv: 'seal',
+        sealPub: 'seal-offered',
+      );
+
+  // rows 20 and 21
+  @override
+  Future<BoxRequestSend> deliverRequest(
+    ContactOutbound to,
+    Uint8List body,
+  ) async {
+    if (ended) return BoxRequestSend.failed;
+    acts.add('deliverRequest');
+    return BoxRequestSend.taken;
+  }
+
+  // rows 20 and 21
+  @override
+  void friendSessionStarted(int userId, int deviceId) {}
+
+  // rows 20 and 21
+  @override
+  Future<void> retireFirstContact(int userId) async {
+    if (!ended) acts.add('retireFirstContact');
+  }
+
+  // rows 20 and 21
+  @override
+  Future<void> endBoxFriendship(int userId, {required bool block}) async {
+    if (ended) return;
+    acts.add('endBoxFriendship');
+    _contacts.remove(userId);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -578,9 +684,17 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
 
 /// The contact records' side of a first contact: a request becomes a friend.
 class _ShellFirstContact implements BoxFirstContact {
-  _ShellFirstContact(this._contacts);
+  _ShellFirstContact(this._contacts, {required this.closed});
 
   final Map<int, ContactRecord> _contacts;
+
+  /// The store is closed: it holds nothing and refuses every write.
+  final bool Function() closed;
+
+  // rows 20 and 21
+  /// While set, a contact write is done and answers once this completes: the
+  /// store's lock is given back late.
+  Completer<void>? writeHold;
 
   @override
   E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
@@ -596,9 +710,122 @@ class _ShellFirstContact implements BoxFirstContact {
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
   }) async {
+    if (closed()) return false;
     _contacts[userId] = _contacts[userId]!.copyWith(state: ContactState.friend);
+    await writeHold?.future;
     return true;
   }
+
+  // rows 20 and 21
+  @override
+  Future<bool> asked({
+    required int userId,
+    required FirstContactClaim profile,
+    required List<ContactOutbound> addresses,
+    Map<int, Map<String, dynamic>> bundles = const {},
+  }) async {
+    if (closed()) return false;
+    _contacts[userId] = ContactRecord(
+      userId: userId,
+      username: profile.username,
+      tag: profile.tag,
+      state: ContactState.pendingOut,
+      boxOrigin: ContactBoxOrigin(
+        at: DateTime.now().toUtc(),
+        addresses: addresses,
+        bundles: bundles,
+      ),
+    );
+    await writeHold?.future;
+    return true;
+  }
+
+  // rows 20 and 21
+  @override
+  Future<bool> decline(int userId) async {
+    if (_contacts[userId]?.state != ContactState.pendingIn) return false;
+    _contacts.remove(userId);
+    await writeHold?.future;
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// rows 20 and 21
+/// The box as one sign-in's own session reaches it: nothing goes out any more
+/// once that account signed out ([ended]), as with a disposed `BoxSession`.
+class _SessionBox implements BoxOutbox, BoxFriendGateOutbox {
+  _SessionBox(this._box);
+
+  final ShellBox _box;
+  bool ended = false;
+
+  @override
+  Map<int, ContactOutbound> addressesFor(int peerUserId) =>
+      ended ? const {} : _box.addressesFor(peerUserId);
+
+  @override
+  Map<int, ContactOutbound> siblingAddresses() =>
+      ended ? const {} : _box.siblingAddresses();
+
+  @override
+  Iterable<int> coveredPeers() => ended ? const [] : _box.coveredPeers();
+
+  @override
+  Future<int?> nextLocalId() => _box.nextLocalId();
+
+  @override
+  FriendPermit? permitFor(
+    int friend, {
+    Iterable<ContactOutbound> to = const [],
+    bool goodbye = false,
+  }) => ended ? null : _box.permitFor(friend, to: to, goodbye: goodbye);
+
+  @override
+  Future<BoxSendOutcome> deliver(
+    ContactOutbound to,
+    Uint8List body, {
+    BoxSendMode? mode,
+  }) async =>
+      ended ? BoxSendOutcome.failed : _box.deliver(to, body, mode: mode);
+
+  @override
+  Future<BoxSendOutcome> deliverFriend(
+    ContactOutbound to,
+    Uint8List body, {
+    BoxSendMode? mode,
+    FriendPermit? permit,
+  }) async => ended
+      ? BoxSendOutcome.failed
+      : _box.deliverFriend(to, body, mode: mode, permit: permit);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// rows 20 and 21
+/// This account's photos: none, and the look whether one is due may wait.
+class _ShellPhotos implements ProfilePhotos {
+  _ShellPhotos(this._due);
+
+  final Future<void>? Function() _due;
+
+  @override
+  Future<ProfilePhotoOutcome?> refreshIfDue() async {
+    await _due();
+    return null;
+  }
+
+  @override
+  ProfilePhotoRef? get own => null;
+
+  @override
+  bool get ownPending => false;
+
+  @override
+  Future<void> fetchMissing() async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -614,7 +841,9 @@ class MessagingShell {
       ..setEncryptionProvider(encryption)
       ..setIncomingMessageSoundEnabledForTest(false)
       ..setMediaCryptoForTest(mediaCrypto)
-      ..setEmitCallback((event, data) => emitted.add(event));
+      ..setEmitCallback((event, data) => emitted.add(event))
+      ..onBoxFriendshipMade = ((id, {required outgoing}) =>
+          friendshipsTold.add(id));
   }
 
   /// A device on which account [user] has just signed in ([signIn]).
@@ -643,6 +872,10 @@ class MessagingShell {
   /// Every event the provider emitted on the account socket.
   final List<String> emitted = [];
 
+  // rows 20 and 21
+  /// Every account the person was told is a friend now.
+  final List<int> friendshipsTold = [];
+
   /// When the box delivered every [inbound] frame.
   final DateTime receivedAt = DateTime.utc(2026, 9, 24, 12);
 
@@ -651,10 +884,17 @@ class MessagingShell {
   int? _user;
 
   final Map<int, Map<String, dynamic>> _chats = {};
-  final Map<int, ContactRecord> _contacts = {};
+  Map<int, ContactRecord> _contacts = {};
   int _nextLocal = kFirstLocalMessageId;
 
   // ---------- The session, as `ConnectionProvider` drives it ----------
+
+  // rows 20 and 21
+  /// Whether each sign-in gets a box session and a contact store of its own,
+  /// dead after its sign-out, as in the app. Off, every account uses the one [box] and the
+  /// one [links], and what a dead session would swallow still shows there.
+  bool ownSessions = false;
+  _SessionBox? _session;
 
   /// `ConnectionProvider.connect` for an account that is not the one
   /// connected: the sub-providers are cleared, connected fresh and told the
@@ -665,6 +905,7 @@ class MessagingShell {
     _provider.clearAll();
     _chats.clear();
     _contacts.clear();
+    if (ownSessions) _contacts = {};
     conversations
       ..onConnect(false)
       ..setCurrentUserId(user);
@@ -672,7 +913,7 @@ class MessagingShell {
       ..onConnect(false)
       ..setCurrentUserId(user)
       ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
+      ..boxLinks.attach(BoxLinks(outbox: _openSession()), alive: null);
     _user = user;
     await encryption.store.initialize(
       user,
@@ -697,8 +938,19 @@ class MessagingShell {
       ..setToken('tok');
   }
 
+  // rows 20 and 21
+  BoxOutbox _openSession() {
+    if (!ownSessions) return box;
+    _links = null;
+    return _session = _SessionBox(box);
+  }
+
   /// Logout: the sub-providers are cleared and the box is taken away.
   void signOut() {
+    if (ownSessions) {
+      _session?.ended = true;
+      _links?.ended = true;
+    }
     conversations.clearAll();
     _provider
       ..clearAll()
@@ -713,7 +965,13 @@ class MessagingShell {
 
   /// Friend [id] of the account signed in: a chat [chat] with it, its live
   /// [devices], and a box queue address for each of them.
-  void friend(int id, {required int chat, List<int> devices = const [1]}) {
+  /// [routed]: its contact record names those addresses too.
+  void friend(
+    int id, {
+    required int chat,
+    List<int> devices = const [1],
+    bool routed = false,
+  }) {
     final own = _user!;
     _chats[chat] = {
       'id': chat,
@@ -742,6 +1000,11 @@ class MessagingShell {
           idk: null,
         ),
     };
+    if (routed) {
+      _contacts[id] = _contacts[id]!.copyWith(
+        outbound: box.addresses[id]!.values.toList(),
+      );
+    }
     _provider.refreshBoxDeviceLists();
   }
 
@@ -887,7 +1150,8 @@ class MessagingShell {
   static final String _queueId = '${'q' * 42}A';
 
   /// The box session's links besides the outbox, once [linkSibling] ran.
-  late final ShellLinks links = ShellLinks(_contacts);
+  ShellLinks get links => _links ??= ShellLinks(_contacts);
+  ShellLinks? _links;
 
   /// This account has a second live device, [siblingDevice], and the box
   /// session's other links are handed over with the outbox.
@@ -903,10 +1167,11 @@ class MessagingShell {
     );
     _provider.boxLinks.attach(
       BoxLinks(
-        outbox: box,
+        outbox: _session ?? box,
         siblings: links,
         friends: links,
         firstContact: links,
+        profilePhotos: _ShellPhotos(() => photoHold?.future),
       ),
       alive: null,
     );
@@ -959,16 +1224,74 @@ class MessagingShell {
 
   // row 27
   /// This account asked account [id] over the box and waits for its answer.
-  void askedOverBox(int id) {
+  /// [served]: its record keeps the key bundle the search answer served.
+  void askedOverBox(int id, {bool served = false}) {
     encryption.lists[id] = enrolledList([1]);
     _contacts[id] = ContactRecord(
       userId: id,
       username: 'user$id',
       tag: '0002',
       state: ContactState.pendingOut,
-      boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
+      boxOrigin: ContactBoxOrigin(
+        at: DateTime.now().toUtc(),
+        bundles: served
+            ? {
+                1: {'identityPublicKey': 'key-$id'},
+              }
+            : const {},
+      ),
     );
   }
+
+  // rows 20 and 21
+  /// Account [id] as a search answers it: one device, on the box.
+  static Map<String, dynamic> searchEntry(int id) => {
+    'id': id,
+    'username': 'user$id',
+    'tag': '0002',
+    'authorization': null,
+    'devices': [
+      {
+        'deviceId': 1,
+        'bundle': {'identityPublicKey': 'key-$id'},
+        'requestSid': _queueId,
+        'sealPub': _queueId,
+      },
+    ],
+  };
+
+  // rows 20 and 21
+  /// The person's own acts on somebody, as the friends screens start them.
+  Future<Object?> ask(int id) =>
+      _provider.sendBoxFriendRequest(searchEntry(id));
+  Future<Object?> accept(int id) {
+    _provider.lookupHandle = (handle) async {
+      lookups.add(handle);
+      return [searchEntry(id)];
+    };
+    return _provider.acceptBoxFriendRequest(id);
+  }
+
+  Future<void> decline(int id) => _provider.declineBoxFriendRequest(id);
+
+  /// Contact writes answer late from here on.
+  Completer<void> holdContactWrites() =>
+      (links.firstContact as _ShellFirstContact).writeHold = Completer();
+
+  /// The own photo is being made again: what a request and an accept wait for.
+  Completer<void>? photoHold;
+
+  /// What this account's contacts are, by id.
+  Map<int, ContactState> get contactStates => {
+    for (final MapEntry(:key, :value) in _contacts.entries) key: value.state,
+  };
+
+  /// Every handle this device asked the server for.
+  final List<String> lookups = [];
+
+  Future<void> unfriend(int id) => _provider.endBoxFriendship(id, block: false);
+  Future<void> setChatTimer(int id, int seconds) =>
+      _provider.sendBoxChatTimer(id, seconds, receivedAt);
 
   // row 27
   /// Account [from]'s own request, sent while ours was on its way to it.

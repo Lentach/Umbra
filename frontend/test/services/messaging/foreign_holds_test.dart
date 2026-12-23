@@ -10,6 +10,7 @@ import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box_hidden_notifier.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/incoming_message_sound_service.dart';
@@ -492,6 +493,37 @@ void main() {
       await read;
 
       expect(log, ['kept calm', 'drawn: waiting']);
+    });
+
+    test("nothing once another account signed in while the frame's row was "
+        'being marked as announced', () async {
+      final marked = Completer<void>();
+      Completer<void>? release;
+      store = ContactStore(
+        open: PrefsContentKv.open,
+        // The row is written; the lock around it is given back late.
+        lock: <T>(_, action) async {
+          final done = await action();
+          await release?.future;
+          return done;
+        },
+        accepts: (_) => true,
+      );
+      await store.open(own);
+      chats.contactStore = store;
+      final msg = await frame(1);
+      release = marked;
+      final read = chains.run(bob, () => hold(msg));
+      await settle();
+      log.clear();
+
+      chains.reset(ReadReset.signOut);
+      await store.open(own + 1);
+      marked.complete();
+      await read;
+
+      expect(log, isEmpty);
+      expect(sounds(), 0);
     });
   });
 

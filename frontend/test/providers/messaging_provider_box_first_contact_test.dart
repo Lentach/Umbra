@@ -6,6 +6,7 @@ import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
+import 'package:fireplace/providers/friends_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_client.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
@@ -294,8 +295,8 @@ class _Side {
   final String name;
   final _RoutingBox box;
   final _Enc enc = _Enc();
-  late final ContactStore store;
-  late final BoxSession session;
+  late ContactStore store;
+  late BoxSession session;
   late final MessagingProvider reader;
   final ConversationsProvider chats = ConversationsProvider();
 
@@ -340,29 +341,58 @@ class _Side {
         final bundle = bundleOf?.call(peer);
         if (bundle != null) {
           Timer.run(
-            () => enc.onPreKeyBundleResponse({'userId': peer, 'bundle': bundle}),
+            () =>
+                enc.onPreKeyBundleResponse({'userId': peer, 'bundle': bundle}),
           );
         }
       }
     });
     await enc.initializeE2E(userId);
-    store = ContactStore(
-      open: () async => kv = nextKv ?? _MemKv(),
-      lock: <T>(_, action) => action(),
-      accepts: (_) => true,
-    );
+    store = newStore();
     await store.open(userId);
     await store.setSelf(UserModel(id: userId, username: name, tag: tag));
     enc
       ..keepsDeviceListFor = ((peer) => store.byUserId(peer) != null)
       // Decision 114, as `ConnectionProvider` wires it: a friend's list is
       // one handle lookup, never asked of the server by id.
-      ..listsByHandle =
-          ((peer) => store.byUserId(peer)?.state == ContactState.friend)
+      ..listsByHandle = ((peer) =>
+          store.byUserId(peer)?.state == ContactState.friend)
       ..isBoxOnlyPeer = ((peer) => store.byUserId(peer)?.boxOrigin != null)
       ..servedBundleFor = ((peer, device) =>
           store.byUserId(peer)?.boxOrigin?.bundles[device]);
-    session = BoxSession(
+    chats
+      ..contactStore = store
+      ..setCurrentUserId(userId);
+    reader = MessagingProvider()
+      ..setConversationsProvider(chats)
+      ..setEncryptionProvider(enc)
+      ..setCurrentUserId(userId)
+      ..setToken('tok')
+      ..setIncomingMessageSoundEnabledForTest(false)
+      ..onConnect(false)
+      ..setEmitCallback((event, data) => emitted.add((event, data)))
+      ..lookupHandle = (handle) async {
+        lookups.add(handle);
+        return answer?.call(handle);
+      }
+      // What `FriendsProvider.onBoxFriendshipEnded` reaches through
+      // `ConnectionProvider`: the chat goes, and its history with it.
+      ..onBoxFriendshipEnded = removeChatWith;
+    enc.lookupBoxPeerList = reader.lookupBoxPeerList;
+    await openSession();
+  }
+
+  /// A contact store as `ConversationsScreen` makes one at every sign-in.
+  ContactStore newStore() => ContactStore(
+    open: () async => kv = nextKv ?? _MemKv(),
+    lock: <T>(_, action) => action(),
+    accepts: (_) => true,
+  );
+
+  /// The box session of the account the store is open for, as
+  /// `ConnectionProvider` makes and wires one at its connect.
+  Future<void> openSession() async {
+    final opened = session = BoxSession(
       box: BoxClient(
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
@@ -376,32 +406,13 @@ class _Side {
       },
       seal: QueueSeal(cipher: PointyGcmSealer()),
     )..start();
-    chats
-      ..contactStore = store
-      ..setCurrentUserId(userId);
-    reader = MessagingProvider()
-      ..setConversationsProvider(chats)
-      ..setEncryptionProvider(enc)
-      ..setCurrentUserId(userId)
-      ..setToken('tok')
-      ..setIncomingMessageSoundEnabledForTest(false)
-      ..onConnect(false)
-      ..setEmitCallback((event, data) => emitted.add((event, data)))
-      ..boxLinks.wire(
-        outbox: session,
-        siblings: session,
-        friends: session,
-        firstContact: session,
-      )
-      ..lookupHandle = (handle) async {
-        lookups.add(handle);
-        return answer?.call(handle);
-      }
-      // What `FriendsProvider.onBoxFriendshipEnded` reaches through
-      // `ConnectionProvider`: the chat goes, and its history with it.
-      ..onBoxFriendshipEnded = removeChatWith;
-    enc.lookupBoxPeerList = reader.lookupBoxPeerList;
-    session
+    reader.boxLinks.wire(
+      outbox: opened,
+      siblings: opened,
+      friends: opened,
+      firstContact: opened,
+    );
+    opened
       ..consumer = ((entry) =>
           reader.consumeBoxEntry(entry, store.byUserId(entry.peerUserId)))
       ..encryptForOwnDevice = reader.encryptForOwnDevice
@@ -412,8 +423,7 @@ class _Side {
       ..friendRevokedDevices = reader.friendRevokedDevices
       ..friendAddressLookup = reader.lookupFriendAddresses
       ..e2eReady();
-    box.sockets.last.serverConnect('S$userId');
-    socket = box.sockets.last;
+    socket = box.sockets.last..serverConnect('S${store.userId}');
     await settle();
     session.accountReady(1);
     await settle();
@@ -460,8 +470,7 @@ class _Side {
 
   /// The bundle `fetchPreKeyBundle` serves for this account's one device.
   Map<String, dynamic> get servedBundle =>
-      ((searchEntry['devices'] as List).first
-              as Map<String, dynamic>)['bundle']
+      ((searchEntry['devices'] as List).first as Map<String, dynamic>)['bundle']
           as Map<String, dynamic>;
 
   ContactRecord? recordOf(int peer) => store.byUserId(peer);
@@ -2044,32 +2053,34 @@ void main() {
 
   // Mutation: no `timer.cancel()`, a `Future.delayed` raced against the work,
   // or no budget timer at all (either step).
-  test('a goodbye done inside its budgets leaves no budget timer running',
-      () async {
-    await befriend();
-    const sealBudget = Duration(seconds: 7);
-    const sendBudget = Duration(seconds: 8);
-    final started = <(Duration, Timer)>[];
+  test(
+    'a goodbye done inside its budgets leaves no budget timer running',
+    () async {
+      await befriend();
+      const sealBudget = Duration(seconds: 7);
+      const sendBudget = Duration(seconds: 8);
+      final started = <(Duration, Timer)>[];
 
-    await recordingTimers(() async {
-      final send = await alice.reader.sealAccountGoodbyes(
-        budget: sealBudget,
-        sendBudget: sendBudget,
-      );
-      await send();
-    }, started);
-    await settle();
+      await recordingTimers(() async {
+        final send = await alice.reader.sealAccountGoodbyes(
+          budget: sealBudget,
+          sendBudget: sendBudget,
+        );
+        await send();
+      }, started);
+      await settle();
 
-    expect(bob.recordOf(1), isNull, reason: 'the goodbye did go out');
-    for (final budget in [sealBudget, sendBudget]) {
-      final timers = [
-        for (final (duration, timer) in started)
-          if (duration == budget) timer,
-      ];
-      expect(timers, hasLength(1), reason: '$budget is one real Timer');
-      expect(timers.single.isActive, isFalse);
-    }
-  });
+      expect(bob.recordOf(1), isNull, reason: 'the goodbye did go out');
+      for (final budget in [sealBudget, sendBudget]) {
+        final timers = [
+          for (final (duration, timer) in started)
+            if (duration == budget) timer,
+        ];
+        expect(timers, hasLength(1), reason: '$budget is one real Timer');
+        expect(timers.single.isActive, isFalse);
+      }
+    },
+  );
 
   // Mutation: await the send work with no budget, so the call waits for the
   // box.
@@ -2249,14 +2260,19 @@ void main() {
         return inner(s, f);
       };
       bool refused() => E2eDiagLog.entries.any(
-        (e) => e.contains('BOX_FRIEND_HANDOFF_REFUSED') && e.contains('not_live'),
+        (e) =>
+            e.contains('BOX_FRIEND_HANDOFF_REFUSED') && e.contains('not_live'),
       );
 
       // Bob's pass looks alice up and hands his queue into her request queue.
       bob.session.accountReady(1);
       await settleUntil(refused);
 
-      expect(intoRequestQueue, hasLength(1), reason: "bob's handoff reached her");
+      expect(
+        intoRequestQueue,
+        hasLength(1),
+        reason: "bob's handoff reached her",
+      );
       expect(alice.lookups, isEmpty, reason: 'a frame read looks nothing up');
       expect(alice.listsAskedFor(5), isEmpty);
       expect(alice.enc.cachedDeviceList(5), isNull);
@@ -2712,9 +2728,8 @@ void main() {
         'ack', () async {
       final friend = await friendsWithHistory();
       final to = friend.outbound.single;
-      int created() => alice.socket.emitted
-          .where((f) => f.event == 'createQueue')
-          .length;
+      int created() =>
+          alice.socket.emitted.where((f) => f.event == 'createQueue').length;
       final before = created();
 
       await switchDuring(
@@ -2808,6 +2823,84 @@ void main() {
     test('with no switch, the same accept makes the friend', () async {
       expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isTrue);
       expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+  });
+
+  group('account 1 leaves this device and another account comes,', () {
+    /// Alice's account signs out, as `ConnectionProvider` does it.
+    void signOut() {
+      alice.reader.boxLinks.reset();
+      alice.chats.clearAll();
+      alice.reader.clearAll();
+      alice.enc.clearAll();
+      alice.session.dispose();
+      alice.store.close();
+    }
+
+    /// [user] signs in on Alice's device, on the same storage.
+    Future<void> signIn(int user) async {
+      alice.nextKv = alice.kv;
+      alice.chats.contactStore = alice.store = alice.newStore();
+      await alice.store.open(user);
+      await alice.store.setSelf(
+        UserModel(id: user, username: 'user$user', tag: '000$user'),
+      );
+      alice.chats.setCurrentUserId(user);
+      alice.enc
+        ..ownId = user
+        ..ownLive = [1];
+      await alice.enc.initializeE2E(user);
+      alice.reader
+        ..onConnect(false)
+        ..setCurrentUserId(user)
+        ..setToken('tok');
+    }
+
+    /// The box does what it is asked by Alice's first [event], and its answer
+    /// waits: completes with that frame and its answer.
+    Future<(EmittedFrame, Object?)> answerLate(String event) {
+      final inner = box.sockets.respond!;
+      final asked = Completer<(EmittedFrame, Object?)>();
+      final hers = alice.socket;
+      box.sockets.respond = (socket, f) {
+        final answer = inner(socket, f);
+        if (socket != hers || f.event != event || asked.isCompleted) {
+          return answer;
+        }
+        asked.complete((f, answer));
+        return null;
+      };
+      return asked.future;
+    }
+
+    test('an unfriend whose goodbye had just left is finished when its account '
+        'comes back: no friend, no words, no queue', () async {
+      await befriend();
+      await bob.sendText(1, 'words of account 1');
+      await settle();
+      expect(await alice.textsFrom(5), ['words of account 1']);
+      final queue = alice.recordOf(5)!.queues.single.rid;
+      final friends = FriendsProvider()
+        ..contactStore = alice.store
+        ..setCurrentUserId(1)
+        ..boxEndFriendship = alice.reader.endBoxFriendship
+        ..onRemoveConversationsForUser = alice.removeChatWith;
+
+      final goodbye = answerLate('send');
+      final ending = friends.unfriend(5);
+      await goodbye;
+      friends.clearAll();
+      signOut();
+      await ending;
+      await settle();
+      expect(bob.recordOf(1), isNull, reason: 'Bob read the goodbye');
+
+      await signIn(1);
+      await alice.openSession();
+      await settle();
+      expect(alice.recordOf(5)?.state, isNot(ContactState.friend));
+      expect(await alice.textsFrom(5), isEmpty);
+      expect(_queuesDeletedBy(alice), contains(queue));
     });
   });
 }
