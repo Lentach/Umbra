@@ -421,6 +421,7 @@ class _Device {
       box: BoxClient(
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
+        askAgainAfter: const Duration(milliseconds: 20),
       ),
       store: store,
       emit: (event, _) => emitted.add(event),
@@ -809,8 +810,8 @@ void main() {
   );
 
   test(
-    'a subscribe the box refuses outright holds that queue back too, and the '
-    'next pass subscribes it before handing it',
+    'a subscribe the box refuses outright holds that queue back too, and it '
+    'is handed once the box client, asking again by itself, has it followed',
     () async {
       await a.start();
       await b.start();
@@ -823,12 +824,118 @@ void main() {
       expect(box.sent, isEmpty);
 
       box.subscribeRefusal = null;
-      a.session.runPass();
-      await settle();
+      for (var i = 0; i < 40 && a.friend.queues.single.ackedBy.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await settle();
+      }
 
       final queue = a.friend.queues.single;
       expect(b.outboundOf(2)?.sid, queue.sid);
       expect(queue.ackedBy, [3], reason: "b's ack came into our new queue");
+    },
+  );
+
+  test(
+    'while the box client waits to ask again, no pass asks for the queue: '
+    'there is one retry, not two',
+    () async {
+      await a.start();
+      await b.start();
+      box
+        ..subscribeRefusal = {
+          'ok': false,
+          'code': 'rate_limited',
+          'retryAfterMs': 60000,
+        }
+        ..subscribeRefusedOn = a.socket;
+      int subscribes() =>
+          a.socket.emitted.where((f) => f.event == 'subscribe').length;
+      final before = subscribes();
+      a.session.runPass();
+      await settle();
+      expect(subscribes(), before + 1);
+
+      box.subscribeRefusal = null;
+      a.session.runPass();
+      await settle();
+      a.session.handOffTo(5);
+      await settle();
+      expect(subscribes(), before + 1);
+      expect(box.sent, isEmpty);
+    },
+  );
+
+  test(
+    'a subscribe answered while no queue is held back starts no pass',
+    () async {
+      await a.start();
+      await b.start();
+      a.session.runPass();
+      await settle();
+      expect(a.friend.queues.single.ackedBy, [3]);
+      await a.store.update(
+        6,
+        (_) => ContactRecord(
+          userId: 6,
+          username: 'friend6',
+          tag: '0006',
+          state: ContactState.pendingOut,
+        ),
+      );
+      var passes = 0;
+      a.session.friendLiveDevices = (user) async {
+        if (user == 5) passes++;
+        return a.friendLive;
+      };
+      await settle();
+      passes = 0;
+      expect(await a.session.firstContactQueue(6), isNotNull);
+      await settle();
+      expect(passes, 0);
+    },
+  );
+
+  test(
+    'a pass the box stops half way has the queue it made by then followed all '
+    'the same',
+    () async {
+      await a.start();
+      await b.start();
+      await a.store.update(
+        6,
+        (_) => ContactRecord(
+          userId: 6,
+          username: 'friend6',
+          tag: '0006',
+          state: ContactState.friend,
+        ),
+      );
+      a.session
+        ..friendLiveDevices = ((_) async => {3})
+        ..takeServedAddresses(5, a._served())
+        ..takeServedAddresses(6, a._served());
+      final route = box.sockets.respond!;
+      var creates = 0;
+      box.sockets.respond = (socket, f) =>
+          f.event == 'createQueue' && ++creates > 1
+          ? {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 60000}
+          : route(socket, f);
+
+      a.session.runPass();
+      await settle();
+
+      final made = [for (final r in a.store.all) ...r.queues];
+      expect(creates, greaterThan(1), reason: 'the box did stop the pass');
+      expect(made, hasLength(1));
+      expect(
+        [
+          for (final f in a.socket.emitted)
+            if (f.event == 'subscribe')
+              for (final s in f.frame['subs']! as List<Object?>)
+                (s! as Map)['rid'],
+        ],
+        contains(made.single.rid),
+      );
     },
   );
 

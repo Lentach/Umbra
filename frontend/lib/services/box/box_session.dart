@@ -138,6 +138,7 @@ class BoxSession
       labelled: () => _labelled,
     );
     _friends.gate = _gate;
+    box.onFollowed = _friends.queueFollowed;
     _inbox
       ..judgeable = (() => _e2eReady && _inbox.consumer != null)
       ..onJudged = (() {

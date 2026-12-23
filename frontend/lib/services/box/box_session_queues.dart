@@ -78,14 +78,21 @@ extension BoxSessionQueues on BoxSession {
     }
   }
 
-  /// A reconnect's subscribe refused the request queue or the self-queue:
-  /// it is gone for good. Forgotten here; the `ready` that follows the
-  /// resubscribe ensures it again, which sees the same refusal, drops the
-  /// stored row and creates a replacement.
+  /// The box client's own question found the request queue or the self-queue
+  /// gone for good. Forgotten here and ensured again, which sees the same
+  /// refusal, drops the stored row and creates a replacement. Before the
+  /// connection is ready the ensure does nothing: the `ready` that follows a
+  /// resubscribe runs it. On a ready one no other would come.
   void _onLost(BoxRefusal refusal) {
     final rid = boxB64(refusal.rid);
-    if (rid == _request?.rid) _request = null;
-    if (rid == _self?.rid) _self = null;
+    if (rid == _request?.rid) {
+      _request = null;
+      unawaited(_ensure());
+    }
+    if (rid == _self?.rid) {
+      _self = null;
+      unawaited(_ensureSelf());
+    }
   }
 
   void _publish() {
