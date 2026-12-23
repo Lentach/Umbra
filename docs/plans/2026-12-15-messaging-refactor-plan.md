@@ -151,12 +151,12 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 ### Steps 2.4 and 2.5: Releases 4 and 5. DESIGN GATE each.
 
 - 2.4 `InboundReader` and what it needs: store-and-show with the stale-session guard, incoming receipts and typing, incoming edits, deletes and reactions, the incoming profile frames (`_takeFriendProfile`, `_takeOwnProfile`, `_afterProfileChange`, left in `messaging_provider.profile.dart` by 2.2-3 with their two notifications), the decrypt chains, the device-list refresh and its callbacks. The nested chain order (own account, then friend) is pinned by a test before anything moves.
-- Between release 4 and step 2.5: the Android box-crypto part of #376, its own behavioural PR (owner, program §2.1 item 50).
+- **The order since 2026-12-23 (program §2.1 item 64):** one cure for the account-switch rows of §10 (19, 20, 21, 33), then catch-up and first contact, then the Android box-crypto part of #376 as its own behavioural PR, then the reader alone, then the rest of 2.5.
 - 2.5 (as re-cut by the release-4 design: the relay sending, `alive` and the three seals named below move in 2.4 already) sibling sync (relay, catch-up, alive), first contact (6 files, 1,343 lines), the chat timer, history and stored rows. With them go the three seals `ProfileSync` is handed (`encryptForOwnDevice`, `ownLiveDevices`, `_sealFriend`), and the two copies of `_deliverFriend` (the shell's and `BoxProfileSync._deliver`) become one `FrameSender` member.
 
-### Rows 26 and 25 of program §10: right after release 5, before the gate of phase 3 (program §2.1 item 61)
+### Rows 26, 25, 32 and 34 of program §10: now, beside phase 2 (program §2.1 item 64)
 
-- Two behavioural fixes under the lock, 26 first, the failing test first, in a fresh session. How many PRs, and a release of their own or not: proposed after release 5. The owner gives the merge word.
+- Behavioural fixes under the lock, 26 first, then 25, then the badge (32, 34), the failing test first, in a fresh session. One web release takes them together with #400. The merge word: `CLAUDE.md` §1 and program §2.1 item 63.
 
 ### The storage move: only before a fix that needs it (program §2.1 item 60). DESIGN GATE per part; the owner says yes or no before the first line.
 
@@ -174,7 +174,7 @@ The gate's proof was judged strong enough (release-3 design §0); if the outbox 
 - **5 Account untangling.** Checked on one page and decided at the phase 3 gate; built last or never. Starting answer: do not build (program §2.1 items 51 and 56).
 - **6 Knowledge.** The architecture doc is kept true by every PR; `traps.md` is pruned at the end with evidence per deleted line; final metrics.
 
-**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 9 to 13. On top: one for rows 26 and 25 if they get their own (item 61), up to 2 for the storage move if a fix needs it (item 60). Step 2.0 is not a release (question 5).
+**Releases:** 6 for phase 2 (release 4 is split into 4a and 4b, program §2.1 item 53), 2 for phase 3, 1 to 3 for phase 4, 0 to 2 for phase 5: 9 to 13. On top: one for rows 26, 25, 32 and 34 with #400, and one more for the reader, which goes alone (both item 64), up to 2 for the storage move if a fix needs it (item 60). Step 2.0 is not a release (question 5).
 
 ## 4. Numbers, targets and the stop rule
 
@@ -204,7 +204,7 @@ The targets below assume this classification, committed by PR 2.0-1 as `scripts/
 | 2.2 | 3 | S ≤ 48, L ≤ 10,500 |
 | 2.3 | 2 | S ≤ 30, L ≤ 8,200; the four send guards in one module |
 | 2.4, release 4a | 3 | L ≤ 6,200, S ≤ 10, W ≤ 7; the stale-session guard owned by one module (owner, program §2.1 item 53) |
-| 2.4, release 4b | 1, plus one spare | L ≤ 5,000 |
+| 2.4, release 4b (what it holds changed: program §2.1 item 64; budget and target are set again at its gate) | 1, plus one spare | L ≤ 5,000 |
 | 2.5 | 5 | L ≤ 2,000; S = UI and composer state only, listed by name (about 15 fields) |
 | 3.1 + 3.2 | 5 | 0 public callback fields on `BoxSession` (17 at plan time, 18 since #367 added `onEachReady`); 0 imports from `services/box` into `providers/` |
 

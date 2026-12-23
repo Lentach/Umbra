@@ -52,7 +52,8 @@ E2E-critical reasons to exist:
 - `native_content_store_device_test.dart` (10 tests) — the encrypted content store. The only check
   that exercises the REAL Android Keystore, the REAL SQLCipher `.so` from the APK and the REAL
   native webcrypto — the host VM has no webcrypto native (no MSVC), so those crypto assertions are
-  `skip`ped in `flutter test` and only run here. Re-run after touching anything under
+  `skip`ped in `flutter test` on this PC and run here, in CI and in a Linux container
+  (`docs/agents/traps.md`, "A test with real crypto"). Re-run after touching anything under
   `lib/services/encryption/`, `auth_token_store.dart`, or the audio seal path. **Destructive and
   LAST on purpose:** its final test destroys every content key in the real Keystore.
 - `identity_recovery_durability_device_test.dart` (4 tests) — amendments (xlviii)/(xlix). Every
