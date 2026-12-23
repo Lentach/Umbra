@@ -48,7 +48,8 @@ extension BoxSessionConnection on BoxSession {
     final bool complete;
     try {
       final anchorOf = _anchorOf;
-      complete = anchorOf == null || await _store.tagUntaggedAddresses(anchorOf);
+      complete =
+          anchorOf == null || await _store.tagUntaggedAddresses(anchorOf);
     } on Object catch (error) {
       E2eDiagLog.add('BOX_LABELLING_FAILED', {'error': error.runtimeType});
       return;
@@ -269,16 +270,17 @@ extension BoxSessionConnection on BoxSession {
     _friends.accountLost();
   }
 
-  /// Subscribes every contact queue the box is not already following, then
-  /// offers what the journal holds. The box keeps the set and re-signs it on
-  /// every reconnect, so each queue is subscribed here once per session.
+  /// Subscribes every contact queue the box client was not told of yet, then
+  /// offers what the journal holds. The client keeps the set, re-signs it on
+  /// every reconnect and asks again for what got no ok, so each queue is
+  /// subscribed here once per session.
   Future<void> _receive() async {
     if (_disposed || _revoked || _box.state != BoxState.ready) return;
     if (!_store.isOpen) return;
-    final following = {for (final rid in _box.subscribed) boxB64(rid)};
+    final told = {for (final rid in _box.subscribed) boxB64(rid)};
     final missing = [
       for (final queue in _keys.inbound())
-        if (!following.contains(boxB64(queue.rid))) queue,
+        if (!told.contains(boxB64(queue.rid))) queue,
     ];
     if (missing.isNotEmpty) await _box.subscribe(missing);
     if (!_disposed) await _inbox.drain();
