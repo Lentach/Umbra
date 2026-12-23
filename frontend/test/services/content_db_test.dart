@@ -29,8 +29,7 @@ class _Executor implements QueryExecutor {
   Future<void> close() async => closed = true;
 
   @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      super.noSuchMethod(invocation);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -46,7 +45,10 @@ void main() {
     tearDown(() => db.close());
 
     test('loadAll', () => expectLater(db.loadAll(), throwsException));
-    test('rowsByKid', () => expectLater(db.rowsByKid('k', 64), throwsException));
+    test(
+      'rowsByKid',
+      () => expectLater(db.rowsByKid('k', 64), throwsException),
+    );
     test('getMeta', () => expectLater(db.getMeta('k'), throwsException));
 
     // With fewer rows than asked for, damaged ones in front hide a good one.
