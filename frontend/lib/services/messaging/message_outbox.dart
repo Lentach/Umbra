@@ -1232,7 +1232,8 @@ final class BoxMessageOutbox implements MessageOutbox {
         await _holdForGate(recipientId, tempId);
         return false;
       }
-      // The route asks nobody, but it spends the one try a full device gets.
+      // The route starts no lookup, but it spends the one try a full device
+      // gets.
       if (_outlived(tempId)) return false;
 
       // A reply whose quote the row cannot name would be sent without it:
@@ -1320,11 +1321,12 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// friend may be the same person. It says nothing, because its row went with
   /// the sign-out, and what was not sent goes with it (decision 104).
   ///
-  /// The same account signed in again finishes what it began: the message goes
-  /// out from the person who wrote it, and stopping would lose it unseen.
+  /// The same account signed in again goes on: stopping would lose the message
+  /// unseen. One that had its route already is lost all the same, because the
+  /// box it was routed over closed with the sign-out and takes nothing.
   ///
-  /// Asked once a send's waits are over and it would encrypt, upload or seal,
-  /// and before it leaves anything behind for a later attempt.
+  /// Asked after a send's waits up to the seal, and before it leaves anything
+  /// behind for a later attempt.
   bool _outlived(String tempId) {
     final begun = _runningSends[tempId];
     return begun != null && !_account.isLive(begun.own);
@@ -1756,7 +1758,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     // The row is not failed under an upload in flight.
     _boxInFlight.add(tempId);
     var noted = false;
-    var plainVoice = recording;
+    // A retry's is held with its ciphertext, which a sign-out forgets.
+    final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;
     try {
       if (_outlived(tempId)) return false;
       // Before the first await: the row leaves the open rows once the user
@@ -1789,7 +1792,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         await _holdForGate(recipientId, tempId);
         return false;
       }
-      // As in [_encryptAndSend]: the route spends a full device's one try.
+      // The route spends the one try a full device gets.
       if (_outlived(tempId)) return false;
       if (outbox == null || addresses.isEmpty) {
         if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
@@ -1815,7 +1818,6 @@ final class BoxMessageOutbox implements MessageOutbox {
           ? await _holdBoxMedia(tempId, bytes, recording)
           : _boxMediaBodies[tempId];
       if (body == null) throw StateError('no held attachment');
-      plainVoice = body.recording;
       if (_outlived(tempId)) return false;
       // After the hold: the retry uploads what is held here.
       if (_peersAllPaused(route, recipientId, tempId)) return false;
@@ -1867,7 +1869,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     try {
       await file_utils.deleteFileIfExists(recording);
     } on Object catch (e) {
-      // Left behind like the old path's on a failed delete; the send goes on.
+      // Left behind; the next launch sweeps it (`sweepStalePlaintextTempFiles`).
       e2eFlowLog('BOX_RECORDING_NOT_DELETED', {
         'tempId': tempId,
         'error': e.runtimeType.toString(),

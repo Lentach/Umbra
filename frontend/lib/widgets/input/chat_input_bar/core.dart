@@ -14,6 +14,10 @@ mixin _ComposerCore on State<ChatInputBar> {
   // (RecordingController.stopAndSend deliberately outlives a mid-stop teardown).
   ConversationsProvider? _conversationsProvider;
 
+  /// The account this composer sends for: the one its chat was opened under
+  /// (null while the list did not know it yet).
+  int? _ownUserId;
+
   // Set true (with a 600ms auto-clear) whenever the composer initiates a send /
   // deliberate refocus that may briefly blur+restore the IME. Gates the viewport
   // keyboard-collapse debounce — see composer_keyboard_signals.dart.
@@ -49,6 +53,14 @@ mixin _ComposerCore on State<ChatInputBar> {
   bool _chatSwitchedFrom(int? conversationId) =>
       context.read<ConversationsProvider>().activeConversationId !=
       conversationId;
+
+  /// True when this composer's account has signed out: a send that outlived
+  /// the screen would go out from whoever is signed in now. The chat does not
+  /// tell, the one with the same friend has the same id in every account.
+  bool get _accountLeft {
+    final own = _ownUserId;
+    return own != null && _conversationsProvider?.currentUserId != own;
+  }
 
   // Tells [ChatComposerViewport] a refocus is imminent so it defers collapsing
   // the keyboard inset (preserves the send-bounce flash guard). Auto-clears so a

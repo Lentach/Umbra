@@ -501,7 +501,8 @@ extension MessagingSend on MessagingProvider {
   /// [conversationId] is the chat the note was written in. The note goes out
   /// through [sendMessage], which sends into the ACTIVE chat: if that is
   /// another chat by the time the upload returns, this throws and sends
-  /// nothing (the uploaded note then just expires unread).
+  /// nothing (the uploaded note then just expires unread). It sends nothing
+  /// either, and says nothing, once its account has signed out.
   Future<void> sendAntiQuantumNote({
     required String content,
     required int expiresInSeconds,

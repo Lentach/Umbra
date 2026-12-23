@@ -908,9 +908,12 @@ const OUTLIVED = [
     '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
 ];
 
-// Row 35: a send that outlived the sign-out of the account that began it.
+// Row 36: a send that outlived the sign-out of the account that began it.
+const CIB = 'frontend/lib/widgets/input/chat_input_bar/';
+const CIB_TESTS = ['test/widgets/input/chat_input_bar_attachment_test.dart'];
+const NOTE_TESTS = ['test/services/secret_note_account_switch_test.dart'];
 const SWITCH_TESTS = [`${T}messaging_shell_account_switch_test.dart`];
-const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 35', file, what, find, replace, tests });
+const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 36', file, what, find, replace, tests });
 const SIGN_OUT_CELLS = '        _emittedSendTempIds.clear();\n        _identityRefusedSendTempIds.clear();\n        _pumping.clear();\n';
 const SEND_OUTLIVED = [
   so('SO01', 'a message is sealed by the account signed in when its waits are over',
@@ -932,20 +935,34 @@ const SEND_OUTLIVED = [
   so('SO09', 'a voice note tried again does not say whose it is while its recording is read',
     '        final noted = _noteRunningSend(tempId, message.conversationId);\n', '        const noted = false;\n'),
   so('SO10', 'a sign-out forgets whose sends are running',
-    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.clear();\n`, [...SWITCH_TESTS, ...MO]),
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.clear();\n`),
+  so('SO17', 'the same, as the shell sees it',
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.clear();\n`, SWITCH_TESTS),
   so('SO11', 'a send of the same account signed in again is stopped too',
-    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`, [...SWITCH_TESTS, ...MO]),
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`),
+  so('SO18', 'the same, as the shell sees it',
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`, SWITCH_TESTS),
   so('SO12', 'an attachment may reach the outbox without saying when it started',
     '      _runningSends.containsKey(tempId),\n', '      true,\n'),
   so('SO14', "a voice note whose recording was deleted over a sign-out is kept as the next account's unsent one",
     '    if (_outlived(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
   so('SO15', "a stopped text uses up the next account's one try at a full device",
-    '      // The route asks nobody, but it spends the one try a full device gets.\n      if (_outlived(tempId)) return false;\n', ''),
+    '      // gets.\n      if (_outlived(tempId)) return false;\n', '      // gets.\n'),
   so('SO16', "a stopped attachment uses up the next account's one try at a full device",
-    "      // As in [_encryptAndSend]: the route spends a full device's one try.\n      if (_outlived(tempId)) return false;\n", ''),
+    '      // The route spends the one try a full device gets.\n      if (_outlived(tempId)) return false;\n', ''),
+  so('SO23', 'the plaintext recording of a voice note stopped while it is tried again stays on the device',
+    '    final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;\n', '    final plainVoice = recording;\n'),
+  so('SO19', 'a recording that was being stopped over a sign-in is sent by the account signed in now',
+    '      if (_accountLeft) {\n', '      if (_accountLeft && false) {\n', CIB_TESTS, `${CIB}send.dart`),
+  so('SO20', 'the plaintext of a recording nobody may send stays on the device',
+    '          await file_utils.deleteFileIfExists(localAudioPath);\n', '', CIB_TESTS, `${CIB}send.dart`),
+  so('SO21', 'the caption of a staged picture is sent by the account signed in now',
+    '        if (sent && caption.isNotEmpty && !_accountLeft) {\n', '        if (sent && caption.isNotEmpty) {\n', CIB_TESTS, `${CIB}send.dart`),
+  so('SO22', 'a recording is dropped although its own account is signed in again',
+    '    return own != null && _conversationsProvider?.currentUserId != own;\n', '    return !mounted || (own != null && _conversationsProvider?.currentUserId != own);\n', CIB_TESTS, `${CIB}core.dart`),
   { ...so('SO13', 'a secret note stored over a sign-out is sent by the account signed in now',
-    '    if (!_account.isLive(own)) return;\n', '', SWITCH_TESTS, `${PART}send.dart`),
-    survives: 'webcrypto does not run under `flutter test`, so no test reaches the upload of a note; the browser drive of the row 35 PR shows it' },
+    '    if (!_account.isLive(own)) return;\n', '', NOTE_TESTS, `${PART}send.dart`),
+    survives: 'only without the native webcrypto library (this PC): its test is skipped then. The services leg of CI builds the library, and there it is red' },
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */

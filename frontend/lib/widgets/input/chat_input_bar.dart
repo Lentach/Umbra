@@ -17,6 +17,9 @@ import '../../theme/glass_theme.dart';
 import '../../theme/rpg_theme.dart';
 import '../glass/glass_surface.dart';
 import '../../utils/composer_paste.dart';
+import '../../utils/file_utils_stub.dart'
+    if (dart.library.io) '../../utils/file_utils_io.dart'
+    as file_utils;
 import '../../utils/message_expiry.dart';
 import '../../utils/message_length.dart';
 import '../../utils/reply_preview_helper.dart';
@@ -173,7 +176,9 @@ class ChatInputBarState extends State<ChatInputBar>
       _onReplyTargetChanged(messaging.replyingToMessage);
       _onEditTargetChanged(messaging.editingMessage);
     }
-    _conversationsProvider = context.read<ConversationsProvider>();
+    final convs = _conversationsProvider = context
+        .read<ConversationsProvider>();
+    _ownUserId ??= convs.currentUserId;
   }
 
   @override
