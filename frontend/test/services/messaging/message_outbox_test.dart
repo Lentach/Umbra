@@ -430,6 +430,22 @@ void main() {
   Future<bool> send(String tempId, {String text = 'hi'}) =>
       outbox.send(recipientId: bob, content: text, tempId: tempId);
 
+  /// Attachment 'm1', whose row is shown, as the shell sends one: started,
+  /// handed over, ended.
+  Future<bool> sendImage() async {
+    outbox.sendStarted('m1', chat);
+    try {
+      return await outbox.sendMedia(
+        recipientId: bob,
+        tempId: 'm1',
+        messageType: 'IMAGE',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      );
+    } finally {
+      outbox.sendEnded('m1');
+    }
+  }
+
   /// [send] in fake time; its answer once [clock] has run its work.
   bool? sendNow(FakeAsync clock, String tempId) {
     bool? answer;
@@ -602,17 +618,8 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
-      outbox.sendStarted('m1', chat);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
-      expect(
-        await outbox.sendMedia(
-          recipientId: bob,
-          tempId: 'm1',
-          messageType: 'IMAGE',
-          bytes: Uint8List.fromList([1, 2, 3]),
-        ),
-        isFalse,
-      );
+      expect(await sendImage(), isFalse);
       expect(outbox.stateForTest()['mediaBodies'], {'m1'});
 
       await outbox.dropKeptOfChats({chat});
@@ -635,17 +642,8 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
-      outbox.sendStarted('m1', chat);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
-      expect(
-        await outbox.sendMedia(
-          recipientId: bob,
-          tempId: 'm1',
-          messageType: 'IMAGE',
-          bytes: Uint8List.fromList([1, 2, 3]),
-        ),
-        isFalse,
-      );
+      expect(await sendImage(), isFalse);
       showChat([], at: 11);
       expect(rows(), isEmpty);
       expect(outbox.stateForTest()['mediaBodies'], {'m1'});
@@ -765,16 +763,10 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
-      outbox.sendStarted('m1', chat);
       raises = 0;
       final answer = box.hold = Completer<void>();
 
-      final sending = outbox.sendMedia(
-        recipientId: bob,
-        tempId: 'm1',
-        messageType: 'IMAGE',
-        bytes: Uint8List.fromList([1, 2, 3]),
-      );
+      final sending = sendImage();
       await settle();
 
       expect(box.delivered, hasLength(1), reason: 'the box has not answered');
@@ -921,18 +913,8 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
-      outbox.sendStarted('m1', chat);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
-      expect(
-        await outbox.sendMedia(
-          recipientId: bob,
-          tempId: 'm1',
-          messageType: 'IMAGE',
-          bytes: Uint8List.fromList([1, 2, 3]),
-        ),
-        isFalse,
-      );
-      outbox.sendEnded('m1');
+      expect(await sendImage(), isFalse);
       expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
 
       box.uploadAnswer = null;
@@ -1170,6 +1152,8 @@ void main() {
         expect(encryption.waitingReads, 2);
 
         signInAs(next);
+        // With his gate open the pump would throw a stray entry out again.
+        nextBox.gateClosed = true;
         encryption.waitingReadHold = null;
         read.complete();
         expect(await Future.wait(sending), [false, false]);

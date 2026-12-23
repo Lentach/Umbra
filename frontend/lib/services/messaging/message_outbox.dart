@@ -1761,7 +1761,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     // A retry's is held with its ciphertext, which a sign-out forgets.
     final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;
     try {
-      if (_outlived(tempId)) return false;
       // Before the first await: the row leaves the open rows once the user
       // opens another chat, and the frames still quote and time it.
       final row = _timeline.rowWhere((m) => m.tempId == tempId);

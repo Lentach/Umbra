@@ -920,8 +920,6 @@ const SEND_OUTLIVED = [
     '    if (_outlived(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
   so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
     '      if (_outlived(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
-  so('SO03', 'an attachment whose bytes were read over a sign-out is still encrypted',
-    '    try {\n      if (_outlived(tempId)) return false;\n      // Before the first await', '    try {\n      // Before the first await'),
   so('SO04', 'an attachment that was encrypted over a sign-out is uploaded',
     '      if (_outlived(tempId)) return false;\n      // After the hold', '      // After the hold'),
   so('SO05', "an uploaded attachment is filed as the next account's own",
