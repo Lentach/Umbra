@@ -13,9 +13,12 @@
 //   4. main.dart.js       -> served bundle CONTAINS the expected git short-sha
 //                            (the GIT_COMMIT dart-define is compiled into the JS; this is the
 //                             definitive stale-build check — version.json alone can lie)
-//   5. security headers -> HSTS/nosniff/DENY/Referrer-Policy/Permissions-Policy/CSP-RO on the
+//   5. compression        -> main.dart.js and both canvaskit.wasm arrive with gzip, and unpacked
+//                            they are byte for byte what a client without gzip gets (an old .gz
+//                            beside a new file would send the old app without any error)
+//   6. security headers -> HSTS/nosniff/DENY/Referrer-Policy/Permissions-Policy/CSP-RO on the
 //                          STATIC document, and /health still carrying helmet's set ONLY
-//   6. Playwright chromium boots the app (fresh profile = no stale SW) and the Flutter
+//   7. Playwright chromium boots the app (fresh profile = no stale SW) and the Flutter
 //      view renders within 60 s. Screenshot saved next to this script.
 //
 // Expected commit defaults to `git rev-parse --short HEAD` of this repo; override with --commit.
@@ -104,7 +107,43 @@ try {
   fail("bundle commit", e.message);
 }
 
-// 5. security headers on the STATIC document (nginx), and helmet's set left
+// 5. compressed files: really compressed, and the same bytes as the plain ones
+for (const file of ["main.dart.js", "canvaskit/canvaskit.wasm", "canvaskit/chromium/canvaskit.wasm"]) {
+  const name = `compressed ${file}`;
+  try {
+    const get = async (encoding) => {
+      const res = await fetch(`${BASE}/${file}?smoke=${Date.now()}`, {
+        cache: "no-store",
+        headers: { "accept-encoding": encoding },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status} for accept-encoding: ${encoding}`);
+      // fetch unpacks the body and leaves the header in place
+      return {
+        encoding: res.headers.get("content-encoding"),
+        body: Buffer.from(await res.arrayBuffer()),
+      };
+    };
+    const packed = await get("gzip");
+    const plain = await get("identity");
+    if (packed.encoding !== "gzip") {
+      fail(
+        name,
+        `content-encoding is ${JSON.stringify(packed.encoding)}, expected gzip — is there a .gz ` +
+          `beside the file (scripts/publish-web.sh), and gzip_static in the live nginx config?`,
+      );
+    } else if (plain.encoding !== null) {
+      fail(name, `a client without gzip got content-encoding ${JSON.stringify(plain.encoding)}`);
+    } else if (!packed.body.equals(plain.body)) {
+      fail(name, "the .gz holds other bytes than the file: an old .gz beside a new file, publish again");
+    } else {
+      ok(name, `gzip, same ${plain.body.length} bytes unpacked`);
+    }
+  } catch (e) {
+    fail(name, e.message);
+  }
+}
+
+// 6. security headers on the STATIC document (nginx), and helmet's set left
 //    alone on a PROXIED path. Regression guard: the app shell shipped with none
 //    of these until 2026-09-17 because the vhost was untracked, and nginx
 //    `add_header` in a location silently REPLACES an inherited set — so a
@@ -146,7 +185,7 @@ try {
   fail("static security headers", e.message);
 }
 
-// 5b. Every API route must actually REACH the backend. nginx answers an
+// 6b. Every API route must actually REACH the backend. nginx answers an
 // unproxied path with the Flutter index.html at HTTP 200 (never a 404), so a
 // missing `location` block is invisible to status-code checks and to any
 // container/DB-side verification. `/backup/contacts` shipped exactly that way
@@ -199,7 +238,7 @@ try {
   fail("api routes reach the backend", e.message);
 }
 
-// 6. browser boot (fresh profile — no service worker cache involved)
+// 7. browser boot (fresh profile — no service worker cache involved)
 try {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch();
