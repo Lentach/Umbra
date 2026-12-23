@@ -1069,6 +1069,23 @@ void main() {
       );
     });
 
+    test('a chat deleted from the list leaves the other one, which is open, '
+        'on screen', () async {
+      conversations.openConversation(10);
+      provider
+        ..setActiveConversationIdForTest(null)
+        ..getMessages(10);
+      final shown = await fromBob('still here', wire: _wire(1));
+      provider.onConversationsRemovedForUser([11]);
+      conversations.deleteConversation(11);
+      await pump();
+      expect([for (final m in provider.messages) m.id], [shown]);
+
+      final next = await fromBob('and the next', wire: _wire(2));
+      expect([for (final m in provider.messages) m.id], [shown, next]);
+      expect(conversations.getUnreadCount(10), 0);
+    });
+
     test('a chat on screen while the app was hidden is reported once the '
         'app is visible again', () async {
       conversations.setClientVisible(false);
