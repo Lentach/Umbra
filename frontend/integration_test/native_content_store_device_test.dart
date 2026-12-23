@@ -2,11 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlcipher_flutter_libs/sqlcipher_flutter_libs.dart';
+import 'package:sqlite3/open.dart' as sqlite3_open;
+import 'package:sqlite3/sqlite3.dart';
 
 import 'package:fireplace/services/auth_token_store.dart';
 import 'package:fireplace/services/encryption/audio_reseal.dart';
@@ -139,6 +144,97 @@ void main() {
     await store.close();
   });
 
+  test('a closed database answers with an error, never "nothing there"',
+      () async {
+    final dbKey = await realKeys().dbKeyHex();
+    final db = await DriftRecordDb.open(dbKeyHex: dbKey!.hex);
+    await db.close();
+    await expectLater(db.rowsByKid('k', 64), throwsA(anything));
+    await expectLater(db.getMeta('active_kid'), throwsA(anything));
+    await expectLater(db.loadAll(), throwsA(anything));
+  });
+
+  // The store opens with every message and deleting one works, but "which
+  // rows are left under this key?" gets no answer. Own file and own keys: the
+  // app's store is not touched.
+  test('one damaged page of the index costs no message', () async {
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getKeys().where(
+        (k) => k.startsWith('e2e_') && k != E2ePersistentDiag.storageKey,
+      ),
+      isEmpty,
+      reason: 'a store takes old records over, and this one is thrown away: '
+          'run the whole file, the first test takes them into the real one',
+    );
+    final support = await getApplicationSupportDirectory();
+    final file = File('${support.path}/fp_itest_damaged.db');
+    _deleteDb(file);
+    final hex = (await realKeys().dbKeyHex())!.hex;
+    final keys = ContentKeyManager(
+      const FlutterSecureStorageKv(
+        FlutterSecureStorage(webOptions: WebOptions(dbName: 'FireplaceE2E')),
+      ),
+      keyPrefix: 'fp_itest_key_',
+    );
+    Future<Set<String>> kids() async =>
+        (await keys.inventory())!.keys.keys.toSet();
+    Future<void> dropKeys() async {
+      for (final kid in await kids()) {
+        await keys.destroyContentKey(kid);
+      }
+    }
+
+    await dropKeys();
+    Future<ContentDb> connect() async => ContentDb(
+      NativeDatabase.createInBackground(
+        file,
+        isolateSetup: _useSqlCipher,
+        setup: _unlock(hex),
+      ),
+    );
+    Future<NativeContentStore> openStore() async => NativeContentStore.open(
+      db: DriftRecordDb.over(await connect(), connect),
+      keys: keys,
+      legacyPrefs: prefs,
+      audioResealer: (_, _, _) async => true,
+    );
+    String name(int i) => 'e2e_994_decrypted_${1000 + i}';
+    const messages = 600; // the index needs more than one page
+
+    var store = await openStore();
+    addTearDown(() async {
+      await store.close();
+      await dropKeys();
+      _deleteDb(file);
+    });
+    for (var i = 0; i < messages; i++) {
+      expect(await store.setString(name(i), '{"c":"$i"}'), isTrue);
+    }
+    final kid = store.debugActiveKid;
+    await store.close();
+    _damage(file, _indexPage(file, hex, kid: kid, victim: name(0)));
+
+    store = await openStore();
+    expect(await store.remove(name(0)), isTrue);
+    for (var i = 0; i < 3; i++) {
+      await store.rotateNow();
+    }
+    expect(await kids(), {kid}, reason: 'the key stays, and no new one');
+    expect(store.rotationPending, isTrue);
+    // Asked on this connection, the question would have been its end.
+    expect(
+      await store.setString(name(messages), '{"c":"$messages"}'),
+      isTrue,
+    );
+    await store.close();
+
+    store = await openStore();
+    for (var i = 1; i <= messages; i++) {
+      expect(store.getString(name(i)), '{"c":"$i"}');
+    }
+  });
+
   test('sealed audio codec round-trips on the real native webcrypto',
       () async {
     final key = Uint8List.fromList(List.generate(32, (i) => (i * 7) & 0xff));
@@ -228,6 +324,93 @@ void main() {
     expect(reopened.getString('e2e_${uid}_decrypted_1'), '{"c":"new"}');
     await reopened.close();
   });
+}
+
+void _useSqlCipher() => sqlite3_open.open.overrideFor(
+  sqlite3_open.OperatingSystem.android,
+  openCipherOnAndroid,
+);
+
+void Function(Database) _unlock(String hex) =>
+    (raw) => raw
+      ..execute('PRAGMA key = "x\'$hex\'";')
+      ..execute('PRAGMA journal_mode = WAL;');
+
+void _deleteDb(File file) {
+  for (final end in ['', '-wal', '-shm']) {
+    final f = File('${file.path}$end');
+    if (f.existsSync()) f.deleteSync();
+  }
+}
+
+const _pageBytes = 4096;
+
+void _damage(File file, int page) {
+  final f = file.openSync(mode: FileMode.append);
+  try {
+    f
+      ..setPositionSync((page - 1) * _pageBytes + 200)
+      ..writeFromSync(List.filled(16, 0));
+  } finally {
+    f.closeSync();
+  }
+}
+
+/// The page only the question for the rows of [kid] meets: with it damaged,
+/// reading all rows, storing a new one and deleting [victim] still work. That
+/// is the good case: with the LAST page of the index damaged the first new
+/// row already fails. Found by trying each one on a copy, because the pages
+/// of the real file are encrypted.
+int _indexPage(
+  File file,
+  String hex, {
+  required String kid,
+  required String victim,
+}) {
+  _useSqlCipher();
+  final copy = File('${file.path}.copy');
+  bool works(void Function(Database) ask) {
+    final db = sqlite3.open(copy.path);
+    try {
+      _unlock(hex)(db);
+      ask(db);
+      return true;
+    } on SqliteException {
+      return false;
+    } finally {
+      db.dispose();
+    }
+  }
+
+  try {
+    for (var page = file.lengthSync() ~/ _pageBytes; page > 1; page--) {
+      _deleteDb(copy);
+      file.copySync(copy.path);
+      _damage(copy, page);
+      final onlyTheQuestionFails =
+          works((db) {
+            db
+              ..select('SELECT * FROM content_records')
+              ..select('SELECT * FROM content_meta_rows')
+              ..execute(
+                'INSERT INTO content_records (k, kid) VALUES (?, ?)',
+                ['new', kid],
+              )
+              ..execute('DELETE FROM content_records WHERE k = ?', [victim]);
+          }) &&
+          !works(
+            (db) => db.select(
+              'SELECT * FROM content_records WHERE kid = ? '
+              'ORDER BY k LIMIT 64',
+              [kid],
+            ),
+          );
+      if (onlyTheQuestionFails) return page;
+    }
+  } finally {
+    _deleteDb(copy);
+  }
+  throw StateError('no page of its own for the index: too few rows');
 }
 
 int _indexOf(Uint8List haystack, Uint8List needle) {
