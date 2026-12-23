@@ -61,8 +61,15 @@ cd $HOME\Desktop\fireplace ; git pull ; .\deploy-web.ps1
 ```
 
 `deploy-web.ps1` builds `flutter build web --release` with `BASE_URL`, `GIT_COMMIT`, `BUILD_TIME`,
-`WEB_PUSH_VAPID_PUBLIC_KEY` dart-defines, scp's the bundle to a VM staging dir, then atomic-swaps it
-into `~/fireplace/frontend-build/`. No nginx reload needed for an app-code-only change.
+`WEB_PUSH_VAPID_PUBLIC_KEY` dart-defines, scp's the bundle and `scripts/publish-web.sh` to a VM staging
+dir and runs that script there. It keeps the time (and so the ETag) of every unchanged file, packs a
+`.gz` beside each file worth it (nginx `gzip_static`), and swaps the folder into
+`~/fireplace/frontend-build/`. No nginx reload needed for an app-code-only change. The `gzip_static` lines
+of `infra/nginx/fireplace.conf` must be live before the first such deploy: without them the smoke step
+fails (the app itself works, uncompressed).
+**Never copy single files into `frontend-build/`:** nginx does not compare a `.gz` with its file, so an
+old `.gz` keeps sending the old app. If a publish was killed in the middle and the site is down, publish
+again, or run `mv ~/fireplace/frontend-old ~/fireplace/frontend-build` on the VM.
 **`WEB_PUSH_VAPID_PUBLIC_KEY`** in the PC build must match the backend VAPID public key or PWA push
 subscribe fails (`push service error` / delivery `400`).
 
@@ -74,10 +81,10 @@ once (08-29, in the landing repo); restore with `git checkout -- <script>`. It a
 `deploy-landing.ps1` mid-run the same way (exit-21 at the swap banner). **Durable fix: add
 Kaspersky exclusions for BOTH repo directories (`fireplace`, `fireplace-landing`), or at minimum
 both .ps1 files + powershell.exe launched from them — owner action.**
-Until excluded: on exit-21 run the manual staged publish (identical to the script's else-branch):
-`ssh VM "rm -rf ~/web-staging && mkdir -p ~/web-staging"` → `scp -r frontend/build/web VM:web-staging`
-→ `ssh VM 'test -f ~/web-staging/web/version.json && cd ~/fireplace && rm -rf frontend-build &&
-mv ~/web-staging/web frontend-build && chmod -R a+rX frontend-build && echo PUBLISHED_OK'` →
+Until excluded: on exit-21 run the manual staged publish (the same steps as the script):
+`ssh VM "rm -rf ~/web-staging && mkdir -p ~/web-staging"` →
+`scp -r frontend/build/web scripts/publish-web.sh VM:web-staging` →
+`ssh VM "bash ~/web-staging/publish-web.sh"` (must print `PUBLISHED_OK`) →
 `cd scripts/smoke && node post-deploy-smoke.mjs`. Never pipe the script to `tail` (swallows the failure).
 
 **Stale-page trap (fixed 2026-08-30 for `/welcome/`, 2026-09-02 for the app shell):** both the
@@ -323,14 +330,15 @@ cd scripts/smoke && node post-deploy-smoke.mjs      # one-time: npm install && n
 
 Checks `/health`, both version surfaces, that the served `main.dart.js` literally contains
 the expected git short-sha (**the definitive stale-build detector** — semver can be bumped
-while Flutter serves cached code), and boots the app in a fresh headless browser. Defaults
+while Flutter serves cached code), that the big files arrive compressed and unpack to the same
+bytes, and boots the app in a fresh headless browser. Defaults
 to local HEAD; `--commit <sha>` checks an older deploy.
 
 ### Frontend deploy detail
 
 `.\deploy-web.ps1` runs `flutter clean`, then `flutter build web --release --no-wasm-dry-run`
 with `BASE_URL`, `GIT_COMMIT`, `BUILD_TIME`, `WEB_PUSH_VAPID_PUBLIC_KEY`, and publishes by
-staging + atomic swap into `~/fireplace/frontend-build/`.
+`scripts/publish-web.sh` on the VM (staging, pack, swap into `~/fireplace/frontend-build/`).
 
 Change not taking effect → `cd frontend && flutter clean` before re-running, then hard-bust
 the PWA service-worker cache (an incognito tab proves whether the bundle actually changed).

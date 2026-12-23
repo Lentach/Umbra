@@ -125,7 +125,7 @@ const SR_FILE = 'frontend/lib/services/messaging/stored_records.dart';
 // code, its fields and the reset arms live in the module.
 const OBX = 'frontend/lib/services/messaging/message_outbox.dart';
 /** The outbox's notice once an upload gave the row its box url (N07, K17). */
-const UPLOAD_DONE_RAISE = '    )) {\n      changed.raise();\n    }\n    final recording = body.recording;\n';
+const UPLOAD_DONE_RAISE = '    )) {\n      changed.raise();\n    }\n    await _deleteRecording(tempId, body.recording);\n';
 const MO = ['test/services/messaging/message_outbox_test.dart'];
 const KEPT_PURGE = [`${T}messaging_provider_box_chat_purge_test.dart`];
 // PR 2.4-0 (tests only, before the receive side moves): how the read chains
@@ -906,6 +906,63 @@ const OUTLIVED = [
     '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&\n', '    if (stored.isNotEmpty &&\n', SYNC_TESTS),
   ro('RO11', RELAY, 'a relay is sealed by the account signed in meanwhile',
     '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
+];
+
+// Row 36: a send that outlived the sign-out of the account that began it.
+const CIB = 'frontend/lib/widgets/input/chat_input_bar/';
+const CIB_TESTS = ['test/widgets/input/chat_input_bar_attachment_test.dart'];
+const NOTE_TESTS = ['test/services/secret_note_account_switch_test.dart'];
+const SWITCH_TESTS = [`${T}messaging_shell_account_switch_test.dart`];
+const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 36', file, what, find, replace, tests });
+const SIGN_OUT_CELLS = '        _emittedSendTempIds.clear();\n        _identityRefusedSendTempIds.clear();\n        _pumping.clear();\n';
+const SEND_OUTLIVED = [
+  so('SO01', 'a message is sealed by the account signed in when its waits are over',
+    '    if (_outlived(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
+  so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
+    '      if (_outlived(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
+  so('SO04', 'an attachment that was encrypted over a sign-out is uploaded',
+    '      if (_outlived(tempId)) return false;\n      // After the hold', '      // After the hold'),
+  so('SO05', "an uploaded attachment is filed as the next account's own",
+    '    if (_outlived(tempId)) return false;\n    final Uint8List id;\n', '    final Uint8List id;\n'),
+  so('SO06', 'the encrypted file of a signed-out account is held for a retry',
+    '    if (!_outlived(tempId)) _boxMediaBodies[tempId] = body;\n', '    _boxMediaBodies[tempId] = body;\n'),
+  so('SO07', "a send of a signed-out account joins the next account's line",
+    '    if (_outlived(tempId)) return;\n    final own = _account.userId;\n', '    final own = _account.userId;\n'),
+  so('SO08', 'the plaintext recording of a stopped voice note stays on the device',
+    '      if (_outlived(tempId)) await _deleteRecording(tempId, plainVoice);\n', ''),
+  so('SO09', 'a voice note tried again does not say whose it is while its recording is read',
+    '        final noted = _noteRunningSend(tempId, message.conversationId);\n', '        const noted = false;\n'),
+  so('SO10', 'a sign-out forgets whose sends are running',
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.clear();\n`),
+  so('SO17', 'the same, as the shell sees it',
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.clear();\n`, SWITCH_TESTS),
+  so('SO11', 'a send of the same account signed in again is stopped too',
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`),
+  so('SO18', 'the same, as the shell sees it',
+    SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`, SWITCH_TESTS),
+  so('SO12', 'an attachment may reach the outbox without saying when it started',
+    '      _runningSends.containsKey(tempId),\n', '      true,\n'),
+  so('SO14', "a voice note whose recording was deleted over a sign-out is kept as the next account's unsent one",
+    '    if (_outlived(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
+  so('SO15', "a stopped text uses up the next account's one try at a full device",
+    '      // gets.\n      if (_outlived(tempId)) return false;\n', '      // gets.\n'),
+  so('SO16', "a stopped attachment uses up the next account's one try at a full device",
+    '      // The route spends the one try a full device gets.\n      if (_outlived(tempId)) return false;\n', ''),
+  so('SO23', 'the plaintext recording of a voice note stopped while it is tried again stays on the device',
+    '    final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;\n', '    final plainVoice = recording;\n'),
+  so('SO19', 'a recording that was being stopped over a sign-in is sent by the account signed in now',
+    '      if (_accountLeft) {\n', '      if (_accountLeft && false) {\n', CIB_TESTS, `${CIB}send.dart`),
+  so('SO20', 'the plaintext of a recording nobody may send stays on the device',
+    '          await file_utils.deleteFileIfExists(localAudioPath);\n', '', CIB_TESTS, `${CIB}send.dart`),
+  so('SO21', 'the caption of a staged picture is sent by the account signed in now',
+    '        if (sent && caption.isNotEmpty && !_accountLeft) {\n', '        if (sent && caption.isNotEmpty) {\n', CIB_TESTS, `${CIB}send.dart`),
+  so('SO24', 'the recording of an account that signed out stays while nobody is signed in',
+    '    return own != null && _conversationsProvider?.currentUserId != own;\n', '    final now = _conversationsProvider?.currentUserId;\n    return own != null && now != null && now != own;\n', CIB_TESTS, `${CIB}core.dart`),
+  so('SO22', 'a recording is dropped although its own account is signed in again',
+    '    return own != null && _conversationsProvider?.currentUserId != own;\n', '    return !mounted || (own != null && _conversationsProvider?.currentUserId != own);\n', CIB_TESTS, `${CIB}core.dart`),
+  { ...so('SO13', 'a secret note stored over a sign-out is sent by the account signed in now',
+    '    if (!_account.isLive(own)) return;\n', '', NOTE_TESTS, `${PART}send.dart`),
+    survives: 'only without the native webcrypto library (this PC): its test is skipped then. The services leg of CI builds the library, and there it is red' },
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
@@ -2414,7 +2471,7 @@ const MUTANTS = [
   },
   {
     id: 'K16', pr: '2.3-2', file: OBX, what: 'the encrypted attachment is not held for its retry (a Retry cannot upload it)',
-    find: '    return _boxMediaBodies[tempId] = (\n', replace: '    return (\n', tests: MO,
+    find: '    if (!_outlived(tempId)) _boxMediaBodies[tempId] = body;\n', replace: '', tests: MO,
   },
   {
     id: 'K19', pr: '2.3-2', file: OBX, what: 'an ended friendship keeps its re-send mark',
@@ -2569,20 +2626,20 @@ const MUTANTS = [
   },
   {
     id: 'Y07', pr: '380', file: OBX, what: 'the drop does not consult the sends running now',
-    find: '    for (final MapEntry(:key, :value) in _runningSendChat.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
+    find: '    for (final MapEntry(:key, :value) in _runningSends.entries) {\n      if (conversationIds.contains(value.chat)) gone.add(key);\n    }\n',
     replace: '',
     tests: KEPT_PURGE,
   },
   {
     id: 'Y08', pr: '380', file: OBX, what: "the shell's attachment send is not noted when its row is added",
-    find: '  void sendStarted(String tempId, int conversationId) =>\n      _runningSendChat[tempId] = conversationId;\n',
+    find: '  void sendStarted(String tempId, int conversationId) =>\n      _noteRunningSend(tempId, conversationId);\n',
     replace: '  void sendStarted(String tempId, int conversationId) {}\n',
     tests: KEPT_PURGE,
   },
   {
     id: 'Y09', pr: '380', file: OBX, what: 'a fresh connect forgets the sends running now',
     find: '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
-    replace: '        _ramWaiting.clear();\n        _runningSendChat.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    replace: '        _ramWaiting.clear();\n        _runningSends.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
     tests: MO,
   },
   {
@@ -2670,6 +2727,7 @@ const MUTANTS = [
   ...WRITTEN_BACK,
   ...READS,
   ...OUTLIVED,
+  ...SEND_OUTLIVED,
 ];
 
 function git(...args) {

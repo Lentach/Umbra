@@ -314,6 +314,9 @@ describe('LinkPreviewService', () => {
         8,
         'A',
       ],
+      // No title when the head ends, so the reading goes on for a long time.
+      [`</head>${filled('x', 980_000)}<title>A</title>`, 16, 'A'],
+      [`${filled('</head>', 980_000)}<title>A</title>`, 16, 'A'],
     ] as [string, number, string | null][])(
       'reads large page %#',
       async (html, pieceBytes, title) => {
@@ -338,7 +341,111 @@ describe('LinkPreviewService', () => {
       expect(piecesRead()).toBe(2);
     });
 
-    it('stops reading after 800 KB', async () => {
+    it('reads on after the end of a head without a title', async () => {
+      const piecesRead = mockFetchResponse(
+        '<head></head><title>A</title>' + filled('x', 5000),
+        true,
+        1000,
+      );
+      expect(
+        (await service.fetchPreview('https://example.com/page'))?.title,
+      ).toBe('A');
+      expect(piecesRead()).toBe(6);
+    });
+
+    /** A page of 1.5 MB with each text at its byte. */
+    const pageWith = (...texts: [number, string][]) =>
+      texts
+        .reduce((page, [at, text]) => page.padEnd(at, 'x') + text, '<head>')
+        .padEnd(1_500_000, 'x');
+    const video = pageWith(
+      [838_500, '<title>A - YouTube</title>'],
+      [839_000, og('title', 'A')],
+      [840_600, og('image', 'https://a.example/i.png')],
+      [848_700, '</head>'],
+    );
+    const channel = pageWith(
+      [826_000, '</head>'],
+      [880_200, '<title>A - YouTube</title>'],
+      [880_700, og('title', 'A')],
+      [881_100, og('image', 'https://a.example/i.png')],
+    );
+
+    test.each([
+      ['a video', video, 16_384],
+      ['a channel', channel, 16_384],
+      // One piece holds the end of the head AND the title, but not the image.
+      ['a channel in large pieces', channel, 110_100],
+    ])('reads title and image of %s', async (_what, html, pieceBytes) => {
+      mockFetchResponse(html, true, pieceBytes);
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe('A');
+      expect(result?.imageUrl).toBe('https://a.example/i.png');
+    });
+
+    test.each([
+      ['a two-byte letter', 'ó'],
+      ['an emoji', '😀'],
+    ])('keeps %s that lies across two pieces', async (_what, letter) => {
+      mockFetchResponse(og('title', letter), true, 1);
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe(letter);
+    });
+
+    describe.each([
+      ['og:title', (title: string) => og('title', title)],
+      ['title', (title: string) => `<title>${title}</title>`],
+    ])('codes in %s', (_where, page) => {
+      test.each([
+        ['&#039;', "'"],
+        ['&#x27;', "'"],
+        ['&amp;', '&'],
+        ['&quot;', '"'],
+        ['&#8217;', '’'],
+        ['&#146;', '’'],
+        ['&oacute;', 'ó'],
+        ['&amp;#039;', '&#039;'],
+        ['&foo; &copy &amp;', '&foo; &copy &'],
+      ])('reads %s as %s', async (code, letters) => {
+        mockFetchResponse(page(`A${code}B`));
+
+        const result = await service.fetchPreview('https://example.com/page');
+
+        expect(result?.title).toBe(`A${letters}B`);
+      });
+    });
+
+    it('fetches the image at the address without codes', async () => {
+      mockFetchResponse(
+        og('image', 'https://a.example/i.png?a=1&copy=2&amp;b=3'),
+      );
+      const image = 'https://a.example/i.png?a=1&copy=2&b=3';
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.imageUrl).toBe(image);
+      expect(fetchMock).toHaveBeenLastCalledWith(image, expect.anything());
+    });
+
+    test.each([
+      'https://127.0.0.&#49;/i.png',
+      'https://&#108;ocalhost/i.png',
+      '&#104;ttp://a.example/i.png',
+    ])('refuses the image address %s', async (image) => {
+      mockFetchResponse(og('title', 'A') + og('image', image));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe('A');
+      expect(result?.imageUrl).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops reading after 1 MB', async () => {
       const piecesRead = mockFetchResponse(
         '<title>A</title>' + filled('x', 2_000_000),
         true,
@@ -348,7 +455,7 @@ describe('LinkPreviewService', () => {
       const result = await service.fetchPreview('https://example.com/page');
 
       expect(result?.title).toBe('A');
-      expect(piecesRead()).toBe(9);
+      expect(piecesRead()).toBe(11);
     });
 
     it('cuts a title at 200 characters', async () => {
@@ -357,6 +464,30 @@ describe('LinkPreviewService', () => {
       const result = await service.fetchPreview('https://example.com/page');
 
       expect(result?.title).toBe(filled('a', 200));
+    });
+
+    it('counts the 200 characters after the codes became letters', async () => {
+      mockFetchResponse(og('title', '&#039;'.repeat(300)));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe("'".repeat(200));
+    });
+
+    // The app cannot draw a text with half a character in it.
+    test.each([
+      ['a code for half a character', 'A&#xD800;B', 'A\uFFFDB'],
+      [
+        'an emoji cut at the 200th',
+        filled('a', 199) + '😀',
+        filled('a', 199) + '\uFFFD',
+      ],
+    ])('leaves no half behind: %s', async (_what, title, expected) => {
+      mockFetchResponse(og('title', title));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.title).toBe(expected);
     });
 
     const address = (start: string, length: number) =>
@@ -379,6 +510,15 @@ describe('LinkPreviewService', () => {
       },
     );
 
+    it('measures an image address after the codes became letters', async () => {
+      const image = address('https://a.example/?a&b', MAX_URL_LENGTH);
+      mockFetchResponse(og('image', image.replaceAll('&', '&amp;')));
+
+      const result = await service.fetchPreview('https://example.com/page');
+
+      expect(result?.imageUrl).toBe(image);
+    });
+
     it('fetches no link that is longer than an address may be', async () => {
       mockFetchResponse('<title>A</title>');
       const start = 'https://example.com/';
@@ -390,6 +530,148 @@ describe('LinkPreviewService', () => {
       expect(
         (await service.fetchPreview(address(start, MAX_URL_LENGTH)))?.title,
       ).toBe('A');
+    });
+  });
+
+  // YouTube often answers a page with a bot check: no tags, no picture, and
+  // the title " - YouTube". Its card address (oEmbed) answers every time.
+  describe('a YouTube link', () => {
+    const video = 'https://www.youtube.com/watch?v=abc';
+    const picture = 'https://i.ytimg.com/vi/abc/hqdefault.jpg';
+    const botCheck = '<title> - YouTube</title>';
+    const tags =
+      '<meta property="og:title" content="A channel">' +
+      '<meta property="og:image" content="https://yt3.ggpht.com/a.jpg">';
+
+    /** The card address answers [card] with [status], all else [page]. */
+    function youTubeAnswers(card: unknown, page: string, status = 200) {
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(
+          url.startsWith('https://www.youtube.com/oembed?')
+            ? new Response(JSON.stringify(card), { status })
+            : new Response(page, { headers: { 'content-type': 'text/html' } }),
+        ),
+      );
+    }
+    const fetched = () => fetchMock.mock.calls.map(([url]: [string]) => url);
+
+    it.each([
+      video,
+      'https://youtube.com/shorts/abc',
+      'https://m.youtube.com/watch?v=abc',
+      'https://music.youtube.com/watch?v=abc&list=x',
+      'https://youtu.be/abc?t=42',
+    ])('gets its card from the card address: %s', async (link) => {
+      youTubeAnswers({ title: "Don't &amp; stop", thumbnail_url: picture }, '');
+
+      expect(await service.fetchPreview(`see ${link}`)).toEqual({
+        url: link,
+        title: "Don't &amp; stop", // JSON holds letters, never codes
+        imageUrl: picture,
+      });
+      expect(fetched()).toEqual([
+        `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`,
+        picture,
+      ]);
+    });
+
+    it.each([
+      ['no title', { thumbnail_url: picture }],
+      ['no picture', { title: 'A' }],
+      ['a title that is no text', { title: 7, thumbnail_url: picture }],
+      ['nothing', null],
+      [
+        'a picture at a private address',
+        {
+          title: 'A',
+          thumbnail_url: 'https://127.0.0.1/a.jpg',
+        },
+      ],
+      [
+        'an answer without an end',
+        {
+          title: 'A'.repeat(70_000),
+          thumbnail_url: picture,
+        },
+      ],
+    ])('gets its card from the page: %s', async (_what, card) => {
+      youTubeAnswers(card, tags);
+
+      const result = await service.fetchPreview(video);
+
+      expect(result?.title).toBe('A channel');
+      expect(result?.imageUrl).toBe('https://yt3.ggpht.com/a.jpg');
+    });
+
+    it.each([
+      [
+        'not found (a channel)',
+        () => new Response('Not Found', { status: 404 }),
+      ],
+      ['no JSON', () => new Response('<html>')],
+      ['no connection', () => Promise.reject(new Error('reset'))],
+    ])('gets its card from the page: %s', async (_what, answer) => {
+      youTubeAnswers(null, tags);
+      fetchMock.mockImplementationOnce(answer);
+      expect((await service.fetchPreview(video))?.title).toBe('A channel');
+    });
+
+    it('waits 2 seconds for the card address, then reads the page', async () => {
+      jest.useFakeTimers();
+      try {
+        youTubeAnswers(null, tags);
+        fetchMock.mockImplementationOnce(
+          (_url: string, { signal }: { signal: AbortSignal }) =>
+            new Promise((_answer, reject) => {
+              signal.onabort = () => reject(new Error('aborted'));
+            }),
+        );
+        const result = service.fetchPreview(video);
+        await jest.advanceTimersByTimeAsync(1999);
+        expect(fetched()).toHaveLength(1);
+        await jest.advanceTimersByTimeAsync(1);
+        expect((await result)?.title).toBe('A channel');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('gets no card from the bot check', async () => {
+      youTubeAnswers('Unauthorized', botCheck, 401);
+      expect(await service.fetchPreview(video)).toBeNull();
+    });
+
+    it.each(['.', ')!', ",'*", '?:;', '…”’»'])(
+      'is asked about without the signs after it in a sentence: %s',
+      async (signs) => {
+        youTubeAnswers('Not Found', tags, 404);
+        const link = 'https://youtu.be/a_b-_';
+
+        const result = await service.fetchPreview(`see ${link}${signs}`);
+
+        expect(result?.url).toBe(link + signs);
+        expect(fetched().slice(0, 2)).toEqual([
+          `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`,
+          link,
+        ]);
+      },
+    );
+
+    it.each(['https://notyoutube.com/a', 'https://youtube.com.example.com/a'])(
+      'is not a link to %s',
+      async (link) => {
+        youTubeAnswers({ title: 'A', thumbnail_url: picture }, botCheck);
+        expect((await service.fetchPreview(link))?.title).toBe('- YouTube');
+        expect(fetched()).toEqual([link]);
+      },
+    );
+
+    it('has a title of at most 200 characters, without half an emoji', async () => {
+      const long = `${'A'.repeat(199)}\u{1F600}`;
+      youTubeAnswers({ title: long, thumbnail_url: picture }, '');
+      expect((await service.fetchPreview(video))?.title).toBe(
+        `${'A'.repeat(199)}\uFFFD`,
+      );
     });
   });
 });

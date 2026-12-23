@@ -199,10 +199,7 @@ cd frontend
 flutter build web --dart-define=BASE_URL=https://twoja-domena.com
 ```
 
-Wgraj na serwer:
-```bash
-scp -r frontend/build/web/* TWOJ_USER@<IP>:~/fireplace/frontend-build/
-```
+Na serwer wgrywa go `deploy-web.ps1` z głównego folderu repo.
 
 Zaktualizuj Nginx config (dodaj serwowanie plików statycznych + Socket.IO proxy):
 

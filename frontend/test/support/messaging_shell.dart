@@ -1490,6 +1490,14 @@ class MessagingShell {
     }),
   );
 
+  /// A secret note written in [chat]: encrypted, uploaded, then sent as a link.
+  Future<void> sendSecretNote(String text, {required int chat}) =>
+      _provider.sendAntiQuantumNote(
+        content: text,
+        expiresInSeconds: 3600,
+        conversationId: chat,
+      );
+
   // ---------- Time ----------
 
   /// Lets everything already scheduled run: [turns] event-loop turns.

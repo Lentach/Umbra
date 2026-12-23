@@ -459,7 +459,7 @@ mixin _ComposerSend on _ComposerFocus {
         mimeType: staged.mimeType,
       );
       if (!mounted) {
-        if (sent && caption.isNotEmpty) {
+        if (sent && caption.isNotEmpty && !_accountLeft) {
           if (convs.activeConversationId == conversationId) {
             messaging.sendMessage(caption, expiresIn: expiresIn);
           } else if (rootOverlay.mounted) {
@@ -548,6 +548,13 @@ mixin _ComposerSend on _ComposerFocus {
 
     if (mounted) setState(() => _isSendingVoice = true);
     try {
+      if (_accountLeft) {
+        // Nobody may send it any more, so its plaintext does not stay.
+        if (localAudioPath != null) {
+          await file_utils.deleteFileIfExists(localAudioPath);
+        }
+        return;
+      }
       if (targetConversationId == null) {
         if (!mounted) return;
         showTopSnackBar(

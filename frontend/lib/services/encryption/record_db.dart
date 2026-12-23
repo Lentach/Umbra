@@ -36,6 +36,9 @@ class RecordRow {
 /// Every mutation answers whether it durably committed. `false`/throw both
 /// mean "assume it is not on disk" — callers gate on it exactly like the
 /// SharedPreferences commit results.
+///
+/// A read that could not be answered THROWS; an empty answer means there is
+/// nothing. A content key is destroyed on the strength of "no rows left".
 abstract class RecordDb {
   /// Every row. Called once at open to build the read view.
   Future<List<RecordRow>> loadAll();
@@ -48,6 +51,12 @@ abstract class RecordDb {
 
   /// Rows sealed under [kid], at most [limit].
   Future<List<RecordRow>> rowsByKid(String kid, int limit);
+
+  /// Whether the rows of each of [kids] can be listed, asked on a connection
+  /// of its own: SQLCipher gives a connection up for good at the first damaged
+  /// page it meets, and the app still has to write on this one. It only reads:
+  /// two connections that WRITE can damage the file (SQLite before 3.51.3).
+  Future<bool> canListRows(Iterable<String> kids);
 
   /// Upsert many rows in one transaction. All-or-nothing — a rotation batch
   /// must never half-apply, or an interrupted rotation strands rows under a
@@ -77,6 +86,14 @@ class InMemoryRecordDb implements RecordDb {
   /// Test hook: when positive, that many upcoming mutations refuse to commit.
   int failNextWrites = 0;
 
+  /// Test hook: when positive, that many upcoming reads get no answer, after
+  /// the next [answerFirst] ones.
+  int failNextReads = 0;
+  int answerFirst = 0;
+
+  /// What a read without an answer throws.
+  Object readError = Exception('database disk image is malformed');
+
   bool _takeFailure() {
     if (failNextWrites > 0) {
       failNextWrites--;
@@ -85,8 +102,20 @@ class InMemoryRecordDb implements RecordDb {
     return false;
   }
 
+  void _takeReadFailure() {
+    if (answerFirst > 0) {
+      answerFirst--;
+    } else if (failNextReads > 0) {
+      failNextReads--;
+      Error.throwWithStackTrace(readError, StackTrace.current);
+    }
+  }
+
   @override
-  Future<List<RecordRow>> loadAll() async => rows.values.toList();
+  Future<List<RecordRow>> loadAll() async {
+    _takeReadFailure();
+    return rows.values.toList();
+  }
 
   @override
   Future<bool> put(RecordRow row) async {
@@ -104,9 +133,22 @@ class InMemoryRecordDb implements RecordDb {
 
   @override
   Future<List<RecordRow>> rowsByKid(String kid, int limit) async {
+    _takeReadFailure();
     final matching = rows.values.where((r) => r.kid == kid).toList()
       ..sort((a, b) => a.k.compareTo(b.k));
     return matching.take(limit).toList();
+  }
+
+  @override
+  Future<bool> canListRows(Iterable<String> kids) async {
+    try {
+      for (final kid in kids) {
+        await rowsByKid(kid, 1);
+      }
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   @override
@@ -119,7 +161,10 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   @override
-  Future<String?> getMeta(String k) async => meta[k];
+  Future<String?> getMeta(String k) async {
+    _takeReadFailure();
+    return meta[k];
+  }
 
   @override
   Future<bool> setMeta(String k, String v) async {
