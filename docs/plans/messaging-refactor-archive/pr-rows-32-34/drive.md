@@ -51,5 +51,5 @@ A minimised window stays visible for this Chrome, so a script TOLD the page it i
 ## Faults
 
 - UN01-UN42: all KILLED.
-- The 320 older ones of the files it touches ran on the same code; the result stands in the PR. CR99 was noted as one no test can see; the new test of the app looked at again sees it, and the note is gone.
+- The 320 older ones of the files it touches: 319 KILLED; RC27 survives as recorded since PR 2.4-0 (a ping offered again within the session is never shown twice, so nothing can tell). CR99 was noted as one no test can see; the new test of the app looked at again sees it, and the note is gone.
 - The overseer's own twenty-one: twenty caught, the last by the new test of UN42.

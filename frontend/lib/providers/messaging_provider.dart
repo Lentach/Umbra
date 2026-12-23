@@ -827,7 +827,8 @@ class MessagingProvider extends ChangeNotifier {
     _signalSender.reset(SignalReset.disconnect);
   }
 
-  /// Full reset — called on logout / account deletion.
+  /// Full reset: logout, account deletion and a new device life. The open chat
+  /// stays; the logout closes it by itself ([clearMessages]).
   void clearAll() {
     _timeline.reset(TimelineReset.signOut);
     _signalSender.reset(SignalReset.signOut);
