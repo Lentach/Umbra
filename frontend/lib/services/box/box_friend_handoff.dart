@@ -62,7 +62,7 @@ typedef SessionAnswered = Future<bool> Function(int userId, int deviceId);
 /// its queues first, subscribes the new ones in ONE frame, and only then
 /// hands them: a queue the box does not follow yet is never handed. Asking
 /// again for one is [BoxClient]'s alone; once the box follows it, another
-/// pass hands it ([queueFollowed]). `rate_limited` on a create or a send
+/// pass hands it ([subscribeAnswered]). `rate_limited` on a create or a send
 /// stops the pass and runs it again after `retryAfter`.
 class BoxFriendHandoff {
   BoxFriendHandoff({
@@ -212,9 +212,9 @@ class BoxFriendHandoff {
     run();
   }
 
-  /// The box answered a subscribe ([BoxClient.onFollowed]): a queue the last
-  /// pass left out may be handed now.
-  void queueFollowed() {
+  /// The box answered a subscribe ([BoxClient.onSubscribeAnswered]): a queue
+  /// the last pass left out may be handed now.
+  void subscribeAnswered() {
     if (_waitsForBox) run();
   }
 
@@ -503,9 +503,9 @@ class BoxFriendHandoff {
   /// account on a request queue — and sends it; the box's answer.
   Future<BoxResult<void>?> send(
     ({ContactOutbound to, bool viaRequest}) target,
-    BoxFrame frame,
-    {FriendPermit? permit,}
-  ) async {
+    BoxFrame frame, {
+    FriendPermit? permit,
+  }) async {
     final own = _store.userId;
     final sid = boxB64Decode(target.to.sid, kBoxSidBytes);
     final sealPub = boxB64Decode(target.to.sealPub, 32);
@@ -604,8 +604,7 @@ class BoxFriendHandoff {
     // before that, and is lost if the box reaps the queue unclaimed.
     for (final plan in plans) {
       if (_disposed || !_accountReady) return;
-      final rid = boxB64Decode(plan.queue.rid, kBoxRidBytes);
-      if (rid == null || !_box.follows(rid)) {
+      if (!_box.follows(plan.queue.rid)) {
         _waitsForBox = true;
         continue;
       }
@@ -645,8 +644,9 @@ class BoxFriendHandoff {
     // queue — for an enrolled account only, whose frame carries the signed
     // list there.
     final ask = answered;
-    final requireAnswer =
-        ask != null && await ownDeviceList?.call() != null ? ask : null;
+    final requireAnswer = ask != null && await ownDeviceList?.call() != null
+        ? ask
+        : null;
     for (var i = 0; i < friends.length; i++) {
       if (_disposed || !_accountReady) return null;
       final live = lists[i];
@@ -924,15 +924,8 @@ class BoxFriendHandoff {
     String stage, {
     int? userId,
     int? device,
-    Map<String, Object?> extra = const {},
   }) {
-    _failed(
-      stage,
-      _codeOf(answer),
-      userId: userId,
-      device: device,
-      extra: extra,
-    );
+    _failed(stage, _codeOf(answer), userId: userId, device: device);
     if (answer is! BoxRefused<Object?> || answer.code != BoxCode.rateLimited) {
       return true;
     }

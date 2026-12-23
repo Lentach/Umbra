@@ -173,8 +173,12 @@ class QueueKeys {
   /// Null when it cannot be known now: the store is closed, a newer build
   /// owns the row, the box did not answer, or the write did not commit. A
   /// row the store could not rule on is never minted over.
-  Future<ContactQueue?> ensureRequest() => _ensureOwn(
+  ///
+  /// [gone] is a rid the box refused for good just now: a row that still holds
+  /// it is dropped without asking the box a second time.
+  Future<ContactQueue?> ensureRequest({String? gone}) => _ensureOwn(
     QueueKind.request,
+    gone: gone,
     stored: () => _store.requestQueue,
     unsupported: () => _store.requestQueueUnsupported,
     claim: _store.claimRequestQueue,
@@ -186,9 +190,10 @@ class QueueKeys {
   /// per-friend model applied to the own account. Kept in the sibling row
   /// (`ContactStore.siblingsKey`), created, claimed and subscribed exactly
   /// like [ensureRequest] — including the drop-and-replace of a queue the
-  /// box refuses. Null for the same reasons.
-  Future<ContactQueue?> ensureSelf() => _ensureOwn(
+  /// box refuses, and [gone]. Null for the same reasons.
+  Future<ContactQueue?> ensureSelf({String? gone}) => _ensureOwn(
     QueueKind.normal,
+    gone: gone,
     stored: () => _store.selfQueue,
     unsupported: () => _store.siblingsUnsupported,
     claim: _store.claimSelfQueue,
@@ -236,6 +241,7 @@ class QueueKeys {
   /// once.
   Future<ContactQueue?> _ensureOwn(
     QueueKind kind, {
+    required String? gone,
     required ContactQueue? Function() stored,
     required bool Function() unsupported,
     required Future<ContactQueue?> Function(ContactQueue candidate) claim,
@@ -243,6 +249,9 @@ class QueueKeys {
   }) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       if (!_store.isOpen || unsupported()) return null;
+      if (gone != null && stored()?.rid == gone && !await drop(gone)) {
+        return null;
+      }
       final queue = stored() ?? await _createOwn(kind, claim);
       if (queue == null) return null;
       final owned = authOf(queue);

@@ -398,8 +398,7 @@ void main() {
         final given = answer();
         if (given != 'serve') return given;
         final rids = [
-          for (final s in f.frame['subs']! as List<Object?>)
-            (s! as Map)['rid'],
+          for (final s in f.frame['subs']! as List<Object?>) (s! as Map)['rid'],
         ];
         followed.addAll(rids.where((rid) => !gone.contains(rid)));
         return {
@@ -513,6 +512,42 @@ void main() {
       });
     }
 
+    // The box has ruled: while a wait runs, asking it once more would not even
+    // go out, and what a stranger sends to the dead queue is lost.
+    test('an own queue found gone while a wait runs is replaced at once', () {
+      fakeAsync((clock) {
+        created = 0;
+        Object? answer = {'ok': false, 'code': 'internal'};
+        final started = fakeStart(clock, answer: () => answer, followed: {});
+        final dead = {store.requestQueue!.rid, store.selfQueue!.rid};
+        gone.addAll(dead);
+        answer = null;
+        clock.elapse(const Duration(seconds: 30));
+        final later = sockets.last.emitted.last;
+        expect(later.event, 'subscribe');
+
+        // Another question meets the limit: 15 minutes in which none goes out.
+        answer = {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 900000};
+        unawaited(friendWithQueue(42, 0x50));
+        clock.flushMicrotasks();
+        started.storeOpened();
+        clock.flushMicrotasks();
+        later.answer({
+          'ok': true,
+          'refused': [
+            for (final rid in dead) {'rid': rid, 'code': 'auth_failed'},
+          ],
+        });
+        clock.elapse(const Duration(seconds: 1));
+        expect(
+          {store.requestQueue!.rid, store.selfQueue!.rid}.intersection(dead),
+          isEmpty,
+        );
+        expect(created, 4);
+        started.dispose();
+      });
+    });
+
     test('a sign-out while the wait runs leaves no timer, and the next '
         'account asks for its own queues alone', () {
       fakeAsync((clock) {
@@ -523,7 +558,11 @@ void main() {
           'retryAfterMs': 900000,
         };
         final followed = <Object?>{};
-        final first = fakeStart(clock, answer: () => answer, followed: followed);
+        final first = fakeStart(
+          clock,
+          answer: () => answer,
+          followed: followed,
+        );
         clock.elapse(const Duration(minutes: 5));
         first.dispose();
         clock.flushMicrotasks();

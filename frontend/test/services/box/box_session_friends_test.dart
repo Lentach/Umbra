@@ -421,7 +421,6 @@ class _Device {
       box: BoxClient(
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
-        askAgainAfter: const Duration(milliseconds: 20),
       ),
       store: store,
       emit: (event, _) => emitted.add(event),
@@ -816,7 +815,12 @@ void main() {
       await a.start();
       await b.start();
       box
-        ..subscribeRefusal = {'ok': false, 'code': 'internal'}
+        ..subscribeRefusal = {
+          'ok': false,
+          'code': 'internal',
+          // The box names none here; the client's own 30 s are too long.
+          'retryAfterMs': 200,
+        }
         ..subscribeRefusedOn = a.socket;
       a.session.runPass();
       await settle();
@@ -888,7 +892,7 @@ void main() {
       expect(a.friend.queues.single.ackedBy, [3]);
       await a.store.update(
         6,
-        (_) => ContactRecord(
+        (_) => const ContactRecord(
           userId: 6,
           username: 'friend6',
           tag: '0006',
@@ -916,7 +920,7 @@ void main() {
       await b.start();
       await a.store.update(
         6,
-        (_) => ContactRecord(
+        (_) => const ContactRecord(
           userId: 6,
           username: 'friend6',
           tag: '0006',
@@ -949,6 +953,82 @@ void main() {
         ],
         contains(made.single.rid),
       );
+    },
+  );
+
+  // Issue #205: a revoked device subscribes nothing any more.
+  test(
+    'a device revoked while a pass makes its queues subscribes none of them',
+    () async {
+      await a.start();
+      await b.start();
+      await a.store.update(
+        6,
+        (_) => const ContactRecord(
+          userId: 6,
+          username: 'friend6',
+          tag: '0006',
+          state: ContactState.friend,
+        ),
+      );
+      a.session
+        ..friendLiveDevices = ((_) async => {3})
+        ..takeServedAddresses(5, a._served())
+        ..takeServedAddresses(6, a._served());
+      final route = box.sockets.respond!;
+      EmittedFrame? second;
+      var creates = 0;
+      box.sockets.respond = (socket, f) {
+        if (f.event == 'createQueue' && ++creates == 2) {
+          second = f;
+          return null;
+        }
+        return route(socket, f);
+      };
+      a.session.runPass();
+      await settle();
+      expect(second, isNotNull, reason: 'one queue made, the next on its way');
+      int subscribes() =>
+          a.socket.emitted.where((f) => f.event == 'subscribe').length;
+      final before = subscribes();
+
+      a.session.accountLost();
+      unawaited(a.session.retireRevokedDevice(proceed: Future.value(true)));
+      second!.answer({'ok': false, 'code': 'internal'});
+      await settle();
+      expect(subscribes(), before);
+    },
+  );
+
+  test(
+    'a pass whose account was lost while its queues were being subscribed '
+    'hands nothing',
+    () async {
+      await a.start();
+      await b.start();
+      final route = box.sockets.respond!;
+      EmittedFrame? asked;
+      box.sockets.respond = (socket, f) {
+        if (f.event != 'subscribe' || !identical(socket, a.socket)) {
+          return route(socket, f);
+        }
+        asked = f;
+        return null;
+      };
+      a.session.runPass();
+      await settle();
+      expect(asked, isNotNull);
+      a.session.accountLost();
+      asked!.answer({'ok': true, 'refused': <Object?>[]});
+      await settle();
+      expect(box.sent, isEmpty);
+
+      box.sockets.respond = route;
+      a.session
+        ..accountReady(2)
+        ..e2eReady();
+      await settle();
+      expect(b.outboundOf(2)?.sid, a.friend.queues.single.sid);
     },
   );
 
@@ -1030,8 +1110,8 @@ void main() {
       final socket = box.sockets.last;
       session
         ..consumer = ((_) async => true)
-        ..encryptForFriend = ((user, device, json, {fresh = false, permit}) async =>
-            BoxFrame(
+        ..encryptForFriend =
+            ((user, device, json, {fresh = false, permit}) async => BoxFrame(
               kind: BoxFrameKind.whisper,
               senderDeviceId: 2,
               signal: Uint8List.fromList(utf8.encode(json)),
@@ -1137,7 +1217,12 @@ void main() {
   test('an ack naming a queue we do not hold is refused', () async {
     await a.start();
     expect(
-      await a.session.friendAcked(5, 3, boxB64(_bytes(32, 0x7f)), learnedUnder: null),
+      await a.session.friendAcked(
+        5,
+        3,
+        boxB64(_bytes(32, 0x7f)),
+        learnedUnder: null,
+      ),
       FriendWrite.refused,
     );
   });
@@ -2036,11 +2121,15 @@ void main() {
         final queues = a.friend.queues;
         // The probe's diagnostic line, kept as the reviewer wrote it.
         // ignore: avoid_print
-        print('REVIEW3 lead=${queues.first.sid.substring(0, 6)} '
-            'old=${old.sid.substring(0, 6)} '
-            'b2Holds=${b2.outboundOf(2)?.sid.substring(0, 6)} '
-            'oldRetiredAt=${queues.last.retiredAt}');
-        a.clock = a.clock.add(kBoxRedeliveryWindow + const Duration(minutes: 1));
+        print(
+          'REVIEW3 lead=${queues.first.sid.substring(0, 6)} '
+          'old=${old.sid.substring(0, 6)} '
+          'b2Holds=${b2.outboundOf(2)?.sid.substring(0, 6)} '
+          'oldRetiredAt=${queues.last.retiredAt}',
+        );
+        a.clock = a.clock.add(
+          kBoxRedeliveryWindow + const Duration(minutes: 1),
+        );
         a.session.friendDevicesChanged(5);
         await settle();
         final deleted = a.socket.emitted
@@ -2049,9 +2138,11 @@ void main() {
             .toList();
         // The probe's diagnostic line, kept as the reviewer wrote it.
         // ignore: avoid_print
-        print('REVIEW3 after31d queues=${a.friend.queues.length} '
-            'oldDeleted=${deleted.contains(old.rid)} '
-            'b2Holds=${b2.outboundOf(2)?.sid.substring(0, 6)}');
+        print(
+          'REVIEW3 after31d queues=${a.friend.queues.length} '
+          'oldDeleted=${deleted.contains(old.rid)} '
+          'b2Holds=${b2.outboundOf(2)?.sid.substring(0, 6)}',
+        );
         expect(
           b2.outboundOf(2)?.sid == old.sid && deleted.contains(old.rid),
           isFalse,
@@ -2083,7 +2174,9 @@ void main() {
       }
 
       Future<void> past30Days() async {
-        a.clock = a.clock.add(kBoxRedeliveryWindow + const Duration(minutes: 1));
+        a.clock = a.clock.add(
+          kBoxRedeliveryWindow + const Duration(minutes: 1),
+        );
         a.session.friendDevicesChanged(5);
         await settle();
       }
@@ -2118,52 +2211,63 @@ void main() {
         expect(a.friend.queues.single.sid, lead.sid);
       });
 
-      test('P1: the hold ends AFTER 30 d: the old queue is kept until the '
-          'device acks the new lead, and deleted a full TTL after that', () async {
-        final old = await rotatedUnderAHold();
-        await past30Days();
-        expect(deletedRids(), isEmpty);
-        a.session.calmHeld = (_) => false;
-        a.session.friendDevicesChanged(5);
-        await settle();
-        expect(b2.outboundOf(2)?.sid, a.friend.queues.first.sid);
-        a.session.friendDevicesChanged(5);
-        await settle();
-        expect(deletedRids(), isEmpty, reason: 'not on the next pass');
-        expect(a.friend.queues, hasLength(2));
-        await past30Days();
-        expect(deletedRids(), [old.rid]);
-        expect(a.friend.queues, hasLength(1));
-      });
+      test(
+        'P1: the hold ends AFTER 30 d: the old queue is kept until the '
+        'device acks the new lead, and deleted a full TTL after that',
+        () async {
+          final old = await rotatedUnderAHold();
+          await past30Days();
+          expect(deletedRids(), isEmpty);
+          a.session.calmHeld = (_) => false;
+          a.session.friendDevicesChanged(5);
+          await settle();
+          expect(b2.outboundOf(2)?.sid, a.friend.queues.first.sid);
+          a.session.friendDevicesChanged(5);
+          await settle();
+          expect(deletedRids(), isEmpty, reason: 'not on the next pass');
+          expect(a.friend.queues, hasLength(2));
+          await past30Days();
+          expect(deletedRids(), [old.rid]);
+          expect(a.friend.queues, hasLength(1));
+        },
+      );
 
       // Review 4, P3-1: the box delivers a window of frames in flight, so
       // the ack of the new lead can be read while the old queue still holds
       // what the device wrote before it moved. The delete comes a full box
       // TTL after the last pass that saw the device not yet on the lead.
-      test('a kept queue is not deleted on the pass right after the ack',
-          () async {
-        final old = await rotatedUnderAHold();
-        await past30Days();
-        expect(deletedRids(), isEmpty);
-        a.session.calmHeld = (_) => false;
-        a.session.friendDevicesChanged(5);
-        await settle();
-        final lead = a.friend.queues.first;
-        expect(b2.outboundOf(2)?.sid, lead.sid);
-        expect(lead.ackedBy, [4]);
-        a.clock = a.clock.add(const Duration(minutes: 1));
-        a.session.friendDevicesChanged(5);
-        await settle();
-        expect(deletedRids(), isEmpty, reason: 'the pass right after the ack');
-        expect(a.friend.queues, hasLength(2));
-        a.clock = a.clock.add(kBoxRedeliveryWindow - const Duration(minutes: 1));
-        a.session.friendDevicesChanged(5);
-        await settle();
-        expect(deletedRids(), isEmpty, reason: 'a full TTL has not passed');
-        await past30Days();
-        expect(deletedRids(), [old.rid]);
-        expect(a.friend.queues.single.sid, lead.sid);
-      });
+      test(
+        'a kept queue is not deleted on the pass right after the ack',
+        () async {
+          final old = await rotatedUnderAHold();
+          await past30Days();
+          expect(deletedRids(), isEmpty);
+          a.session.calmHeld = (_) => false;
+          a.session.friendDevicesChanged(5);
+          await settle();
+          final lead = a.friend.queues.first;
+          expect(b2.outboundOf(2)?.sid, lead.sid);
+          expect(lead.ackedBy, [4]);
+          a.clock = a.clock.add(const Duration(minutes: 1));
+          a.session.friendDevicesChanged(5);
+          await settle();
+          expect(
+            deletedRids(),
+            isEmpty,
+            reason: 'the pass right after the ack',
+          );
+          expect(a.friend.queues, hasLength(2));
+          a.clock = a.clock.add(
+            kBoxRedeliveryWindow - const Duration(minutes: 1),
+          );
+          a.session.friendDevicesChanged(5);
+          await settle();
+          expect(deletedRids(), isEmpty, reason: 'a full TTL has not passed');
+          await past30Days();
+          expect(deletedRids(), [old.rid]);
+          expect(a.friend.queues.single.sid, lead.sid);
+        },
+      );
 
       test("P1: a revoked device's queue is still deleted: the device that "
           'never took the new lead is revoked too', () async {
@@ -2176,16 +2280,18 @@ void main() {
         expect(a.friend.queues, hasLength(1));
       });
 
-      test('P1: friendship ended: every queue goes, a kept retired one too',
-          () async {
-        final old = await rotatedUnderAHold();
-        await past30Days();
-        final lead = a.friend.queues.first;
-        expect(deletedRids(), isEmpty);
-        await a.session.endBoxFriendship(5, block: false);
-        expect(deletedRids(), unorderedEquals([old.rid, lead.rid]));
-        expect(a.store.byUserId(5), isNull);
-      });
+      test(
+        'P1: friendship ended: every queue goes, a kept retired one too',
+        () async {
+          final old = await rotatedUnderAHold();
+          await past30Days();
+          final lead = a.friend.queues.first;
+          expect(deletedRids(), isEmpty);
+          await a.session.endBoxFriendship(5, block: false);
+          expect(deletedRids(), unorderedEquals([old.rid, lead.rid]));
+          expect(a.store.byUserId(5), isNull);
+        },
+      );
 
       test('P2-2: a revoke first seen AFTER a re-announce still rotates our '
           'lead away: the revoked device loses it', () async {
@@ -2603,20 +2709,26 @@ void main() {
         return old;
       }
 
-      test('deliver with no permit to the replaced old sid is refused', () async {
-        final old = await replacedOld();
-        expect(await a.session.deliver(old, body), BoxSendOutcome.failed);
-        expect(box.sent, isNot(contains(old.sid)), reason: 'the OLD queue');
-        expect(box.sent, isEmpty);
-      });
+      test(
+        'deliver with no permit to the replaced old sid is refused',
+        () async {
+          final old = await replacedOld();
+          expect(await a.session.deliver(old, body), BoxSendOutcome.failed);
+          expect(box.sent, isNot(contains(old.sid)), reason: 'the OLD queue');
+          expect(box.sent, isEmpty);
+        },
+      );
 
-      test('upload with no permit to the replaced old sid is refused', () async {
-        final old = await replacedOld();
-        expect(
-          await a.session.uploadMedia(old, framed),
-          isA<BoxRefused<BoxMediaRef>>(),
-        );
-      });
+      test(
+        'upload with no permit to the replaced old sid is refused',
+        () async {
+          final old = await replacedOld();
+          expect(
+            await a.session.uploadMedia(old, framed),
+            isA<BoxRefused<BoxMediaRef>>(),
+          );
+        },
+      );
 
       test('deliver, request and upload with no permit to a random sid are '
           'refused', () async {
@@ -2721,8 +2833,7 @@ void main() {
       );
 
       test('an anchor move makes our handoff due again, and it goes only to '
-          'an already-served request address, never the stale queue',
-          () async {
+          'an already-served request address, never the stale queue', () async {
         var pin = 'A';
         await staleAfterMove(() => pin);
         final stale = a.friend.outbound.single;
@@ -2736,7 +2847,8 @@ void main() {
         expect(
           box.sent.where((s) => s == stale.sid),
           isEmpty,
-          reason: 'nothing served: nothing at all is written to the stale '
+          reason:
+              'nothing served: nothing at all is written to the stale '
               'queue',
         );
         expect(a.lookups, isEmpty, reason: 'and no lookup asked for it');
@@ -2754,7 +2866,8 @@ void main() {
             for (final q in a.friend.queues) q.sid,
           }),
           isEmpty,
-          reason: 'b answers into a queue of ours (the lead), never a write '
+          reason:
+              'b answers into a queue of ours (the lead), never a write '
               'of a to the stale one',
         );
         expect(box.sent, isNot(contains(stale.sid)));
@@ -2965,27 +3078,29 @@ void main() {
       (c) => c!.copyWith(reannounced: false),
     );
 
-    test('upgrade one-shot: the first start hands every friend once, the '
-        'second hands nobody; a fresh install hands nobody; no lookup',
-        () async {
-      await met();
-      final before = handoffsToB();
-      a.lookups.clear();
-      await a.restart();
-      await settle();
-      expect(handoffsToB(), before, reason: 'a fresh install: nobody');
-      await makeLegacy();
-      final sid = a.friend.queues.first.sid;
-      await a.restart();
-      await settle();
-      expect(handoffsToB(), before + 1, reason: 'the upgrade hands once');
-      expect(a.friend.reannounced, isTrue);
-      expect(a.friend.queues.first.sid, sid, reason: 'the SAME queue');
-      await a.restart();
-      await settle();
-      expect(handoffsToB(), before + 1, reason: 'the second start: nobody');
-      expect(a.lookups, isEmpty);
-    });
+    test(
+      'upgrade one-shot: the first start hands every friend once, the '
+      'second hands nobody; a fresh install hands nobody; no lookup',
+      () async {
+        await met();
+        final before = handoffsToB();
+        a.lookups.clear();
+        await a.restart();
+        await settle();
+        expect(handoffsToB(), before, reason: 'a fresh install: nobody');
+        await makeLegacy();
+        final sid = a.friend.queues.first.sid;
+        await a.restart();
+        await settle();
+        expect(handoffsToB(), before + 1, reason: 'the upgrade hands once');
+        expect(a.friend.reannounced, isTrue);
+        expect(a.friend.queues.first.sid, sid, reason: 'the SAME queue');
+        await a.restart();
+        await settle();
+        expect(handoffsToB(), before + 1, reason: 'the second start: nobody');
+        expect(a.lookups, isEmpty);
+      },
+    );
 
     test('a kill between clearing and the flag cannot lose the re-announce '
         'or repeat it forever: they are ONE write', () async {
@@ -3073,9 +3188,13 @@ void main() {
         // connect): no frame from b in between.
         a.session.friendDevicesChanged(5);
         await settle();
-        expect(handoffsToB(), before,
-            reason: 'sealed on an UNUSABLE session (prod: a bundle fetch) '
-                'only because the one-shot cleared the ack');
+        expect(
+          handoffsToB(),
+          before,
+          reason:
+              'sealed on an UNUSABLE session (prod: a bundle fetch) '
+              'only because the one-shot cleared the ack',
+        );
       });
 
       /// The one-shot ran while device 3 had no usable session: skipped.
@@ -3104,28 +3223,30 @@ void main() {
         expect(a.lookups, isEmpty);
       });
 
-      test('once the session becomes usable it is handed exactly once',
-          () async {
-        final before = await skippedByTheOneShot();
-        a.session.friendDevicesChanged(5);
-        await settle();
-        expect(handoffsToB(), before, reason: 'unusable: an ordinary pass');
-        await a.restart();
-        await settle();
-        expect(handoffsToB(), before, reason: 'unusable: after a restart');
-        usable = true;
-        a.session.friendDevicesChanged(5);
-        await settle();
-        expect(handoffsToB(), before + 1, reason: 'usable: handed');
-        expect(a.friend.queues.first.ackedBy, [3]);
-        usable = false;
-        a.session.friendDevicesChanged(5);
-        await settle();
-        await a.restart();
-        await settle();
-        expect(handoffsToB(), before + 1, reason: 'exactly once');
-        expect(a.lookups, isEmpty);
-      });
+      test(
+        'once the session becomes usable it is handed exactly once',
+        () async {
+          final before = await skippedByTheOneShot();
+          a.session.friendDevicesChanged(5);
+          await settle();
+          expect(handoffsToB(), before, reason: 'unusable: an ordinary pass');
+          await a.restart();
+          await settle();
+          expect(handoffsToB(), before, reason: 'unusable: after a restart');
+          usable = true;
+          a.session.friendDevicesChanged(5);
+          await settle();
+          expect(handoffsToB(), before + 1, reason: 'usable: handed');
+          expect(a.friend.queues.first.ackedBy, [3]);
+          usable = false;
+          a.session.friendDevicesChanged(5);
+          await settle();
+          await a.restart();
+          await settle();
+          expect(handoffsToB(), before + 1, reason: 'exactly once');
+          expect(a.lookups, isEmpty);
+        },
+      );
 
       test('a skipped device no address is held for causes no handle lookup '
           'in a later ordinary pass or after a restart', () async {
@@ -3146,14 +3267,16 @@ void main() {
         expect(a.lookups, isEmpty);
       });
 
-      test('an anchor move ends the skip: the new identity of the friend '
-          'holds nothing of ours, so its handoff is due whatever the session',
-          () async {
-        final before = await skippedByTheOneShot();
-        await a.session.anchorMoved(5);
-        await settle();
-        expect(handoffsToB(), before + 1);
-      });
+      test(
+        'an anchor move ends the skip: the new identity of the friend '
+        'holds nothing of ours, so its handoff is due whatever the session',
+        () async {
+          final before = await skippedByTheOneShot();
+          await a.session.anchorMoved(5);
+          await settle();
+          expect(handoffsToB(), before + 1);
+        },
+      );
 
       test('a re-mint ends the skip: every queue is handed again whatever '
           'the session', () async {
@@ -3196,16 +3319,19 @@ void main() {
         expect(a.lookups, isEmpty);
       });
 
-      test('a re-mint keeps its fetches: a new identity has no session, so '
-          'the pass is not quiet and hands whatever the session state', () async {
-        await legacyAndWired();
-        usable = false;
-        final before = handoffsToB();
-        a.session.identityReminted();
-        await settle();
-        expect(handoffsToB(), before + 1);
-        expect(fetches, greaterThan(0), reason: 'the re-mint pass looks up');
-      });
+      test(
+        'a re-mint keeps its fetches: a new identity has no session, so '
+        'the pass is not quiet and hands whatever the session state',
+        () async {
+          await legacyAndWired();
+          usable = false;
+          final before = handoffsToB();
+          a.session.identityReminted();
+          await settle();
+          expect(handoffsToB(), before + 1);
+          expect(fetches, greaterThan(0), reason: 'the re-mint pass looks up');
+        },
+      );
     });
   });
 
@@ -3361,110 +3487,120 @@ void main() {
       );
     });
 
-    test('the labelling throws once and succeeds at the next store open',
-        () async {
-      await untagged();
-      var kicks = 0;
-      a
-        ..labelled = (() => kicks++)
-        ..store.labelThrows = true;
-      await a.restart();
-      await settle();
-      expect(a.outboundOf(3)!.idk, isNull);
-      expect(a.session.permitFor(5), isNull);
-      expect(kicks, 0);
-      a.store.labelThrows = false;
-      a.session.storeOpened();
-      await settle();
-      expect(a.outboundOf(3)!.idk, 'A');
-      expect(kicks, 1, reason: 'what waited is kicked once');
-      expect(a.session.permitFor(5, to: [a.outboundOf(3)!]), isNotNull);
-    });
+    test(
+      'the labelling throws once and succeeds at the next store open',
+      () async {
+        await untagged();
+        var kicks = 0;
+        a
+          ..labelled = (() => kicks++)
+          ..store.labelThrows = true;
+        await a.restart();
+        await settle();
+        expect(a.outboundOf(3)!.idk, isNull);
+        expect(a.session.permitFor(5), isNull);
+        expect(kicks, 0);
+        a.store.labelThrows = false;
+        a.session.storeOpened();
+        await settle();
+        expect(a.outboundOf(3)!.idk, 'A');
+        expect(kicks, 1, reason: 'what waited is kicked once');
+        expect(a.session.permitFor(5, to: [a.outboundOf(3)!]), isNotNull);
+      },
+    );
 
-    test('N10/N11/N12: a labelling that RETURNS false (a record refused): the '
-        'friends tagged are open, the untagged one waits, and every kick '
-        '(account ready, store open, box ready) retries until it succeeds',
-        () async {
-      await untagged();
-      var kicks = 0;
-      a
-        ..labelled = (() => kicks++)
-        ..store.labelFalse = true;
-      await a.restart();
-      await settle();
-      expect(a.outboundOf(3)!.idk, isNull, reason: 'refused: untagged');
-      expect(a.session.permitFor(5), isNotNull, reason: 'the others are open');
-      expect(
-        a.session.permitFor(5, to: [a.outboundOf(3)!]),
-        isNull,
-        reason: 'the untagged friend waits',
-      );
-      expect(kicks, greaterThan(0), reason: 'the pump looks again');
-      a.store.labelCalls = 0;
-      a.session.accountReady(2);
-      await settle();
-      expect(a.store.labelCalls, 1, reason: 'N12: retried at account ready');
-      a.session.storeOpened();
-      await settle();
-      expect(a.store.labelCalls, 2, reason: 'retried at store open');
-      a.socket.serverDrop();
-      a.session.resume();
-      a.socket = box.sockets.last;
-      a.socket.serverConnect('S1.2');
-      await settle();
-      expect(a.store.labelCalls, 3, reason: 'N11: retried at box ready');
-      a.store.labelFalse = false;
-      a.session.storeOpened();
-      await settle();
-      expect(a.outboundOf(3)!.idk, 'A');
-      expect(a.session.permitFor(5, to: [a.outboundOf(3)!]), isNotNull);
-      final calls = a.store.labelCalls;
-      a.session
-        ..accountReady(2)
-        ..storeOpened();
-      await settle();
-      expect(a.store.labelCalls, calls, reason: 'done: no more retries');
-    });
+    test(
+      'N10/N11/N12: a labelling that RETURNS false (a record refused): the '
+      'friends tagged are open, the untagged one waits, and every kick '
+      '(account ready, store open, box ready) retries until it succeeds',
+      () async {
+        await untagged();
+        var kicks = 0;
+        a
+          ..labelled = (() => kicks++)
+          ..store.labelFalse = true;
+        await a.restart();
+        await settle();
+        expect(a.outboundOf(3)!.idk, isNull, reason: 'refused: untagged');
+        expect(
+          a.session.permitFor(5),
+          isNotNull,
+          reason: 'the others are open',
+        );
+        expect(
+          a.session.permitFor(5, to: [a.outboundOf(3)!]),
+          isNull,
+          reason: 'the untagged friend waits',
+        );
+        expect(kicks, greaterThan(0), reason: 'the pump looks again');
+        a.store.labelCalls = 0;
+        a.session.accountReady(2);
+        await settle();
+        expect(a.store.labelCalls, 1, reason: 'N12: retried at account ready');
+        a.session.storeOpened();
+        await settle();
+        expect(a.store.labelCalls, 2, reason: 'retried at store open');
+        a.socket.serverDrop();
+        a.session.resume();
+        a.socket = box.sockets.last;
+        a.socket.serverConnect('S1.2');
+        await settle();
+        expect(a.store.labelCalls, 3, reason: 'N11: retried at box ready');
+        a.store.labelFalse = false;
+        a.session.storeOpened();
+        await settle();
+        expect(a.outboundOf(3)!.idk, 'A');
+        expect(a.session.permitFor(5, to: [a.outboundOf(3)!]), isNotNull);
+        final calls = a.store.labelCalls;
+        a.session
+          ..accountReady(2)
+          ..storeOpened();
+        await settle();
+        expect(a.store.labelCalls, calls, reason: 'done: no more retries');
+      },
+    );
 
-    test('N05/N06: an address that is untagged AFTER the labelling is never '
-        'sent to, nothing else is written to it, and no permit reaches it',
-        () async {
-      await untagged();
-      await a.restart();
-      await settle();
-      expect(a.outboundOf(3)!.idk, 'A', reason: 'labelled');
-      // A restored pre-tag record lands after the labelling.
-      await a.store.update(
-        5,
-        (c) => c!.copyWith(
-          outbound: [
-            for (final o in c.outbound)
-              ContactOutbound(
-                peerDeviceId: o.peerDeviceId,
-                sid: o.sid,
-                sealPub: o.sealPub,
-                idk: null,
-                relays: o.relays,
-              ),
-          ],
-        ),
-      );
-      final to = a.outboundOf(3)!;
-      box.sent.clear();
-      a.lookups.clear();
-      a.session
-        ..runPass()
-        ..handOffTo(5)
-        ..friendHeard(5, 3);
-      await settle();
-      expect(a.session.permitFor(5, to: [to]), isNull);
-      expect(
-        await a.session.deliverFriend(to, Uint8List(1)),
-        BoxSendOutcome.failed,
-      );
-      expect(writesTo(to.sid), 0, reason: 'nothing at all is written to it');
-      expect(a.lookups, isEmpty);
-    });
+    test(
+      'N05/N06: an address that is untagged AFTER the labelling is never '
+      'sent to, nothing else is written to it, and no permit reaches it',
+      () async {
+        await untagged();
+        await a.restart();
+        await settle();
+        expect(a.outboundOf(3)!.idk, 'A', reason: 'labelled');
+        // A restored pre-tag record lands after the labelling.
+        await a.store.update(
+          5,
+          (c) => c!.copyWith(
+            outbound: [
+              for (final o in c.outbound)
+                ContactOutbound(
+                  peerDeviceId: o.peerDeviceId,
+                  sid: o.sid,
+                  sealPub: o.sealPub,
+                  idk: null,
+                  relays: o.relays,
+                ),
+            ],
+          ),
+        );
+        final to = a.outboundOf(3)!;
+        box.sent.clear();
+        a.lookups.clear();
+        a.session
+          ..runPass()
+          ..handOffTo(5)
+          ..friendHeard(5, 3);
+        await settle();
+        expect(a.session.permitFor(5, to: [to]), isNull);
+        expect(
+          await a.session.deliverFriend(to, Uint8List(1)),
+          BoxSendOutcome.failed,
+        );
+        expect(writesTo(to.sid), 0, reason: 'nothing at all is written to it');
+        expect(a.lookups, isEmpty);
+      },
+    );
 
     /// [a] and [b] are friends, a's address of b is tagged 'A' and 'A' is the
     /// pin (no move yet).
@@ -3563,7 +3699,9 @@ void main() {
           for (final s in f.frame['subs']! as List<Object?>) {
             final rid = (s! as Map)['rid']! as String;
             seen.add((rid: rid, visible: visibleToAny(rid)));
-            final queue = a.store.byUserId(5)?.queues
+            final queue = a.store
+                .byUserId(5)
+                ?.queues
                 .where((q) => q.rid == rid)
                 .firstOrNull;
             if (queue == null) continue;
@@ -3589,7 +3727,10 @@ void main() {
     void expectAllVisible(List<({String rid, bool visible})> seen) {
       expect(seen, isNotEmpty);
       expect(
-        [for (final s in seen) if (!s.visible) s.rid],
+        [
+          for (final s in seen)
+            if (!s.visible) s.rid,
+        ],
         isEmpty,
         reason: 'a queue was subscribed before its record held it',
       );
@@ -3600,26 +3741,31 @@ void main() {
       final seen = watch();
       await a.start();
       expectAllVisible(seen);
-      expect(seen.map((s) => s.rid), containsAll([
-        a.store.requestQueue!.rid,
-        a.store.selfQueue!.rid,
-      ]));
+      expect(
+        seen.map((s) => s.rid),
+        containsAll([
+          a.store.requestQueue!.rid,
+          a.store.selfQueue!.rid,
+        ]),
+      );
     });
 
-    test('a friend queue made by the handoff pass is held before it is '
-        'followed, and a frame delivered at once is read, not dropped',
-        () async {
-      final seen = watch();
-      await a.start();
-      await b.start();
-      a.session.runPass();
-      await settle();
+    test(
+      'a friend queue made by the handoff pass is held before it is '
+      'followed, and a frame delivered at once is read, not dropped',
+      () async {
+        final seen = watch();
+        await a.start();
+        await b.start();
+        a.session.runPass();
+        await settle();
 
-      final queue = a.friend.queues.single;
-      expect(seen.where((s) => s.rid == queue.rid), isNotEmpty);
-      expectAllVisible(seen);
-      expect(a.bodies, contains('early:${queue.rid}'));
-    });
+        final queue = a.friend.queues.single;
+        expect(seen.where((s) => s.rid == queue.rid), isNotEmpty);
+        expectAllVisible(seen);
+        expect(a.bodies, contains('early:${queue.rid}'));
+      },
+    );
 
     test('the queue a revoke rotates to is held before it is followed, and '
         'a frame delivered at once is read, not dropped', () async {

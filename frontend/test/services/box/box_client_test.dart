@@ -435,7 +435,7 @@ void main() {
   );
 
   // Issue #206. Mutations: re-sign a connection that came up while held;
-  // send a held subscribe at once; drop the held queues at the release.
+  // send a subscribe at once under a hold; ask for nothing at the release.
   test(
     'while subscribes are held a fresh connection re-signs nothing and is not '
     'ready, a subscribe on a ready one answers offline, and the release sends '
@@ -477,7 +477,7 @@ void main() {
   );
 
   // Issue #206, a revoked device's retire (`forgetAll`, then release).
-  // Mutation: leave `forgetAll` keeping what a hold kept for its release.
+  // Mutation: let `forgetAll` keep the set.
   test(
     'a queue subscribed while held and then forgotten is not subscribed at '
     'the release',
@@ -522,12 +522,16 @@ void main() {
       for (final q in queues) boxB64(q.rid),
     };
 
+    bool follows(BoxQueueAuth queue) => box.follows(boxB64(queue.rid));
+
     /// A client whose first connection is up and ready, its set empty.
     void ready(FakeAsync clock, {BoxSigner signer = _signer}) {
       answer = _subscribed();
       asked = [];
       sockets.respond = (_, f) {
         if (f.event != 'subscribe') return _ok();
+        // A question asked again at once, without end, stops the clock here.
+        if (asked.length == 200) throw StateError('asked without end');
         asked.add([
           clock.elapsed.inSeconds,
           {
@@ -566,17 +570,23 @@ void main() {
           subscribe(clock, [late]);
           clock.elapse(const Duration(seconds: 299));
           expect(asked, [
-            [0, rids([first])],
+            [
+              0,
+              rids([first]),
+            ],
           ]);
-          expect(box.follows(first.rid), isFalse);
+          expect(follows(first), isFalse);
 
           answer = _subscribed();
           clock.elapse(const Duration(hours: 2));
           expect(asked.skip(1), [
-            [900, rids([first, second, late])],
+            [
+              900,
+              rids([first, second, late]),
+            ],
           ]);
           expect(
-            [first, second, late].map((q) => box.follows(q.rid)),
+            [first, second, late].map(follows),
             everyElement(isTrue),
           );
           expect(socket.disposed, isFalse, reason: 'the same connection');
@@ -613,7 +623,12 @@ void main() {
         for (final (Object? bad, int again) in <(Object?, int)>[
           (null, 45),
           (_ok(), 30),
-          (_ok({'refused': [1]}), 30),
+          (
+            _ok({
+              'refused': [1],
+            }),
+            30,
+          ),
           ({'ok': false, 'code': 'rate_limited'}, 30),
           ({'ok': false, 'code': 'rate_limited', 'retryAfterMs': 0}, 30),
         ]) {
@@ -661,7 +676,10 @@ void main() {
         answer = _subscribed();
         clock.elapse(const Duration(hours: 1));
         expect(asked.skip(2), [
-          [900, rids([first, second])],
+          [
+            900,
+            rids([first, second]),
+          ],
         ]);
       });
     });
@@ -684,7 +702,10 @@ void main() {
         box.releaseSubscribes();
         clock.elapse(const Duration(minutes: 10));
         expect(asked.skip(1), [
-          [600, rids([first, second])],
+          [
+            600,
+            rids([first, second]),
+          ],
         ]);
       });
     });
@@ -703,7 +724,10 @@ void main() {
         expect(asked, hasLength(1));
         clock.elapse(const Duration(hours: 1));
         expect(asked.skip(1), [
-          [900, rids([queue])],
+          [
+            900,
+            rids([queue]),
+          ],
         ]);
       });
     });
@@ -728,7 +752,10 @@ void main() {
         box.releaseSubscribes();
         clock.elapse(const Duration(minutes: 10));
         expect(asked.skip(1), [
-          [631, rids([queue])],
+          [
+            631,
+            rids([queue]),
+          ],
         ]);
       });
     });
@@ -751,8 +778,14 @@ void main() {
         box.releaseSubscribes();
         clock.flushMicrotasks();
         expect(asked, [
-          [0, rids([queue])],
-          [0, rids([later])],
+          [
+            0,
+            rids([queue]),
+          ],
+          [
+            0,
+            rids([later]),
+          ],
         ]);
       });
     });
@@ -760,8 +793,8 @@ void main() {
     // A device revoked while it was away: its session ends the hold with an
     // empty set, to delete its queues. Nothing the hold stopped may be on its
     // way by then, a signature in the making included.
-    test('what a hold stopped is not even begun: forgotten before the release, '
-        'it is not asked for', () {
+    test('what a hold stopped is not asked for when it was forgotten before '
+        'the release', () {
       fakeAsync((clock) {
         final signer = _GatedSigner()..gate.complete();
         ready(clock, signer: signer);
@@ -782,24 +815,27 @@ void main() {
       });
     });
 
-    test('a refusal at the release keeps the connection and is asked again', () {
-      fakeAsync((clock) {
-        ready(clock);
-        final queue = _queue(1);
-        box.holdSubscribes();
-        subscribe(clock, [queue]);
-        answer = limited;
-        box.releaseSubscribes();
-        clock.flushMicrotasks();
-        expect(socket.disposed, isFalse);
-        expect(box.state, BoxState.ready);
+    test(
+      'a refusal at the release keeps the connection and is asked again',
+      () {
+        fakeAsync((clock) {
+          ready(clock);
+          final queue = _queue(1);
+          box.holdSubscribes();
+          subscribe(clock, [queue]);
+          answer = limited;
+          box.releaseSubscribes();
+          clock.flushMicrotasks();
+          expect(socket.disposed, isFalse);
+          expect(box.state, BoxState.ready);
 
-        answer = _subscribed();
-        clock.elapse(const Duration(seconds: 900));
-        expect(asked.map((a) => a.first), [0, 900]);
-        expect(box.follows(queue.rid), isTrue);
-      });
-    });
+          answer = _subscribed();
+          clock.elapse(const Duration(seconds: 900));
+          expect(asked.map((a) => a.first), [0, 900]);
+          expect(follows(queue), isTrue);
+        });
+      },
+    );
 
     test('a closed box, a forgotten set and a disposed client leave no wait '
         'behind and ask nothing', () {
@@ -838,14 +874,14 @@ void main() {
         box.connect();
         sockets.last.serverConnect('S2');
         clock.flushMicrotasks();
-        expect(box.follows(queue.rid), isTrue);
+        expect(follows(queue), isTrue);
         answer = null;
         final second = _queue(2);
         subscribe(clock, [second]);
         sockets.last.emitted.last.answer(_subscribed());
         box.close();
         clock.flushMicrotasks();
-        expect(box.follows(second.rid), isFalse);
+        expect(follows(second), isFalse);
       });
     });
 
@@ -869,42 +905,70 @@ void main() {
       });
     });
 
-    test('a row of misses leaves one line in the durable log, and a set that '
-        'is refused at every new connection none', () {
-      fakeAsync((clock) {
-        unawaited(E2ePersistentDiag.clear());
-        List<String> lines() => [
-          for (final line in E2ePersistentDiag.entries)
-            if (line.contains('BOX_SUBSCRIBE_OWED')) line,
-        ];
-        ready(clock);
-        answer = broken;
-        subscribe(clock, [_queue(1)]);
-        clock.elapse(const Duration(hours: 1));
-        expect(asked.length, greaterThan(10));
-        expect(lines(), hasLength(1));
-        expect(lines().single, contains('code: internal'));
+    for (final (why, bad) in <(String, Object?)>[
+      ('rate_limited', limited),
+      ('rate_limited', {'ok': false, 'code': 'rate_limited'}),
+      ('internal', broken),
+      ('timeout', null),
+    ]) {
+      test('a row of misses ($why, ${bad == limited ? 'with' : 'without'} a '
+          'time) leaves one line in the durable log, the next row another', () {
+        fakeAsync((clock) {
+          unawaited(E2ePersistentDiag.clear());
+          List<String> lines() => [
+            for (final line in E2ePersistentDiag.entries)
+              if (line.contains('BOX_SUBSCRIBE_OWED')) line,
+          ];
+          ready(clock);
+          answer = bad;
+          subscribe(clock, [_queue(1)]);
+          clock.elapse(const Duration(hours: 6));
+          expect(asked.length, greaterThan(20));
+          expect(lines(), hasLength(1));
+          expect(lines().single, contains('code: $why'));
 
-        socket.serverDrop();
-        answer = limited;
-        for (var i = 0; i < 10; i++) {
-          clock.elapse(const Duration(seconds: 31));
-          sockets.last.serverConnect('S${i + 2}');
-          clock.flushMicrotasks();
-          expect(sockets.last.disposed, isTrue);
-        }
-        expect(lines(), hasLength(1));
+          answer = _subscribed();
+          clock.elapse(const Duration(hours: 1));
+          answer = bad;
+          subscribe(clock, [_queue(2)]);
+          clock.elapse(const Duration(hours: 1));
+          expect(lines(), hasLength(2));
+
+          // A set refused at every new connection goes on with that row.
+          answer = limited;
+          sockets.last.serverDrop();
+          for (var i = 0; i < 10; i++) {
+            clock.elapse(const Duration(seconds: 31));
+            sockets.last.serverConnect('S${i + 2}');
+            clock.flushMicrotasks();
+            expect(sockets.last.disposed, isTrue);
+          }
+          expect(lines(), hasLength(2));
+        });
       });
-    });
+    }
+
+    test(
+      'a miss without a time after one with a time waits the first wait',
+      () {
+        fakeAsync((clock) {
+          ready(clock);
+          answer = limited;
+          subscribe(clock, [_queue(1)]);
+          clock.elapse(const Duration(seconds: 899));
+          answer = broken;
+          clock.elapse(const Duration(seconds: 92));
+          expect(asked.map((a) => a.first), [0, 900, 930, 990]);
+        });
+      },
+    );
 
     test('a lost connection ends the wait: the next one asks for the whole '
         'set, once, and starts its waits from the first', () {
       fakeAsync((clock) {
         ready(clock);
-        answer = broken;
         final first = _queue(1);
         final second = _queue(2);
-        answer = _subscribed();
         subscribe(clock, [first]);
         answer = broken;
         subscribe(clock, [second]);
@@ -912,12 +976,15 @@ void main() {
         asked.clear();
         answer = _subscribed();
         socket.serverDrop();
-        expect(box.follows(first.rid), isFalse);
+        expect(follows(first), isFalse);
         clock.elapse(const Duration(seconds: 5));
         sockets.last.serverConnect('S2');
         clock.elapse(const Duration(minutes: 10));
         expect(asked, [
-          [45, rids([first, second])],
+          [
+            45,
+            rids([first, second]),
+          ],
         ]);
 
         answer = broken;
@@ -928,6 +995,73 @@ void main() {
           [for (final a in asked.skip(1)) (a.first! as int) - from],
           [0, 30],
         );
+      });
+    });
+
+    test('a queue forgotten while its frame is being signed is not named in '
+        'it', () {
+      fakeAsync((clock) {
+        final signer = _GatedSigner()..gate.complete();
+        ready(clock, signer: signer);
+        answer = broken;
+        final kept = _queue(1);
+        final gone = _queue(2);
+        subscribe(clock, [kept, gone]);
+        answer = _subscribed();
+        signer.gate = Completer<void>();
+        clock.elapse(const Duration(seconds: 31));
+        box.forget(gone.rid);
+        signer.gate.complete();
+        clock.elapse(const Duration(hours: 1));
+        expect(asked.skip(1), [
+          [
+            31,
+            rids([kept]),
+          ],
+        ]);
+      });
+    });
+
+    // `deviceRevoked` on a live socket: the hold, the emptied set and the
+    // release come in one turn, so the hold is over when the signature is
+    // ready. The connection must live: the retire deletes the queues over it.
+    test('a revoke while a frame is being signed sends nothing, and keeps the '
+        'connection', () {
+      fakeAsync((clock) {
+        final signer = _GatedSigner()..gate.complete();
+        ready(clock, signer: signer);
+        answer = broken;
+        subscribe(clock, [_queue(1)]);
+        answer = _subscribed();
+        signer.gate = Completer<void>();
+        clock.elapse(const Duration(seconds: 31));
+        box
+          ..holdSubscribes()
+          ..forgetAll()
+          ..releaseSubscribes();
+        signer.gate.complete();
+        clock.elapse(const Duration(hours: 1));
+        expect(asked, hasLength(1));
+        expect(socket.disposed, isFalse);
+        expect(clock.pendingTimers, isEmpty);
+      });
+    });
+
+    test('a set forgotten for good takes no new queue, on this connection or '
+        'the next', () {
+      fakeAsync((clock) {
+        ready(clock);
+        subscribe(clock, [_queue(1)]);
+        box.forgetAll();
+        // What was on its way when the device was revoked: a queue just made.
+        subscribe(clock, [_queue(2)]);
+        socket.serverDrop();
+        clock.elapse(const Duration(seconds: 5));
+        sockets.last.serverConnect('S2');
+        clock.elapse(const Duration(hours: 1));
+        expect(asked, hasLength(1));
+        expect(box.subscribed, isEmpty);
+        expect(box.state, BoxState.ready);
       });
     });
 
@@ -943,24 +1077,27 @@ void main() {
         clock.flushMicrotasks();
         answer = null;
         clock.elapse(const Duration(seconds: 900));
-        expect(asked.last, [900, rids([kept])]);
+        expect(asked.last, [
+          900,
+          rids([kept]),
+        ]);
 
         box.forget(kept.rid);
         socket.emitted.last.answer(_subscribed());
         clock.elapse(const Duration(hours: 1));
-        expect(box.follows(kept.rid), isFalse);
+        expect(follows(kept), isFalse);
         expect(asked, hasLength(2));
 
         answer = _subscribed();
         final third = _queue(3);
         final fourth = _queue(4);
         subscribe(clock, [third, fourth]);
-        expect(box.follows(third.rid), isTrue);
+        expect(follows(third), isTrue);
         box.forget(third.rid);
-        expect(box.follows(third.rid), isFalse);
-        expect(box.follows(fourth.rid), isTrue);
+        expect(follows(third), isFalse);
+        expect(follows(fourth), isTrue);
         box.forgetAll();
-        expect(box.follows(fourth.rid), isFalse);
+        expect(follows(fourth), isFalse);
       });
     });
 
@@ -977,7 +1114,7 @@ void main() {
         clock.elapse(const Duration(minutes: 10));
         expect(lost, [boxB64(gone.rid)]);
         expect(asked, hasLength(2));
-        expect(box.follows(gone.rid), isFalse);
+        expect(follows(gone), isFalse);
         expect(box.subscribed.map(boxB64), [boxB64(kept.rid)]);
       });
     });
@@ -1003,6 +1140,41 @@ void main() {
       });
     });
 
+    test(
+      'a long question whose first frame gets no ok is asked again whole',
+      () {
+        fakeAsync((clock) {
+          ready(clock);
+          final queues = [for (var i = 0; i < 300; i++) _queue(i % 256)];
+          for (var i = 0; i < 300; i++) {
+            queues[i].rid[1] = i >> 8;
+          }
+          answer = broken;
+          subscribe(clock, queues);
+          answer = _subscribed();
+          clock.elapse(const Duration(minutes: 10));
+          expect(asked.skip(1), [
+            [30, rids(queues.sublist(0, 256))],
+            [30, rids(queues.sublist(256))],
+          ]);
+        });
+      },
+    );
+
+    test('followed already, stays so when another subscribe of it misses', () {
+      fakeAsync((clock) {
+        ready(clock);
+        final queue = _queue(1);
+        subscribe(clock, [queue]);
+        answer = broken;
+        subscribe(clock, [queue]);
+        expect(follows(queue), isTrue);
+        answer = _subscribed();
+        clock.elapse(const Duration(hours: 1));
+        expect(asked, hasLength(2), reason: 'nothing is owed');
+      });
+    });
+
     // The cap (E10) is this connection's: another question changes nothing.
     test('past the cap of the socket is not followed and not asked for again '
         'before the next connection', () {
@@ -1020,7 +1192,7 @@ void main() {
           ..releaseSubscribes();
         clock.elapse(const Duration(hours: 1));
         expect(asked, hasLength(1));
-        expect(box.follows(queue.rid), isFalse);
+        expect(follows(queue), isFalse);
       });
     });
   });
@@ -1052,6 +1224,27 @@ void main() {
         ),
         [boxB64(late.rid)],
       );
+    });
+  });
+
+  test('a revoke while a fresh connection signs its set sends nothing, and the '
+      'connection turns ready for the deletes', () {
+    fakeAsync((clock) {
+      final signer = _GatedSigner();
+      final box = client(signer: signer);
+      unawaited(box.subscribe([_queue(1)]));
+      box.connect();
+      final socket = sockets.last..serverConnect('S1');
+      clock.flushMicrotasks();
+      box
+        ..holdSubscribes()
+        ..forgetAll()
+        ..releaseSubscribes();
+      signer.gate.complete();
+      clock.elapse(const Duration(seconds: 1));
+      expect(socket.emitted, isEmpty);
+      expect(socket.disposed, isFalse);
+      expect(box.state, BoxState.ready);
     });
   });
 

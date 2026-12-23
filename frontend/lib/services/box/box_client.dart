@@ -221,15 +221,12 @@ class BoxClient {
     BoxSigner? signer,
     Duration timeout = const Duration(seconds: 15),
     Duration mediaTimeout = const Duration(minutes: 2),
-    Duration askAgainAfter = kBoxAskAgain,
     BoxSocketFactory? socketFactory,
     http.Client? httpClient,
   }) : _baseUrl = baseUrl,
        _signer = signer ?? boxSigner,
        _timeout = timeout,
        _mediaTimeout = mediaTimeout,
-       _askAgainAfter = askAgainAfter,
-       _nextWait = askAgainAfter,
        _socketFactory = socketFactory ?? IoBoxSocket.new,
        _http = httpClient ?? http.Client();
 
@@ -237,7 +234,6 @@ class BoxClient {
   final BoxSigner _signer;
   final Duration _timeout;
   final Duration _mediaTimeout;
-  final Duration _askAgainAfter;
   final BoxSocketFactory _socketFactory;
   final http.Client _http;
   final ChatReconnectManager _reconnect = ChatReconnectManager(
@@ -261,10 +257,17 @@ class BoxClient {
 
   /// Runs from a question without an ok to the next one ([_askLater]);
   /// meanwhile no `subscribe` goes out on this connection.
-  Timer? _again;
+  Timer? _askTimer;
 
-  /// How long the next [_again] runs when the box names no time.
-  Duration _nextWait;
+  /// How long the next [_askTimer] runs when the box names no time.
+  Duration _nextWait = kBoxAskAgain;
+
+  /// The questions without an ok since the last ok have their line in the
+  /// durable log.
+  bool _missLogged = false;
+
+  /// [forgetAll] ran: this client subscribes nothing any more.
+  bool _retired = false;
   final Set<_Pending> _pending = <_Pending>{};
   BoxSocket? _socket;
   bool _wanted = false;
@@ -295,8 +298,8 @@ class BoxClient {
   /// owner answers with [releaseSubscribes] once the session is confirmed.
   void Function()? onHeldConnection;
 
-  /// Called when the box answered a `subscribe`: [follows] may have changed.
-  void Function()? onFollowed;
+  /// Called when the box answered a `subscribe` ok: [follows] may have changed.
+  void Function()? onSubscribeAnswered;
 
   Stream<BoxState> get states => _states.stream;
   BoxState get state => _state;
@@ -474,74 +477,72 @@ class BoxClient {
   /// does not answer [BoxOk] drops the connection, and the reconnect backoff
   /// tries again.
   Future<void> _resubscribe(BoxSocket socket) async {
-    // Without an ok this connection ends, and no wait with it.
-    final result = await _ask(
-      _set.values.toList(),
-      _lost.add,
-      keepAsking: false,
-    );
+    final result = await _ask(_set.keys.toList(), _lost.add);
     if (!identical(_socket, socket)) return;
-    if (result is! BoxOk<void>) {
-      if (_subscribesHeld) {
-        // A hold began meanwhile (issue #206): the release re-signs the set.
+    switch (result) {
+      case BoxOk():
+        _reconnect.resetAttempts();
+        _setState(BoxState.ready);
+        // What was subscribed meanwhile, under a hold.
+        _askOwed();
+      case BoxUnknown(reason: BoxUnknownReason.offline) when _subscribesHeld:
+        // The hold began before the set went out (issue #206): the release
+        // sends it.
         _heldConnection = socket;
-      } else {
+      case BoxRefused() || BoxUnknown():
         _lostConnection();
-      }
-      return;
     }
-    _reconnect.resetAttempts();
-    _setState(BoxState.ready);
-    // What was subscribed while the set was being re-signed, under a hold.
-    _askOwed();
   }
 
-  /// Asks for every owed queue in one question. Nothing while subscribes are
-  /// held, while [_again] runs, or before the connection is ready: the
-  /// release, the timer and [_resubscribe] each come back here.
+  /// Asks for every owed queue in one question. Nothing while [_askTimer] runs
+  /// or before the connection is ready: the timer and [_resubscribe] each come
+  /// back here, and so does the release of a hold, under which [_ask] sends
+  /// nothing.
   void _askOwed() {
-    if (_subscribesHeld || _again != null || _state != BoxState.ready) return;
+    if (_askTimer != null || _state != BoxState.ready) return;
     final owed = [
-      for (final MapEntry(key: rid, value: queue) in _set.entries)
-        if (!_asked.containsKey(rid)) queue,
+      for (final rid in _set.keys)
+        if (!_asked.containsKey(rid)) rid,
     ];
     if (owed.isNotEmpty) unawaited(_ask(owed, _lost.add));
   }
 
   /// Asks for what is owed once the box may be asked again: after
   /// [retryAfter] when it named a time, else after [_nextWait]. A wait that
-  /// runs already is changed only by a time the box names.
-  void _askLater(BoxCode? code, Duration? retryAfter) {
+  /// runs already is changed only by a time the box names. [why] is for the
+  /// log.
+  void _askLater(String why, Duration? retryAfter) {
     final named = retryAfter != null && retryAfter > Duration.zero;
-    if (!named && _again != null) return;
+    if (!named && _askTimer != null) return;
     final wait = named ? retryAfter : _nextWait;
+    if (!named) {
+      final doubled = _nextWait * 2;
+      _nextWait = doubled < kBoxAskAgainMax ? doubled : kBoxAskAgainMax;
+    }
+    _askTimer?.cancel();
+    _askTimer = Timer(wait, () {
+      _askTimer = null;
+      _askOwed();
+    });
     final data = {
       'queues': _set.keys.where((r) => _asked[r] != _Asked.followed).length,
-      'code': code?.wire ?? 'no_answer',
+      'code': why,
       'waitS': wait.inSeconds,
     };
     // Durable once per row of misses: the person restarts a device that gets
     // no messages, and the ring goes with it. The repeats of a long outage
     // would push everything else out.
-    if (_again == null && _nextWait == _askAgainAfter) {
-      E2ePersistentDiag.record('BOX_SUBSCRIBE_OWED', data);
-    } else {
+    if (_missLogged) {
       E2eDiagLog.add('BOX_SUBSCRIBE_OWED', data);
+    } else {
+      _missLogged = true;
+      E2ePersistentDiag.record('BOX_SUBSCRIBE_OWED', data);
     }
-    if (!named) {
-      final doubled = _nextWait * 2;
-      _nextWait = doubled < kBoxAskAgainMax ? doubled : kBoxAskAgainMax;
-    }
-    _again?.cancel();
-    _again = Timer(wait, () {
-      _again = null;
-      _askOwed();
-    });
   }
 
   void _stopAsking() {
-    _again?.cancel();
-    _again = null;
+    _askTimer?.cancel();
+    _askTimer = null;
   }
 
   void _setState(BoxState next) {
@@ -569,11 +570,12 @@ class BoxClient {
   }
 
   /// One event, one ack. [frame] is built from the id of the socket it goes
-  /// out on. Signing is asynchronous, so the socket is checked again once the
-  /// frame is built: a frame signed over an id that is gone never goes out.
+  /// out on; null sends nothing after all and answers offline. Signing is
+  /// asynchronous, so the socket is checked again once the frame is built: a
+  /// frame signed over an id that is gone never goes out.
   Future<BoxResult<Map<String, Object?>>> _call(
     String event,
-    FutureOr<Map<String, Object?>> Function(String sockId) frame,
+    FutureOr<Map<String, Object?>?> Function(String sockId) frame,
   ) async {
     final socket = _socket;
     final sockId = socket?.id;
@@ -581,16 +583,13 @@ class BoxClient {
       return const BoxUnknown(BoxUnknownReason.offline);
     }
     final built = frame(sockId);
-    final body = built is Future<Map<String, Object?>> ? await built : built;
+    final body = built is Future<Map<String, Object?>?> ? await built : built;
     if (!identical(_socket, socket) ||
         !socket.connected ||
         socket.id != sockId) {
       return const BoxUnknown(BoxUnknownReason.disconnected);
     }
-    // A hold that began while the frame was being signed (issue #206).
-    if (event == 'subscribe' && _subscribesHeld) {
-      return const BoxUnknown(BoxUnknownReason.offline);
-    }
+    if (body == null) return const BoxUnknown(BoxUnknownReason.offline);
     final pending = _Pending();
     _pending.add(pending);
     pending.timer = Timer(
@@ -695,51 +694,48 @@ class BoxClient {
   /// again, so no caller has to. Offline says that nothing was asked yet: there
   /// is no connection, subscribes are held ([holdSubscribes]), or the wait
   /// after an earlier question still runs. The next connection, the release or
-  /// the end of the wait asks.
+  /// the end of the wait asks. After [forgetAll] nothing is added or asked.
   Future<BoxResult<List<BoxRefusal>>> subscribe(
     Iterable<BoxQueueAuth> queues,
   ) async {
-    final list = queues.toList(growable: false);
-    for (final q in list) {
+    if (_retired) return const BoxUnknown(BoxUnknownReason.offline);
+    final rids = <String>[];
+    for (final q in queues) {
       _requireLength(q.rid, kBoxRidBytes, 'rid');
-      _set[boxB64(q.rid)] = q;
+      final rid = boxB64(q.rid);
+      _set[rid] = q;
+      rids.add(rid);
     }
-    if (_subscribesHeld || _again != null) {
+    if (_subscribesHeld || _askTimer != null) {
       return const BoxUnknown(BoxUnknownReason.offline);
     }
-    final refused = <BoxRefusal>[];
-    return switch (await _ask(list, refused.add)) {
-      BoxOk() => BoxOk(refused),
-      BoxRefused(:final code, :final retryAfter) => BoxRefused(
-        code,
-        retryAfter: retryAfter,
-      ),
-      BoxUnknown(:final reason) => BoxUnknown(reason),
-    };
+    return _ask(rids);
   }
 
-  /// Whether the box pushes [rid]'s messages to the connection that is up. A
-  /// new queue it never followed is not claimed either: it is reaped within a
-  /// day, so its address must not be handed out.
-  bool follows(Uint8List rid) => _asked[boxB64(rid)] == _Asked.followed;
+  /// Whether the box pushes the messages of [rid] (as the contact record
+  /// spells it) to the connection that is up. A new queue it never followed is
+  /// not claimed either: it is reaped within a day, so its address must not be
+  /// handed out.
+  bool follows(String rid) => _asked[rid] == _Asked.followed;
 
-  /// One question for [queues], [kBoxSubscribeMax] to a frame, up to the first
-  /// frame that is not answered [BoxOk]. A queue the box refuses is gone: it
-  /// leaves the set and goes to [gone]. One without an ok is owed again; with
-  /// [keepAsking], and if the box was reached at all, [_askLater] sees to it.
-  Future<BoxResult<void>> _ask(
-    List<BoxQueueAuth> queues,
-    void Function(BoxRefusal refusal) gone, {
-    bool keepAsking = true,
-  }) async {
+  /// One question for the queues [rids] of the set, [kBoxSubscribeMax] to a
+  /// frame, up to the first frame that is not answered [BoxOk]. A queue the
+  /// box refuses is gone: it leaves the set and is named in the answer, and to
+  /// [gone] for a question no caller waits for. One without an ok is owed
+  /// again, and [_askLater] sees to it if the box was reached at all.
+  Future<BoxResult<List<BoxRefusal>>> _ask(
+    List<String> rids, [
+    void Function(BoxRefusal refusal)? gone,
+  ]) async {
     final socket = _socket;
-    for (final q in queues) {
-      _asked.putIfAbsent(boxB64(q.rid), () => _Asked.waiting);
+    final refused = <BoxRefusal>[];
+    for (final rid in rids) {
+      _asked.putIfAbsent(rid, () => _Asked.waiting);
     }
-    for (var start = 0; start < queues.length; start += kBoxSubscribeMax) {
-      final chunk = queues.sublist(
+    for (var start = 0; start < rids.length; start += kBoxSubscribeMax) {
+      final chunk = rids.sublist(
         start,
-        min(start + kBoxSubscribeMax, queues.length),
+        min(start + kBoxSubscribeMax, rids.length),
       );
       final answer = await _call(
         'subscribe',
@@ -747,69 +743,80 @@ class BoxClient {
           // Started together: WebCrypto signs them in parallel, the pure-Dart
           // signer one per event-loop turn (see [BoxSigner]).
           final sigs = await Future.wait([
-            for (final q in chunk)
-              _sig(q.key, BoxSignedVerb.subscribe, sockId, q.rid),
+            for (final rid in chunk)
+              if (_set[rid] case final q?)
+                _sig(
+                  q.key,
+                  BoxSignedVerb.subscribe,
+                  sockId,
+                  q.rid,
+                ).then((sig) => (rid: rid, sig: sig)),
           ]);
-          return {
-            'v': 1,
-            'subs': [
-              for (var i = 0; i < chunk.length; i++)
-                {'rid': boxB64(chunk[i].rid), 'sig': sigs[i]},
-            ],
-          };
+          // Asked last, for what the signing took: nothing goes out under a
+          // hold (issue #206), and no queue that was forgotten is named, so a
+          // device revoked meanwhile asks for none.
+          if (_subscribesHeld) return null;
+          final subs = [
+            for (final (:rid, :sig) in sigs)
+              if (_set.containsKey(rid)) {'rid': rid, 'sig': sig},
+          ];
+          return subs.isEmpty ? null : {'v': 1, 'subs': subs};
         },
       );
       // That connection is gone, and what it knew went with it ([_drop]).
       if (!identical(_socket, socket)) {
         return const BoxUnknown(BoxUnknownReason.disconnected);
       }
-      switch (_refusedIn(answer)) {
-        case BoxOk(value: final refused):
-          _nextWait = _askAgainAfter;
-          for (final q in chunk) {
-            _know(q.rid, _Asked.followed);
+      // All of it was forgotten: whatever the answer is, nobody waits for it.
+      if (!chunk.any(_set.containsKey)) continue;
+      final result = _refusedIn(answer);
+      switch (result) {
+        case BoxOk(value: final answered):
+          _nextWait = kBoxAskAgain;
+          _missLogged = false;
+          for (final rid in chunk) {
+            _know(rid, _Asked.followed);
           }
-          for (final refusal in refused) {
+          for (final refusal in answered) {
             // Over the per-socket cap (E10) the queue is still ours: it stays
             // in the set for the next connection and is never reported, since
             // every caller reads a refusal as "gone" and would drop it.
             if (refusal.code == BoxCode.limit) {
-              _know(refusal.rid, _Asked.capped);
+              _know(boxB64(refusal.rid), _Asked.capped);
               continue;
             }
             forget(refusal.rid);
-            gone(refusal);
+            refused.add(refusal);
+            gone?.call(refusal);
           }
-          onFollowed?.call();
+          onSubscribeAnswered?.call();
         case BoxRefused(:final code, :final retryAfter):
-          _owe(queues);
-          if (keepAsking) _askLater(code, retryAfter);
-          return BoxRefused(code, retryAfter: retryAfter);
+          _owe(rids);
+          _askLater(code.wire, retryAfter);
+          return result;
         case BoxUnknown(:final reason):
-          _owe(queues);
+          _owe(rids);
           // Offline, nothing went out: the next connection or the release of
           // the hold asks. A lost connection is about to say so itself.
-          final reached =
-              reason == BoxUnknownReason.timeout ||
-              reason == BoxUnknownReason.malformed;
-          if (keepAsking && reached) _askLater(null, null);
-          return BoxUnknown(reason);
+          if (reason == BoxUnknownReason.timeout ||
+              reason == BoxUnknownReason.malformed) {
+            _askLater(reason.name, null);
+          }
+          return result;
       }
     }
-    return const BoxOk(null);
+    return BoxOk(refused);
   }
 
   /// Notes what the box said about [rid], unless it was forgotten meanwhile.
-  void _know(Uint8List rid, _Asked asked) {
-    final key = boxB64(rid);
-    if (_set.containsKey(key)) _asked[key] = asked;
+  void _know(String rid, _Asked asked) {
+    if (_set.containsKey(rid)) _asked[rid] = asked;
   }
 
-  /// Every one of [queues] that still waits for an answer is owed again.
-  void _owe(List<BoxQueueAuth> queues) {
-    for (final q in queues) {
-      final key = boxB64(q.rid);
-      if (_asked[key] == _Asked.waiting) _asked.remove(key);
+  /// Every one of [rids] that still waits for an answer is owed again.
+  void _owe(List<String> rids) {
+    for (final rid in rids) {
+      if (_asked[rid] == _Asked.waiting) _asked.remove(rid);
     }
   }
 
@@ -848,10 +855,12 @@ class BoxClient {
     _asked.remove(key);
   }
 
-  /// Empties the resubscribe set: the next connection subscribes no queue,
-  /// and neither does the release of a hold. Local only — a live
-  /// subscription stays until the queue is deleted.
+  /// Empties the resubscribe set for good, on a device that was revoked
+  /// (issue #205): no connection and no release of a hold subscribes a queue
+  /// any more, nor does a [subscribe] that was still on its way. Local only —
+  /// a live subscription stays until the queue is deleted.
   void forgetAll() {
+    _retired = true;
     _set.clear();
     _asked.clear();
     _stopAsking();
