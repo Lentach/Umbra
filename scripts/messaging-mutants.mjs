@@ -440,7 +440,7 @@ const CHAT_ROWS = [
   cr('CR54', 'deleting any message rewrites the preview of its chat',
     '    if (_chats.lastMessage(conversationId)?.id == messageId) {\n', '    {\n'),
   cr('CR55', 'the chat list then shows the oldest message left',
-    'remaining.lastOrNull', 'remaining.firstOrNull'),
+    'row.createdAt.isAfter(newest.createdAt)', 'row.createdAt.isBefore(newest.createdAt)'),
   cr('CR56', 'replies keep the words of a message deleted for me',
     '    if (wire != null) firePurge(_clearQuotes(conversationId, wire));\n', ''),
   cr('CR57', 'a hidden app tells the friend his messages were read',
@@ -963,6 +963,49 @@ const SEND_OUTLIVED = [
   { ...so('SO13', 'a secret note stored over a sign-out is sent by the account signed in now',
     '    if (!_account.isLive(own)) return;\n', '', NOTE_TESTS, `${PART}send.dart`),
     survives: 'only without the native webcrypto library (this PC): its test is skipped then. The services leg of CI builds the library, and there it is red' },
+];
+
+// Row 25: the last line of a chat in the list, when its message is deleted or runs out.
+const CONVS = 'frontend/lib/providers/conversations_provider.dart';
+const LL_START = [`${T}messaging_provider_box_last_message_test.dart`];
+const ll = (id, what, find, replace, tests = CR_TESTS, file = ROWS_FILE) => ({ id, pr: 'row 25', file, what, find, replace, tests });
+const LL_SIGN_OUT = '    _currentUserId = null;\n    _lastMessages.clear();\n';
+const LL_CONNECT = '      _activeConversationId = null;\n      _lastMessages.clear();\n';
+const LAST_LINE = [
+  ll('LL01', 'a chat that is not open loses its line although older messages are stored',
+    '    unawaited(_offerLastStored(conversationId));\n', ''),
+  ll('LL02', 'the words of the deleted message stay in the list until the store answers',
+    '    _chats.seekLastMessage(conversationId);\n', ''),
+  ll('LL03', 'the open chat asks the store and shows no line meanwhile',
+    '    if (left != null) {\n      _chats.updateLastMessage(conversationId, left);\n      return;\n    }\n', ''),
+  ll('LL04', 'a message deleted here comes back as the last line',
+    '    if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) return false;\n', '    if (isMessageExpired(row, now)) return false;\n'),
+  ll('LL05', 'a message that ran out comes back as the last line',
+    '    if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) return false;\n', '    if (_timeline.isDeleted(row.id)) return false;\n', [...CR_TESTS, ...LL_START]),
+  ll('LL06', 'a message deleted for everyone comes back when its record outlived that',
+    '    return wire == null || !tombstoned(wire);\n', '    return true;\n', [...CR_TESTS, ...LL_START]),
+  ll('LL07', 'the line of a last message that ran out is not replaced',
+    '    chats?.forEach(_chatRows.showLastLeft);\n', '', LL_START, `${PART}actions.dart`),
+  ll('LL08', 'a last message that ran out stays in the list',
+    '    expired.forEach(_lastMessages.remove);\n', '', LL_START, CONVS),
+  ll('LL09', 'the chat list is drawn anew every second',
+    '    if (expired.isEmpty) return const [];\n', '', LL_START, CONVS),
+  ll('LL10', 'the old line comes after one that arrived meanwhile, or into a cleared chat',
+    '    _lastSought.remove(conversationId);\n', '', CR_TESTS, CONVS),
+  ll('LL11', 'the store is not heard',
+    '    _lastSought.add(conversationId);\n', '', CR_TESTS, CONVS),
+  ll('LL12', 'an old line comes back after all messages were wiped',
+    '    _lastMessages.clear();\n    _lastSought.clear();\n    _boxPinShown', '    _lastMessages.clear();\n    _boxPinShown', CR_TESTS, CONVS),
+  ll('LL13', 'an old line comes back after a sign-out',
+    `${LL_SIGN_OUT}    _lastSought.clear();\n`, LL_SIGN_OUT, CR_TESTS, CONVS),
+  ll('LL14', 'an old line comes back under the account signed in next',
+    `${LL_CONNECT}      _lastSought.clear();\n`, LL_CONNECT, CR_TESTS, CONVS),
+  ll('LL15', 'an old line comes back in a chat deleted meanwhile',
+    '    _lastSought.remove(convId);\n', '', CR_TESTS, CONVS),
+  ll('LL16', 'an old line comes back in the chat of a friend removed meanwhile',
+    '        _lastSought.remove(c.id);\n', '', CR_TESTS, CONVS),
+  ll('LL17', 'a launch shows any stored message as the last one',
+    ' || !_chatRows.mayBeLast(row, now, tombstoned)', '', LL_START, `${PART}box_local_rows.dart`),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
@@ -2728,6 +2771,7 @@ const MUTANTS = [
   ...READS,
   ...OUTLIVED,
   ...SEND_OUTLIVED,
+  ...LAST_LINE,
 ];
 
 function git(...args) {

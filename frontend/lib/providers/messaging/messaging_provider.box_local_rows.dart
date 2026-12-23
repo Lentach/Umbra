@@ -46,16 +46,14 @@ extension MessagingBoxLocalRows on MessagingProvider {
       // never shown (decision 99), only swept by the retention pass.
       if (!isLocalMessageId(id)) continue;
       final conversationId = record[PlaintextRecordCodec.conversationIdKey];
-      if (conversationId is! int || _timeline.isDeleted(id)) continue;
+      if (conversationId is! int) continue;
       final row = _records.rowOf(
         id,
         conversationId,
         record,
         convs.getConversationById(conversationId),
       );
-      if (row == null || isMessageExpired(row, now)) continue;
-      final wire = _records.wireKeyOf(row.senderId, row.wireId);
-      if (wire != null && tombstoned(wire)) continue;
+      if (row == null || !_chatRows.mayBeLast(row, now, tombstoned)) continue;
       final held = newest[conversationId];
       if (held == null || row.createdAt.isAfter(held.createdAt)) {
         newest[conversationId] = row;

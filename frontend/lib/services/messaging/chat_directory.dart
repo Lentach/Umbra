@@ -37,8 +37,12 @@ abstract interface class ChatDirectory {
   /// null: it shows none.
   void updateLastMessage(int conversationId, MessageModel? message);
 
-  /// [message], found in the records, is the last message of its chat in the
-  /// list unless the one there is as new or newer.
+  /// Chat [conversationId] shows no last message in the list while the newest
+  /// one left is looked up in the records.
+  void seekLastMessage(int conversationId);
+
+  /// What [seekLastMessage] looked for; nothing when the list heard anything
+  /// else of that chat meanwhile (a message, a cleared chat, a sign-out).
   void offerLastMessage(MessageModel message);
 
   /// The E2E pin of chat [conversationId] (item 4, E19f), an unpin included;
@@ -119,8 +123,12 @@ final class ConversationsChatDirectory implements ChatDirectory {
       provider?.updateLastMessage(conversationId, message);
 
   @override
+  void seekLastMessage(int conversationId) =>
+      provider?.seekLastMessage(conversationId);
+
+  @override
   void offerLastMessage(MessageModel message) =>
-      provider?.applyNewerLastMessages({message.conversationId: message});
+      provider?.offerLastMessage(message);
 
   @override
   BoxPin? boxPinOf(int conversationId) => provider?.boxPinOf(conversationId);

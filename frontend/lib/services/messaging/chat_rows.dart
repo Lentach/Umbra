@@ -104,6 +104,20 @@ abstract interface class ChatRows {
   /// delete-for-me, or the local half of [deleteForEveryone].
   void deleteHere(int messageId, int conversationId);
 
+  /// The chat list lost the last message of [conversationId] (deleted, or run
+  /// out): the newest one left on this device takes its place, from the open
+  /// chat's rows or else from the store. One that arrives meanwhile wins.
+  void showLastLeft(int conversationId);
+
+  /// Whether stored [row] may be its chat's last message in the list at
+  /// [now], here and at a launch: not deleted here, nor for everyone
+  /// ([tombstoned], should its record outlive that), nor run out.
+  bool mayBeLast(
+    MessageModel row,
+    DateTime now,
+    bool Function(WireKey wire) tombstoned,
+  );
+
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
   /// (E17c); never awaited.
   void prefetch(MessageModel msg, DateTime receivedAt);
@@ -666,16 +680,8 @@ final class BoxChatRows implements ChatRows {
 
     _timeline.removeWhere((m) => m.id == messageId);
 
-    // The chat list's preview, when this was it: the newest row left.
     if (_chats.lastMessage(conversationId)?.id == messageId) {
-      final remaining =
-          _timeline.rows
-              .where((m) => m.conversationId == conversationId)
-              .toList()
-            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-      _chats.updateLastMessage(conversationId, remaining.lastOrNull);
-      // Only the open chat's rows are held in RAM (program §10 row 25).
-      if (remaining.isEmpty) unawaited(_lastLineFromStore(conversationId));
+      showLastLeft(conversationId);
     }
 
     changed.raise();
@@ -684,26 +690,48 @@ final class BoxChatRows implements ChatRows {
     _timeline.refreshCacheIfWarm(conversationId, DateTime.now());
   }
 
-  /// The chat list shows the newest message this device stores for
-  /// [conversationId], by the rules of a launch: none deleted here, none
-  /// deleted for everyone whose record outlived that, none that ran out.
-  Future<void> _lastLineFromStore(int conversationId) async {
-    final user = _account.userId;
-    final stored = [...await _records.rowsOf(conversationId)]
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    for (final row in stored) {
-      final wire = _records.wireKeyOf(row.senderId, row.wireId);
-      final gone = wire != null && (await _rows.boxTombstoned(wire) ?? false);
-      // Chat and message ids mean something else in another account.
-      if (_account.userId != user) return;
-      if (gone ||
-          _timeline.isDeleted(row.id) ||
-          isMessageExpired(row, DateTime.now())) {
-        continue;
-      }
-      _chats.offerLastMessage(row);
+  @override
+  void showLastLeft(int conversationId) {
+    final left = _newest(
+      _timeline.rows.where((m) => m.conversationId == conversationId),
+    );
+    if (left != null) {
+      _chats.updateLastMessage(conversationId, left);
       return;
     }
+    // Only the open chat's rows are held in RAM (program §10 row 25).
+    _chats.seekLastMessage(conversationId);
+    unawaited(_offerLastStored(conversationId));
+  }
+
+  Future<void> _offerLastStored(int conversationId) async {
+    final stored = await _records.rowsOf(conversationId);
+    final tombstoned = await _rows.boxTombstoneSnapshot();
+    if (tombstoned == null) return;
+    final now = DateTime.now();
+    final left = _newest(stored.where((m) => mayBeLast(m, now, tombstoned)));
+    if (left != null) _chats.offerLastMessage(left);
+  }
+
+  static MessageModel? _newest(Iterable<MessageModel> rows) {
+    MessageModel? newest;
+    for (final row in rows) {
+      if (newest == null || row.createdAt.isAfter(newest.createdAt)) {
+        newest = row;
+      }
+    }
+    return newest;
+  }
+
+  @override
+  bool mayBeLast(
+    MessageModel row,
+    DateTime now,
+    bool Function(WireKey wire) tombstoned,
+  ) {
+    if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) return false;
+    final wire = _records.wireKeyOf(row.senderId, row.wireId);
+    return wire == null || !tombstoned(wire);
   }
 
   @override

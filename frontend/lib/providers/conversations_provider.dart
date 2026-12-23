@@ -39,6 +39,11 @@ class ConversationsProvider extends ChangeNotifier {
   bool _storedBoxPassClaimed = false;
   final Map<int, MessageModel> _lastMessages = {};
 
+  /// The chats whose last message is being looked up in the store
+  /// ([seekLastMessage]). A message, a cleared chat, a wipe or a sign-out
+  /// meanwhile takes the chat out: the answer comes too late then.
+  final Set<int> _lastSought = {};
+
   /// When the newest HELD frame of a chat arrived (decision 161): a friend's
   /// frame under a new identity has no message row, yet its chat shows that
   /// time and sorts by it ([rowTimeOf]). RAM only: every offer of a held
@@ -108,9 +113,7 @@ class ConversationsProvider extends ChangeNotifier {
   void revealChat(int conversationId) {
     final store = _store;
     if (store == null) return;
-    final peer = store.all
-        .where((r) => r.chatId == conversationId)
-        .firstOrNull;
+    final peer = store.all.where((r) => r.chatId == conversationId).firstOrNull;
     if (peer == null || !peer.settings.chatHidden) return;
     unawaited(
       store
@@ -891,6 +894,7 @@ class ConversationsProvider extends ChangeNotifier {
       final matches = c.userOne.id == userId || c.userTwo.id == userId;
       if (matches) {
         removed.add(c.id);
+        _lastSought.remove(c.id);
         _heldArrivals.remove(c.id);
       }
       return matches;
@@ -903,6 +907,7 @@ class ConversationsProvider extends ChangeNotifier {
 
   /// Update the last message for a conversation (called by MessagingProvider).
   void updateLastMessage(int conversationId, MessageModel? message) {
+    _lastSought.remove(conversationId);
     if (message != null) {
       _lastMessages[conversationId] = message;
     } else {
@@ -911,11 +916,25 @@ class ConversationsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The chat shows no last message, and the newest one left is being looked
+  /// up in the store; the answer comes by [offerLastMessage].
+  void seekLastMessage(int conversationId) {
+    updateLastMessage(conversationId, null);
+    _lastSought.add(conversationId);
+  }
+
+  /// The store's answer to [seekLastMessage], unless it comes too late.
+  void offerLastMessage(MessageModel message) {
+    final chat = message.conversationId;
+    if (_lastSought.remove(chat)) applyNewerLastMessages({chat: message});
+  }
+
   /// This device's stored plaintext was wiped: everything here that copies it
   /// goes — the last-message previews, the pinned-message previews and the
   /// unread counts of the wiped chats.
   void onLocalHistoryWiped() {
     _lastMessages.clear();
+    _lastSought.clear();
     _boxPinShown.clear();
     _prePinState.clear();
     _unreadCounts.clear();
@@ -993,19 +1012,18 @@ class ConversationsProvider extends ChangeNotifier {
       ) ??
       false;
 
-  /// Remove expired messages from [lastMessages]. Does not notify listeners.
-  void removeExpiredLastMessages() {
+  /// Prunes expired [lastMessages], notifies listeners when the map changes
+  /// and names the chats that lost theirs.
+  List<int> pruneExpiredLastMessages() {
     final now = DateTime.now();
-    _lastMessages.removeWhere((_, m) => isMessageExpired(m, now));
-  }
-
-  /// Prunes expired [lastMessages] and notifies listeners when the map changes.
-  void pruneExpiredLastMessages() {
-    final before = _lastMessages.length;
-    removeExpiredLastMessages();
-    if (_lastMessages.length != before) {
-      notifyListeners();
-    }
+    final expired = [
+      for (final MapEntry(:key, :value) in _lastMessages.entries)
+        if (isMessageExpired(value, now)) key,
+    ];
+    if (expired.isEmpty) return const [];
+    expired.forEach(_lastMessages.remove);
+    notifyListeners();
+    return expired;
   }
 
   // ---------- Lifecycle ----------
@@ -1016,6 +1034,7 @@ class ConversationsProvider extends ChangeNotifier {
       _conversations = [];
       _activeConversationId = null;
       _lastMessages.clear();
+      _lastSought.clear();
       _heldArrivals.clear();
       _unreadCounts.clear();
       _boxUnread.clear();
@@ -1042,6 +1061,7 @@ class ConversationsProvider extends ChangeNotifier {
     _activeConversationId = null;
     _currentUserId = null;
     _lastMessages.clear();
+    _lastSought.clear();
     _heldArrivals.clear();
     _unreadCounts.clear();
     _boxUnread.clear();
@@ -1068,6 +1088,7 @@ class ConversationsProvider extends ChangeNotifier {
   void _removeConversationById(int convId) {
     _conversations.removeWhere((c) => c.id == convId);
     _lastMessages.remove(convId);
+    _lastSought.remove(convId);
     _heldArrivals.remove(convId);
     _unreadCounts.remove(convId);
     _boxUnread.remove(convId);

@@ -239,9 +239,6 @@ void main() {
   /// The shell is gone.
   late void Function() dispose;
 
-  /// Another account is signed in from now on.
-  late void Function(int user) signIn;
-
   /// Five minutes ago, in whole ms: number n was sent n seconds later.
   late DateTime base;
 
@@ -347,7 +344,6 @@ void main() {
       log.add('report');
       return on;
     };
-    signIn = (user) => account.userId = user;
     dispose = () {
       if (account.disposed) return;
       account.dispose();
@@ -1187,15 +1183,38 @@ void main() {
         expect(preview(), all[0].id);
       });
 
-      test('a sign-in to another account while the records are read shows '
-          'nothing there', () async {
-        final all = [carols(1), carols(2)];
-        await stored(all);
-        rows.deleteHere(all[1].id, carolChat);
-        signIn(own + 1);
-        await settle();
-        expect(preview(), isNull);
-      });
+      // The rows of a cleared chat are not marked deleted one by one, and
+      // chat ids mean something else in another account.
+      for (final (what, meanwhile) in <(String, void Function())>[
+        (
+          'the chat is cleared',
+          () => conversations.updateLastMessage(carolChat, null),
+        ),
+        (
+          'all stored messages are wiped',
+          () => conversations.onLocalHistoryWiped(),
+        ),
+        ('the account signs out', () => conversations.clearAll()),
+        ('another one signs in', () => conversations.onConnect(false)),
+        (
+          'the chat is deleted',
+          () => conversations.deleteConversation(carolChat),
+        ),
+        (
+          'the friend is removed',
+          () => conversations.removeConversationsForUser(carol),
+        ),
+      ]) {
+        test('nothing comes back when $what while the records are '
+            'read', () async {
+          final all = [carols(1), carols(2)];
+          await stored(all);
+          rows.deleteHere(all[1].id, carolChat);
+          meanwhile();
+          await settle();
+          expect(preview(), isNull);
+        });
+      }
 
       test('one that arrives while the records are read stays the last '
           'one', () async {

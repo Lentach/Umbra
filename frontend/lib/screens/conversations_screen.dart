@@ -248,7 +248,6 @@ class _ConversationsScreenState extends State<ConversationsScreen>
       if (!mounted) return;
       if (messaging.isRecordingVoice) return;
       messaging.removeExpiredMessages();
-      context.read<ConversationsProvider>().pruneExpiredLastMessages();
       messaging.countdownTickNotifier.value++;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
