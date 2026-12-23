@@ -33,9 +33,10 @@ class RecordRow {
 /// [InMemoryRecordDb] with no SQLite on the host. The drift/SQLCipher
 /// implementation below it stays too thin to hide logic.
 ///
-/// Every mutation answers whether it durably committed. `false`/throw both
-/// mean "assume it is not on disk" — callers gate on it exactly like the
-/// SharedPreferences commit results.
+/// Every mutation answers whether it committed. `false`/throw both mean
+/// "assume it is not there" — callers gate on it exactly like the
+/// SharedPreferences commit results. Only [checkpoint] says that what was
+/// committed is on the disk.
 ///
 /// A read that could not be answered THROWS; an empty answer means there is
 /// nothing. A content key is destroyed on the strength of "no rows left".
@@ -70,11 +71,11 @@ abstract class RecordDb {
 
   Future<bool> removeMeta(String k);
 
-  /// Best-effort hygiene after a rotation: checkpoint/truncate the WAL so
-  /// frames holding pre-rotation ciphertext stop accumulating. Defense in
-  /// depth only — the shred guarantee comes from destroying the old key, and
-  /// this must never be load-bearing.
-  Future<void> vacuumHint();
+  /// Puts everything committed so far on the disk, and empties the WAL of the
+  /// ciphertext it still holds. A commit alone is not there yet: a power cut
+  /// can take it back. False when it did not happen, refused or in the way of
+  /// another connection.
+  Future<bool> checkpoint();
 
   Future<void> close();
 }
@@ -182,7 +183,7 @@ class InMemoryRecordDb implements RecordDb {
   }
 
   @override
-  Future<void> vacuumHint() async {}
+  Future<bool> checkpoint() async => true;
 
   @override
   Future<void> close() async {}

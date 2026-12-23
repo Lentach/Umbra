@@ -52,6 +52,9 @@ class _FakeSecureKv implements SecureKv {
     if (throwOnReadAll) throw Exception('secure storage unavailable');
     return Map.of(data);
   }
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 /// Deterministic sealer: `[key0, key1] || plaintext`. Wrong key -> null,

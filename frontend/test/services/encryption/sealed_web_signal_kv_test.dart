@@ -92,6 +92,9 @@ class _FakeSecureKv implements SecureKv {
     if (throwReadAll) throw Exception('secure storage unavailable');
     return Map.of(store);
   }
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 /// Per-NAME serializing lock that records every name acquired — pins that

@@ -23,6 +23,9 @@ class _FakeSecureKv implements SecureKv {
     if (throwOnReadAll) throw Exception('keystore refused enumeration');
     return Map.of(values);
   }
+
+  @override
+  Future<bool> flush() async => true;
 }
 
 void main() {

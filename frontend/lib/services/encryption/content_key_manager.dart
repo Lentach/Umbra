@@ -190,7 +190,9 @@ class ContentKeyManager {
     try {
       await _secure.write(name, stored);
       final readBack = await _secure.read(name);
-      if (readBack != stored) {
+      // Read back is not on the disk yet: a power cut could take the key and
+      // leave the rows that were sealed under it.
+      if (readBack != stored || !await _secure.flush()) {
         try {
           await _secure.delete(name);
         } catch (_) {}
