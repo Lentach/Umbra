@@ -1035,6 +1035,16 @@ const LAST_LINE = [
     '    _prePinState.remove(convId);\n', '', CONV_TESTS, CONVS),
   ll('LL31', 'an older pin that comes late wins in a chat deleted here',
     '    _prePinState.remove(convId);\n', '    _prePinState.remove(convId);\n    _boxPins.remove(convId);\n', CONV_TESTS, CONVS),
+  ll('LL32', 'of several chats that lose their line in one moment only the first gets another',
+    'in questions.entries) {', 'in questions.entries.take(1)) {'),
+  ll('LL33', 'a purge that fails leaves the cleared chat without a last line',
+    'purge.then<void>((_) {}, onError: (Object _) {})', 'purge'),
+  ll('LL34', 'of several chats cleared together only the first is waited for',
+    '    for (final chat in chats) {\n      _cleared[chat] = over;', '    for (final chat in chats.take(1)) {\n      _cleared[chat] = over;'),
+  ll('LL35', 'a countdown that starts on an older message puts that one into the list',
+    '      if (shown.id == lastId) last = shown;\n', '      last = shown;\n'),
+  ll('LL36', 'the row does not move to a newer message a catch-up brings during the read',
+    '        _lastMessages[conversationId]?.createdAt ??\n        _lastSought[conversationId]?.at;\n', '        _lastSought[conversationId]?.at ??\n        _lastMessages[conversationId]?.createdAt;\n', CR_TESTS, CONVS),
 ];
 
 // Row 26: a queue whose subscribe got no ok is owed, and BoxClient alone asks again.

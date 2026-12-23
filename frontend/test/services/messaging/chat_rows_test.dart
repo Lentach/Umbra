@@ -1205,6 +1205,47 @@ void main() {
         expect(preview(), all[0].id);
       });
 
+      test('the last ones of two chats that run out in one moment leave each '
+          'chat its own older one', () async {
+        MessageModel ranOut(MessageModel m) => m.copyWith(expiresAt: base);
+        final bobs = [message(1), ranOut(message(2, ttl: 60))];
+        final hers = [carols(3), ranOut(carols(4, ttl: 60))];
+        for (final m in bobs) {
+          await store(m);
+        }
+        await stored(hers);
+        conversations.updateLastMessage(chat, bobs[1]);
+        rows.showLastLeft([chat, carolChat]);
+        await settle();
+        expect(conversations.lastMessages[chat]?.id, bobs[0].id);
+        expect(preview(), hers[0].id);
+      });
+
+      test('one of several chats cleared together leaves nothing until their '
+          'purge is over', () async {
+        final purge = Completer<void>();
+        rows.clearing([chat, carolChat], purge.future);
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        expect(preview(), isNull);
+        purge.complete();
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
+      test('one of a chat whose purge failed leaves the one before '
+          'it', () async {
+        final purge = Future<void>.error(StateError('disk full'))..ignore();
+        rows.clearing([carolChat], purge);
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        expect(preview(), all[0].id);
+      });
+
       // The rows of a cleared chat are not marked deleted one by one, and
       // chat ids mean something else in another account.
       for (final (what, meanwhile) in <(String, void Function())>[
@@ -1256,6 +1297,7 @@ void main() {
         rows.deleteHere(all[1].id, carolChat);
         final brought = carols(3);
         conversations.applyNewerLastMessages({carolChat: brought});
+        expect(conversations.rowTimeOf(carolChat), brought.createdAt);
         await settle();
         expect(preview(), brought.id);
       });
@@ -1436,6 +1478,20 @@ void main() {
 
     expect(shown(row)?.deliveryStatus, MessageDeliveryStatus.delivered);
     expect(conversations.lastMessages[chat]?.expiresAt, isNotNull);
+  });
+
+  test('a countdown that starts on an older message leaves the chat list its '
+      'last one', () async {
+    final older = message(1, ttl: 60);
+    final newest = message(2, from: own);
+    showChat([older, newest]);
+    conversations.updateLastMessage(chat, newest);
+
+    rows.startCountdowns(chat);
+    await settle();
+
+    expect(shown(older)?.expiresAt, isNotNull);
+    expect(conversations.lastMessages[chat]?.id, newest.id);
   });
 
   group('a countdown that starts while another change of the row is on its way '
