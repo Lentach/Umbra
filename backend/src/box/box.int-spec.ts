@@ -2559,9 +2559,11 @@ describeWithDb('box over real sockets and Postgres', () => {
       await fill(request, 4);
       await fill(fresh, 4);
       await fill(thin, 1);
+      // The cutoff is 4 days and the whole send day. Not exactly those 5: now()
+      // has microseconds, Date.now() below cuts them off and can lie before it.
       const age = async (q: Queue): Promise<void> => {
         await db.query(
-          `UPDATE box_msgs SET "createdAt" = now() - interval '5 days'
+          `UPDATE box_msgs SET "createdAt" = now() - interval '6 days'
             WHERE rid = $1`,
           [Buffer.from(q.rid, 'base64url')],
         );
