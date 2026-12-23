@@ -362,17 +362,19 @@ pumpComposer(
   return (key: key, emitted: emitted, emittedData: emittedData, convs: convs);
 }
 
-/// The account signs out and account [user] signs in on this device. The chat
-/// with Bob has the same id there. What it sends goes into [emitted] too.
+/// The account signs out and account [user] signs in on this device (null:
+/// nobody yet). The chat with Bob has the same id there. What it sends goes
+/// into [emitted] too.
 void _signInAs(
-  int user,
+  int? user,
   MessagingProvider messaging,
   ConversationsProvider convs,
   List<String> emitted,
 ) {
-  convs
-    ..clearAll()
-    ..setCurrentUserId(user);
+  convs.clearAll();
+  messaging.clearAll();
+  if (user == null) return;
+  convs.setCurrentUserId(user);
   seedConversations(convs, [
     {
       'id': 10,
@@ -385,7 +387,6 @@ void _signInAs(
   ]);
   convs.openConversation(10);
   messaging
-    ..clearAll()
     ..onConnect(false)
     ..setCurrentUserId(user)
     ..setToken('tok')
@@ -1273,10 +1274,11 @@ void main() {
   // Program §10 row 36: two sends go on after the composer's screen is gone,
   // and the account that signed in meanwhile may have the same friend.
   for (final (who, next, sent) in [
-    ('another account', 8, <String>[]),
-    ('the same account again', 1, ['VOICE']),
+    ('another account signed in', 8, <String>[]),
+    ('its account signed out', null, <String>[]),
+    ('the same account signed in again', 1, ['VOICE']),
   ]) {
-    testWidgets('a recording that was being stopped when $who signed in '
+    testWidgets('a recording that was being stopped when $who '
         '${sent.isEmpty ? 'is not sent' : 'is sent'}, and its file '
         'goes', (tester) async {
       final h = await pumpComposer(tester);

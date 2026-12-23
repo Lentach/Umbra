@@ -956,6 +956,8 @@ const SEND_OUTLIVED = [
     '          await file_utils.deleteFileIfExists(localAudioPath);\n', '', CIB_TESTS, `${CIB}send.dart`),
   so('SO21', 'the caption of a staged picture is sent by the account signed in now',
     '        if (sent && caption.isNotEmpty && !_accountLeft) {\n', '        if (sent && caption.isNotEmpty) {\n', CIB_TESTS, `${CIB}send.dart`),
+  so('SO24', 'the recording of an account that signed out stays while nobody is signed in',
+    '    return own != null && _conversationsProvider?.currentUserId != own;\n', '    final now = _conversationsProvider?.currentUserId;\n    return own != null && now != null && now != own;\n', CIB_TESTS, `${CIB}core.dart`),
   so('SO22', 'a recording is dropped although its own account is signed in again',
     '    return own != null && _conversationsProvider?.currentUserId != own;\n', '    return !mounted || (own != null && _conversationsProvider?.currentUserId != own);\n', CIB_TESTS, `${CIB}core.dart`),
   { ...so('SO13', 'a secret note stored over a sign-out is sent by the account signed in now',
