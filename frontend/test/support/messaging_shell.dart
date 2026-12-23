@@ -542,8 +542,13 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
 
   // rows 20 and 21
   /// The account of this session signed out: it answers nobody and does
-  /// nothing more, as a disposed `BoxSession`, and its contact store is closed.
+  /// nothing more, as a disposed `BoxSession`.
   bool ended = false;
+
+  // rows 20 and 21
+  /// This session's contact store is closed: it holds nothing and refuses
+  /// every write.
+  bool storeClosed = false;
 
   /// Every friend's device our device list was sent to.
   final List<(int, int)> listsSent = [];
@@ -558,7 +563,7 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   @override
   late final BoxFirstContact firstContact = _ShellFirstContact(
     _contacts,
-    closed: () => ended,
+    closed: () => storeClosed,
   );
 
   @override
@@ -697,7 +702,8 @@ class _ShellFirstContact implements BoxFirstContact {
   Completer<void>? writeHold;
 
   @override
-  E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
+  E2eProfile? get ownProfile =>
+      closed() ? null : (username: 'me', tag: '0001', avatar: null);
 
   @override
   ContactRecord? contactOf(int userId) => _contacts[userId];
@@ -710,8 +716,9 @@ class _ShellFirstContact implements BoxFirstContact {
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
   }) async {
-    if (closed()) return false;
-    _contacts[userId] = _contacts[userId]!.copyWith(state: ContactState.friend);
+    final current = _contacts[userId];
+    if (closed() || current == null) return false;
+    _contacts[userId] = current.copyWith(state: ContactState.friend);
     await writeHold?.future;
     return true;
   }
@@ -805,6 +812,24 @@ class _SessionBox implements BoxOutbox, BoxFriendGateOutbox {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// rows 19 and 20
+/// How far the sign-in of an account is, in the order of
+/// `ConnectionProvider.connect` (`connection_provider_box_test` pins it).
+enum SignInPoint {
+  /// The account before it signed out; nobody is named yet.
+  nobody,
+
+  /// The account is named; its contacts are still being opened.
+  named,
+
+  /// Its contacts are read and its box is handed over; the keys are still
+  /// those of the account before it.
+  boxAttached,
+
+  /// Its keys are being loaded: nothing can be sealed or opened yet.
+  keysLoading,
+}
+
 // rows 20 and 21
 /// This account's photos: none, and the look whether one is due may wait.
 class _ShellPhotos implements ProfilePhotos {
@@ -842,8 +867,10 @@ class MessagingShell {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..setMediaCryptoForTest(mediaCrypto)
       ..setEmitCallback((event, data) => emitted.add(event))
-      ..onBoxFriendshipMade = ((id, {required outgoing}) =>
-          friendshipsTold.add(id));
+      // The friends' side says it only of somebody it holds a record of.
+      ..onBoxFriendshipMade = ((id, {required outgoing}) {
+        if (_contacts.containsKey(id)) friendshipsTold.add(id);
+      });
   }
 
   /// A device on which account [user] has just signed in ([signIn]).
@@ -900,7 +927,19 @@ class MessagingShell {
   /// connected: the sub-providers are cleared, connected fresh and told the
   /// account, then the box is handed over; the record store then opens for
   /// that account (its records are its own). The chat list starts empty.
-  Future<void> signIn(int user) async {
+  ///
+  /// [at] runs at each [SignInPoint], with encryption not ready before the
+  /// sign-in is through, and [people] puts the account's contacts in place
+  /// when they are read.
+  Future<void> signIn(
+    int user, {
+    void Function()? people,
+    Future<void> Function(SignInPoint point)? at,
+  }) async {
+    if (at != null) {
+      encryption.ready = false;
+      await at(SignInPoint.nobody);
+    }
     conversations.clearAll();
     _provider.clearAll();
     _chats.clear();
@@ -912,13 +951,20 @@ class MessagingShell {
     _provider
       ..onConnect(false)
       ..setCurrentUserId(user)
-      ..setToken('tok')
-      ..boxLinks.attach(BoxLinks(outbox: _openSession()), alive: null);
+      ..setToken('tok');
+    if (at != null) await at(SignInPoint.named);
+    _provider.boxLinks.attach(BoxLinks(outbox: _openSession()), alive: null);
     _user = user;
+    people?.call();
+    if (at != null) await at(SignInPoint.boxAttached);
     await encryption.store.initialize(
       user,
       checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
     );
+    if (at != null) {
+      await at(SignInPoint.keysLoading);
+      encryption.ready = true;
+    }
     // Box-ready a moment ago: a held peer list is kept (decision 51).
     await encryption.store.markBoxListsReady(
       DateTime.now().millisecondsSinceEpoch,
@@ -946,10 +992,17 @@ class MessagingShell {
   }
 
   /// Logout: the sub-providers are cleared and the box is taken away.
-  void signOut() {
-    if (ownSessions) {
+  ///
+  /// [removed]: this device was taken off its account. Its box session still
+  /// deletes its queues, and its contact store stays open meanwhile.
+  void signOut({bool removed = false}) {
+    if (removed) {
+      _contacts = {};
+    } else if (ownSessions) {
       _session?.ended = true;
-      _links?.ended = true;
+      _links
+        ?..ended = true
+        ..storeClosed = true;
     }
     conversations.clearAll();
     _provider
@@ -959,6 +1012,19 @@ class MessagingShell {
     _chats.clear();
     _contacts.clear();
     _user = null;
+  }
+
+  // rows 20 and 21
+  /// This install became a new device of the account signed in, by a link:
+  /// its old box session is over, its contacts are wiped, and it connects
+  /// again over the same contact store.
+  void newDeviceLife() {
+    final user = _user;
+    signOut();
+    _links?.storeClosed = false;
+    _user = user;
+    reconnect();
+    _provider.boxLinks.attach(BoxLinks(outbox: _openSession()), alive: null);
   }
 
   // ---------- People and chats ----------

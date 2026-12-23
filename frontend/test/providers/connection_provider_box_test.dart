@@ -82,6 +82,15 @@ class _QuietEncryption extends EncryptionProvider {
   @override
   Future<void> sweepDestroyablePlaintext() async {}
 
+  /// Told whose keys start to load.
+  void Function(int userId)? onKeysLoading;
+
+  @override
+  Future<void> initializeE2E(int userId) {
+    onKeysLoading?.call(userId);
+    return super.initializeE2E(userId);
+  }
+
   /// What the served list says of the device the material is stamped for.
   bool? stampRevoked = true;
   @override
@@ -280,6 +289,59 @@ void main() {
 
     await connection.connect(2, 'token', 'http://api.test', immediate: true);
     expect(boxUrls, hasLength(2));
+  });
+
+  // What an account left running asks the messaging side who is signed in
+  // before it goes on (program §10 rows 19 and 20). Were the next account
+  // named later than this, that work could reach it unseen.
+  // `MessagingShell.signIn` walks the same steps. Mutation: call
+  // `setCurrentUserId` on the messaging provider after the contact store is
+  // open.
+  test('the next account is named before its contacts, its box and its keys '
+      'can be reached, and nothing is reachable before', () async {
+    await connection.connect(1, 'token', 'http://api.test');
+    connection.disconnect(isLogout: true);
+    expect(counting.currentUserId, isNull);
+    expect(counting.boxLinks.outbox, isNull);
+
+    final reached = <(String, {int? named, bool boxAttached})>[];
+    void reach(String what) => reached.add((
+      what,
+      named: counting.currentUserId,
+      boxAttached: counting.boxLinks.outbox != null,
+    ));
+    // This fake socket still serves the first account's handler too.
+    encryption.onKeysLoading = (userId) {
+      if (userId == 2) reach('keys');
+    };
+    connection.setProviders(
+      encryption: encryption,
+      friends: FriendsProvider(),
+      conversations: ConversationsProvider(),
+      messaging: counting,
+      contactStore: ContactStore(
+        open: () async {
+          reach('contacts');
+          return kv;
+        },
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      ),
+      boxClient: (baseUrl) {
+        reach('box');
+        return BoxClient(baseUrl: baseUrl, socketFactory: sockets.call);
+      },
+    );
+    expect(counting.currentUserId, isNull);
+
+    await connection.connect(2, 'token', 'http://api.test', immediate: true);
+    account.serve('socketReady', {'deviceId': 2});
+
+    expect(reached, [
+      ('contacts', named: 2, boxAttached: false),
+      ('box', named: 2, boxAttached: false),
+      ('keys', named: 2, boxAttached: true),
+    ]);
   });
 
   group('a resume probes the box socket', () {

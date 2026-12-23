@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/box_send_fakes.dart';
@@ -13,7 +15,10 @@ import '../support/messaging_shell.dart';
 /// worst case, where every act would find its target. A send is not here: it
 /// belongs to its account since row 36 (`messaging_shell_account_switch_test`).
 ///
-/// RED on purpose, 16 of 24, until the cure of these rows is decided.
+/// Also what such an act owes when nobody else came: the same account signed in
+/// again, nobody did, or this install became a new device of that account.
+///
+/// RED on purpose, 33 of 128, until these rows are cured.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -129,33 +134,133 @@ void main() {
     });
   });
 
-  group('what waited over the switch leaves the other account alone,', () {
-    late int keptOfDave;
+  late int keptOfDave;
 
-    /// [user] signs in with a box session of its own and a second device:
-    /// friend Bob, a request to Carol on its way, one of Dave's kept unread.
-    Future<void> signInWithEveryone(int user) async {
-      await shell.signIn(user);
-      // `socketReady` names this device on every connect; until then nothing
-      // goes to this account's other devices.
-      shell.encryption.setOwnDeviceId(1);
-      shell
-        ..friend(bob, chat: chat, routed: true)
-        ..askedOverBox(carol, served: true)
-        ..linkSibling();
-      keptOfDave = shell.keptRequest(dave);
-      shell.encryption.lists[dave] = enrolledList([1]);
-      for (final peer in [bob, carol, dave]) {
-        shell.encryption.sessions.add((peer, 1));
-      }
-      shell.encryption.sessions.add((user, MessagingShell.siblingDevice));
-      shell.box.siblings[MessagingShell.siblingDevice] = boxAddress(
-        MessagingShell.siblingDevice,
-      );
-      await shell.openChat(chat);
-      await shell.settle();
+  /// The people of account [user], which has a second device: friend Bob, a
+  /// request to Carol on its way, and Dave, whose request is kept unread
+  /// unless [daveIs] says he is something else by now, or nobody.
+  void everyoneOf(
+    int user, {
+    ContactState? daveIs = ContactState.pendingIn,
+  }) {
+    // `socketReady` names this device on every connect; until then nothing
+    // goes to this account's other devices.
+    shell.encryption.setOwnDeviceId(1);
+    shell
+      ..friend(bob, chat: chat, routed: true)
+      ..askedOverBox(carol, served: true)
+      ..linkSibling();
+    if (daveIs == ContactState.pendingIn) keptOfDave = shell.keptRequest(dave);
+    if (daveIs == ContactState.friend) shell.friend(dave, chat: 11);
+    shell.encryption.lists[dave] = enrolledList([1]);
+    for (final peer in [bob, carol, dave]) {
+      shell.encryption.sessions.add((peer, 1));
     }
+    shell.encryption.sessions.add((user, MessagingShell.siblingDevice));
+    shell.box.siblings[MessagingShell.siblingDevice] = boxAddress(
+      MessagingShell.siblingDevice,
+    );
+  }
 
+  /// [user] signs in with a box session of its own and [everyoneOf] it.
+  Future<void> signInWithEveryone(
+    int user, {
+    ContactState? daveIs = ContactState.pendingIn,
+  }) async {
+    await shell.signIn(user);
+    everyoneOf(user, daveIs: daveIs);
+    await shell.openChat(chat);
+    await shell.settle();
+  }
+
+  /// [begin]'s work, stopped at the wait [hold] sets up, and what it answers
+  /// or throws in the end.
+  Future<({Completer<void> wait, Future<Object?> answer})> stopped(
+    Future<Object?> Function() begin,
+    Completer<void> Function() hold,
+  ) async {
+    final wait = hold();
+    var done = false;
+    final answer = begin()
+        .then<Object?>((value) => value, onError: (Object error) => error)
+        .whenComplete(() => done = true);
+    await shell.settle();
+    expect(done, isFalse, reason: 'it waits');
+    return (wait: wait, answer: answer);
+  }
+
+  Completer<void> sealFor(int user, int device) =>
+      shell.encryption.encryptHold[(user, device)] = Completer<void>();
+  Completer<void> copySealed() => sealFor(first, MessagingShell.siblingDevice);
+  Completer<void> photoMade() => shell.photoHold = Completer<void>();
+  Completer<void> contactWritten() => shell.holdContactWrites();
+
+  final acts =
+      <
+        String,
+        ({
+          Future<Object?> Function() begin,
+          Map<String, Completer<void> Function()> waits,
+        })
+      >{
+        "the person's accept": (
+          begin: () => shell.accept(dave),
+          waits: {
+            'the own photo': photoMade,
+            'the kept request being opened': () =>
+                shell.encryption.decryptHold[keptOfDave] = Completer<void>(),
+            'the friend being written': contactWritten,
+            'the copy to our other device being sealed': copySealed,
+          },
+        ),
+        "the person's request": (
+          begin: () => shell.ask(9),
+          waits: {
+            'the own photo': photoMade,
+            'the request being written': contactWritten,
+            'the copy to our other device being sealed': copySealed,
+            'its frame being sealed': () => sealFor(9, 1),
+          },
+        ),
+        "the person's decline": (
+          begin: () => shell.decline(dave),
+          waits: {
+            'the request being dropped': contactWritten,
+            'the copy to our other device being sealed': copySealed,
+          },
+        ),
+        "the person's unfriend": (
+          begin: () => shell.unfriend(bob),
+          waits: {
+            'the copy to our other device being sealed': copySealed,
+            'the goodbye being sealed': () => sealFor(bob, 1),
+          },
+        ),
+        "the person's chat timer": (
+          begin: () => shell.setChatTimer(bob, 3600),
+          waits: {
+            'its frame being sealed': () => sealFor(bob, 1),
+            'the copy to our other device being sealed': copySealed,
+          },
+        ),
+        'the read of the answer to our request': (
+          begin: () => shell.offer(shell.requestHandoff(from: carol)),
+          waits: {
+            'the friend being written': contactWritten,
+            'the copy to our other device being sealed': copySealed,
+          },
+        ),
+        'the read of a request that crossed ours': (
+          begin: () => shell.offer(shell.crossingRequest(from: carol)),
+          waits: {
+            'the own photo': photoMade,
+            'the friend being written': contactWritten,
+            'the copy to our other device being sealed': copySealed,
+          },
+        ),
+      };
+
+  group('what waited over the switch leaves the other account alone,', () {
     setUp(() async {
       shell.ownSessions = true;
       await signInWithEveryone(first);
@@ -177,26 +282,11 @@ void main() {
       ),
     };
 
-    /// [begin]'s work waits; the accounts change; [wait] ends. The second
-    /// account is as it was.
-    Future<void> leavesTheOtherAccountAlone(
-      Future<Object?> Function() begin,
-      Completer<void> Function() hold,
+    /// The [work] goes on and ends. The second account is as it was.
+    Future<void> endsWithoutATrace(
+      ({Completer<void> wait, Future<Object?> answer}) work,
+      int kept,
     ) async {
-      final wait = hold();
-      final kept = keptOfDave;
-      var done = false;
-      final running = begin()
-          .then<void>((_) {}, onError: (_) {})
-          .whenComplete(() => done = true);
-      await shell.settle();
-      expect(done, isFalse, reason: 'it waits');
-
-      shell
-        ..signOut()
-        ..photoHold = null;
-      await signInWithEveryone(second);
-      shell.calmHold(bob);
       await shell.encryption.leaveReplay(second, kept, secondsWords);
       shell
         ..friendshipsTold.clear()
@@ -206,8 +296,8 @@ void main() {
         ..encryption.sessionsBuilt.clear()
         ..encryption.encryptCalls.clear();
       final before = await leftBehind(kept);
-      wait.complete();
-      await running;
+      work.wait.complete();
+      await work.answer;
       await shell.settle();
 
       final after = await leftBehind(kept);
@@ -221,77 +311,22 @@ void main() {
       );
     }
 
-    Completer<void> sealFor(int user, int device) =>
-        shell.encryption.encryptHold[(user, device)] = Completer<void>();
-    Completer<void> copySealed() =>
-        sealFor(first, MessagingShell.siblingDevice);
-    Completer<void> photoMade() => shell.photoHold = Completer<void>();
-    Completer<void> contactWritten() => shell.holdContactWrites();
-
-    final acts =
-        <
-          String,
-          ({
-            Future<Object?> Function() begin,
-            Map<String, Completer<void> Function()> waits,
-          })
-        >{
-          "the person's accept": (
-            begin: () => shell.accept(dave),
-            waits: {
-              'the own photo': photoMade,
-              'the kept request being opened': () =>
-                  shell.encryption.decryptHold[keptOfDave] = Completer<void>(),
-              'the friend being written': contactWritten,
-              'the copy to our other device being sealed': copySealed,
-            },
-          ),
-          "the person's request": (
-            begin: () => shell.ask(9),
-            waits: {
-              'the own photo': photoMade,
-              'the request being written': contactWritten,
-              'the copy to our other device being sealed': copySealed,
-              'its frame being sealed': () => sealFor(9, 1),
-            },
-          ),
-          "the person's decline": (
-            begin: () => shell.decline(dave),
-            waits: {
-              'the request being dropped': contactWritten,
-              'the copy to our other device being sealed': copySealed,
-            },
-          ),
-          "the person's unfriend": (
-            begin: () => shell.unfriend(bob),
-            waits: {
-              'the copy to our other device being sealed': copySealed,
-              'the goodbye being sealed': () => sealFor(bob, 1),
-            },
-          ),
-          "the person's chat timer": (
-            begin: () => shell.setChatTimer(bob, 3600),
-            waits: {
-              'its frame being sealed': () => sealFor(bob, 1),
-              'the copy to our other device being sealed': copySealed,
-            },
-          ),
-          'the read of the answer to our request': (
-            begin: () => shell.offer(shell.requestHandoff(from: carol)),
-            waits: {
-              'the friend being written': contactWritten,
-              'the copy to our other device being sealed': copySealed,
-            },
-          ),
-          'the read of a request that crossed ours': (
-            begin: () => shell.offer(shell.crossingRequest(from: carol)),
-            waits: {
-              'the own photo': photoMade,
-              'the friend being written': contactWritten,
-              'the copy to our other device being sealed': copySealed,
-            },
-          ),
-        };
+    /// [begin]'s work waits; the accounts change; the wait ends.
+    /// [removed]: the first account ended because this device was taken off it.
+    Future<void> leavesTheOtherAccountAlone(
+      Future<Object?> Function() begin,
+      Completer<void> Function() hold, {
+      bool removed = false,
+    }) async {
+      final kept = keptOfDave;
+      final work = await stopped(begin, hold);
+      shell
+        ..signOut(removed: removed)
+        ..photoHold = null;
+      await signInWithEveryone(second);
+      shell.calmHold(bob);
+      await endsWithoutATrace(work, kept);
+    }
 
     acts.forEach((act, work) {
       work.waits.forEach((wait, hold) {
@@ -299,6 +334,163 @@ void main() {
           '$act: $wait',
           () => leavesTheOtherAccountAlone(work.begin, hold),
         );
+      });
+      final photo = work.waits['the own photo'];
+      if (photo == null) return;
+      test(
+        '$act: the own photo, on a device taken off its account',
+        () => leavesTheOtherAccountAlone(work.begin, photo, removed: true),
+      );
+    });
+
+    for (final point in SignInPoint.values) {
+      group('and it wakes while that one signs in (${point.name}),', () {
+        acts.forEach((act, work) {
+          work.waits.forEach((wait, hold) {
+            test('$act: $wait', () async {
+              final kept = keptOfDave;
+              final held = await stopped(work.begin, hold);
+              shell
+                ..signOut()
+                ..photoHold = null;
+              await shell.signIn(
+                second,
+                people: () => everyoneOf(second),
+                at: (now) async {
+                  if (now == point) await endsWithoutATrace(held, kept);
+                },
+              );
+            });
+          });
+        });
+      });
+    }
+  });
+
+  group('the same account signs in again, and', () {
+    late int kept;
+
+    setUp(() async {
+      shell.ownSessions = true;
+      await signInWithEveryone(first);
+      kept = keptOfDave;
+      await shell.encryption.leaveReplay(first, kept, 'the words of Dave');
+    });
+
+    /// What this account's other device was told since [signedInAgain], by kind.
+    List<String?> toldOurOtherDevice() => [
+      for (final (to, frame) in shell.box.delivered)
+        if (to.peerDeviceId == MessagingShell.siblingDevice)
+          E2eEnvelope.parse(utf8.decode(frame.signal)).type,
+    ];
+
+    /// The [work] was stopped; its account signs out and in again, Dave being
+    /// what the act made of him; it goes on and ends. What it answers.
+    Future<Object?> signedInAgain(
+      ({Completer<void> wait, Future<Object?> answer}) work, {
+      ContactState? daveIs = ContactState.pendingIn,
+    }) async {
+      shell
+        ..signOut()
+        ..photoHold = null;
+      await signInWithEveryone(first, daveIs: daveIs);
+      shell
+        ..friendshipsTold.clear()
+        ..box.delivered.clear();
+      work.wait.complete();
+      final answer = await work.answer;
+      await shell.settle();
+      return answer;
+    }
+
+    test('the accept that waited is finished: our other device and the person '
+        'hear of it, and what the request said is gone', () async {
+      final work = await stopped(() => shell.accept(dave), contactWritten);
+      await signedInAgain(work, daveIs: ContactState.friend);
+
+      expect(toldOurOtherDevice(), [E2eEnvelope.typeFriendAccepted]);
+      expect(shell.friendshipsTold, [dave]);
+      expect(await shell.encryption.replayLeft(first, kept), isNull);
+    });
+
+    test('our other device hears of the decline that waited', () async {
+      final work = await stopped(() => shell.decline(dave), contactWritten);
+      await signedInAgain(work, daveIs: null);
+
+      expect(toldOurOtherDevice(), [E2eEnvelope.typeFriendDeclined]);
+    });
+
+    test('our other device hears of the chat timer that waited', () async {
+      final work = await stopped(
+        () => shell.setChatTimer(bob, 3600),
+        () => sealFor(bob, 1),
+      );
+      await signedInAgain(work);
+
+      expect(toldOurOtherDevice(), [E2eEnvelope.typeTimer]);
+    });
+
+    // Its queue and its frame need the session it began in: it never goes out.
+    test('our other device hears nothing of the request that waited', () async {
+      final work = await stopped(() => shell.ask(9), contactWritten);
+      await signedInAgain(work);
+
+      expect(toldOurOtherDevice(), isEmpty);
+    });
+
+    // Without a second device nothing else stops it: no goodbye goes out, and
+    // the friendship stays.
+    test('the unfriend that waited is not called done', () async {
+      shell.encryption
+        ..served[first] = enrolledList([1])
+        ..lists.remove(first);
+      final work = await stopped(
+        () => shell.unfriend(bob),
+        () => shell.encryption.holdFor[first] = Completer<void>(),
+      );
+      shell.encryption.holdFor.remove(first);
+      final answer = await signedInAgain(work);
+
+      expect(shell.contactStates[bob], ContactState.friend);
+      expect(answer, isA<StateError>());
+    });
+  });
+
+  test("the accept that waited clears what Dave's request said though nobody "
+      'is signed in', () async {
+    shell.ownSessions = true;
+    await signInWithEveryone(first);
+    final kept = keptOfDave;
+    await shell.encryption.leaveReplay(first, kept, 'the words of Dave');
+    final work = await stopped(() => shell.accept(dave), contactWritten);
+
+    shell.signOut();
+    work.wait.complete();
+    await work.answer;
+
+    expect(await shell.encryption.replayLeft(first, kept), isNull);
+  });
+
+  group('this install becomes a new device of its account, with no contact, '
+      'and has none after', () {
+    setUp(() async {
+      shell.ownSessions = true;
+      await signInWithEveryone(first);
+    });
+
+    acts.forEach((act, work) {
+      work.waits.forEach((wait, hold) {
+        test('$act: $wait', () async {
+          final held = await stopped(work.begin, hold);
+          shell
+            ..newDeviceLife()
+            ..photoHold = null;
+          held.wait.complete();
+          await held.answer;
+          await shell.settle();
+
+          expect(shell.contactStates, isEmpty);
+        });
       });
     });
   });

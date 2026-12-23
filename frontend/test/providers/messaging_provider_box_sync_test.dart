@@ -8,7 +8,9 @@ import 'package:fireplace/services/backup/history_backup_service.dart';
 import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friends.dart';
+import 'package:fireplace/services/box/box_media_fetcher.dart';
 import 'package:fireplace/services/box/box_media_frame.dart';
+import 'package:fireplace/services/box/box_media_url.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
 import 'package:fireplace/services/box/box_wire.dart';
@@ -52,6 +54,19 @@ class _Encryption extends EncryptionProvider {
     onStored = null;
     await then?.call();
     return there;
+  }
+
+  /// Runs once, after the seen marks were read and before their reader goes
+  /// on.
+  Future<void> Function()? onSeenMarks;
+
+  @override
+  Future<BoxSeenMarks?> boxSeenMarks() async {
+    final marks = await super.boxSeenMarks();
+    final then = onSeenMarks;
+    onSeenMarks = null;
+    await then?.call();
+    return marks;
   }
 
   @override
@@ -199,6 +214,29 @@ class _Link implements BoxSiblingLink {
   @override
   Future<SiblingWrite> siblingAcked(int deviceId, String sid) async =>
       SiblingWrite.stored;
+}
+
+/// The box attachments asked for, as (for which account, media id).
+class _Media extends Fake implements BoxMediaFetcher {
+  final Set<(int, String)> asked = {};
+
+  @override
+  void prefetch(
+    int userId,
+    Uint8List id, {
+    required DateTime receivedAt,
+    int? maxBytes,
+    void Function(Uint8List ciphertext)? onKept,
+  }) => asked.add((userId, boxB64(id)));
+
+  @override
+  Future<void> prefetchIfMissing(
+    int userId,
+    Uint8List id, {
+    required DateTime receivedAt,
+    int? maxBytes,
+    void Function(Uint8List ciphertext)? onKept,
+  }) async => asked.add((userId, boxB64(id)));
 }
 
 /// On the box; nothing else of the friend side is read here.
@@ -821,6 +859,34 @@ void main() {
       expect(conversations.getUnreadCount(10), 1, reason: '"missed" alone');
     });
 
+    /// Account 7 signs in here. It knows Bob too, so the same chat is in its
+    /// list, with nothing in it.
+    Future<void> anotherSignsIn() async {
+      provider.clearAll();
+      conversations
+        ..clearAll()
+        ..onConnect(false)
+        ..setCurrentUserId(7);
+      seedConversations(conversations, [
+        {
+          'id': 10,
+          'userOne': {'id': 7, 'username': 'grace', 'tag': '0007'},
+          'userTwo': {'id': 2, 'username': 'bob', 'tag': '0002'},
+          'createdAt': '2026-01-01T00:00:00.000Z',
+          'unreadCount': 0,
+          'lastMessage': null,
+        },
+      ]);
+      provider
+        ..onConnect(false)
+        ..setCurrentUserId(7);
+      await encryption.store.initialize(
+        7,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+    }
+
     test('a second response with the same records imports nothing', () async {
       expect(await fromSibling(await answer(theirs)), isTrue);
       await pump();
@@ -839,19 +905,7 @@ void main() {
     });
 
     group('that another account signed in during (program §10 row 27)', () {
-      setUp(() {
-        encryption.onStored = () async {
-          provider.clearAll();
-          await encryption.store.initialize(
-            7,
-            checkServerIdentity: () async =>
-                const ServerIdentityGuard(exists: false),
-          );
-          provider
-            ..setCurrentUserId(7)
-            ..onConnect(false);
-        };
-      });
+      setUp(() => encryption.onStored = anotherSignsIn);
 
       test('stores nothing more there, and waits for its own', () async {
         expect(await fromSibling(await answer(theirs)), isFalse);
@@ -869,6 +923,56 @@ void main() {
         expect(conversations.lastMessages, isEmpty);
         expect(provider.messages, isEmpty);
       });
+    });
+
+    group('of a picture', () {
+      final picture = boxB64(Uint8List(kBoxMediaIdBytes)..[0] = 9);
+      late _Media media;
+
+      setUp(() {
+        provider.boxLinks.wire(media: media = _Media());
+        theirs = {
+          held + 2: {
+            ...record(
+              '',
+              sender: 2,
+              wire: 'wire-photo-01',
+              ago: const Duration(hours: 1),
+            ),
+            'messageType': 'IMAGE',
+            'mediaUrl': boxMediaUrl(picture),
+            'mediaKey': 'key',
+            'mediaIv': 'iv',
+          },
+        };
+      });
+
+      test('has it fetched for its account', () async {
+        expect(await fromSibling(await answer(theirs)), isTrue);
+        await pump();
+
+        expect(media.asked, {(1, picture)});
+      });
+
+      test('has nothing fetched for another account that signed in right after '
+          'it was stored (program §10 row 33)', () async {
+        encryption.onStored = anotherSignsIn;
+        await fromSibling(await answer(theirs));
+        await pump();
+
+        expect(media.asked, isEmpty);
+      });
+    });
+
+    test('shows nothing in the list of another account that signed in while '
+        'the seen marks were read (program §10 row 33)', () async {
+      encryption.onSeenMarks = anotherSignsIn;
+      await fromSibling(await answer(theirs));
+      await pump();
+
+      expect(conversations.lastMessages, isEmpty);
+      expect(conversations.getUnreadCount(10), 0);
+      expect(provider.messages, isEmpty);
     });
   });
 }
