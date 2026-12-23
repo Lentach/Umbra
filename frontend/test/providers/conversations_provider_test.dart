@@ -14,6 +14,7 @@ import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/push_sw_channel_stub.dart';
 import 'package:fireplace/services/wake_up_mute.dart';
+import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -952,6 +953,84 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(attempts, [kWakeUpMutedForever, kWakeUpMutedForever]);
+    });
+  });
+
+  // Its messages were erased on this device. Friends again: the same chat id.
+  group('ConversationsProvider, a chat that comes back', () {
+    final bob = contactRecord(2, 'bob', ContactState.friend, box: true);
+    final pin = BoxPin(at: DateTime.utc(2026, 2), senderId: 2, wireId: 'w1');
+
+    MessageModel said(int chat, int n, String text) => MessageModel(
+      id: kFirstLocalMessageId + n,
+      content: text,
+      senderId: 2,
+      senderUsername: 'bob',
+      conversationId: chat,
+      createdAt: DateTime.utc(2026, 1, 1, n),
+    );
+
+    for (final (how, goAndComeBack)
+        in <(String, Future<void> Function(ContactStore, ConversationsProvider))>[
+          (
+            'whose friend was removed and is one again',
+            (store, chats) async {
+              chats.removeConversationsForUser(2);
+              await store.remove(2);
+              chats.refreshChats();
+              expect(chats.conversations, isEmpty);
+              await putContacts(store, [bob]);
+              chats.refreshChats();
+            },
+          ),
+          (
+            'that was deleted on this device',
+            (store, chats) async {
+              chats.deleteConversation(chats.conversations.single.id);
+              await store.settled;
+              expect(chats.conversations, isEmpty);
+              chats.startConversation(2);
+              await store.settled;
+            },
+          ),
+        ]) {
+      test('$how shows nothing of what was erased', () async {
+        final store = await openContactStore([bob]);
+        final chats = conversationsOver(store);
+        final chat = chats.conversations.single.id;
+        chats
+          ..updateLastMessage(chat, said(chat, 2, 'the last words'))
+          ..incrementUnreadCount(chat, boxId: kFirstLocalMessageId + 2)
+          ..applyBoxPin(chat, pin, shown: said(chat, 1, 'the pinned words'));
+        await store.settled;
+        String? pinned() =>
+            chats.conversations.single.pinnedMessagePreview?.content;
+        expect(pinned(), 'the pinned words');
+        chats.setUnpinnedOptimistic(chat);
+
+        await goAndComeBack(store, chats);
+
+        expect(chats.conversations.single.id, chat);
+        expect(chats.lastMessages, isEmpty);
+        expect(chats.getUnreadCount(chat), 0);
+        expect(pinned(), isNull);
+        // The unpin did not go out: it puts back what the banner showed.
+        chats.revertOptimisticPin(chat);
+        expect(pinned(), isNull);
+      });
+    }
+
+    test('still knows its pin while it is deleted on this device, so an older '
+        'one that comes late does not win', () async {
+      final store = await openContactStore([bob]);
+      final chats = conversationsOver(store);
+      final chat = chats.conversations.single.id;
+      chats
+        ..applyBoxPin(chat, pin)
+        ..deleteConversation(chat);
+      await store.settled;
+
+      expect(chats.boxPinOf(chat)?.at, pin.at);
     });
   });
 

@@ -1325,6 +1325,56 @@ void main() {
         await settle();
         expect(preview(), all[0].id);
       });
+
+      // A chat without a last message sorts by the day it was made.
+      for (final (what, left) in [
+        ('the one before it', 1),
+        ('nothing', null),
+      ]) {
+        test('its chat keeps its place in the list while the records are read '
+            'and moves once, when $what is left', () async {
+          conversations.updateLastMessage(chat, message(5));
+          final last = carols(9);
+          await stored([if (left != null) carols(left), last]);
+          List<int> order() => [
+            for (final c in conversations.sortedConversations) c.id,
+          ];
+          expect(order(), [carolChat, chat]);
+          final told = <List<int>>[];
+          conversations.addListener(() => told.add(order()));
+
+          rows.deleteHere(last.id, carolChat);
+          await settle();
+
+          expect(told, [
+            [carolChat, chat],
+            [chat, carolChat],
+          ]);
+          expect(preview(), left == null ? isNull : carols(left).id);
+        });
+      }
+
+      for (final everywhere in [false, true]) {
+        test('one deleted ${everywhere ? 'for everyone' : 'here'} while the '
+            'records are read for the one after it is never shown', () async {
+          final all = [carols(1), carols(2), carols(3)];
+          await stored(all);
+          final hold = Completer<void>();
+          encryption.readHolds.add(hold);
+          final shown = <int?>[];
+          conversations.addListener(() => shown.add(preview()));
+
+          rows.deleteHere(all[2].id, carolChat);
+          await settle();
+          everywhere
+              ? await rows.deleteForEveryone(carolChat, wireOf(all[1]))
+              : rows.deleteHere(all[1].id, carolChat);
+          hold.complete();
+          await settle();
+
+          expect(shown, [null, all[0].id]);
+        });
+      }
     });
 
     test(
