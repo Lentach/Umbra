@@ -15,7 +15,6 @@ import '../providers/connection_provider.dart';
 import '../providers/conversations_provider.dart';
 import '../providers/passcode_provider.dart';
 import '../providers/friends_provider.dart';
-import '../providers/messaging_provider.dart';
 import 'chat_detail_screen.dart';
 import '../utils/pending_deep_link_stub.dart'
     if (dart.library.html) '../utils/pending_deep_link_web.dart';
@@ -191,8 +190,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     conversations.setClientVisible(true);
-    final open = conversations.activeConversationId;
-    if (open != null) context.read<MessagingProvider>().markConversationRead(open);
   }
 
   Future<void> _recoverForeground({

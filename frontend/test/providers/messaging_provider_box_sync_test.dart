@@ -805,6 +805,22 @@ void main() {
       expect(cards, 0);
     });
 
+    test('what this device missed counts in the badge of a chat that is not '
+        'on screen', () async {
+      const nowhere = 99;
+      conversations.openConversation(nowhere);
+      provider.setActiveConversationIdForTest(nowhere);
+      await encryption.markBoxChatSeen(
+        10,
+        nowMs().subtract(const Duration(hours: 2)),
+      );
+
+      expect(await fromSibling(await answer(theirs)), isTrue);
+      await pump();
+
+      expect(conversations.getUnreadCount(10), 1, reason: '"missed" alone');
+    });
+
     test('a second response with the same records imports nothing', () async {
       expect(await fromSibling(await answer(theirs)), isTrue);
       await pump();

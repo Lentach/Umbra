@@ -196,6 +196,25 @@ void main() {
       expect(conversations.conversations.single.pinnedMessageId, isNull);
       expect(conversations.getUnreadCount(10), 0);
     });
+
+    test('a wipe keeps the number of what waits for a key', () {
+      final conversations = ConversationsProvider()..onConnect(false);
+      seedConversations(conversations, [
+        {
+          'id': 10,
+          'userOne': {'id': 1, 'username': 'alice', 'tag': '0001'},
+          'userTwo': {'id': 2, 'username': 'bob', 'tag': '0002'},
+          'createdAt': DateTime.utc(2026).toIso8601String(),
+          'unreadCount': 3,
+        },
+      ]);
+      conversations.countHeldUnread(10, kFirstLocalMessageId + 7);
+      provider
+        ..setConversationsProvider(conversations)
+        ..onLocalHistoryWiped();
+
+      expect(conversations.getUnreadCount(10), 1);
+    });
   });
 
   group('MessagingProvider composer focus on reply', () {

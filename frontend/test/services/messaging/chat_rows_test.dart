@@ -1615,12 +1615,44 @@ void main() {
       rows
         ..markRead(chat)
         ..reportShown()
+        ..shownAgain()
         ..startCountdowns(chat);
       await rows.mergeStored(chat);
       await settle();
 
       expect(shown(row)?.expiresAt, isNull);
       expect(reported(), isEmpty);
+      expect(encryption.seen, isEmpty);
+    });
+
+    test('is read as a whole once the app is visible again', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+      conversations.setClientVisible(false);
+      begin();
+      rows.markRead(chat);
+      expect(log, isEmpty);
+
+      conversations.setClientVisible(true);
+      rows.shownAgain();
+      expect(log, ['store 1', 'report', 'seen']);
+      await settle();
+      expect(shown(row)?.expiresAt, isNotNull);
+    });
+
+    test('is not read then when its rows are only left over', () async {
+      final row = message(1, ttl: 60);
+      await store(row);
+      showChat([row]);
+      view(null);
+      begin();
+
+      rows.shownAgain();
+      await settle();
+
+      expect(log, isEmpty);
+      expect(shown(row)?.expiresAt, isNull);
       expect(encryption.seen, isEmpty);
     });
 

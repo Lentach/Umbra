@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:fireplace/models/user_model.dart';
@@ -11,9 +12,11 @@ import 'package:fireplace/services/box/box_client.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/socket_service.dart';
+import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +94,29 @@ class _ReadyEncryption extends _QuietEncryption {
 
   @override
   bool get isE2EReady => true;
+}
+
+/// Reads every box frame as [inbound] once that is set.
+class _ReadingEncryption extends _QuietEncryption {
+  _ReadingEncryption({super.service});
+
+  String? inbound;
+
+  @override
+  bool get isE2EReady => inbound != null || super.isE2EReady;
+
+  @override
+  VerifiedDeviceList? cachedDeviceList(int userId) =>
+      const VerifiedDeviceList.notEnrolled();
+
+  @override
+  Future<String> decrypt(
+    int senderId,
+    String ciphertext, {
+    int? messageId,
+    int deviceId = 1,
+    void Function(String? remoteIdentity)? onIdentity,
+  }) async => inbound!;
 }
 
 /// The queue rids the `subscribe` frames sent on [on] named.
@@ -1217,7 +1243,15 @@ void main() {
   // again. Mutation: drop `rereadOpenChat` from the `onE2EReady` hook.
   group('the chat on screen when E2E becomes ready', () {
     const bobChat = 10;
+    const bob = ContactRecord(
+      userId: 2,
+      username: 'bob',
+      tag: '0002',
+      state: ContactState.friend,
+      legacy: ContactLegacy(conversationId: bobChat),
+    );
     late EncryptionService service;
+    late _ReadingEncryption encryption;
     late ConversationsProvider conversations;
     late MessagingProvider messaging;
 
@@ -1243,7 +1277,7 @@ void main() {
 
       // This launch has no network: `service` is not signed in yet.
       service = EncryptionService();
-      encryption = _QuietEncryption(service: service)
+      encryption = _ReadingEncryption(service: service)
         ..storedSessionDeviceId = (() async => storedDeviceId);
       conversations = ConversationsProvider();
       messaging = MessagingProvider()
@@ -1257,16 +1291,7 @@ void main() {
       );
       await store.open(1);
       await store.setSelf(UserModel(id: 1, username: 'alice', tag: '0001'));
-      await store.update(
-        2,
-        (_) => const ContactRecord(
-          userId: 2,
-          username: 'bob',
-          tag: '0002',
-          state: ContactState.friend,
-          legacy: ContactLegacy(conversationId: bobChat),
-        ),
-      );
+      await store.update(2, (_) => bob);
       connection = _RecordingConnection(socketService: account)
         ..setProviders(
           encryption: encryption,
@@ -1314,6 +1339,58 @@ void main() {
       await settle();
 
       expect(conversations.lastMessages[bobChat]?.content, 'stored hello');
+    });
+
+    // Program §10 row 51: in the wide layout nothing else closes it.
+    test('a chat open at the sign-out is not on screen for the next account, '
+        'which has the same friend: what comes in it is unread', () async {
+      await openOffline();
+      connection.disconnect(isLogout: true);
+      await settle();
+      await connection.connect(8, 'token', 'http://api.test', immediate: true);
+      await service.initialize(
+        8,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+
+      encryption.inbound = jsonEncode(
+        E2eEnvelope.build(
+          'not seen yet',
+          msgId: 'wire-8-00001',
+          sentAt: DateTime.now().toUtc(),
+          ttl: 60,
+        ),
+      );
+      const unseen = kFirstLocalMessageId + 5;
+      expect(
+        await messaging.consumeBoxEntry(
+          BoxInboxEntry(
+            rid: 'rid',
+            id: 'm1',
+            localId: unseen,
+            peerUserId: 2,
+            senderDeviceId: 1,
+            signal: '2:AQID',
+            receivedAt: DateTime.now().toUtc(),
+            acked: true,
+          ),
+          bob,
+        ),
+        isTrue,
+      );
+      await settle();
+
+      expect(conversations.getUnreadCount(bobChat), 1);
+      expect(messaging.messages, isEmpty);
+      expect(
+        await service.getDecryptedContent(unseen),
+        allOf(
+          containsPair('content', 'not seen yet'),
+          isNot(contains('ttlFrom')),
+        ),
+        reason: 'its time starts when somebody sees it',
+      );
     });
 
     test(

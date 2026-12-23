@@ -76,9 +76,18 @@ abstract interface class ChatDirectory {
   /// deleted on this device (owner decision 52).
   void revealChat(int conversationId);
 
-  /// Message [boxId] is one more unread one in chat [conversationId]; counted
-  /// once.
-  void incrementUnreadCount(int conversationId, {required int boxId});
+  /// The held frame [localId] of chat [conversationId] was told to the person
+  /// (decision 161): it counts in the chat's badge, once, until the app is
+  /// finished with it or the chat is opened.
+  void countHeldUnread(int conversationId, int localId);
+
+  /// Chat [conversationId] is on screen: the frames held for it were seen, so
+  /// a restart counts them no more. Kept with each frame's journal row.
+  void markHeldSeen(int conversationId);
+
+  /// Message [localId] is gone, read or not: its chat's badge counts it no
+  /// longer.
+  void dropUnread(int localId);
 
   /// Something arrived in chat [conversationId] while the page is hidden: the
   /// web page asks for its card (decision 76). Nothing while it is visible.
@@ -163,8 +172,15 @@ final class ConversationsChatDirectory implements ChatDirectory {
   void revealChat(int conversationId) => provider?.revealChat(conversationId);
 
   @override
-  void incrementUnreadCount(int conversationId, {required int boxId}) =>
-      provider?.incrementUnreadCount(conversationId, boxId: boxId);
+  void countHeldUnread(int conversationId, int localId) =>
+      provider?.countHeldUnread(conversationId, localId);
+
+  @override
+  void markHeldSeen(int conversationId) =>
+      provider?.markHeldSeen(conversationId);
+
+  @override
+  void dropUnread(int localId) => provider?.dropUnread(localId);
 
   @override
   void postHiddenArrivalCard(int conversationId) =>

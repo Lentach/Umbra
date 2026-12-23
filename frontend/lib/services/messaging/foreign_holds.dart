@@ -235,10 +235,11 @@ final class BoxForeignHolds implements ForeignHolds {
     // (owner decision 52), a held one included.
     _chats.revealChat(chat);
     if (chat != _chats.activeConversationId) {
-      _chats.incrementUnreadCount(chat, boxId: msg.id);
+      _chats.countHeldUnread(chat, msg.id);
     }
     _chats.postHiddenArrivalCard(chat);
     if (chat == (_chats.activeConversationId ?? _timeline.openConversationId)) {
+      if (_chats.isClientVisible != false) _chats.markHeldSeen(chat);
       _alerts.sound();
     }
   }

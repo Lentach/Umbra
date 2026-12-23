@@ -14,12 +14,8 @@ extension MessagingActions on MessagingProvider {
   /// The chat on screen was read: its disappearing messages start counting
   /// (decision 41), the peer is told when the switch is on (slice (g), E61d),
   /// and a restart does not count them as unread again (decision 73). Nothing
-  /// for a hidden app ([ChatRows.markRead]).
-  ///
-  /// Recovery marking on return is guaranteed because every foreground path
-  /// re-opens the chat (connection_provider._onSocketReady /
-  /// _resyncAfterResume / chat_resume_reassert.dart) and that calls
-  /// markConversationRead again with that gate passing.
+  /// for a hidden app ([ChatRows.markRead]); the chat on screen is read once
+  /// the app is visible again ([ChatRows.shownAgain]).
   void markConversationRead(int conversationId) =>
       _chatRows.markRead(conversationId);
 
@@ -151,13 +147,15 @@ extension MessagingActions on MessagingProvider {
       : Future.value(false);
 
   /// Remove messages whose expiresAt has passed, from the open chat, the
-  /// caches and the chat list, which shows the newest one left instead.
+  /// caches, the badges and the chat list, which shows the newest one left
+  /// instead.
   /// Called every second by the chat list's timer.
   void removeExpiredMessages() {
     final now = DateTime.now();
     final expired = _timeline.expire(now);
     final chats = _conversationsProvider?.chatsWithExpiredLast(now);
     _chatRows.showLastLeft(chats ?? const []);
+    _conversationsProvider?.dropExpiredUnread(now);
     if (expired) notifyListeners();
   }
 }

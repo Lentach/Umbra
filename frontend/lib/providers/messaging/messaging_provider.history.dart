@@ -104,10 +104,7 @@ extension MessagingHistory on MessagingProvider {
     _conversationsProvider?.updateLastMessage(msg.conversationId, msg);
     if (msg.senderId != _account.userId) {
       if (msg.conversationId != activeConversationId) {
-        _conversationsProvider?.incrementUnreadCount(
-          msg.conversationId,
-          boxId: isLocalMessageId(msg.id) ? msg.id : null,
-        );
+        _conversationsProvider?.countUnread(msg);
       }
       if (msg.conversationId == activeConversationId) {
         markConversationRead(msg.conversationId);

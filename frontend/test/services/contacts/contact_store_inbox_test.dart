@@ -17,6 +17,9 @@ class _SlowCommitKv implements ContentKv {
   /// Record writes (set or remove) that reached the backend.
   int writes = 0;
 
+  /// While true, no value is stored.
+  bool refuse = false;
+
   Future<void> _later() => Future<void>.delayed(const Duration(milliseconds: 2));
 
   @override
@@ -42,6 +45,7 @@ class _SlowCommitKv implements ContentKv {
   Future<bool> setString(String key, String value) async {
     writes++;
     await _later();
+    if (refuse) return false;
     return _inner.setString(key, value);
   }
 
@@ -377,6 +381,97 @@ void main() {
 
       expect(await store.claimHeldAnnouncement(e.localId), isFalse);
       expect(counting.writes, before);
+    });
+  });
+
+  // The badge of a restart is made from these rows: a held frame whose chat
+  // was opened must not count again at every start (program §10 row 34).
+  group('the mark of a held frame whose chat was opened', () {
+    late _SlowCommitKv counting;
+
+    Future<BoxInboxEntry> held(String id, {int peer = 42}) async {
+      final e = (await journal(id, peer: peer))!;
+      expect(await store.claimHeldAnnouncement(e.localId), isTrue);
+      return store.pendingInbox.singleWhere((r) => r.localId == e.localId);
+    }
+
+    bool seen(String id) =>
+        store.pendingInbox.singleWhere((r) => r.id == id).heldSeen;
+
+    setUp(() async {
+      counting = _SlowCommitKv(kv);
+      store = ContactStore(
+        open: () async => counting,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      await store.open(7);
+    });
+
+    test('is set on that friend\'s told frames only, and survives the ack and '
+        'a restart', () async {
+      final mine = await held('m1');
+      await held('m2', peer: 43);
+      await journal('m3');
+
+      await store.markHeldSeen(42);
+      await store.markInboxAcked(mine);
+      store = fresh();
+      await store.open(7);
+
+      expect(seen('m1'), isTrue);
+      expect(seen('m2'), isFalse, reason: "another friend's");
+      expect(seen('m3'), isFalse, reason: 'never told');
+    });
+
+    test('is written once per row, however often the chat is shown', () async {
+      await held('m1');
+      final before = counting.writes;
+      await Future.wait([store.markHeldSeen(42), store.markHeldSeen(42)]);
+      await store.markHeldSeen(42);
+      expect(counting.writes, before + 1);
+    });
+
+    test('never brings back a row that was read or is gone', () async {
+      await held('m0');
+      final read = await held('m1');
+      final gone = await held('m2');
+      await store.markInboxAcked(gone);
+      // The mark has looked at all three and writes the first; both others
+      // end before it comes to them.
+      final marking = store.markHeldSeen(42);
+      await Future.wait([
+        store.markInboxConsumed(read),
+        store.markInboxConsumed(gone),
+        marking,
+      ]);
+      await store.markHeldSeen(42);
+
+      store = fresh();
+      await store.open(7);
+      expect(store.pendingInbox.map((r) => r.id), ['m0']);
+      expect(store.unackedInbox.map((r) => r.id), ['m0', 'm1']);
+    });
+
+    test('the end of a row is told once it is on disk, not before', () async {
+      final e = await held('m1');
+      final ended = <int>[];
+      store.onInboxConsumed = ended.add;
+      counting.refuse = true;
+      expect(await store.markInboxConsumed(e), isFalse);
+      expect(ended, isEmpty, reason: 'it is offered again');
+      counting.refuse = false;
+      expect(await store.markInboxConsumed(e), isTrue);
+      expect(ended, [e.localId]);
+    });
+
+    test('that cannot be written costs nothing else', () async {
+      final e = await held('m1');
+      counting.refuse = true;
+      await store.markHeldSeen(42);
+      counting.refuse = false;
+      expect(seen('m1'), isFalse);
+      expect(await store.markInboxConsumed(e), isTrue);
     });
   });
 
