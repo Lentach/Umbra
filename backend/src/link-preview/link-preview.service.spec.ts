@@ -512,7 +512,7 @@ describe('LinkPreviewService', () => {
 
     it('measures an image address after the codes became letters', async () => {
       const image = address('https://a.example/?a&b', MAX_URL_LENGTH);
-      mockFetchResponse(og('image', image.replace('&', '&amp;')));
+      mockFetchResponse(og('image', image.replaceAll('&', '&amp;')));
 
       const result = await service.fetchPreview('https://example.com/page');
 
