@@ -9,8 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Just enough of a socket.io server for one client: it answers the handshake
 /// and says `socketReady`, as the backend does once its login check is done.
-/// Every other test puts a fake in place of [SocketService], so nothing else
-/// watches what the app relies on the library for.
+/// Every other test in this folder puts a fake in place of [SocketService]; only
+/// the end-to-end run (`test_e2e`) has the real one too.
 class _Server {
   _Server._(this._http) {
     _http.listen(_answer);

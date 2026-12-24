@@ -4285,9 +4285,10 @@ class EncryptionProvider extends ChangeNotifier {
   /// route (a reconnect released by the gate) must not leave the store shut
   /// for the rest of the session.
   Future<void> restoreAfterPasscodeUnlock() async {
+    // Null until the first `socketReady` starts E2E: a code typed before that
+    // still has to open the store.
     final userId = _currentUserId;
-    if (userId == null) return;
-    if (!_e2eInitialized) {
+    if (userId != null && !_e2eInitialized) {
       _e2eFlowLog('E2E_RESTORE_UNLOCK', {'userId': userId});
       await initializeE2E(userId);
     }
