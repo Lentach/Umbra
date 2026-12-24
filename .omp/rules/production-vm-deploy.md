@@ -22,6 +22,12 @@ gh api repos/Lentach/Umbra/commits/master/check-runs --jq '.check_runs[] | [.nam
 
 Every row `success` (or `skipped` for opt-in probes). Any `failure` → do not deploy.
 
+**A commit of documents only shows 4 green rows and ran no test** (`ci.yml`, `paths-ignore`), and `deploy-backend.sh` builds
+the newest commit of master, whatever it is. So look for the row "Backend tests". Is it missing, go back to the last commit
+that has it: that one has to be green, and `git diff --name-only <that commit> origin/master` may hold nothing but documents.
+Look at what changed for the server since the live commit, too: `git diff --stat <live> origin/master -- backend
+docker-compose.prod.yml infra`. Afterwards `/version` names the commit you checked; another one means somebody pushed in between.
+
 ## Paths (do not guess `~/Fireplace`)
 
 | What | Path |
@@ -49,6 +55,9 @@ What it does: `git pull` → computes `APP_VERSION` (from `frontend/pubspec.yaml
 waits for `(healthy)` → curls `/version` + `/health` → on a healthy deploy only, prunes Docker build
 cache older than 72h (it otherwise grows with every deploy: ~10 GB in five weeks by 2026-11-08; a prune
 failure never fails the deploy).
+
+What people notice (measured on staging with the same step, three times, 2026-12-23): no answer for about 2 s, every app
+connected again at most 2 s later; a text written in that gap turns red and "Ponów" sends it once.
 
 Preflight aborts if `~/fireplace/.env` is missing any of: `ALLOWED_ORIGINS`,
 `JWT_SECRET`, `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY` (compose also fails fast
