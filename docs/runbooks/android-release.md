@@ -130,6 +130,8 @@ git tag v0.2.104 <master sha>; git push origin v0.2.104
 #    to ~/fireplace/apk/ on the server; there: sha256sum -c umbra-0.2.104.apk.sha256
 ```
 
+**The update is rehearsed BEFORE step 1, and after step 4 nobody is told yet:** "Rehearse the update, then give it out" below.
+
 - The build record of a release names BOTH hashes: the unsigned CI file and the signed file.
 - Anyone can check that the two are one build:
   `node scripts/verify-apk-signed-matches-unsigned.mjs umbra-<v>.apk umbra-<v>-unsigned.apk`.
@@ -287,6 +289,16 @@ steps, the Play Protect warning, the never-uninstall rule) are kept at
 ⚠️ Releases are back since 2026-11-25, created by `release-apk.yml` from an existing tag (`--verify-tag`). By hand: `gh release create --target <sha>` is REJECTED with
 `Release.target_commitish is invalid` — pass a BRANCH name (`--target master`).
 
+(No record stands here for the builds between 0.2.48 and the next one. Since 0.2.104 each file's `.sha256` lies beside it on the server and on GitHub's release page.)
+
+**Build record — 0.2.137, 2026-12-24 (tag `v0.2.137` on `f37ad5fd`, 14/14 green; signed and tried, not offered to the apps yet).**
+versionCode `20137`. GitHub's unsigned file: 56,234,059 bytes, SHA256
+`fe02acad0ee5d3f739c993ccb090c55d1a9428a49c79f5e118df5eded3bd11fe`. Signed on the PC with `sign-ci-apk.ps1 -Tag`:
+56,240,047 bytes, SHA256 `b153d8c689d2dd3561c30aca008ed5ea95bfa9da3bf6d69560c0da51b08fd95b`. Signer pinned, v2 only,
+16KB 18/18, byte for byte the unsigned file plus the signature, `libapp.so` in all three `lib/` folders.
+Tried: `messaging-refactor-archive/release-0.2.137/android.md`. **0.2.138 is taken** by the way-back file
+(`way-back.md` there), so the next version is 0.2.139.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
@@ -413,6 +425,20 @@ outcomes, three different flows:
 in BOTH trees — no Drift migration crosses a 10024 → 20043 upgrade. **Answered on the night of
 2026-09-14: the phone had NOTHING installed** (`Unable to find package: com.fireplace.app`), so
 0.1.24 never lived there and this was a clean first install.
+
+## Rehearse the update, then give it out (since 0.2.137)
+
+What decides is an update over a real history, not a fresh install. In this order:
+
+1. **Before the tag:** which Android has the phone that decides, and is somebody signed in on it? The published version with a history, the new one over it, on that Android as well. Recipe, ten minutes: `docs/plans/messaging-refactor-archive/release-0.2.137/android.md`.
+2. **The way back, before the tag too:** it is forward only, with the old code under a higher number, and the old code may not fit the new data. `way-back.md` in the same folder.
+3. Tag, GitHub's build, signature ("Build in CI" above). GitHub's page is public at once; no app looks there.
+4. **The very file on an emulator, against the live server,** before it goes to the server: two throwaway accounts, the published version with a history, the file over it, deleted the same day.
+5. The file and its `.sha256` into `~/fireplace/apk/`. `GET /version` still offers the old one, so nobody is told.
+6. **The phone that decides** takes it by its link. Whoever holds it gets steps in their own words, among them four looks BEFORE the update. What they can meet afterwards, word for word: `android-update-signs.md`.
+7. **The announcement is a step of its own, with its own yes from the owner:** the three `ANDROID_APK_*` values in the server's `.env`, then `./deploy-backend.sh`. That replaces the server's container (about 2 s without an answer) and builds the NEWEST commit of master, not the tag: read "Before EITHER half" in the rule `production-vm-deploy` first.
+
+Between the tag and the phone's yes nothing under `frontend/` is merged: a repair must fit on top of exactly this version.
 
 ## Field test — the owner's real phone, 2026-09-14 (account `bob208`)
 

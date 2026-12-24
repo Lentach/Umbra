@@ -1,0 +1,68 @@
+# After an Android update: what a person may see, what it is, what next
+
+Read from the code of 0.2.137 (`f37ad5fd`), 2026-12-24; what was driven says so. For whoever answers somebody who has just updated. The texts are the app's Polish ones.
+
+**Never, whatever stands there:** uninstall, "Wyczyść dane", "Rozpocznij reset", "Kontynuuj bez słów (nowe klucze)", "Usuń dane i wyloguj". And no sign-in by hand before the line is found below.
+**Ask first:** the exact words (a screenshot of a release app is black on purpose: photograph the screen with another phone); did it stand there BEFORE the update; is the internet on?
+**Harmless in every case:** close the app (swipe it away) and open it again, once.
+
+So a person who tests a version looks at four things before the update: the line above the list, if there is one; the newest and the oldest message of one long chat; one old photo and one old voice note; a red message.
+
+## A whole screen instead of the chats
+
+| Words | What it is | History still there? | Next |
+|---|---|---|---|
+| "Wpisz kod" | The passcode, as always | Yes | Type it. Never "Nie pamiętasz kodu?" |
+| Only the honeycomb | Still starting; it waits at most 20 s for the server | Yes | A minute, then open again |
+| Sign-in form with "Nie udało się odczytać sesji. Uruchom aplikację ponownie." | The phone's key store gave no answer; nothing was changed | Yes | Open again; still there: restart the phone |
+| Sign-in form with "To urządzenie usunięto z konta. …" or "Konto przywrócono na innym urządzeniu. …" | The server ended this device, not the update | Yes | What happened on the other devices? |
+| Sign-in form without such a line | The login is gone. Keys and history are kept apart from it | Very probably | On the account's MAIN device a sign-in with name and password brings everything back (driven on Android 11). A linked device lands on "Połącz to urządzenie" |
+| "Sprawdzam klucze tego urządzenia…" | No keys found here, and the server could not be asked | Unclear | Internet? "Spróbuj ponownie" is harmless |
+| "Połącz to urządzenie" | No usable keys on this phone | Unclear | Open again once. Then the 12 words or a link from another device, then a history copy if there is one. Never "Rozpocznij reset" without a decision |
+| "Wpisz 12 słów, aby zachować klucze" | The same for an account that has its 12 words but never turned the account's lock on ("Zabezpiecz konto — włącz blokadę"); the server keeps its keys encrypted with the words | Unclear | The 12 words bring the old keys back, friends notice nothing |
+| "Lokalna pamięć tego urządzenia została utracona" | The only certain sign: the store's key was gone, the file was made anew. It comes after the two screens above | **No.** Contacts come back by themselves | Nothing gets worse by waiting. "Przywróć z kopii" with a history copy, then open the app again |
+
+## The list is there, but
+
+| What | What it is | Next |
+|---|---|---|
+| Red: "Nie można otworzyć zaszyfrowanej pamięci tego urządzenia, …" | The store did not open this time. The file is not touched, everything is still there | One tap on the line only opens it again. Then open the app again, then restart the phone. Still there: the log, which `stage` |
+| Red: "Twoje kontakty nie mają kopii zapasowej. …" | The server has no copy of the contacts | Harmless, any day |
+| Red: "Urządzenie „…” nie było używane od 30 dni. …" | A linked device is silent | Harmless, any day |
+| Grey: "Zabezpiecz konto — …" | Asks for the 12 words or the lock | Harmless |
+| Names only, the chats empty | Started without a network (driven, 0.2.132 too) | A few seconds after the network everything is there |
+| "Brak czatów", no red line, network on | The store is open and empty; never seen | Stop. The log: `CONTENT_DB_RECREATED`? |
+| An unread number higher than expected | A friend with a new key has messages waiting | Open the chat |
+
+**The red lines look alike.** "A red line" alone says nothing: ask for the words.
+
+## In a chat
+
+| What | What it is | Next |
+|---|---|---|
+| "… pisze z nowego urządzenia lub przeglądarki. Dotknij, aby odebrać." | The friend has a new key | One tap; not the update |
+| ONE message "Nie można odczytać tej wiadomości na tym urządzeniu." | That one is lost | Was it so before? Note it, go on |
+| MANY old ones so, or "Ta wiadomość nie jest już przechowywana na tym urządzeniu." | A key of the store is gone; the bytes stay | Stop. The log: `CONTENT_KEY_LOST`, `CONTENT_RECORDS_UNREADABLE`, how many `rows` |
+| "Nie udało się załadować obrazu", "Nie udało się wczytać dźwięku" | The file is not on the phone, and after 14 days not on the server either; or no network | Did THIS one open before the update? Yes: stop. No: not the update |
+| A red message, "Ponów" | Not sent | One tap; it goes out once (driven) |
+| "Nie wysłano: klucze bezpieczeństwa tego kontaktu się zmieniły. …" | The friend has a new key | The red warning in that chat; not the update |
+| One tick although it was read | The two have read receipts set differently (program §10, row 55) | Nothing |
+
+**No notification while the app is closed:** did it come before the update? Some makers' Android closes apps in the background (Xiaomi: "Autostart" on, no battery limit [INFERENCE]). It is no reason to go back.
+
+## The app's log
+
+"Ustawienia", "Prywatność i bezpieczeństwo", hold the shield, "E2E Diagnostic Log", "Full raw log". Behind one of the whole screens above it cannot be reached. It keeps 80 lines, so a missing line proves nothing.
+
+- `CONTENT_STORE_UNAVAILABLE` with `stage`: `db-key`, `inventory`, `empty-enumeration` = the phone's key store gives no answer, a restart of the phone can help. `db-open` = the file does not open with its key: leave it, it needs a repair on top. `mint`, `arm`, `meta` = a new key could not be stored.
+- `ROTATION_RETRY` = the cleaning up after a deletion is put off; no loss. With `stage: read` a page of the store is damaged (program §10, row 35): no stored message is lost, but new ones may not be saved until the next start. Make a history copy, and never give that phone an older store (`messaging-refactor-archive/release-0.2.137/way-back.md`).
+- A real loss: `CONTENT_KEY_LOST`, `CONTENT_RECORDS_UNREADABLE`, `CONTENT_DB_RECREATED`, `CONTACTS_DESTROYED`.
+- `AUTH_TOKENS_UNREADABLE` = the login could not be read; nothing was changed.
+
+## Android's own words before the app opens [INFERENCE: they differ from phone to phone]
+
+| Words | What it is | Next |
+|---|---|---|
+| A warning about unknown apps or sources | Normal for a file that is not from the shop | Allow it for this browser |
+| "Aplikacja nie została zainstalowana" | Android refused; the old app is untouched | Room on the phone? Load the file again. Does it speak of a conflict: the app there is another build, stop |
+| "Wystąpił problem podczas analizowania pakietu" | The download is not complete | Delete the file, load it again |
