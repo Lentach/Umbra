@@ -1,0 +1,245 @@
+name: iOS build
+
+# Builds the iPhone app on a GitHub-hosted Mac and uploads it UNSIGNED, as a
+# workflow artifact. Signing and installing happen on the owner's PC: there is
+# no Apple password, key or certificate in this repository. An unsigned .ipa
+# cannot be installed on any device.
+on:
+  workflow_dispatch:
+  # Any change of the app can break the iPhone. A Mac can take hours to come,
+  # too long for every pull request, so the rest is looked at every night (and
+  # by hand: no build goes on an iPhone without a green run on its commit).
+  schedule:
+    - cron: '23 1 * * *'
+  pull_request:
+    paths:
+      - '.github/workflows/ios-build.yml'
+      - 'frontend/ios/**'
+      - 'frontend/integration_test/**'
+      - 'frontend/pubspec.lock'
+      # Where an iPhone keeps its login, keys and records.
+      - 'frontend/lib/main.dart'
+      - 'frontend/lib/services/secure_kv.dart'
+      - 'frontend/lib/services/iphone_keychain_*.dart'
+      - 'frontend/lib/services/auth_token_store.dart'
+      - 'frontend/lib/services/passcode_store.dart'
+      - 'frontend/lib/services/local_data_*.dart'
+      - 'frontend/lib/services/encryption/content_*.dart'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Same default as build-android.ps1 and release-apk.yml; change them together.
+  BASE_URL: https://fireplace.ignorelist.com
+
+jobs:
+  # A night asks for no Mac when the app is as it was on the last green one.
+  needed:
+    name: Is a Mac needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      mac: ${{ steps.look.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mac=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios-build.yml/runs?event=schedule&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty')
+            if [ -n "$green" ] && git diff --quiet "$green" HEAD -- frontend .github/workflows/ios-build.yml; then
+              mac=false
+            fi
+            echo "last green night: ${green:-none}"
+          fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build unsigned iPhone app
+    needs: needed
+    if: needs.needed.outputs.mac == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read version
+        id: version
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^version:[[:space:]]*//p' frontend/pubspec.yaml | tr -d '\r')
+          if ! [[ "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::pubspec version '$ver' is not plain MAJOR.MINOR.PATCH"; exit 1
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] ))" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+
+      - name: Show the tools
+        run: xcodebuild -version && pod --version && flutter --version
+
+      - name: Install Flutter dependencies
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Build the unsigned app
+        working-directory: frontend
+        env:
+          # Client-side key that ends up inside every build, as in release-apk.yml.
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+          BUILD_TIME: ${{ steps.version.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --build-number="$VERSION_CODE" \
+            --dart-define=BASE_URL="$BASE_URL" \
+            --dart-define=GIT_COMMIT="$COMMIT" \
+            --dart-define=BUILD_TIME="$BUILD_TIME" \
+            --dart-define=GIPHY_API_KEY="$GIPHY_API_KEY"
+
+      # Dart looks SQLite's functions up in the whole app and takes the first
+      # library that has them. A plugin that brings another SQLite ahead of
+      # SQLCipher would leave the message store unencrypted, and the app then
+      # refuses to open it.
+      - name: Check that SQLCipher comes before any other SQLite
+        working-directory: frontend/build/ios/iphoneos/Runner.app
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          has_sqlite() { [ "$(nm -gU "$1" 2>/dev/null | grep -c ' _sqlite3_open_v2$')" != 0 ]; }
+          if has_sqlite Runner; then fail "a SQLite is built into the app itself"; fi
+          for lib in $(otool -L Runner | awk 'NR > 1 { print $1 }'); do
+            case "$lib" in
+              */SQLCipher) echo "SQLCipher is the first SQLite"; exit 0 ;;
+              */libsqlite3*) fail "the system's SQLite comes before SQLCipher" ;;
+              @rpath/*) if has_sqlite "Frameworks/${lib#@rpath/}"; then fail "$lib brings a SQLite before SQLCipher"; fi ;;
+            esac
+          done
+          fail "SQLCipher is not linked"
+
+      # What the build tools wrote into the project: anything here belongs in
+      # the repository, or the next build starts from something else.
+      - name: Keep what the tools changed
+        if: always()
+        run: |
+          mkdir -p out-project
+          git add -N frontend/ios
+          git diff -- frontend/ios > out-project/ios-project.patch
+          cp frontend/ios/Podfile.lock out-project/ 2>/dev/null || true
+          wc -l out-project/ios-project.patch
+
+      - name: Package the app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out Payload
+          cp -R frontend/build/ios/iphoneos/Runner.app Payload/
+          zip -qry "out/umbra-$VERSION-unsigned.ipa" Payload
+          (cd out && shasum -a 256 "umbra-$VERSION-unsigned.ipa" | tee "umbra-$VERSION-unsigned.ipa.sha256")
+          ls -la out Payload/Runner.app Payload/Runner.app/Frameworks
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: umbra-unsigned-ipa
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload what the tools changed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-project-changes
+          path: out-project/
+          retention-days: 3
+
+  # What only a running iOS app can show, on an iPhone simulator.
+  simulator:
+    name: iPhone simulator tests
+    needs: needed
+    if: needs.needed.outputs.mac == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+
+      - name: Start a simulator
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          test -n "$udid" && test "$udid" != null
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+
+      - name: Run the tests
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter test -d "$SIMULATOR" integration_test/ios_simulator_test.dart \
+            integration_test/ios_attachment_doors_test.dart \
+            integration_test/native_content_store_device_test.dart
+
+      # `flutter test` removes the app when it ends, so the second run meets
+      # what a deleted app leaves behind.
+      - name: Delete the app and install it again
+        if: success() || failure()
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          for run in 1 2; do
+            flutter test -d "$SIMULATOR" --dart-define=RUN=$run \
+              integration_test/ios_reinstall_test.dart
+          done
+
+      # The run above leaves its own start file in the project's settings. The
+      # build settings are Flutter's own, so what it built is used again.
+      # Without parallel testing, or a failed assertion is not printed.
+      - name: Run the native tests
+        if: success() || failure()
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          flutter build ios --simulator --debug --config-only
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Debug -sdk iphonesimulator -destination "id=$SIMULATOR" \
+            -only-testing:RunnerTests -parallel-testing-enabled NO \
+            BUILD_DIR="$PWD/build/ios" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO \
+            | grep -iE "error:|test (case|suite) '|\*\* (test|build)"

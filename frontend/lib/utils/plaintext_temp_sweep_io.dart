@@ -39,12 +39,17 @@ final RegExp _imagePickerCapture = RegExp(
 ///
 /// Also swept: `voice_*.m4a`, a recording whose send failed in an earlier
 /// process — its retry lived only in that process's memory.
+///
+/// An iPhone has two such folders. `getTemporaryDirectory` is the app's cache
+/// folder there; the pickers and the transcoder write to the system temp
+/// folder, which belongs to this app alone.
 Future<void> sweepStalePlaintextTempFiles() async {
   final before = DateTime.now();
   try {
     await sweepPlaintextTempDirs(
       temp: await getTemporaryDirectory(),
       support: await getApplicationSupportDirectory(),
+      iosTemp: Platform.isIOS ? Directory.systemTemp : null,
       before: before,
     );
   } on Object {
@@ -53,14 +58,15 @@ Future<void> sweepStalePlaintextTempFiles() async {
 }
 
 /// [sweepStalePlaintextTempFiles] over explicit directories. Only the names
-/// above are touched, and only when everything in them was last modified
-/// before [before]: anything newer belongs to a pick or a video opened after
-/// the sweep began.
+/// above are touched (in [iosTemp]: every name), and only when everything in
+/// them was last modified before [before]: anything newer belongs to a pick
+/// or a video opened after the sweep began.
 @visibleForTesting
 Future<void> sweepPlaintextTempDirs({
   required Directory temp,
   required Directory support,
   required DateTime before,
+  Directory? iosTemp,
 }) async {
   Future<void> dropIfStale(FileSystemEntity entry) async {
     try {
@@ -105,6 +111,11 @@ Future<void> sweepPlaintextTempDirs({
       if (entry is File && _nameOf(entry).startsWith(transcodeOutputPrefix)) {
         await dropIfStale(entry);
       }
+    }
+  }
+  if (iosTemp != null && iosTemp.existsSync()) {
+    for (final entry in iosTemp.listSync()) {
+      await dropIfStale(entry);
     }
   }
 }

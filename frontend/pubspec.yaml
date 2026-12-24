@@ -71,6 +71,9 @@ dependencies:
   fast_thumbhash: ^1.2.1
   libsignal_protocol_dart: ^0.8.2
   flutter_secure_storage: ^9.2.4
+  # Ours by name, because the iPhone app puts its own class in front of the
+  # plugin's (`iphone_keychain_io.dart`). The version the plugin brings anyway.
+  flutter_secure_storage_platform_interface: ^1.1.2
   # PINNED: >=0.6.1 switched to a native-assets hook that builds windows-x64 on
   # every local `flutter test` and needs CMake (installed) PLUS the MSVC C++
   # toolchain (multi-GB, NOT installed). Nothing ships from that asset: prod web

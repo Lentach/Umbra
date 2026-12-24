@@ -35,6 +35,8 @@ import 'screens/main_shell.dart';
 import 'services/box/box_client.dart';
 import 'services/contacts/contact_store.dart';
 import 'services/content_key_canary.dart';
+import 'services/iphone_keychain_stub.dart'
+    if (dart.library.io) 'services/iphone_keychain_io.dart';
 import 'services/portrait_lock_service.dart';
 import 'services/wake_up_mute.dart';
 import 'theme/app_scroll_behavior.dart';
@@ -53,6 +55,8 @@ import 'widgets/passcode_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Before anything reads or writes a key. Nothing to do but on an iPhone.
+  final keychain = await prepareIphoneKeychain();
   // Plan C3: every font the app draws ships in `assets/google_fonts/`. A
   // runtime fetch would ask fonts.gstatic.com for each face at first use,
   // telling Google the device's IP and that it runs this app.
@@ -107,6 +111,9 @@ Future<void> main() async {
   stripLinkFragment();
   // Load the durable E2E failure log (survives restarts) before the UI mounts.
   await E2ePersistentDiag.init();
+  if (keychain != null) {
+    E2ePersistentDiag.record('KEYCHAIN_FIRST_START', {'keys': keychain});
+  }
   // Web: register the bundled emoji font while the rest of boot and session
   // restore run; `AuthGate` holds the signed-in app until it is in. After the
   // diag init so a failure it records is not wiped by that init. The animated

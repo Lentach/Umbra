@@ -5,6 +5,10 @@ import '../utils/download_utils_web.dart'
     if (dart.library.io) '../utils/download_utils_io.dart'
     as download_utils;
 
+/// How long the copied words stay on the clipboard before they are taken back
+/// (only while the clipboard still holds exactly them).
+const Duration kRecoveryClipboardClear = Duration(seconds: 60);
+
 /// Where the words screen sends the twelve words when the person asks for a
 /// copy: a picture in the gallery, or the system clipboard. One seam so a
 /// widget test can see exactly what was handed out, and when.
@@ -17,21 +21,26 @@ abstract class RecoveryPhraseExport {
   Future<bool> canSavePicture();
 
   /// Puts [text] on the clipboard. On Android 13+ the clip is marked
-  /// sensitive, so the keyboard and the system preview do not show it.
+  /// sensitive, so the keyboard and the system preview do not show it. On an
+  /// iPhone it stays on this phone (it is not handed to the person's other
+  /// Apple devices) and expires after [kRecoveryClipboardClear].
   Future<void> copyWords(String text);
 }
 
-/// The production [RecoveryPhraseExport]. The Android half is a thin channel
-/// (`SensitiveExport.kt`); every other platform uses what the app already has.
+/// The production [RecoveryPhraseExport]. The native halves are a thin
+/// channel (`SensitiveExport.kt`, `SensitiveClipboard.swift`); every other
+/// platform uses what the app already has.
 class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
   const PlatformRecoveryPhraseExport();
 
-  /// Channel name shared with `SensitiveExport.kt`.
+  /// Channel name shared with the native halves.
   static const MethodChannel channel = MethodChannel('fireplace/sensitive');
 
-  /// Whether this is the Android app (the only place with a native half).
   static bool get isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static bool get isIPhone =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static bool get _android => isAndroid;
 
@@ -53,18 +62,27 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
   /// Android only: a one-shot system alarm that blind-clears the clipboard
   /// [after] this call even if the process is frozen or gone. A second call
   /// replaces the first. Nothing elsewhere.
-  static Future<void> scheduleClipboardWipe(Duration after) =>
-      _alarm('scheduleClipboardWipe', {'delayMs': after.inMilliseconds});
+  static Future<void> scheduleClipboardWipe(Duration after) async {
+    if (!isAndroid) return;
+    await _tell('scheduleClipboardWipe', {'delayMs': after.inMilliseconds});
+  }
 
   /// Android only: takes back the alarm of [scheduleClipboardWipe].
-  static Future<void> cancelClipboardWipe() => _alarm('cancelClipboardWipe');
+  static Future<void> cancelClipboardWipe() async {
+    if (isAndroid) await _tell('cancelClipboardWipe');
+  }
 
-  static Future<void> _alarm(String method, [Object? arguments]) async {
-    if (!isAndroid) return;
+  /// Only for an iPhone: takes the words of the last [copyWords] off the
+  /// clipboard unless something was copied since. Decided without reading it:
+  /// iOS asks the person before an app may read what another app copied.
+  static Future<void> clearCopied() => _tell('clearCopied');
+
+  static Future<void> _tell(String method, [Object? arguments]) async {
     try {
       await channel.invokeMethod<void>(method, arguments);
     } on PlatformException catch (_) {
-      // The alarm is a backstop: the Dart timer still runs.
+      // Each of these is one of two: the Dart timer still runs (Android), the
+      // clip expires by itself (iPhone).
     } on MissingPluginException catch (_) {
       // No native half (a test, an old embedding).
     }
@@ -120,9 +138,12 @@ class PlatformRecoveryPhraseExport implements RecoveryPhraseExport {
 
   @override
   Future<void> copyWords(String text) async {
-    if (_android) {
+    if (_android || isIPhone) {
       try {
-        await channel.invokeMethod<void>('copySensitive', {'text': text});
+        await channel.invokeMethod<void>('copySensitive', {
+          'text': text,
+          if (isIPhone) 'lifetimeMs': kRecoveryClipboardClear.inMilliseconds,
+        });
         return;
       } on MissingPluginException catch (_) {
         // No native half (a test, an old embedding): the plain clip below.

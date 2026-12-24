@@ -306,8 +306,11 @@ class _GalleryActions extends StatelessWidget {
       // Never write a copy for a viewer that is gone (logout, a wipe): the
       // saved copies were deleted with the session (A3-MSG-A-04).
       if (!context.mounted) return;
-      await download_utils.saveBytesAsDownload(bytes, _imageFilename(bytes));
-      if (context.mounted) showTopSnackBar(context, l10n.imageSaved);
+      final saved = await download_utils.saveBytesAsDownload(
+        bytes,
+        _imageFilename(bytes),
+      );
+      if (saved && context.mounted) showTopSnackBar(context, l10n.imageSaved);
     } on Object {
       if (context.mounted) showTopSnackBar(context, l10n.imageSaveFailed);
     }

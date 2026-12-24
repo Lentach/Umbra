@@ -4,6 +4,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Whether this device keeps its login, passcode, keys and records in secure
+/// storage and in the encrypted database: the two phone apps do. The web and
+/// every host a test runs on (`Platform` is the HOST there) keep them in
+/// SharedPreferences.
+///
+/// The one place that decides it. A check for Android alone leaves an iPhone
+/// with all of that in the clear, and tells its erase there is nothing to
+/// delete.
+bool get keepsSecretsInSecureStorage =>
+    !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
 /// The five secure-storage operations this app's stores need, as a seam so
 /// tests can inject failures (a throwing `readAll` above all — misreading a
 /// transient enumeration failure as key loss is THE catastrophic bug the

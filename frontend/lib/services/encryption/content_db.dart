@@ -75,7 +75,8 @@ class DriftRecordDb implements RecordDb {
   final Future<ContentDb> Function() _connect;
 
   /// Opens (creating if absent) the encrypted store under the app support
-  /// directory — NOT documents, which platform backup logic sweeps.
+  /// directory — NOT documents, which platform backup logic sweeps. An
+  /// iPhone's backup takes both; the key to this file stays on that phone.
   ///
   /// THROWS when the executable SQLite is not SQLCipher or the key pragma
   /// fails. That check is a runtime invariant, not a debug assert: with the
