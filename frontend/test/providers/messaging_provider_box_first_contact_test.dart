@@ -190,6 +190,22 @@ class _Enc extends EncryptionProvider {
     return verdict;
   }
 
+  /// Set: the next session from a served bundle cannot be built.
+  bool refuseBuild = false;
+
+  @override
+  Future<void> buildSessionFromServedBundle(
+    int userId,
+    int deviceId,
+    Map<String, dynamic> bundle,
+  ) {
+    if (refuseBuild) {
+      refuseBuild = false;
+      return Future.error(StateError('the store takes nothing now'));
+    }
+    return super.buildSessionFromServedBundle(userId, deviceId, bundle);
+  }
+
   /// Runs once, when the next served account was adopted and before its
   /// caller goes on.
   Future<void> Function()? onAdopted;
@@ -3961,6 +3977,150 @@ void main() {
     test('with no switch, the same accept makes the friend', () async {
       expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isTrue);
       expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    /// What an ended friendship leaves here of an install Bob no longer has:
+    /// its key pinned, and a session under it.
+    Future<void> holdAnOldKey() async {
+      final before = _Side(9, 'bob', _RoutingBox());
+      await before.start();
+      addTearDown(before.session.dispose);
+      final left = before.searchEntry;
+      await alice.enc.adoptServedAccount(
+        5,
+        identityKey: servedKey(left),
+        authorization: null,
+      );
+      await alice.enc.buildSessionFromServedBundle(
+        5,
+        1,
+        ((left['devices'] as List).single as Map)['bundle']
+            as Map<String, dynamic>,
+      );
+    }
+
+    for (final (word, type, left, state) in [
+      (
+        'asked',
+        E2eEnvelope.typeFriendRequestSent,
+        null,
+        ContactState.pendingOut,
+      ),
+      (
+        'accepted',
+        E2eEnvelope.typeFriendAccepted,
+        ContactState.former, // removed a moment ago
+        ContactState.friend,
+      ),
+    ]) {
+      test('with no switch, the word that we $word somebody who has new keys '
+          'since the last friendship is taken (row 66)', () async {
+        await holdAnOldKey();
+        if (left != null) {
+          await alice.store.update(5, (_) => bobAsks7().copyWith(state: left));
+        }
+
+        expect(await read(relayed(type)), isTrue);
+
+        expect(alice.recordOf(5)?.state, state);
+      });
+    }
+
+    test('with no switch, the word that we accepted opens the invitation that '
+        'waits here under the new keys (row 66)', () async {
+      await holdAnOldKey();
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isTrue);
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    test('with no switch, the word that we accepted leaves an invitation that '
+        'waits here under other keys', () async {
+      await holdAnOldKey();
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      final pinned = await alice.enc.getPeerIdentityFingerprint(5);
+      final others = FirstContactPeer.fromSearchEntry(
+        bobStartedOver(generateIdentityKeyPair()),
+      )!;
+
+      await read(
+        E2eEnvelope.buildFriendRelay(
+          E2eEnvelope.typeFriendAccepted,
+          others.toSiblingJson(),
+        ),
+      );
+
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+      expect(await alice.enc.getPeerIdentityFingerprint(5), pinned);
+    });
+
+    test('with no switch, somebody who has new keys since the last friendship '
+        'and became our friend while this device was away can be written to '
+        'from here (row 66)', () async {
+      await holdAnOldKey();
+      // Bob accepted our other device; what he handed this one then is gone.
+      await bob.enc.adoptServedAccount(
+        1,
+        identityKey: servedKey(alice.searchEntry),
+        authorization: null,
+      );
+      await bob.store.update(
+        1,
+        (_) => ContactRecord(
+          userId: 1,
+          username: 'alice',
+          tag: '0001',
+          state: ContactState.friend,
+          boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
+        ),
+      );
+
+      // Cut off after the new key was pinned: the word is offered again.
+      alice.enc.refuseBuild = true;
+      expect(await read(relayed(E2eEnvelope.typeFriendRequestSent)), isFalse);
+      expect(await read(relayed(E2eEnvelope.typeFriendRequestSent)), isTrue);
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isTrue);
+      alice.enc.plaintextOf = null;
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      await alice.sendText(5, 'from the other device');
+      await settle();
+      expect(await bob.textsFrom(1), ['from the other device']);
+    });
+
+    test('with no switch, the word of our own device replaces no key of '
+        'somebody we asked under it', () async {
+      await holdAnOldKey();
+      await alice.store.update(
+        5,
+        (_) => bobAsks7().copyWith(state: ContactState.pendingOut),
+      );
+      final pinned = await alice.enc.getPeerIdentityFingerprint(5);
+
+      await read(relayed(E2eEnvelope.typeFriendRequestSent));
+
+      expect(await alice.enc.getPeerIdentityFingerprint(5), pinned);
+    });
+
+    test('with no switch, the word of our own device replaces no key of '
+        'somebody we blocked', () async {
+      await holdAnOldKey();
+      await alice.store.update(
+        5,
+        (_) => bobAsks7().copyWith(state: ContactState.blocked),
+      );
+      final pinned = await alice.enc.getPeerIdentityFingerprint(5);
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+      expect(await alice.enc.getPeerIdentityFingerprint(5), pinned);
     });
   });
 }
