@@ -89,6 +89,7 @@ sequenceDiagram
   - A sibling's copy of a first contact asks at entry and before each thing it would judge or write (`_takeFirstContactCopy`, `_openKept`, `_befriendServed`, `_dropKeptReplays`, `_dropBoxRequest`; row 16); a goodbye at entry and after its queue deletes, which run after the chat's history went (`_takeGoodbye`; row 17). Below them, `BoxSession.endBoxFriendship`, `retireFirstContact` and `_takeHandoff` stop after an await once the contact store belongs to another account; its other writes do not.
   - Opening a kept request (`_openKept`) decrypts too, in a read of our own account or in none; it asks before each frame and its caller after them (row 16).
   - Not asked, and left so (none of it can happen in normal use: program §2.1 item 67): the hold of a frame, judged before its decrypt (row 19); the later awaits of a friend's handoff and a crossed request (row 20); a box session that outlives its account (row 22: a leftover on that account's own record, no leak) [map]. Nor can an action outside a read ask: `ReadChains.stale` is false there, so `ChatRows.held` does not see a sign-in after its second look and answers a row of the account that left (one between the two looks is refused by `names`). A profile frame needs no question: its write names the account at the call, and `ContactStore` refuses it once that account is closed (`_generation`) [lead].
+- Before the decrypt `_readBox` judges a friend's frame twice: its device number against the HELD list (named revoked: finished; not named: it waits without a word for the list that names it), then its key against the pinned one (another key: held for the person, `ForeignHolds`). Another key from a number the list does not name is held too, unless the list names a higher number: the list that names it is signed by the key that waits (E143h, program §10 row 65) [lead].
 - `null` and `blocked` contacts are refused before the decrypt; a `former` contact's frame is decrypted, then dropped [map].
 
 ## 5. Queues and addresses
@@ -97,6 +98,7 @@ sequenceDiagram
 |---|---|
 | Sibling queue swap | Re-asked on every account connect until the sibling acknowledged [map] |
 | Friend queue handoff | A device that answered ok: after 24 h, or when that device is heard, or its list or anchor changes. A refusal or timeout: every pass [map] |
+| The copy of that handoff to the friend's own queue, from an account that was started over (E143h) | Nothing: once, at the end of the pass that handed the queue over. Lost, the friend is asked with the first message instead [lead] |
 | First-contact request | Nothing. Sent once by a tap; the pending record lives 30 days shown, 60 held [map] |
 | The word to our own devices that somebody is a friend now (`friend_accepted`) | With the box away it waits for it, and it goes again when the box left before it answered, both within one sign-in (`_relayFriendship`; program §10 row 54). Not taken by a box that is there (refused, no address, no verified own list, no answer), or the app closed first: nothing [lead] |
 | Request-queue publish (`setRequestQueue`, account socket) | Every app launch (the "published" mark is RAM only) [map] |
