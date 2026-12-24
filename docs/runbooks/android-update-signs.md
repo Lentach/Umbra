@@ -64,7 +64,7 @@ Then the chats stand there, still signed in, and the line is gone. The line come
 | MANY old ones so, or "Ta wiadomość nie jest już przechowywana na tym urządzeniu." | A key of the store is gone; the bytes stay | Stop. The log: `CONTENT_KEY_LOST`, `CONTENT_RECORDS_UNREADABLE`, how many `rows` |
 | "Nie udało się załadować obrazu", "Nie udało się wczytać dźwięku" | The file is not on the phone, and after 14 days not on the server either; or no network | Did THIS one open before the update? Yes: stop. No: not the update |
 | A red message, "Ponów" | Not sent. A long upload can end so although the file is up: the short message behind it found no connection in that second | One tap; it goes out once (driven, on a real phone too) |
-| The typing field stands in the middle, and there is no keyboard | A fault of Flutter (program §10, row 60) | Tap into the field and close the keyboard |
+| The typing field stands in the middle, and there is no keyboard | A fault of Flutter, cured in 0.2.140 (program §10, row 60) | Which version? Below 0.2.140: tap into the field, close the keyboard, take the update. From 0.2.140 on: the same tap, and note the Android and the last three things they did; it should not happen any more |
 | "Nie wysłano: klucze bezpieczeństwa tego kontaktu się zmieniły. …" | The friend has a new key | The red warning in that chat; not the update |
 | One tick although it was read | The two have read receipts set differently (program §10, row 55) | Nothing |
 
