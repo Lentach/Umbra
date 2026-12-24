@@ -79,11 +79,11 @@ class QueueSeal {
     );
   }
 
-  /// [body] sealed to [sealPub] as one [kBoxBlobBytes] blob, or null when the
-  /// key agreement or the cipher refused — a low-order [sealPub] from a
-  /// hostile peer included (callers treat null as a failed send, never as
-  /// empty). Throws [ArgumentError] for a body over [maxBodyBytes] or a key
-  /// that is not 32 bytes: those are caller bugs, not runtime conditions.
+  /// [body] sealed to [sealPub] as one [kBoxBlobBytes] blob, or null when it
+  /// could not be sealed: a low-order [sealPub] from a hostile peer, or an error
+  /// there and here (callers treat null as a failed send, never as empty).
+  /// Throws [ArgumentError] for a body over [maxBodyBytes] or a key that is not
+  /// 32 bytes: those are caller bugs, not runtime conditions.
   Future<Uint8List?> seal(Uint8List sealPub, Uint8List body) async {
     if (sealPub.length != _keyBytes) {
       throw ArgumentError.value(sealPub.length, 'sealPub', 'must be 32 bytes');
