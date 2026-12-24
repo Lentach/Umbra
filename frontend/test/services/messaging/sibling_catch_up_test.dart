@@ -114,6 +114,23 @@ class _CatchUpBox extends DeviceBox {
       downloadAnswer ?? await super.downloadMedia(id);
 }
 
+/// A content store whose rows are its own, as a phone's are: SharedPreferences
+/// holds none of them. It takes no write while [refusing].
+class _OwnRows extends Fake implements ContentKv {
+  final Map<String, String> rows = {};
+  bool refusing = false;
+
+  @override
+  String? getString(String key) => rows[key];
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    if (refusing) return false;
+    rows[key] = value;
+    return true;
+  }
+}
+
 /// [BoxCatchUp] with a moment to act in once a stamp was read.
 class _State extends BoxCatchUp {
   _State() : super(crypto: _FreshKeys());
@@ -121,8 +138,11 @@ class _State extends BoxCatchUp {
   _Once? onLoaded;
 
   @override
-  Future<BoxCatchUpMark> load(int userId) async {
-    final mark = await super.load(userId);
+  Future<BoxCatchUpMark> load(
+    Future<ContentKv> Function() open,
+    int userId,
+  ) async {
+    final mark = await super.load(open, userId);
     final then = onLoaded;
     onLoaded = null;
     await then?.call();
@@ -195,7 +215,7 @@ class _Media extends Fake implements BoxMediaFetcher {
 /// the messaging refactor; owner decision 102): when a device that was away
 /// asks and whom, what the asked one hands over, and what becomes of it here.
 /// Each test is red under a recorded mutant (`scripts/messaging-mutants.mjs`,
-/// ids CU). What the shell does with the module (who starts a tick, what
+/// ids CU and SM). What the shell does with the module (who starts a tick, what
 /// resets it) is in `messaging_shell_receive_ground_test.dart` and
 /// `messaging_shell_reset_calls_test.dart`.
 ///
@@ -223,6 +243,10 @@ void main() {
   /// Runs once, after the contact store's next locked write and before its
   /// caller goes on.
   _Once? onStoreWritten;
+
+  /// Opens the content store the stamp is kept in: the encryption layer's
+  /// own, until a test puts another in its place.
+  late Future<ContentKv> Function() stamps;
 
   /// This moment, in whole ms.
   late DateTime now;
@@ -276,6 +300,7 @@ void main() {
       own,
       checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
     );
+    stamps = () => service.contentKv;
     encryption = _CatchUpEncryption(service)
       ..lists[own] = deviceList(3, [1, laptop, tablet])
       ..lists[other] = deviceList(3, [1, laptop, tablet])
@@ -448,6 +473,7 @@ void main() {
         chatRows: chatRows,
         chats: directory,
         timeline: timeline,
+        stamps: () => stamps(),
       )..state = state = _State();
       endModules = () {
         signals.reset(SignalReset.dispose);
@@ -616,12 +642,12 @@ void main() {
       jsonEncode(BoxCatchUpEnvelope.request(ago(since)));
 
   group('a device that was away', () {
-    Future<BoxCatchUpMark> mark() => state.load(own);
+    Future<BoxCatchUpMark> mark() => state.load(stamps, own);
 
     /// This device was last on the box [since] ago; the tablet was heard
     /// after the laptop.
     Future<void> away([Duration since = const Duration(hours: 2)]) async {
-      await state.save(own, (at: ago(since), owed: null));
+      await state.save(stamps, own, (at: ago(since), owed: null));
       await store.markSiblingHeard(laptop, ago(const Duration(days: 2)));
       await store.markSiblingHeard(tablet, ago(const Duration(hours: 1)));
     }
@@ -703,7 +729,10 @@ void main() {
 
     test('asks from the earlier of two absences', () async {
       final first = ago(const Duration(days: 2));
-      await state.save(own, (at: ago(const Duration(hours: 3)), owed: first));
+      await state.save(stamps, own, (
+        at: ago(const Duration(hours: 3)),
+        owed: first,
+      ));
 
       await catchUp.tick();
 
@@ -808,6 +837,71 @@ void main() {
       await catchUp.tick();
 
       expect((await mark()).at, before);
+    });
+
+    test('asks from the stamp a build before the mark left in '
+        'SharedPreferences, where the store keeps its rows', () async {
+      final last = ago(const Duration(hours: 2));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        BoxCatchUp.markKey(own),
+        jsonEncode({'at': last.millisecondsSinceEpoch}),
+      );
+
+      await catchUp.tick();
+
+      final (_, json) = sent(E2eEnvelope.typeSyncRequest).single;
+      expect(
+        BoxCatchUpEnvelope.parseRequest(json),
+        last.subtract(kCatchUpMargin),
+      );
+    });
+
+    test('asks nothing from a stamp without the mark that only the store '
+        'holds, and stamps over it', () async {
+      final rows = _OwnRows()
+        ..rows[BoxCatchUp.markKey(own)] = jsonEncode({
+          'at': ago(const Duration(days: 4)).millisecondsSinceEpoch,
+          'owed': ago(const Duration(days: 5)).millisecondsSinceEpoch,
+        });
+      stamps = () async => rows;
+
+      await catchUp.tick();
+
+      expect(asked(), isEmpty);
+      final kept = await mark();
+      expect(kept.at!.isBefore(now), isFalse);
+      expect(kept.owed, isNull);
+    });
+
+    test('asks at the next tick when the store did not open', () async {
+      await away();
+      final open = stamps;
+      stamps = () async =>
+          throw const ContentStoreUnavailable('keys', locked: true);
+
+      await catchUp.tick();
+      expect(asked(), isEmpty);
+
+      stamps = open;
+      await catchUp.tick();
+      expect(asked(), hasLength(1));
+    });
+
+    test('asks nobody while the store does not take its stamp, and once it '
+        'does', () async {
+      final rows = _OwnRows();
+      stamps = () async => rows;
+      await away();
+      rows.refusing = true;
+
+      await catchUp.tick();
+      await catchUp.tick();
+      expect(asked(), isEmpty);
+
+      rows.refusing = false;
+      await catchUp.tick();
+      expect(asked(), hasLength(1));
     });
   });
 

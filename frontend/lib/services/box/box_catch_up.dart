@@ -8,6 +8,7 @@ import '../../utils/e2e_envelope.dart';
 import '../../utils/message_ids.dart';
 import '../backup/history_backup.dart';
 import '../backup/history_backup_service.dart';
+import '../encryption/content_kv.dart';
 import '../encryption_service.dart' show WireKey;
 import '../media_crypto_service.dart';
 import '../plaintext_record_codec.dart';
@@ -349,17 +350,40 @@ class BoxCatchUp {
   final Map<int, DateTime> _answered = {};
   final Set<String> _imported = {};
 
-  /// The SharedPreferences row of [userId]'s stamp: `{at, owed?}` in ms.
-  /// Device-local; no backup carries it.
+  /// The content store's row of [userId]'s stamp: `{v, at, owed?}`, the
+  /// times in ms. Device-local; no backup carries it.
   static String markKey(int userId) => 'e2e_${userId}_boxsync_v1';
 
-  Future<BoxCatchUpMark> load(int userId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(markKey(userId));
+  /// What [save] puts beside the times: this row was written through the
+  /// content store. The builds before it wrote the stamp to SharedPreferences
+  /// themselves, and a phone's store takes every `e2e_` row out of
+  /// SharedPreferences at each start, keeping only the first value it ever
+  /// took of a row.
+  static const String _viaStoreKey = 'v';
+  static const int _viaStore = 2;
+
+  /// [userId]'s stamp in the store [open] hands out; none when there is no
+  /// row, when it cannot be read, or when it is a leftover. A row without
+  /// the store's mark counts only while SharedPreferences, where the builds
+  /// before the mark wrote it, holds the very same row: always where the
+  /// store keeps this row there (the web), never on a phone once its store
+  /// took the rows over. What that store is left with is the first stamp it
+  /// ever took: believed, it would ask a sibling for up to [kCatchUpReach] of
+  /// history, and bring back what was deleted here since. Throws what [open]
+  /// throws.
+  Future<BoxCatchUpMark> load(
+    Future<ContentKv> Function() open,
+    int userId,
+  ) async {
+    final key = markKey(userId);
+    final raw = (await open()).getString(key);
     if (raw == null) return (at: null, owed: null);
     try {
       if (jsonDecode(raw) case final Map<String, dynamic> row) {
-        return (at: _time(row['at']), owed: _time(row['owed']));
+        if (row[_viaStoreKey] == _viaStore ||
+            (await SharedPreferences.getInstance()).getString(key) == raw) {
+          return (at: _time(row['at']), owed: _time(row['owed']));
+        }
       }
     } on FormatException {
       // An unreadable stamp is no stamp.
@@ -367,23 +391,35 @@ class BoxCatchUp {
     return (at: null, owed: null);
   }
 
-  Future<void> save(int userId, BoxCatchUpMark mark) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      markKey(userId),
-      jsonEncode({
-        'at': ?mark.at?.millisecondsSinceEpoch,
-        'owed': ?mark.owed?.millisecondsSinceEpoch,
-      }),
-    );
-  }
+  /// Whether [mark] is committed as [userId]'s stamp in the store [open]
+  /// hands out ([ContentKv.setString]). Throws what [open] throws.
+  Future<bool> save(
+    Future<ContentKv> Function() open,
+    int userId,
+    BoxCatchUpMark mark,
+  ) async => (await open()).setString(
+    markKey(userId),
+    jsonEncode({
+      _viaStoreKey: _viaStore,
+      'at': ?mark.at?.millisecondsSinceEpoch,
+      'owed': ?mark.owed?.millisecondsSinceEpoch,
+    }),
+  );
 
   /// Issue #208: a new device life has no "last on the box" — a kept mark
   /// would ask a sibling for the messages of the device this install used to
-  /// be. False when the row could not be removed.
-  static Future<bool> forget(int userId) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.remove(markKey(userId));
+  /// be. False when the row stays: the store [open] hands out did not open,
+  /// or did not confirm the removal (a phone's store removes its own row and
+  /// the one SharedPreferences may still hold, and confirms only both).
+  static Future<bool> forget(
+    Future<ContentKv> Function() open,
+    int userId,
+  ) async {
+    try {
+      return await (await open()).remove(markKey(userId));
+    } on Object {
+      return false;
+    }
   }
 
   static DateTime? _time(Object? ms) => ms is int && ms > 0

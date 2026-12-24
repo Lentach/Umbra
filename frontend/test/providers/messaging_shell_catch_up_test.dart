@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/contact_seed.dart';
 import '../support/messaging_shell.dart';
+import '../support/stamp_aside.dart';
 
 /// Seals nothing: the body as it is, and an empty tag.
 class _OpenBlobs extends MediaCryptoService {
@@ -38,8 +39,8 @@ class _OpenBlobs extends MediaCryptoService {
 /// catch-up between our own devices (`SiblingCatchUp`) cannot show by itself,
 /// because the shell starts its tick, resets it and plays the sounds. Each
 /// test fails when its one call is deleted or changed (mutants `CU43`-`CU46`,
-/// `CU52`, `CU66`, `RC19`, `RC26`). Seen only through the provider's fixed
-/// entry points (`test/support/messaging_shell.dart`).
+/// `CU52`, `CU66`, `RC19`, `RC26`, `SM10`). Seen only through the provider's
+/// fixed entry points (`test/support/messaging_shell.dart`).
 ///
 /// Same rule as the 2.0 shell tests: this file stays byte-identical while
 /// `MessagingProvider` is taken apart.
@@ -65,7 +66,7 @@ void main() {
     group('after an hour away asks a sibling', () {
       setUp(() async {
         final then = DateTime.now().toUtc().subtract(const Duration(hours: 1));
-        await BoxCatchUp().save(7, (at: then, owed: null));
+        await BoxCatchUp().save(shell.stamps, 7, (at: then, owed: null));
       });
 
       test('when the device lists are looked up', () async {
@@ -81,6 +82,19 @@ void main() {
 
         expect(shell.syncFrames(E2eEnvelope.typeSyncRequest), 1);
       });
+    });
+
+    test('after an hour away asks a sibling from the stamp in the store the '
+        'encryption layer opens', () async {
+      final rows = StampAside(await shell.stamps());
+      shell.encryption.store.debugSetContentKv(rows);
+      final then = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+      await BoxCatchUp().save(shell.stamps, 7, (at: then, owed: null));
+
+      shell.refreshDeviceLists();
+      await shell.settle();
+
+      expect(shell.syncFrames(E2eEnvelope.typeSyncRequest), 1);
     });
 
     test('plays no sound for what a sibling hands over, though its chat is on '
@@ -170,7 +184,7 @@ void main() {
         'up, with nothing else happening', () {
       inFakeTime((clock, shell) {
         final then = DateTime.now().toUtc().subtract(const Duration(hours: 1));
-        unawaited(BoxCatchUp().save(1, (at: then, owed: null)));
+        unawaited(BoxCatchUp().save(shell.stamps, 1, (at: then, owed: null)));
         shell.siblingReachable();
         final queues = {...shell.box.siblings};
         shell.box.siblings.clear();

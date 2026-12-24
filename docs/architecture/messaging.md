@@ -124,7 +124,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 ## 8. Names that can never change
 
 Renaming any of these strands data on devices or makes old clients drop messages. Full table with `file:line`: the keys map; summary [map]:
-- Per-account rows `e2e_<uid>_…`: `contact_v1_<peer>`, `contact_v1_self`, `boxreq_v1`, `boxsib_v1`, `boxlid_v1`, `boxgone_v1`, `boxntf_v1`, `boxalive_v1`, `boxlook_v1`, `boxin_v1_<rid>.<id>` (ContactStore); `decrypted_<id>`, `decrypt_raw_v1_<id>`, `boxlists_v1`, `boxdel_v1`, `boxseen_v1`, `boxowed_v1`, `boxact_v1`, `boxunsent_v1_<tempId>`, `retired_v1`, `ledger_v1` (EncryptionService); `boxsync_v1` (raw SharedPreferences, `S/box_catch_up.dart:354`).
+- Per-account rows `e2e_<uid>_…`: `contact_v1_<peer>`, `contact_v1_self`, `boxreq_v1`, `boxsib_v1`, `boxlid_v1`, `boxgone_v1`, `boxntf_v1`, `boxalive_v1`, `boxlook_v1`, `boxin_v1_<rid>.<id>` (ContactStore); `decrypted_<id>`, `decrypt_raw_v1_<id>`, `boxlists_v1`, `boxdel_v1`, `boxseen_v1`, `boxowed_v1`, `boxact_v1`, `boxunsent_v1_<tempId>`, `retired_v1`, `ledger_v1` (EncryptionService); `boxsync_v1` (`BoxCatchUp`, `S/box_catch_up.dart`; through the same store since program §10 row 1).
 - Other: `contact_backup_due_<uid>`, `wake_all_muted_v1`, `wake_check_v1`, `receipts_and_typing`; native `fp_content.db`; `box_media/<uid>/<mediaId>`; web IndexedDB `umbra-box-media` and `fireplace-push` (`box-nids`, `box-wake`, `notifier-code`, `pending-deep-link`, `wake-session`); lock names `fireplace-contacts-<uid>`, `fireplace-e2e-content-keys`.
 - Wire: every event and field in `docs/contracts/wire.md`; the 21 envelope kinds `t` in `utils/e2e_envelope.dart`. There is no envelope version: an old client consumes and drops a kind it does not know.
 

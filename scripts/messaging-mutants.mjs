@@ -893,18 +893,21 @@ const CU_TICK = [
   '    try {',
   '      catchUp.keepBeating(() => unawaited(tick()));',
   '      final now = clock.now().toUtc();',
-  '      final mark = await catchUp.load(user);',
+  '      final mark = await catchUp.load(_stamps, user);',
   '      final since = catchUpSince(lastOnline: mark.at, now: now);',
   '      final owed = switch ((mark.owed, since)) {',
   '        (final held?, final fresh?) => fresh.isBefore(held) ? fresh : held,',
   '        (final held, final fresh) => held ?? fresh,',
   '      };',
   '      if (user != _account.userId) return;',
-  '      await catchUp.save(user, (at: now, owed: owed));',
+  '      if (!await catchUp.save(_stamps, user, (at: now, owed: owed))) {',
+  "        e2eFlowLog('BOX_SYNC_STAMP_REFUSED', const {});",
+  '        return;',
+  '      }',
   '      if (owed == null) return;',
   '      if (await _askSiblingToCatchUp(user, catchUpFloor(owed, now)) &&',
   '          user == _account.userId) {',
-  '        await catchUp.save(user, (at: now, owed: null));',
+  '        await catchUp.save(_stamps, user, (at: now, owed: null));',
   '      }',
   '    } on Object catch (e) {',
   "      e2eFlowLog('BOX_SYNC_TICK_FAILED', {'error': e.runtimeType.toString()});",
@@ -1061,6 +1064,43 @@ const CATCH_UP = [
     "      if (!seen.add(wire) ||\n          entry.record['senderId']", "      if (entry.record['senderId']"),
   cu('CU74', 'a request that cannot be read is offered at every start',
     "        't': E2eEnvelope.typeSyncRequest,\n      });\n      return true;", "        't': E2eEnvelope.typeSyncRequest,\n      });\n      return false;"),
+];
+
+// Row 1 (program §10): when a device was last on the box is a row of the
+// content store. A phone's store takes every `e2e_` row out of
+// SharedPreferences at each start and keeps the first value it ever took, so
+// a row without the store's mark counts only while SharedPreferences holds
+// the very same row.
+const SM_TESTS = ['test/services/box/box_catch_up_stamp_test.dart'];
+const SM_BOTH = [...SM_TESTS, ...CU_TESTS];
+const SM_BELIEVED = '        if (row[_viaStoreKey] == _viaStore ||\n            (await SharedPreferences.getInstance()).getString(key) == raw) {\n';
+const SM_FORGET = '      return await (await open()).remove(markKey(userId));\n';
+const SM_REFUSED = "      if (!await catchUp.save(_stamps, user, (at: now, owed: owed))) {\n        e2eFlowLog('BOX_SYNC_STAMP_REFUSED', const {});\n        return;\n      }\n";
+const sm = (id, what, find, replace, tests = SM_BOTH, file = CU_STATE) => ({ id, pr: 'row 1', file, what, find, replace, tests });
+const STAMP = [
+  sm('SM01', 'the stamp a phone\'s store kept from a build before the mark is believed: a sibling is asked for up to 30 days',
+    SM_BELIEVED, '        if (true) {\n'),
+  sm('SM02', 'a stamp from a build before the mark counts nowhere: the web forgets at the update when it was last here',
+    SM_BELIEVED, '        if (row[_viaStoreKey] == _viaStore) {\n'),
+  sm('SM03', 'a stamp is written without the mark: a phone has none after its next start',
+    '      _viaStoreKey: _viaStore,\n', ''),
+  sm('SM04', 'a stamp without the mark counts when SharedPreferences holds another one',
+    '.getString(key) == raw) {\n', '.containsKey(key)) {\n', SM_TESTS),
+  sm('SM05', 'the stamp is read from SharedPreferences, not from the store',
+    '    final raw = (await open()).getString(key);\n', '    final raw = (await SharedPreferences.getInstance()).getString(key);\n'),
+  sm('SM06', 'the stamp is written to SharedPreferences, not to the store',
+    '  ) async => (await open()).setString(\n', '  ) async => (await SharedPreferences.getInstance()).setString(\n'),
+  sm('SM07', 'a stamp is forgotten in SharedPreferences only: the store keeps it',
+    SM_FORGET, '      return (await SharedPreferences.getInstance()).remove(markKey(userId));\n', SM_TESTS),
+  sm('SM08', 'a stamp counts as forgotten though its store did not open',
+    `${SM_FORGET}    } on Object {\n      return false;\n`, `${SM_FORGET}    } on Object {\n      return true;\n`, SM_TESTS),
+  sm('SM09', 'a stamp the store did not take is asked from all the same: a full storage asks at every tick',
+    SM_REFUSED, '      await catchUp.save(_stamps, user, (at: now, owed: owed));\n', CU_TESTS, CU_FILE),
+  sm('SM10', 'the shell hands catch-up no store: no tick asks',
+    '    stamps: () => _encryptionProvider!.encryptionService.contentKv,\n', "    stamps: () async => throw StateError('no store'),\n", CU_SHELL, MP),
+  sm('SM11', 'a new device life keeps the stamp of the old one',
+    "    if (userId != null &&\n        !await BoxCatchUp.forget(\n          () => _encryptionProvider!.encryptionService.contentKv,\n          userId,\n        )) {\n      throw StateError('fresh device life: catch-up mark kept');\n    }\n",
+    '', CP_BOX_TESTS, CP),
 ];
 
 // Row 27: a box read that outlived its session. "Its own chains" in RO04 to
@@ -3483,6 +3523,7 @@ const MUTANTS = [
   ...LAST_LINE, ...REMOVED, ...UNREAD,
   ...BOX_OWED,
   ...CATCH_UP,
+  ...STAMP,
   ...SECOND_DEVICE,
   ...FRIENDSHIPS,
 ];

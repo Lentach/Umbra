@@ -309,6 +309,7 @@ class MessagingProvider extends ChangeNotifier {
     chatRows: _chatRows,
     chats: _chats,
     timeline: _timeline,
+    stamps: () => _encryptionProvider!.encryptionService.contentKv,
   );
 
   /// [SiblingCatchUp.tick]. Only tests ask: the app asks the module.

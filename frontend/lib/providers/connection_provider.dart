@@ -891,7 +891,11 @@ class ConnectionProvider extends ChangeNotifier {
     final userId = _currentUserId;
     _retireOwnQueues(Future.value(true), wait: kFreshLifeQueueDeleteBudget);
     await _releaseAccountState();
-    if (userId != null && !await BoxCatchUp.forget(userId)) {
+    if (userId != null &&
+        !await BoxCatchUp.forget(
+          () => _encryptionProvider!.encryptionService.contentKv,
+          userId,
+        )) {
       throw StateError('fresh device life: catch-up mark kept');
     }
     final backup = _contactBackup;

@@ -14,6 +14,7 @@ import '../box/box_media_frame.dart';
 import '../box/box_outbox.dart';
 import '../box/box_wire.dart';
 import '../contacts/contact_record.dart';
+import '../encryption/content_kv.dart';
 import '../encryption_service.dart' show WireKey;
 import '../plaintext_record_codec.dart';
 import 'account_scope.dart';
@@ -49,7 +50,10 @@ abstract interface class SiblingCatchUp {
   /// restart keeps it — until one sibling's box took the request, or this
   /// device has no live sibling to ask. Run at box ready, at every list
   /// refresh and by the heartbeat; never more than one at a time, and at
-  /// most one request per absence.
+  /// most one request per absence. A tick whose content store does not open
+  /// or does not take the stamp ends there and asks nobody: a stamp that
+  /// did not stick would have every later tick find the same absence and
+  /// ask again.
   Future<void> tick();
 
   /// Sibling [device]'s `sync_req`, read from our self-queue (the reader
@@ -75,7 +79,8 @@ abstract interface class SiblingCatchUp {
 /// own list ([DeviceLists]) and who was heard last ([SiblingAlive]) say whom
 /// to ask, a [DeviceSeals] seals, the [FrameSender] knows who is paused, and
 /// what is imported is stored and shown as a box message is ([StoredRecords],
-/// [ChatRows], [ChatDirectory]). Building it starts nothing.
+/// [ChatRows], [ChatDirectory]). The stamp is a row of the content store
+/// `stamps` opens. Building it starts nothing.
 final class BoxSiblingCatchUp implements SiblingCatchUp {
   BoxSiblingCatchUp({
     required AccountView account,
@@ -91,6 +96,7 @@ final class BoxSiblingCatchUp implements SiblingCatchUp {
     required ChatRows chatRows,
     required ChatDirectory chats,
     required TimelineRead timeline,
+    required Future<ContentKv> Function() stamps,
   }) : _account = account,
        _signal = signal,
        _rows = rows,
@@ -103,7 +109,8 @@ final class BoxSiblingCatchUp implements SiblingCatchUp {
        _records = records,
        _chatRows = chatRows,
        _chats = chats,
-       _timeline = timeline;
+       _timeline = timeline,
+       _stamps = stamps;
 
   final AccountView _account;
   final SignalPort _signal;
@@ -118,6 +125,7 @@ final class BoxSiblingCatchUp implements SiblingCatchUp {
   final ChatRows _chatRows;
   final ChatDirectory _chats;
   final TimelineRead _timeline;
+  final Future<ContentKv> Function() _stamps;
 
   @override
   BoxCatchUp state = BoxCatchUp();
@@ -135,18 +143,21 @@ final class BoxSiblingCatchUp implements SiblingCatchUp {
     try {
       catchUp.keepBeating(() => unawaited(tick()));
       final now = clock.now().toUtc();
-      final mark = await catchUp.load(user);
+      final mark = await catchUp.load(_stamps, user);
       final since = catchUpSince(lastOnline: mark.at, now: now);
       final owed = switch ((mark.owed, since)) {
         (final held?, final fresh?) => fresh.isBefore(held) ? fresh : held,
         (final held, final fresh) => held ?? fresh,
       };
       if (user != _account.userId) return;
-      await catchUp.save(user, (at: now, owed: owed));
+      if (!await catchUp.save(_stamps, user, (at: now, owed: owed))) {
+        e2eFlowLog('BOX_SYNC_STAMP_REFUSED', const {});
+        return;
+      }
       if (owed == null) return;
       if (await _askSiblingToCatchUp(user, catchUpFloor(owed, now)) &&
           user == _account.userId) {
-        await catchUp.save(user, (at: now, owed: null));
+        await catchUp.save(_stamps, user, (at: now, owed: null));
       }
     } on Object catch (e) {
       e2eFlowLog('BOX_SYNC_TICK_FAILED', {'error': e.runtimeType.toString()});
