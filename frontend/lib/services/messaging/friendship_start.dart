@@ -575,7 +575,15 @@ final class FriendshipStart {
         userId,
         identityKey: identity,
         authorization: peer.authorization,
+        // The word follows the rule of what it tells (decision 112): [accept]'s
+        // for an invitation that waits here, else asking's, no contact any more.
+        replaceStaleAnchor:
+            record == null ||
+            record.state == ContactState.former ||
+            (record.isBoxRequest(ContactState.pendingIn) &&
+                _keptCarries(record, identity)),
       );
+      await _renewSessions(peer, list);
     } on DeviceListVerificationException catch (e) {
       friendFlowLog('BOX_SIBLING_COPY_REFUSED', userId, {
         'why': 'served_list',
@@ -620,6 +628,28 @@ final class FriendshipStart {
     if (_chains.stale) return false;
     _afterBoxFriendship(userId, outgoing: false);
     return true;
+  }
+
+  /// A session left of a friendship that ended may stand under the key that
+  /// went: nothing can be sealed on it. Then a new one with that device of
+  /// [peer], from the bundle the word carries, as our own request builds it.
+  Future<void> _renewSessions(
+    FirstContactPeer peer,
+    VerifiedDeviceList list,
+  ) async {
+    final user = peer.userId;
+    for (final FirstContactDevice(:deviceId, :bundle) in peer.devices) {
+      final under = await _keys.sessionIdentity(user, deviceId);
+      if (_chains.stale) return;
+      if (under == null ||
+          under == _signal.accountAnchorSync(user) ||
+          !list.isLiveDevice(deviceId)) {
+        continue;
+      }
+      await _keys.buildSessionFromServedBundle(user, deviceId, bundle);
+      if (_chains.stale) return;
+      _box.friends?.friendSessionStarted(user, deviceId);
+    }
   }
 }
 

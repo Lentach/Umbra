@@ -660,6 +660,10 @@ void main() {
       // stamp below, or it can overwrite that one and the test reads fresh.
       await pumpEventQueue();
       expect(enc.peerListOwedByServer(_friend), isFalse);
+      // The gap below must be noticed at a later reading of the clock than the
+      // server's answer in setUp: the clock of Windows can stand still for
+      // 16 ms, and two readings of one tick count as "answered since".
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
       await enc.encryptionService.markBoxListsReady(
         DateTime.now()
