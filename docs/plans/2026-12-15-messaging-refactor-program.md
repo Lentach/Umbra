@@ -555,6 +555,20 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 | 0.2.140 (Android; owner GO, item 71. 0.2.141 belongs to Android's way-back file) | 2026-12-24 | The message box after the keyboard (row 60); and row 54, on the web since 0.2.139 | #415; and #410 and #411, which the web has; all after `f37ad5fd` | Staging: an emulator with Android 11 and a Samsung (Android 15) over 0.2.137 with a history, rows compared over two starts, none gone; two devices of one account, a break of 20 s, every way to attach, the twelve words, the passcode. Live, the signed file: Android 11 and 16, 14 → 15 → 18 rows, push to the closed app after 4.4 s. Offered since 09:55 UTC, by redeploying the server from `4ba7a4d7` (no server file changed since `d006c259`); right after that once as somebody who is offered it, 19 → 19 → 21 rows. No real phone had the live file first. Record: `messaging-refactor-archive/release-0.2.140/android.md` | The offer: `.env.bak.pre-apk-0.2.140` put back and `./deploy-backend.sh`, as long as no server file has changed. The server: the image `rollback-d006c259`. A phone: forward only, 0.2.141, `way-back.md` |
 | 0.2.142 (web; owner GO, item 71: "merge pull push deploy anything green light". 0.2.141 is not used on the web) | 2026-12-24 | Nothing of §10 on the web; row 1 is cured for phones and comes to Android with its next version | #417, #421; and #426, the first tap on a new friend's chat (since 28 July a line at the top swallowed it for 2.5 s); #420, comments; all after `af3c97fe` | The finished build of `ab21f1f2` on a server of our own (the live server's code): three devices of 0.2.139 over the change, back and forward again (17 to 36 rows, none gone, none twice); a device away for 685 s whose waiting messages were deleted gets 6 of 6 from the other one; two breaks of 20 s; both erases. Live since 12:36 UTC, right after: the sign-in page only. No phone, no iPhone. Record: `messaging-refactor-archive/release-0.2.142/drive.md` | The saved web folder `af3c97fe` (runbook, "Way back of a release"), or web 0.2.139 from `af3c97fe`. No down script |
 
+**For the next Android version, from #433 (#376), measured on a Samsung; record: `messaging-refactor-archive/issue-376/drive.md`.** About a tenth less work on the screen's thread, fewer long hangs, 40 to 90 ms later at the friend (per device: seals go one after the other). The words for people say nothing of a smoother app.
+
+| From the kernel, 12 texts in, 10 out | Before | After |
+|---|---|---|
+| Work of the screen's thread for one text in | 217 ms | 194 ms |
+| Its stretches over 16 / 33 / 50 ms | 58 / 19 / 3 | 42 / 12 / 3 |
+| Tap on "send" until the friend's page shows it, median | 264 ms | 351 ms |
+
+| From the display, 20 texts in while the chat scrolls, three rounds | Before | After |
+|---|---|---|
+| Hangs over 100 ms | 17 / 6 / 9 | 4 / 5 / 0 |
+| Longest | 213 / 180 / 197 ms | 147 / 131 / 98 ms |
+| Tap on "send" until the friend's page shows it, median of 15 | 220 / 205 / 221 ms | 226 / 266 / 269 ms |
+
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
 - **Scope of "the encryption layer is untouched".** (Answered again on 2026-12-22, items 55 and 60: the storage half moves out only before the first approved fix that needs it.) `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
