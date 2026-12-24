@@ -215,7 +215,7 @@ class _Media extends Fake implements BoxMediaFetcher {
 /// the messaging refactor; owner decision 102): when a device that was away
 /// asks and whom, what the asked one hands over, and what becomes of it here.
 /// Each test is red under a recorded mutant (`scripts/messaging-mutants.mjs`,
-/// ids CU). What the shell does with the module (who starts a tick, what
+/// ids CU and SM). What the shell does with the module (who starts a tick, what
 /// resets it) is in `messaging_shell_receive_ground_test.dart` and
 /// `messaging_shell_reset_calls_test.dart`.
 ///

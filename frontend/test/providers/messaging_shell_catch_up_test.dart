@@ -39,8 +39,8 @@ class _OpenBlobs extends MediaCryptoService {
 /// catch-up between our own devices (`SiblingCatchUp`) cannot show by itself,
 /// because the shell starts its tick, resets it and plays the sounds. Each
 /// test fails when its one call is deleted or changed (mutants `CU43`-`CU46`,
-/// `CU52`, `CU66`, `RC19`, `RC26`). Seen only through the provider's fixed
-/// entry points (`test/support/messaging_shell.dart`).
+/// `CU52`, `CU66`, `RC19`, `RC26`, `SM10`). Seen only through the provider's
+/// fixed entry points (`test/support/messaging_shell.dart`).
 ///
 /// Same rule as the 2.0 shell tests: this file stays byte-identical while
 /// `MessagingProvider` is taken apart.
