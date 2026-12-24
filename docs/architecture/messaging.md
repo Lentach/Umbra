@@ -185,7 +185,7 @@ It says `right` or `WRONG` for each thing it looks at, keeps a picture of what i
 | `removed` | Removed while open, linked again without closing it, removed while closed; what the server still has of it | `7f2503d3`: signed out without a word, its queues stay |
 | `passcode` | A wrong code, a code typed at once on a slow line, the padlock, no server, typed late with a text waiting | web 0.2.139 itself: an empty chat list |
 | `new-phone` | The twelve words on a new phone, thirty friends, one of them with the phone off, a new start, the old phone found again | `0a1e23e6` (server): nothing can be sent |
-| `reset` | Keys and words lost, the waiting time (its end is moved in the test database), an old friend, a new friend | `4212d169`: the time ends and nothing happens |
+| `reset` | Keys and words lost, the waiting time (its end is moved in the test database), an old friend who is asked about the new keys and takes them, a new friend | `4212d169`: the time ends and nothing happens |
 
 - **`--old-mistake` shows that a situation can still see:** it puts that old mistake back into the finished build first, and then the situation has to say `WRONG`. Run it after a change to the kit, and when a release moves the code a situation looks at.
 - The sixth, the iPhone after a restore, takes a person: `docs/runbooks/iphone-after-a-restore.md`.
