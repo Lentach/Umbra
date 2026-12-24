@@ -572,6 +572,9 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   }
 
   @override
+  bool get boxReady => true;
+
+  @override
   void firstContactFriend(int userId) => acts.add('firstContactFriend');
 
   @override

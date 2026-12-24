@@ -62,7 +62,8 @@ abstract interface class ReadChains {
   /// Nesting goes one way only: a read of our OWN account may queue one of a
   /// friend and wait for it (a relayed message in `_takeRelayed`; a sibling's
   /// accept copy that opens the kept first contact, `_openKept`). The other
-  /// way round, or a read that queues for its own sender, waits for itself.
+  /// way round, or a read that awaits one queued for its own sender, waits for
+  /// itself.
   Future<T> run<T>(int sender, Future<T> Function() read);
 
   /// True inside a read queued before the last [reset]: local ids restart at

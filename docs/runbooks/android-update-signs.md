@@ -8,6 +8,25 @@ Read from the code of 0.2.137 (`f37ad5fd`), 2026-12-24; what was driven says so.
 
 So a person who tests a version looks at four things before the update: the line above the list, if there is one; the newest and the oldest message of one long chat; one old photo and one old voice note; a red message.
 
+## The way to the update, page by page
+
+Android 11 with Chrome 83, walked by taps on the live link, 2026-12-24. The phone spoke English, a Polish one shows its own words; a newer Chrome may word its first page differently, and a maker's Android may add a page.
+
+| Where | What stands there | Tap |
+|---|---|---|
+| In Umbra, one line above the chats | "Nowa wersja aplikacji", the number, "Pobierz", a small arrow. "Później" and "Nie odinstalowuj aplikacji" stand only behind the arrow | "Pobierz" |
+| Chrome, only if it was never used on this phone | "Welcome to Chrome", then "Turn on sync?" | "Accept & continue", "No thanks" |
+| Chrome | "This type of file can harm your device. Do you want to keep umbra-….apk anyway?" | OK |
+| Chrome, bar below | "umbra-….apk. Open" | Open |
+| Only the first time | "For your security, your phone is not allowed to install unknown apps from this source." | Settings, the switch "Allow from this source", back |
+| Android | "Do you want to install an update to this existing application? Your existing data will not be lost." | Install |
+| Android | "App installed." | Open |
+
+Then the chats stand there, still signed in, and the line is gone. The line comes at a start of the app or right after a sign-in, not while the app is open.
+
+- **Always "Open" in Chrome, or Chrome's notification with the file's name. Never the Files app:** a tap on the file there does nothing at all (Android 11, on a Xiaomi and on an emulator; that app never asks for the right to install).
+- At the word "uninstall" or "odinstaluj": stop.
+
 ## A whole screen instead of the chats
 
 | Words | What it is | History still there? | Next |
@@ -44,11 +63,14 @@ So a person who tests a version looks at four things before the update: the line
 | ONE message "Nie można odczytać tej wiadomości na tym urządzeniu." | That one is lost | Was it so before? Note it, go on |
 | MANY old ones so, or "Ta wiadomość nie jest już przechowywana na tym urządzeniu." | A key of the store is gone; the bytes stay | Stop. The log: `CONTENT_KEY_LOST`, `CONTENT_RECORDS_UNREADABLE`, how many `rows` |
 | "Nie udało się załadować obrazu", "Nie udało się wczytać dźwięku" | The file is not on the phone, and after 14 days not on the server either; or no network | Did THIS one open before the update? Yes: stop. No: not the update |
-| A red message, "Ponów" | Not sent | One tap; it goes out once (driven) |
+| A red message, "Ponów" | Not sent. A long upload can end so although the file is up: the short message behind it found no connection in that second | One tap; it goes out once (driven, on a real phone too) |
+| The typing field stands in the middle, and there is no keyboard | A fault of Flutter (program §10, row 60) | Tap into the field and close the keyboard |
 | "Nie wysłano: klucze bezpieczeństwa tego kontaktu się zmieniły. …" | The friend has a new key | The red warning in that chat; not the update |
 | One tick although it was read | The two have read receipts set differently (program §10, row 55) | Nothing |
 
 **No notification while the app is closed:** did it come before the update? Some makers' Android closes apps in the background (Xiaomi: "Autostart" on, no battery limit [INFERENCE]). It is no reason to go back.
+
+**A notification that stays although everything is read** is old and harmless (program §10, row 61): swipe it away.
 
 ## The app's log
 

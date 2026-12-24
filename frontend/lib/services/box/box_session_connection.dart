@@ -204,8 +204,12 @@ extension BoxSessionConnection on BoxSession {
 
   /// The account socket is ready (`socketReady`) as [deviceId]: the server
   /// confirmed the session, so the queues may be subscribed (issue #206).
+  /// socket.io brings that socket back by itself, past `connect` and its
+  /// [resume], so this is where the box hears that the line is good again.
   void accountReady(int? deviceId) {
-    _box.releaseSubscribes();
+    _box
+      ..releaseSubscribes()
+      ..wake();
     _account = (deviceId: deviceId);
     _inFlight = null;
     if (_request == null) {

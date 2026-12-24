@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/providers/connection_provider.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
@@ -1206,6 +1207,33 @@ void main() {
       expect(_ridsSubscribedOn([box]), isEmpty);
       expect(_deletedOn(box), contains(address['rid']));
     });
+  });
+
+  // Program §10 row 54: after a break socket.io brings the account socket back
+  // by itself within seconds, past `connect` and its `resume`. The box sat out
+  // its own wait, up to 30 s, in which nothing is sent and nothing arrives.
+  // Mutation: drop the wake from `BoxSession.accountReady`.
+  test('an account socket back on its own opens a box connection that waits '
+      'for its next try', () async {
+    await connection.connect(1, 'token', 'http://api.test');
+    account.serve('socketReady', {'deviceId': 2});
+    encryption.onE2EReady!();
+    final first = sockets.last..serverConnect('S1');
+    await pumpEventQueue();
+    account.drop();
+    first.serverDrop();
+    final opened = sockets.sockets.length;
+
+    // The box's own last `subscribe` is a while ago ([BoxClient.wake]).
+    withClock(Clock.fixed(DateTime.now().add(kBoxAskAgain)), () {
+      account.serve('socketReady', {'deviceId': 2});
+    });
+    await pumpEventQueue();
+
+    expect(sockets.sockets, hasLength(opened + 1), reason: 'no wait');
+    final back = sockets.last..serverConnect('S2');
+    await pumpEventQueue();
+    expect(_ridsSubscribedOn([back]), contains(address['rid']));
   });
 
   // Mutation (MC-08): `_accountReady = true` and `_refreshBoxDeviceLists()`

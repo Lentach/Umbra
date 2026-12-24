@@ -272,6 +272,122 @@ void main() {
     });
   });
 
+  // Messaging program §10 row 54: the account socket is back seconds after a
+  // break, the box waited up to 30 s more, and nothing was sent or received.
+  group('wake: the line is good again', () {
+    /// A connection that subscribed one queue just now.
+    BoxClient subscribed(FakeAsync clock) {
+      final box = client();
+      unawaited(box.subscribe([_queue(1)]));
+      box.connect();
+      sockets.last.serverConnect('S1');
+      clock.flushMicrotasks();
+      sockets.last.emitted.single.answer(_subscribed());
+      clock.flushMicrotasks();
+      expect(box.state, BoxState.ready);
+      return box;
+    }
+
+    // Mutation: `_open()` out of `wake`.
+    test('opens a connection that waits for its next try at once', () {
+      fakeAsync((clock) {
+        final box = subscribed(clock);
+        clock.elapse(const Duration(minutes: 1));
+        sockets.last.serverDrop();
+        // Its tries at 1, 3, 7 and 15 s fail; the next is due at 31 s.
+        for (final wait in [1, 2, 4, 8]) {
+          clock.elapse(Duration(seconds: wait));
+          sockets.last.refuseConnection();
+        }
+        final tries = sockets.sockets.length;
+        clock.elapse(const Duration(seconds: 1));
+        expect(sockets.sockets, hasLength(tries), reason: 'precondition');
+
+        box.wake();
+
+        expect(sockets.sockets, hasLength(tries + 1));
+        sockets.last.serverConnect('S2');
+        clock.flushMicrotasks();
+        expect(sockets.last.emitted.single.event, 'subscribe');
+      });
+    });
+
+    // Else a box that is out of order costs a burst of tries at every return
+    // of the account socket. Mutation: `connect()` in `wake`.
+    test('and when that one fails, the wait goes on where it was', () {
+      fakeAsync((clock) {
+        final box = subscribed(clock);
+        clock.elapse(const Duration(minutes: 1));
+        sockets.last.serverDrop();
+        for (final wait in [1, 2, 4, 8]) {
+          clock.elapse(Duration(seconds: wait));
+          sockets.last.refuseConnection();
+        }
+
+        box.wake();
+        sockets.last.refuseConnection();
+
+        final tries = sockets.sockets.length;
+        clock.elapse(const Duration(seconds: 29));
+        expect(sockets.sockets, hasLength(tries));
+        clock.elapse(const Duration(seconds: 1));
+        expect(sockets.sockets, hasLength(tries + 1));
+      });
+    });
+
+    // A line that breaks every few seconds: each wake would cost one of the
+    // 60 `subscribe` frames the box takes per address in 15 minutes.
+    // Mutations: drop the floor; `<` to `<=`; stamp `_askedAt` never.
+    test('but not within 30 s of the last subscribe: its own wait runs '
+        'on', () {
+      fakeAsync((clock) {
+        final box = subscribed(clock);
+        clock.elapse(kBoxAskAgain - const Duration(seconds: 1));
+        sockets.last.serverDrop();
+
+        box.wake();
+        expect(sockets.sockets, hasLength(1));
+
+        clock.elapse(const Duration(seconds: 1));
+        expect(sockets.sockets, hasLength(2), reason: 'the backoff');
+        sockets.last.refuseConnection();
+        box.wake();
+        expect(sockets.sockets, hasLength(3), reason: '30 s are over');
+      });
+    });
+
+    test('leaves a connection alone that is up or being made', () {
+      fakeAsync((clock) {
+        final box = subscribed(clock);
+        clock.elapse(const Duration(minutes: 1));
+        box.wake();
+        expect(sockets.sockets, hasLength(1));
+        expect(sockets.last.disposed, isFalse);
+
+        sockets.last.serverDrop();
+        clock.elapse(const Duration(seconds: 1));
+        expect(sockets.sockets, hasLength(2), reason: 'precondition');
+        box.wake();
+        expect(sockets.sockets, hasLength(2));
+        expect(sockets.last.disposed, isFalse);
+      });
+    });
+
+    test('opens nothing before the first connect, nor after a close', () {
+      fakeAsync((clock) {
+        final box = client()..wake();
+        expect(sockets.sockets, isEmpty);
+
+        box
+          ..connect()
+          ..close()
+          ..wake();
+        clock.elapse(const Duration(minutes: 1));
+        expect(sockets.sockets, hasLength(1));
+      });
+    });
+  });
+
   test(
     'each connection re-signs the WHOLE set over its own id, 256 per frame, '
     'and is ready only once every frame answered; a refused rid is lost',
