@@ -1,6 +1,6 @@
 # Row 54, our second device is not told of a new friend: drive and faults, 2026-12-23 and 24
 
-Release builds on staging `:3100` (backend 0.2.136): the new one of `3b712c2a` (its `lib` is the PR's), and 0.2.137's (`f37ad5fd`) beside it. Clients, all accounts new: A and N are two devices of one account, B is the one who asks. Each is a Chrome with its own profile. An Android emulator (Android 16) is the third device of that account.
+Release builds on staging `:3100` (backend 0.2.136): the new one of `3b712c2a` (its `lib` is that of `0d49e892`, the PR's first commit; five files of it changed after the reviews, +32 −27), and 0.2.137's (`f37ad5fd`) beside it. Clients, all accounts new: A and N are two devices of one account, B is the one who asks. Each is a Chrome with its own profile. An Android emulator (Android 16) is the third device of that account.
 
 The line of ONE device goes through `../tools/slow-line.mjs`: slow (`rtt` for one round trip, two of them for a new connection) or gone. Nothing in the app is changed or hooked. The steps are a person's: "Kontakty", the invitation, "Zaakceptuj".
 
@@ -19,6 +19,7 @@ The line of ONE device goes through `../tools/slow-line.mjs`: slow (`rtt` for on
 | the app in the background, 40 s | not tried | not tried / 0 of 1 |
 
 - Every tap on the new build came while the line was gone or before the account was back.
+- Tapped inside a silent tunnel of 20 s: neither connection breaks (the server pings every 25 s and waits 20 more), the accept and the word come through when it ends, on 0.2.137 too.
 - The box is back 3.3, 12.3 and 22.3 s after the line on 0.2.137 (gone for 5, 20, 40 s), and 0.2 to 0.3 s after the ACCOUNT on the new build, on Android too.
 
 ## The start of the app
@@ -107,7 +108,7 @@ The Android device was linked about two minutes after A, N and B had become frie
 
 ## Recipes
 
-- **A slow or breaking line for one device:** `node slow-line.mjs 3191 3192`, and that Chrome with `--host-resolver-rules="MAP 127.0.0.1:3100 127.0.0.1:3191"` (Android: `adb reverse tcp:3100 tcp:3191`). `curl 'http://127.0.0.1:3192/set?rtt=300&hand=2'`, `/cut?how=off` (flight mode), `silent` (a tunnel), `no`. `/notes` tells when the account and the box were back, for an app whose wire nobody can watch.
+- **A slow or breaking line for one device:** `node slow-line.mjs 3191 3192`, and that Chrome with `--host-resolver-rules="MAP 127.0.0.1:3100 127.0.0.1:3191"` (Android: `adb reverse tcp:3100 tcp:3191`). `curl 'http://127.0.0.1:3192/set?rtt=300&hand=2'`, `/cut?how=off` (flight mode), `silent` (a tunnel), `no`. After `no` the `rtt` stays: `/set?rtt=0` makes the line good. `/notes` tells when the account and the box were back, for an app whose wire nobody can watch.
 - Each start costs three `subscribe`, all devices of this PC share one address: `docker restart fireplace-staging-backend-1` between tries. It also ends a device link that is under way ("unknown_stage"): take a new code.
 - An emulator that finds the crash report of another one asks about it in a window and waits. `-crash-report-mode never` starts at once and throws that report away.
 - Android's `uiautomator` needs 1 to 2 s for one look at the screen: a tap it finds comes later than a person's.
