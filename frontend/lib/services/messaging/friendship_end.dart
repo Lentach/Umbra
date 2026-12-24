@@ -58,13 +58,13 @@ final class FriendshipEnd {
   /// about. `ConnectionProvider` wires `FriendsProvider.onBoxFriendshipEnded`.
   void Function(int user)? onEnded;
 
-  /// Ends the friendship made over the box with [user] — or, for a [block], any
+  /// Ends the friendship the box carries with [user] — or, for a [block], any
   /// request pending over the box with it: our siblings are told FIRST, then a
   /// `goodbye` goes to each of its devices this device holds an address for
   /// (best effort), then our queues for it are deleted and the record goes or
   /// stays `blocked`. Throws [StateError] — nothing ended, nothing sent to the
   /// peer — when a sibling's copy did not go: a sibling that never hears of it
-  /// would keep writing into queues the peer deletes (review). The chat and its
+  /// would keep writing into queues the peer deletes. The chat and its
   /// history are the caller's (`FriendsProvider` removes them right after,
   /// while the chat row still names the peer).
   Future<void> end(int user, {required bool block}) async {
@@ -130,7 +130,7 @@ final class FriendshipEnd {
     if (_chains.stale) return false;
     // The chat goes, and its history with it, while its row still names the
     // peer: a list refresh first would drop the row and leave the history
-    // on disk for a later friendship to show again (review).
+    // on disk for a later friendship to show again.
     onEnded?.call(user);
     _ended(user);
     return true;

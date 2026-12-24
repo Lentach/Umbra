@@ -247,7 +247,7 @@ class DeviceFirstContactLink extends Fake implements BoxFirstContactLink {
   @override
   final BoxFirstContact firstContact;
 
-  /// Runs when a friend's queues are to go.
+  /// Runs when our queues for a friend are to go.
   void Function()? onEnd;
 
   @override

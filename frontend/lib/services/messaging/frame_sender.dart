@@ -396,8 +396,8 @@ final class FrameSender {
     BoxOutbox outbox,
     ContactOutbound to,
     Uint8List body, {
-    BoxSendMode? mode,
-    FriendPermit? permit,
+    required BoxSendMode? mode,
+    required FriendPermit? permit,
   }) {
     if (outbox case final BoxFriendGateOutbox gate) {
       return gate.deliverFriend(to, body, mode: mode, permit: permit);

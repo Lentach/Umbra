@@ -754,10 +754,7 @@ class ContactRecord {
   /// the box made counts only while they are a friend. Asked for a pending or
   /// a blocked person, [chatId] would name a chat to read into, or to purge.
   int? get boxChatId =>
-      legacy.conversationId ??
-      (state == ContactState.friend && boxOrigin != null
-          ? localConversationIdFor(userId)
-          : null);
+      state == ContactState.friend ? chatId : legacy.conversationId;
 
   /// Whether the box carries this relationship: it was made there, or queue
   /// material is held either way (our keys handed to the peer, or the peer's

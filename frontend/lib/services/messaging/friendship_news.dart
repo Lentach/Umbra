@@ -187,8 +187,8 @@ final class FriendshipNews {
   /// friendship (decision 107), got the timer [seconds] (null = off) at [at]:
   /// every device of the friend this device holds an address for, and our other
   /// devices, are told. Best effort; the latest write wins on every device.
-  /// [refused] is called for each device whose gate is closed: it is owed the
-  /// timer as it stands once that opens (the outbox's pump).
+  /// [refused] is called for each device whose gate is closed
+  /// (`MessageOutbox.sendTimer`).
   Future<void> sendTimer(
     int peer,
     int? seconds,
@@ -236,9 +236,7 @@ final class FriendshipNews {
       return true;
     }
     final at = timer.sentAt.isAfter(receivedAt) ? receivedAt : timer.sentAt;
-    if (_chats.applyTimer(peer, timer.ttl, at) case final applied?) {
-      unawaited(applied);
-    }
+    unawaited(_chats.applyTimer(peer, timer.ttl, at));
     return true;
   }
 }

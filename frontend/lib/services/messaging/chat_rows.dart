@@ -131,11 +131,11 @@ abstract interface class ChatRows {
   /// either.
   void purge(Iterable<int> chats);
 
-  /// The stored messages of [chats] are being removed by [purge]:
+  /// The stored messages of [chats] are being removed by [removal]:
   /// [showLastLeft] does not read them before it is over. The one read of a
   /// launch does not ask (program §10 row 45).
   @visibleForTesting
-  void clearing(Iterable<int> chats, Future<void> purge);
+  void clearing(Iterable<int> chats, Future<void> removal);
 
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
   /// (E17c); never awaited.
@@ -805,17 +805,17 @@ final class BoxChatRows implements ChatRows {
     firePurge(_outbox.dropKeptOfChats(targets));
     // Safe to fire and forget: it writes a durable backlog entry before it
     // touches anything, so an interrupted purge is retried on the next launch.
-    final purge = _rows.purgeConversations(targets);
-    if (purge == null) return;
-    firePurge(purge);
-    clearing(targets, purge);
+    final removal = _rows.purgeConversations(targets);
+    if (removal == null) return;
+    firePurge(removal);
+    clearing(targets, removal);
   }
 
   @override
-  void clearing(Iterable<int> chats, Future<void> purge) {
+  void clearing(Iterable<int> chats, Future<void> removal) {
     // Its failure is [firePurge]'s to note: what it left behind a launch
     // finds too, until the backlog takes it.
-    final over = purge.then<void>((_) {}, onError: (Object _) {});
+    final over = removal.then<void>((_) {}, onError: (Object _) {});
     for (final chat in chats) {
       _cleared[chat] = over;
     }

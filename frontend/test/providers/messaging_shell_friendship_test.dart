@@ -116,6 +116,17 @@ void main() {
     ]);
   });
 
+  test("a chat's timer that one device of the friend may not have now, and "
+      'one of ours does not take, still goes to all the others', () async {
+    shell.box
+      ..staleAddresses.add('sid-2-1')
+      ..full.add(3);
+
+    await shell.setChatTimer(bob, 3600, DateTime.utc(2026, 12, 24, 8));
+
+    expect(shell.framesSent.map((f) => f.$1), ['sid-2-2', 'sid-3', 'sid-4']);
+  });
+
   test('when somebody we asked accepts, our other devices are handed all they '
       'need of them: the signed device list, and the key and the request queue '
       'of each device', () async {

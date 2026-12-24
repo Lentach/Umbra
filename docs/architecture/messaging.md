@@ -116,7 +116,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 7. Notifications
 
-- One notifier. 33 `notifyListeners()` calls in the shell and its parts, and four modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`: `..changed.listen(notifyListeners)`), all synchronous (counted on `a70228ce`).
+- One notifier. 33 `notifyListeners()` calls in the shell and its parts, and five modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`: `..changed.listen(notifyListeners)`; `FriendshipEnd`: the friends lists first, then the same), all synchronous (counted at PR 2.5-2).
 - `messages` returns the live internal list, the timeline's own rows (`MP:517` on `a70228ce`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
 - One inbound message synchronously notifies `MessagingProvider`, `ConversationsProvider` and, on a failed decrypt, `EncryptionProvider` [map].
 - Two side channels bypass the notifier: `countdownTickNotifier` and the stream `boxActionFailures` [map, unchecked].

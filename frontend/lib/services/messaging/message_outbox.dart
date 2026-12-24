@@ -242,9 +242,7 @@ abstract interface class MessageOutbox {
 /// reading yet, or the next real message to it is refused (E93a).
 const int kBoxResendCap = 64;
 
-/// Sends the chat timer [seconds] (null = off), set at [at], to [peer]'s
-/// devices and our siblings; [refused] is called for each device whose gate is
-/// closed (`FriendshipNews.sendTimer`).
+/// `FriendshipNews.sendTimer`, as the outbox is handed it.
 typedef ChatTimerSend =
     Future<void> Function(
       int peer,
