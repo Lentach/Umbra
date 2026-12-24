@@ -148,6 +148,11 @@ abstract interface class ForeignKeyPort {
     required int noteAtMs,
   });
 
+  /// The person's tap showed that friend [user]'s held device list is out of
+  /// date: it goes and is looked up anew, and until that is verified nothing is
+  /// sent to the devices it names.
+  void dropDeviceList(int user);
+
   /// The frames a confirmed key let go are read; completes once they are.
   Future<void> drainReleasedFrames(int user);
 }
@@ -506,6 +511,10 @@ final class EncryptionSignalPort
     String identity, {
     required int noteAtMs,
   }) => provider!.confirmCalmKey(user, deviceId, identity, noteAtMs: noteAtMs);
+
+  @override
+  void dropDeviceList(int user) =>
+      provider!.invalidateDeviceList(user, byPerson: true);
 
   @override
   Future<void> drainReleasedFrames(int user) =>

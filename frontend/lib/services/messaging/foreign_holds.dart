@@ -291,8 +291,15 @@ final class BoxForeignHolds implements ForeignHolds {
     changed.raise();
     // Verified or warnings ON since the hold began: the visible hold, and
     // no request at all (a lookup spends one of the friend's pre-keys).
-    if (!await _keys.calmHoldEligible(peer)) {
-      if (!identical(_calm[peer], hold)) return;
+    final eligible = await _keys.calmHoldEligible(peer);
+    if (!identical(_calm[peer], hold)) return;
+    if (!eligible) return _turnVisible(peer, hold);
+    // Only an account with a signed list gives out another number than 1, so
+    // the held list that says "none" is from before it: for such an account
+    // the server's word proves no key, the person compares the numbers. What
+    // waited must not go to the phone the old list names.
+    if (hold.device != 1) {
+      _keys.dropDeviceList(peer);
       return _turnVisible(peer, hold);
     }
     final result = await _keys.confirmCalmKey(
