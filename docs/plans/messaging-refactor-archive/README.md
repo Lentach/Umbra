@@ -28,6 +28,7 @@ A copy, made on 2026-12-16, of the lead's gitignored working folder `.planning/m
 | `release-0.2.137/` | `drive.md`: the web version as a whole; `android.md`: the Android version over 0.2.132 on Android 11, 15 and 16 and on a real Xiaomi, and over 0.2.120 by the app's own offer, with the recipe for the next one; `way-back.md`: what older code does with newer data, and how a way back is built | lead |
 | `release-0.2.139/` | `drive.md`: the web version as a whole, over a profile of 0.2.137 and back; the recipe for driving the very bundle that is published | lead |
 | `release-0.2.140/` | `android.md`: the Android version over the published 0.2.137 on Android 11, 15 (a real Samsung) and 16, the message box before and after its cure, five recipes; `way-back.md`: why the plain code of 0.2.137 is enough this time | lead |
+| `release-0.2.142/` | `drive.md`: the web version over a profile of 0.2.139 and back, a device whose waiting messages ran out, the first tap before and after; recipes: a tap with the accessibility tree off, a device that misses messages | lead |
 | `baseline-f1-f2/` | `findings.md`: the evidence (websocket capture, MP4 box dump, logcat), options weighed and dead ends behind PR #355; `review.md`: the code review of that PR, verbatim, with what was done | lead; review by an Opus reviewer, every item resolved |
 
 Not copied: the scripts' JSON and text outputs (about 5 MB, reproducible) and `lead-notes.md` (working memory; its lasting content is in `../2026-12-15-messaging-refactor-lead-handbook.md`).
