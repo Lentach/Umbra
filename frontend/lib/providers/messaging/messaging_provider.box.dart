@@ -365,7 +365,7 @@ extension MessagingBox on MessagingProvider {
       // A friend's new photo (decision 138): its reference, taken only from
       // a friend and only when newer than the one held. Needs no chat.
       case E2eEnvelope.typeProfile:
-        return _takeFriendProfile(msg.senderId, plaintext);
+        return _profile.takeFriend(msg.senderId, plaintext);
       // The peer's receipt or typing (slice (g), E61b): shown in its chat,
       // never held for a chat this device has not linked yet.
       case E2eEnvelope.typeReceipt || E2eEnvelope.typeTyping:

@@ -227,7 +227,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
           e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'request_queue'});
           return true;
         }
-        return _takeOwnProfile(plaintext);
+        return _profile.takeOwn(plaintext);
       // Receipts and typing go to the peer's devices only (E61b): a copy
       // on our own queues is not one we send, and is dropped.
       case E2eEnvelope.typeReceipt || E2eEnvelope.typeTyping:

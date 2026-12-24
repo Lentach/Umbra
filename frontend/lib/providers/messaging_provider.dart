@@ -419,17 +419,20 @@ class MessagingProvider extends ChangeNotifier {
     owed: _owed,
   );
 
-  /// The sending half of the own profile photo (decision 138): its change,
-  /// the weekly upload and the `profile` frames still owed.
-  late final BoxProfileSync _profile = BoxProfileSync(
-    account: _account,
-    signal: _signal,
-    box: _boxLinks,
-    frames: _frames,
-    sealOwn: _seals.own,
-    ownDevices: _lists.ownLive,
-    sealFriend: _seals.friendAt,
-  );
+  /// The profile photo over the box (decision 138): the own photo's change,
+  /// the weekly upload, the `profile` frames still owed, and the frames read.
+  late final BoxProfileSync _profile =
+      BoxProfileSync(
+          account: _account,
+          signal: _signal,
+          box: _boxLinks,
+          frames: _frames,
+          sealOwn: _seals.own,
+          ownDevices: _lists.ownLive,
+          sealFriend: _seals.friendAt,
+        )
+        ..friendPhotoChanged.listen(_afterProfileChange)
+        ..ownPhotoChanged.listen(notifyListeners);
 
   /// Every message this device sends, from its first attempt to the box
   /// answer: the send, the upload, the failed row and its retries, the line
