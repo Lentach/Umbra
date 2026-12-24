@@ -135,6 +135,23 @@ Set<Object?> _deletedOn(FakeBoxSocket socket) => {
     if (f.event == 'deleteQueue') f.frame['rid'],
 };
 
+/// A connect whose wait for the contact store is over at once. Not a fake
+/// clock: the box signer keeps one chain per process (`Ed25519BoxSigner`), and
+/// a signature left on a fake clock stops every later test in this file.
+Future<void> _connectPastTheStoreBudget(ConnectionProvider connection) =>
+    runZoned(
+      () => connection.connect(1, 'token', 'http://api.test'),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (_, parent, zone, wait, done) => parent.createTimer(
+          zone,
+          wait == ConnectionProvider.kContactStoreOpenBudget
+              ? Duration.zero
+              : wait,
+          done,
+        ),
+      ),
+    );
+
 /// Counts the device-list lookups the connect asks for (decision 21).
 class _CountingMessaging extends MessagingProvider {
   int refreshes = 0;
@@ -410,12 +427,15 @@ void main() {
     },
   );
 
+  // Mutations: drop `_box?.storeOpened()` or `_refreshBoxDeviceLists()` from
+  // `_reopenContactStore`.
   test(
     'a web vault that booted locked publishes the request queue once the '
     'unlock re-opens the store',
     () async {
       var locked = true;
       final encryption = _QuietEncryption();
+      final lookups = _CountingMessaging();
       final boxes = FakeBoxSockets()..respond = sockets.respond;
       final lockedAccount = _AccountSocket();
       final booted = _RecordingConnection(socketService: lockedAccount)
@@ -423,7 +443,7 @@ void main() {
           encryption: encryption,
           friends: FriendsProvider(),
           conversations: ConversationsProvider(),
-          messaging: MessagingProvider(),
+          messaging: lookups,
           contactStore: ContactStore(
             open: () async {
               if (locked) {
@@ -445,12 +465,83 @@ void main() {
       // A locked vault parks E2E init, so the box waits for the unlock.
       expect(boxes.sockets, isEmpty);
 
+      // The app's order (`restoreAfterPasscodeUnlock`): E2E is ready first,
+      // the store opens after it.
       locked = false;
-      await encryption.onPasscodeLockRestore!();
       encryption.onE2EReady!();
       boxes.last.serverConnect('S1');
       await pumpEventQueue();
+      expect(booted.published, isEmpty, reason: 'the store is still closed');
+      final before = lookups.refreshes;
+
+      await encryption.onPasscodeLockRestore!();
+      await pumpEventQueue();
       expect(booted.published, [
+        {'sid': address['sid'], 'sealPub': isA<String>()},
+      ]);
+      expect(lookups.refreshes, before + 1);
+    },
+  );
+
+  // The other way a store opens too late: a slow phone needs more than
+  // [ConnectionProvider.kContactStoreOpenBudget], and `connect()` went on
+  // without it. What found it closed has to look again, or the chat list says
+  // "no chats" and nothing arrives until the next connect. Mutations, one per
+  // expectation: drop `hydrateFromStore`, `_refreshBoxDeviceLists` or
+  // `_box?.storeOpened()` from the late-open callback in `connect()`.
+  test(
+    'a store that opens after connect() went on without it: the chats are '
+    'listed, the device lists looked up, the request queue published',
+    () async {
+      await store.open(1);
+      await store.update(
+        5,
+        (_) => const ContactRecord(
+          userId: 5,
+          username: 'bob',
+          tag: '0005',
+          state: ContactState.friend,
+          legacy: ContactLegacy(conversationId: 10),
+        ),
+      );
+      await store.setSelf(UserModel(id: 1, username: 'alice', tag: '0001'));
+      await store.settled;
+      final slow = Completer<void>();
+      final chats = ConversationsProvider();
+      final late = _RecordingConnection(socketService: account)
+        ..setProviders(
+          encryption: encryption,
+          friends: FriendsProvider(),
+          conversations: chats,
+          messaging: counting,
+          contactStore: ContactStore(
+            open: () async {
+              await slow.future;
+              return kv;
+            },
+            lock: <T>(_, action) => action(),
+            accepts: (_) => true,
+          ),
+          boxClient: (baseUrl) =>
+              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+        );
+      addTearDown(() => late.disconnect(isLogout: true));
+
+      await _connectPastTheStoreBudget(late);
+      account.serve('socketReady', {'deviceId': 2});
+      encryption.onE2EReady!();
+      sockets.last.serverConnect('S1');
+      await pumpEventQueue();
+      expect(chats.conversations, isEmpty, reason: 'the store is not open yet');
+      expect(late.published, isEmpty);
+      final lookups = counting.refreshes;
+
+      slow.complete();
+      await pumpEventQueue();
+
+      expect(chats.conversations.map((c) => c.id), [10]);
+      expect(counting.refreshes, lookups + 1);
+      expect(late.published, [
         {'sid': address['sid'], 'sealPub': isA<String>()},
       ]);
     },

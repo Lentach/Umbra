@@ -1652,6 +1652,71 @@ const SECOND_DEVICE = [
     'bool get boxReady => _box.state == BoxState.ready;', 'bool get boxReady => _box.state != BoxState.offline;', FIRST_CONTACT, `${BOX}box_session.dart`),
 ];
 
+// PR 2.5-2, its tests before its move: what a friendship tells the friend's devices and our own
+// (its end, the chat's timer, the word of a new friend) and one lookup of a friend.
+const FRIENDSHIP = [`${T}messaging_shell_friendship_test.dart`];
+const FRIEND_END = `${PART}first_contact_end.dart`;
+const FRIEND_KEPT = `${PART}first_contact_friend.dart`;
+const SIBLING_READ = `${PART}box_sibling_read.dart`;
+const fe = (id, what, file, find, replace, tests = FRIENDSHIP) => ({ id, pr: '2.5-2', file, what, find, replace, tests });
+const FRIENDSHIPS = [
+  fe('FE01', "only the first device of the friend hears that it ended", FRIEND_END,
+    'in outbox.addressesFor(userId).entries) {', 'in outbox.addressesFor(userId).entries.take(1)) {'),
+  fe('FE02', "an account that is deleted says goodbye to each friend's first device only", FRIEND_END,
+    'in addresses.entries) {', 'in addresses.entries.take(1)) {'),
+  fe('FE03', 'our other devices hear of a removal where it was a block', FRIEND_END,
+    'E2eEnvelope.buildGoodbye(sentTo: userId, block: block)', 'E2eEnvelope.buildGoodbye(sentTo: userId)'),
+  fe('FE04', 'our other devices are not told whom', FRIEND_END,
+    'E2eEnvelope.buildGoodbye(sentTo: userId, block: block)', 'E2eEnvelope.buildGoodbye(block: block)'),
+  fe('FE05', "a goodbye wakes the friend's closed device", FRIEND_END,
+    '                  mode: BoxSendMode.quiet,\n                  permit: sealed.permit,\n', '                  permit: sealed.permit,\n'),
+  fe('FE06', "the goodbye of a deleted account wakes the friend's closed device", FRIEND_END,
+    '                      mode: BoxSendMode.quiet,\n                      permit: goodbye.permit,\n', '                      permit: goodbye.permit,\n'),
+  fe('FE07', 'a goodbye the box does not take stops the end half-way', FRIEND_END,
+    "          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});\n        }\n      }\n    }\n    await link",
+    "          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});\n          return;\n        }\n      }\n    }\n    await link"),
+  fe('FE08', 'an account deleted right after the app was opened tells nobody', FRIEND_END,
+    '            exemptJournal: true,\n', ''),
+  fe('FE09', 'a block taken on our other device only removes the person here', FRIEND_END,
+    '    await link.endBoxFriendship(userId, block: block);\n    if (_chains.stale) return false;\n',
+    '    await link.endBoxFriendship(userId, block: false);\n    if (_chains.stale) return false;\n', FIRST_CONTACT),
+  fe('FE10', "the block in our other device's copy is not read", SIBLING_READ,
+    'block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false', 'block: false', FIRST_CONTACT),
+  fe('FE11', "a timer set on our other device is not read", SIBLING_READ,
+    '            _takeBoxTimer(to, plaintext, msg.createdAt),\n', '            true,\n', FIRST_CONTACT),
+  fe('FE12', 'a copy wakes our own closed device', TELL,
+    '                    mode: BoxSendMode.quiet,\n', ''),
+  fe('FE13', 'our devices count as told while our own list is unknown', TELL,
+    'if (siblings == null) return false;', 'if (siblings == null) return true;'),
+  fe('FE14', 'only the first of our other devices is told', TELL,
+    '    for (final device in devices) {\n', '    for (final device in devices.take(1)) {\n'),
+  fe('FE15', "the word of a new friend comes without their signed device list", TELL,
+    "                'authorization': _encryptionProvider\n                    ?.cachedDeviceList(userId)\n                    ?.authorization,\n",
+    "                'authorization': null,\n"),
+  fe('FE16', 'the word of a new friend comes without their request queues', TELL,
+    "                      'requestSid': origin.addresses\n                          .where((a) => a.peerDeviceId == device)\n                          .firstOrNull\n                          ?.sid,\n",
+    "                      'requestSid': null,\n"),
+  fe('FE17', "a chat's timer goes to the friend's first device only", FRIEND_KEPT,
+    'in outbox.addressesFor(peerUserId).entries) {', 'in outbox.addressesFor(peerUserId).entries.take(1)) {'),
+  fe('FE18', "a chat's timer wakes the friend's closed device", FRIEND_KEPT,
+    '                mode: BoxSendMode.quiet,\n', ''),
+  fe('FE19', "our other devices do not hear of a chat's timer", FRIEND_KEPT,
+    '    await _relayToAllSiblings(\n      jsonEncode(\n        E2eEnvelope.buildTimer(ttl: seconds, sentAt: at, sentTo: peerUserId),\n      ),\n      peer: peerUserId,\n    );\n', ''),
+  fe('FE20', "the timer of a friend whose clock runs ahead beats our own later one", FRIEND_KEPT,
+    'final at = timer.sentAt.isAfter(receivedAt) ? receivedAt : timer.sentAt;', 'final at = timer.sentAt;', FIRST_CONTACT),
+  fe('FE21', 'a search answer that names another account counts as the friend', FRIEND_KEPT,
+    'if (peer == null || peer.userId != userId) {', 'if (peer == null) {', FIRST_CONTACT),
+  fe('FE22', "another account's answer is refused only once its addresses are kept", FRIEND_KEPT,
+    "    if (peer == null || peer.userId != userId) {\n      throw StateError('box peer $userId: no search answer');\n    }\n    await link.firstContact.refreshServed(peer);\n    link.takeServedAddresses(userId, peer.addresses);\n",
+    "    if (peer == null) throw StateError('box peer $userId: no search answer');\n    await link.firstContact.refreshServed(peer);\n    link.takeServedAddresses(userId, peer.addresses);\n    if (peer.userId != userId) {\n      throw StateError('box peer $userId: no search answer');\n    }\n", FIRST_CONTACT),
+  fe('FE23', 'the keys a lookup of a friend served are not kept: the tap on a new key is always refused', FRIEND_KEPT,
+    '    await link.firstContact.refreshServed(peer);\n', '', FIRST_CONTACT),
+  fe('FE24', 'a friend who started over makes the lookup fail', FRIEND_KEPT,
+    '        // Judged again by the caller under whatever anchor is held.\n', '        rethrow;\n', FIRST_CONTACT),
+  fe('FE25', 'a lookup while the app is locked counts as made', FRIEND_KEPT,
+    'if (enc == null || !enc.isE2EReady) return false;', 'if (enc == null || !enc.isE2EReady) return true;', FIRST_CONTACT),
+];
+
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
   {
@@ -3419,6 +3484,7 @@ const MUTANTS = [
   ...BOX_OWED,
   ...CATCH_UP,
   ...SECOND_DEVICE,
+  ...FRIENDSHIPS,
 ];
 
 function git(...args) {

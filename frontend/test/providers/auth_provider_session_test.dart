@@ -697,7 +697,7 @@ void main() {
   // §5.4 provider contract: the auth provider must never convert a storage
   // fault into a logout, and must never let a LOCALLY-derived session end
   // delete the persisted tokens (the manufactured-permanent-logout path —
-  // user 54's refresh row was valid to 2027 while he sat on a login screen).
+  // user C's refresh row was valid to 2027 while they sat on a login screen).
   group('AuthProvider unreadable token store', () {
     TestWidgetsFlutterBinding.ensureInitialized();
 

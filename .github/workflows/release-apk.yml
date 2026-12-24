@@ -171,6 +171,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The Kotlin side has no other check. Last, because Robolectric loads its
+      # Android jars from the network: that must not cost the build. A red test
+      # still stops the release, which needs this job. The build above made
+      # gradlew and has compiled the Dart side, so that is left out (-x).
+      - name: Gate - the Kotlin tests
+        working-directory: frontend/android
+        run: ./gradlew :app:testReleaseUnitTest -x compileFlutterBuildRelease --console=plain
+
   release:
     name: Publish the GitHub release
     if: github.ref_type == 'tag'

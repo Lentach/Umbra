@@ -46,7 +46,11 @@ CI job).
 
 - `build` ("Build unsigned release APK") — on a `v<version>` tag, and on a pull request that touches
   the Android project, the pubspec files or the APK scripts: gate self-tests, unsigned release build,
-  no-signature gate, 16KB gate, SHA-256, workflow artifact.
+  no-signature gate, 16KB gate, SHA-256, workflow artifact, the Kotlin tests.
+- **The Kotlin tests** (`frontend/android/app/src/test`, Robolectric: the real `MainActivity` and `FlutterView`, a mock
+  for Flutter's native side) run on the PC without a device, JDK 17, after a `flutter build apk --release` (it makes `gradlew`):
+  `cd frontend/android && ./gradlew :app:testReleaseUnitTest -x compileFlutterBuildRelease`. The first run loads
+  Robolectric's Android jars, some 400 MB.
 - `release` ("Publish the GitHub release") — tags only; on a pull request its row reads `skipped`,
   which is not a failure. Signing is offline: `sign-ci-apk.ps1` (`docs/runbooks/android-release.md`).
 

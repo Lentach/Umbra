@@ -11,6 +11,7 @@ import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
+import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
@@ -571,6 +572,20 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
     return FriendWrite.stored;
   }
 
+  // PR 2.5-2
+  /// Every friendship the box session was asked to end, as (friend, for a
+  /// block).
+  final List<(int, bool)> ended = [];
+
+  // PR 2.5-2
+  @override
+  Future<void> endBoxFriendship(int userId, {required bool block}) async =>
+      ended.add((userId, block));
+
+  // PR 2.5-2
+  @override
+  Future<void> retireAccountQueues() async => acts.add('retireAccountQueues');
+
   @override
   bool get boxReady => true;
 
@@ -975,6 +990,89 @@ class MessagingShell {
     );
   }
 
+  // PR 2.5-2
+  /// The request queue device [device] of anybody publishes, as an id the wire
+  /// takes.
+  static String requestQueueOf(int device) => '${'$device' * 42}A';
+
+  // PR 2.5-2
+  /// Account [id] on [devices], held as the box keeps it: a friend, or in
+  /// [state], with the list the server signed and what the search answer named
+  /// for each device (its bundle, its request queue).
+  void overBox(
+    int id, {
+    required int chat,
+    required List<int> devices,
+    ContactState state = ContactState.friend,
+  }) {
+    friend(id, chat: chat, devices: devices);
+    encryption.lists[id] = VerifiedDeviceList.enrolled(
+      version: 7,
+      listHash: 'H' * 44,
+      authorization: {'listVersion': 7, 'signedBy': id},
+      devices: [
+        for (final device in devices)
+          DeviceListEntry(deviceId: device, platform: 'test', addedAtMs: 0),
+      ],
+    );
+    _contacts[id] = _contacts[id]!.copyWith(
+      state: state,
+      boxOrigin: ContactBoxOrigin(
+        at: DateTime.now().toUtc(),
+        addresses: [
+          for (final device in devices)
+            ContactOutbound(
+              peerDeviceId: device,
+              sid: requestQueueOf(device),
+              sealPub: requestQueueOf(device),
+              idk: 'key-$id',
+            ),
+        ],
+        bundles: {
+          for (final device in devices)
+            device: {'identityPublicKey': 'key-$id', 'registrationId': device},
+        },
+      ),
+    );
+  }
+
+  // PR 2.5-2
+  /// This account is on [others] beside this device, each with its self-queue,
+  /// and the whole box is wired.
+  void alsoOn(List<int> others) {
+    encryption
+      ..lists[_user!] = enrolledList([1, ...others])
+      ..setOwnDeviceId(1);
+    for (final device in others) {
+      box.siblings[device] = boxAddress(device);
+    }
+    _provider.boxLinks.attach(
+      BoxLinks(
+        outbox: box,
+        siblings: links,
+        friends: links,
+        firstContact: links,
+      ),
+      alive: null,
+    );
+  }
+
+  // PR 2.5-2
+  /// `FriendsProvider` ends the friendship with [id] over the box.
+  Future<void> endFriendship(int id, {required bool block}) =>
+      _provider.endBoxFriendship(id, block: block);
+
+  // PR 2.5-2
+  /// The chat list set the timer of the chat with [id].
+  Future<void> setChatTimer(int id, int? seconds, DateTime at) =>
+      _provider.sendBoxChatTimer(id, seconds, at);
+
+  // PR 2.5-2
+  /// The settings screen's account delete: the goodbyes sealed, then the step
+  /// that sends them.
+  Future<Future<void> Function()> sealAccountGoodbyes() =>
+      _provider.sealAccountGoodbyes();
+
   // row 27
   /// Account [from]'s own request, sent while ours was on its way to it.
   BoxInboxEntry crossingRequest({required int from}) => inboundOf(
@@ -1133,6 +1231,14 @@ class MessagingShell {
       _provider.consumeBoxEntry(entry, _contacts[entry.peerUserId]);
 
   // ---------- The box, outbound ----------
+
+  // PR 2.5-2
+  /// Every frame handed to the box so far, in order: its queue, the envelope
+  /// in it, and how the box is to keep it.
+  List<(String, String, BoxSendMode?)> get framesSent => [
+    for (final (i, (to, frame)) in box.delivered.indexed)
+      (to.sid, utf8.decode(frame.signal), box.modes[i].$2),
+  ];
 
   /// The texts of the messages written to friend [id]'s queues so far, in
   /// order (control frames — receipts, typing, handoffs — are not messages).
