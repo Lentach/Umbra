@@ -1262,9 +1262,21 @@ void main() {
       expect(clip, 'alpha beta');
     });
 
+    test('iPhone: the copy asks for a clip that expires by itself', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      mockChannels();
+      await export.copyWords('alpha beta');
+      expect(calls.single.method, 'copySensitive');
+      expect(calls.single.arguments, {
+        'text': 'alpha beta',
+        'lifetimeMs': kRecoveryClipboardClear.inMilliseconds,
+      });
+      expect(clip, isNull, reason: 'the plain clip goes to other devices');
+    });
+
     test('elsewhere the plain clipboard is used and the channel is not asked',
         () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       mockChannels();
       await export.copyWords('alpha beta');
       expect(clip, 'alpha beta');

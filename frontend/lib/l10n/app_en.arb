@@ -26,7 +26,7 @@
   "logoutEraseAction": "Erase data and log out",
   "logoutErasePartial": "Not all data could be removed from this browser.",
   "uninstallWarning": "Don't uninstall or clear data — history is lost.",
-  "@uninstallWarning": {"description": "Local key/history loss warning. Lives on Privacy & Safety (moved off the Settings version footer 2026-09-14, owner's call): it is a SECURITY fact, not a build detail. Literally true on native — uninstalling the mobile app destroys the Signal keys and the SQLCipher store; an installed PWA's origin storage usually survives."},
+  "@uninstallWarning": {"description": "Local key/history loss warning. Lives on Privacy & Safety (moved off the Settings version footer 2026-09-14, owner's call): it is a SECURITY fact, not a build detail. Literally true on native — uninstalling the mobile app destroys the SQLCipher store, and the Signal keys with it (on an iPhone at the next installation's first start); an installed PWA's origin storage usually survives."},
   "uninstallWarningTitle": "Uninstalling or clearing data",
   "@uninstallWarningTitle": {"description": "Row title above uninstallWarning on the Privacy & Safety screen."},
   "chat": "Chats",

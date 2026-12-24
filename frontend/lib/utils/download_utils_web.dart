@@ -4,8 +4,9 @@ import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 
 /// Trigger browser download of decrypted [bytes].
-Future<void> saveBytesAsDownload(List<int> bytes, String filename) async {
+Future<bool> saveBytesAsDownload(List<int> bytes, String filename) async {
   await _saveBytesAsDownload(bytes, filename);
+  return true;
 }
 
 /// Web saves go through the browser's download manager, outside the app's

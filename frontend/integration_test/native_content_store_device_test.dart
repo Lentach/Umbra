@@ -22,12 +22,15 @@ import 'package:fireplace/services/encryption/content_kv_opener_stub.dart'
 import 'package:fireplace/services/encryption/native_content_store.dart';
 import 'package:fireplace/services/encryption/record_db.dart';
 import 'package:fireplace/services/encryption/sealed_audio_codec.dart';
+import 'package:fireplace/services/iphone_keychain_stub.dart'
+    if (dart.library.io) 'package:fireplace/services/iphone_keychain_io.dart';
 import 'package:fireplace/services/secure_kv.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/widgets/audio/voice_player_native.dart';
 
-/// ON-DEVICE acceptance for the Phase 2 encrypted store: real Android
-/// Keystore, the real SQLCipher `.so` from the APK, real webcrypto.
+/// ON-DEVICE acceptance for the Phase 2 encrypted store: the real Keystore of
+/// an Android phone or the real Keychain of an iPhone, the SQLCipher the app
+/// ships with, real webcrypto. On an iPhone simulator in CI (`ios-build.yml`).
 ///
 ///   cd frontend && flutter test integration_test -d `emulator id`
 ///
@@ -42,6 +45,7 @@ void main() {
   // Two tests close the folder of the keys. A run that ended in the middle of
   // one left it closed.
   setUpAll(() async {
+    await prepareIphoneKeychain();
     final folder = await _keyFolder();
     if (folder.existsSync()) await _setMode(folder, '771');
   });
@@ -52,8 +56,8 @@ void main() {
     ),
   );
 
-  test('platform opener arms the ENCRYPTED store on Android', () async {
-    expect(Platform.isAndroid, isTrue, reason: 'run this on Android');
+  test('platform opener arms the ENCRYPTED store on a phone', () async {
+    expect(keepsSecretsInSecureStorage, isTrue, reason: 'run this on a phone');
     final kv = await openPlatformContentKv();
     // A prefs fallback here means SQLCipher/keystore arming failed on a
     // healthy device — exactly what must never happen silently.
@@ -87,7 +91,7 @@ void main() {
         reason: 'DB file is not encrypted');
   });
 
-  test('JWT tokens land in Keystore-backed storage, never in prefs XML',
+  test('JWT tokens land in secure storage, never in the preferences',
       () async {
     final store = AuthTokenStore();
     await store.write(access: 'itest-access-$runId', refresh: 'itest-r-$runId');
@@ -390,7 +394,7 @@ void main() {
       answers(null);
       expect(await secure.flush(), isTrue);
     });
-  });
+  }, skip: Platform.isAndroid ? null : 'an iPhone keeps its keys in no file');
 
   // The database file without its WAL holds what the last checkpoint wrote.
   // Own file and own keys.
@@ -571,13 +575,12 @@ void main() {
 
   test('in-memory audio source: load, duration, seek via the range proxy',
       () async {
-    // A synthesized 2-second PCM WAV: real enough for ExoPlayer to parse,
-    // fully deterministic, no asset needed. This drives the exact
+    // What the recorder makes, AAC in an MP4: an iPhone's player goes by the
+    // type it is told, and the app says `audio/mp4`. This drives the exact
     // StreamAudioSource path sealed voice notes play through.
-    final wav = _pcmWav(seconds: 2, sampleRate: 8000);
     final player = NativeVoicePlayer();
     try {
-      await player.setAudioBytes(wav);
+      await player.setAudioBytes(base64Decode(_twoSecondsOfSilence));
       final duration = player.duration;
       expect(duration, isNotNull);
       expect((duration!.inMilliseconds - 2000).abs() < 150, isTrue,
@@ -806,29 +809,23 @@ int _indexOf(Uint8List haystack, Uint8List needle) {
   return -1;
 }
 
-Uint8List _pcmWav({required int seconds, required int sampleRate}) {
-  final samples = seconds * sampleRate;
-  final dataLen = samples * 2;
-  final b = BytesBuilder();
-  void u32(int v) =>
-      b.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
-  void u16(int v) => b.add([v & 0xff, (v >> 8) & 0xff]);
-  b.add('RIFF'.codeUnits);
-  u32(36 + dataLen);
-  b.add('WAVE'.codeUnits);
-  b.add('fmt '.codeUnits);
-  u32(16);
-  u16(1); // PCM
-  u16(1); // mono
-  u32(sampleRate);
-  u32(sampleRate * 2);
-  u16(2);
-  u16(16);
-  b.add('data'.codeUnits);
-  u32(dataLen);
-  for (var i = 0; i < samples; i++) {
-    // Quiet 440 Hz-ish square wave; content is irrelevant, parseability is.
-    u16(((i ~/ 9) % 2 == 0) ? 800 : -800 & 0xffff);
-  }
-  return b.toBytes();
-}
+
+/// `ffmpeg -f lavfi -i anullsrc=r=16000:cl=mono -t 2 -c:a aac -b:a 8k`.
+const _twoSecondsOfSilence =
+    'AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAAtZtb292AAAAbG12aGQAAAAAAAAAAAAA'
+    'AAAAAD6AAAB9AAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAA'
+    'AAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACJXRyYWsAAABcdGtoZAAA'
+    'AAMAAAAAAAAAAAAAAAEAAAAAAAB9AAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAA'
+    'AAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAA'
+    'fQAAAAQAAAEAAAAAAZ1tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAD6AAACBAFXEAAAAAAAt'
+    'aGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAFIbWluZgAAABBz'
+    'bWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAEMc3Ri'
+    'bAAAAGpzdHNkAAAAAAAAAAEAAABabXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAD6AAAAA'
+    'AAA2ZXNkcwAAAAADgICAJQABAASAgIAXQBUAAAAAAB9AAAAB/wWAgIAFFAhW5QAGgICAAQIA'
+    'AAAgc3R0cwAAAAAAAAACAAAAIAAABAAAAAABAAABAAAAABxzdHNjAAAAAAAAAAEAAAABAAAA'
+    'IQAAAAEAAAAUc3RzegAAAAAAAAAEAAAAIQAAABRzdGNvAAAAAAAAAAEAAAMCAAAAGnNncGQB'
+    'AAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAACEAAAABAAAAPXVkdGEA'
+    'AAA1bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAIaWxzdAAA'
+    'AAhmcmVlAAAAjG1kYXQBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH'
+    'ARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEY'
+    'IAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAc=';

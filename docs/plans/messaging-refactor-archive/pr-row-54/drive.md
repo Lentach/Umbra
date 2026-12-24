@@ -129,7 +129,8 @@ The Android device was linked about two minutes after A, N and B had become frie
 - Two reviews after the drive, one for bugs, one for the rules. No blocker. SD18 and SD19 are the first one's: a box that was THERE at the accept and went before it answered (the code was right, no test said so), and a wake whose connection fails and that then started the box's waits from anew, a burst of tries at every return of the account if the box is out of order. Now `wake` only opens; the sum of the 60 `subscribe` stays the same to the digit.
 - The second one found a test that could not fail (deleted), four comments the change had made false, and wrong sentences here and in the PR.
 - SD20 comes from the overseer's own seven faults, planted on the final code: a box that is only being opened counts as there. That is the accept in the first seconds of the app, driven by hand on the 600 ms line; the code was right, and no test accepted in that state. One does now.
-- What the first one found and what is left: §10 of the program, "Row 54's mechanism".
+- The 81 older faults of the files this touches, each run once on the final code: 80 KILLED. BO66 lives, as its entry says since row 26: no test can place a hold in the few microtasks it needs.
+- What the first review found and what is left: §10 of the program, "Row 54's mechanism".
 
 ## Recipes
 

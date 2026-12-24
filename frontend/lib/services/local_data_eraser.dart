@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -71,7 +69,7 @@ abstract class LocalDataEraser {
 class DeviceLocalDataEraser implements LocalDataEraser {
   DeviceLocalDataEraser({SecureKv? secure, bool? useSecureStorage})
     : _secure = secure ?? const FlutterSecureStorageKv(FlutterSecureStorage()),
-      _useSecure = useSecureStorage ?? (!kIsWeb && Platform.isAndroid);
+      _useSecure = useSecureStorage ?? keepsSecretsInSecureStorage;
 
   final SecureKv _secure;
   final bool _useSecure;

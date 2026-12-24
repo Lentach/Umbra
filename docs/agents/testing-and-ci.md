@@ -50,6 +50,11 @@ CI job).
 - `release` ("Publish the GitHub release") — tags only; on a pull request its row reads `skipped`,
   which is not a failure. Signing is offline: `sign-ci-apk.ps1` (`docs/runbooks/android-release.md`).
 
+## iPhone workflow (`.github/workflows/ios-build.yml`)
+
+- **What asks a Mac:** a pull request that touches the iPhone project, `integration_test/`, `pubspec.lock` or a file that decides where secrets lie (the list is in the workflow); every night, when `frontend/` has changed since the last green night; `workflow_dispatch` by hand. Any other pull request, and a version number alone, asks for none: a Mac can take hours to come. A job thrown out unserved reads `cancelled` with no steps; ask again with `gh api -X POST repos/Lentach/Umbra/actions/runs/<id>/rerun-failed-jobs`.
+- **A red night blocks nobody and shows only there:** `gh api "repos/Lentach/Umbra/actions/workflows/ios-build.yml/runs?event=schedule&per_page=1" --jq '.workflow_runs[0]|[.conclusion,.head_sha,.html_url]'` (GitHub also mails whoever last changed the schedule). No build goes on an iPhone without a green run on that very commit; how one gets there, and again every 7 days: `docs/runbooks/ios-install.md`.
+
 ## CI jobs (`.github/workflows/ci.yml`)
 
 - `backend` — impact self-test, jest, backend count verifier, box import-graph checker

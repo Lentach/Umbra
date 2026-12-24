@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:jwt_decoder/jwt_decoder.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,13 +21,12 @@ typedef WakeSessionWriter =
 
 /// Where the JWT + refresh token live at rest.
 ///
-/// Web AND non-Android hosts (desktop dev, the flutter_test VM): plain
-/// SharedPreferences, exactly the historical behavior — on web,
-/// flutter_secure_storage's backing loses data when tabs close, which is
-/// disqualifying for the token that keeps a session alive; and the only
-/// shipped native platform is the Android APK.
+/// Web and desktop hosts (the flutter_test VM): plain SharedPreferences,
+/// exactly the historical behavior — on web, flutter_secure_storage's backing
+/// loses data when tabs close, which is disqualifying for the token that keeps
+/// a session alive.
 ///
-/// Native: flutter_secure_storage. The refresh token is a long-lived bearer
+/// The phones: flutter_secure_storage. The refresh token is a long-lived bearer
 /// credential; in the plaintext prefs XML it was readable at rest by anyone
 /// with the device image (issue #105 inventory item 7). A one-time migration
 /// moves tokens out of prefs, gated the same way every migration here is:
@@ -52,7 +49,7 @@ class AuthTokenStore {
     WakeSessionWriter? wakeSessionWriter,
     Future<void> Function()? wakeSessionClearer,
   }) : _secure = secure ?? const FlutterSecureStorageKv(FlutterSecureStorage()),
-       _useSecure = useSecureStorage ?? (!kIsWeb && Platform.isAndroid),
+       _useSecure = useSecureStorage ?? keepsSecretsInSecureStorage,
        _wakeSessionWriter = wakeSessionWriter ?? writeWakeSession,
        _wakeSessionClearer = wakeSessionClearer ?? clearWakeSession;
 
@@ -121,9 +118,8 @@ class AuthTokenStore {
 
   final SecureKv _secure;
 
-  /// Same platform rule as the content-store opener: secure storage on real
-  /// Android only. Overridable so tests can drive the native path with a
-  /// fake [SecureKv] on any host.
+  /// [keepsSecretsInSecureStorage]. Overridable so tests can drive the native
+  /// path with a fake [SecureKv] on any host.
   final bool _useSecure;
 
   static const String _accessKey = 'jwt_token';

@@ -2,8 +2,10 @@ import 'dart:convert' show utf8;
 import 'dart:io'
     show Directory, File, FileSystemException, PathExistsException;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 /// Every file the user saves from a chat ("Save image", "Download") lives in
 /// this ONE subfolder of the app documents directory (A3-MSG-A-04), so the
@@ -18,15 +20,42 @@ const String _savedDirName = 'saved_downloads';
 /// the sender's file name and cannot be told apart from app data: it stays.
 final RegExp _legacyImageName = RegExp(r'^image_-?\d+\.(png|gif|webp|jpg)$');
 
-/// Save raw [bytes] as a user-visible download (app documents on native).
-/// A name already taken in the folder gets "name (2).ext", "(3)", ... — an
-/// earlier save is never overwritten (UI-03).
-Future<void> saveBytesAsDownload(List<int> bytes, String filename) async {
+/// Save raw [bytes] as a user-visible download. True when it was saved; false
+/// when the person decided against it.
+///
+/// Android: app documents. A name already taken in the folder gets
+/// "name (2).ext", "(3)", ... — an earlier save is never overwritten (UI-03).
+/// iPhone: the share sheet, because nobody can open the app's documents there
+/// and iCloud backs them up.
+Future<bool> saveBytesAsDownload(List<int> bytes, String filename) async {
+  final safe = _sanitizeFilename(filename);
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    return _offerInShareSheet(bytes, safe);
+  }
   final dir = await _savedDir();
   await dir.create(recursive: true);
-  final safe = _sanitizeFilename(filename);
   final file = await _claimFreeFile(dir, safe);
   await file.writeAsBytes(bytes);
+  return true;
+}
+
+/// True for "Save Image" and "Save to Files": sending it to somebody, or
+/// closing the sheet, is not saving it.
+///
+/// The sheet takes a file. It lies in the system temp folder, which the next
+/// launch empties if this process is killed (`plaintext_temp_sweep_io.dart`).
+Future<bool> _offerInShareSheet(List<int> bytes, String name) async {
+  final dir = await Directory.systemTemp.createTemp('save_');
+  try {
+    final file = File('${dir.path}/$name');
+    await file.writeAsBytes(bytes, flush: true);
+    final result = await SharePlus.instance.share(
+      ShareParams(files: [XFile(file.path)]),
+    );
+    return result.raw.contains('SaveTo');
+  } finally {
+    await dir.delete(recursive: true);
+  }
 }
 
 /// Creates (empty, exclusively) the first free file for [name] in [dir]: the

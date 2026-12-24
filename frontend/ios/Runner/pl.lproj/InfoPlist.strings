@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Umbra używa aparatu, gdy skanujesz kod połączenia albo robisz zdjęcie lub film do wysłania.";
+"NSMicrophoneUsageDescription" = "Umbra używa mikrofonu, gdy nagrywasz wiadomość głosową albo film.";
+"NSPhotoLibraryAddUsageDescription" = "Umbra dodaje zdjęcie do Twojej biblioteki, gdy wybierzesz zapisanie.";
+"NSPhotoLibraryUsageDescription" = "Umbra otwiera Twoje zdjęcia, gdy wybierasz zdjęcie lub film do wysłania.";

@@ -64,6 +64,25 @@ void main() {
     expect(tree(temp), isEmpty);
   });
 
+  test("in the iPhone's temp folder every old copy goes, whatever its name",
+      () async {
+    final iosTemp = Directory.systemTemp.createTempSync('plaintext_sweep_ios');
+    addTearDown(() => iosTemp.deleteSync(recursive: true));
+    put(iosTemp, 'IMG_0001.HEIC');
+    put(iosTemp, 'image_picker_3F2A9C1E.jpg');
+    put(iosTemp, 'save_1a2b/photo.png');
+    put(iosTemp, 'IMG_0002.HEIC', modified: later);
+
+    await sweepPlaintextTempDirs(
+      temp: temp,
+      support: support,
+      iosTemp: iosTemp,
+      before: cutoff,
+    );
+
+    expect(tree(iosTemp), ['IMG_0002.HEIC']);
+  });
+
   test('a file created after the sweep began is kept', () async {
     put(temp, 'fp_video_42_1763294500000000.mp4', modified: later);
     put(temp, 'file_picker/1763294500000/IMG_0002.jpg', modified: later);

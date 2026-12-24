@@ -6,6 +6,7 @@ import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/message/file_message_content.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,6 +85,52 @@ void main() {
     expect(asked, [Uri.parse(url)]);
     await drain(tester);
   });
+
+  for (final (answer, said) in [
+    ('com.apple.DocumentManagerUICore.SaveToFiles', true),
+    ('', false),
+  ]) {
+    testWidgets('iPhone: "downloaded" is said = $said for a share sheet '
+        'answered with "$answer"', (tester) async {
+      const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var asked = false;
+      messenger.setMockMethodCallHandler(shareChannel, (call) async {
+        asked = true;
+        return answer;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(shareChannel, null));
+
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            _wrap(_file('${AppConfig.baseUrl}/media/old/report.pdf')),
+          );
+          await tester.tap(find.text('report.pdf'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10nOf(tester).download));
+          // Real file IO: each hop resumes in the fake-async zone on a pump.
+          for (var i = 0; i < 10; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 30)),
+            );
+            await tester.pump();
+          }
+        },
+        () => MockClient((_) async => http.Response('plain bytes', 200)),
+      );
+      debugDefaultTargetPlatformOverride = null;
+
+      expect(asked, isTrue);
+      expect(
+        find.text(l10nOf(tester).documentDownloaded),
+        said ? findsOneWidget : findsNothing,
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 
   // A3-MSG-A-04: a download still in flight when the chat goes away (logout,
   // a wipe) must not write a fresh plaintext copy after the delete ran.

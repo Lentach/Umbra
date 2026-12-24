@@ -291,7 +291,7 @@ steps, the Play Protect warning, the never-uninstall rule) are kept at
 
 (No record stands here for the builds between 0.2.48 and the next one. Since 0.2.104 each file's `.sha256` lies beside it on the server and on GitHub's release page.)
 
-**Build record — 0.2.137, 2026-12-24 (tag `v0.2.137` on `f37ad5fd`, 14/14 green; signed and tried, not offered to the apps yet).**
+**Build record — 0.2.137, 2026-12-24 (tag `v0.2.137` on `f37ad5fd`, 14/14 green; signed, tried, offered to the apps since 03:26 UTC).**
 versionCode `20137`. GitHub's unsigned file: 56,234,059 bytes, SHA256
 `fe02acad0ee5d3f739c993ccb090c55d1a9428a49c79f5e118df5eded3bd11fe`. Signed on the PC with `sign-ci-apk.ps1 -Tag`:
 56,240,047 bytes, SHA256 `b153d8c689d2dd3561c30aca008ed5ea95bfa9da3bf6d69560c0da51b08fd95b`. Signer pinned, v2 only,
@@ -435,8 +435,12 @@ What decides is an update over a real history, not a fresh install. In this orde
 3. Tag, GitHub's build, signature ("Build in CI" above). GitHub's page is public at once; no app looks there.
 4. **The very file on an emulator, against the live server,** before it goes to the server: two throwaway accounts, the published version with a history, the file over it, deleted the same day.
 5. The file and its `.sha256` into `~/fireplace/apk/`. `GET /version` still offers the old one, so nobody is told.
-6. **The phone that decides** takes it by its link. Whoever holds it gets steps in their own words, among them four looks BEFORE the update. What they can meet afterwards, word for word: `android-update-signs.md`.
+6. **The phone that decides** takes it by its link. Whoever holds it gets steps in their own words, among them four looks BEFORE the update. The pages they tap through and what they can meet afterwards, word for word: `android-update-signs.md`. Look at the phone's Wi-Fi before anybody loads 56 MB: on a weak 2.4 GHz line 1.3 MB came in six minutes, on 5 GHz the whole file in 1.7 s.
 7. **The announcement is a step of its own, with its own yes from the owner:** the three `ANDROID_APK_*` values in the server's `.env`, then `./deploy-backend.sh`. That replaces the server's container (about 2 s without an answer) and builds the NEWEST commit of master, not the tag: read "Before EITHER half" in the rule `production-vm-deploy` first.
+   - Look at the base image too (`docker buildx imagetools inspect node:22-alpine` beside `docker buildx du --verbose`): a newer one gives the server another Node by this very step.
+   - Then the smoke check with the commit of the live WEB build (`/version.json`): `node post-deploy-smoke.mjs --commit <sha>`. Without `--commit` it looks for master's commit in the web files and says FAILED on a good server.
+   - The offer alone goes back by the copy of `.env` and `./deploy-backend.sh` only until the next merge; after it that script is a server release of its own.
+8. **Right after it, once as somebody who is offered it.** The oldest version that many may still have, on an emulator, signed in, with a small history: two throwaway accounts on the live server, on the owner's yes, not during the nightly backup (04:00 UTC). A cold start, the line, "Pobierz", the browser, the install, all by taps; the rows before, after and at a second start. Nothing earlier shows the line itself: the app takes only an `https` link on its own server's host (`apk_update_service.dart`), so the test server never offers one. For 0.2.137 this took 26 minutes, from 0.2.120.
 
 Between the tag and the phone's yes nothing under `frontend/` is merged: a repair must fit on top of exactly this version.
 
@@ -861,9 +865,8 @@ Add this to the friend-facing text:
   loopback proxy; API 28+ blocks that otherwise), with no `base-config`, so every other host keeps
   the platform block. The debug variant adds `10.0.2.2` for a local backend. Never widen this to
   `usesCleartextTraffic="true"`.
-- iOS: no Firebase app, no runner signing, no `Podfile` (never `pod install`ed) — out of scope until an
-  iOS release is planned. **When it is:** the bundle id is still the template's `com.rpgchat.frontend`
-  (`frontend/ios/Runner.xcodeproj/project.pbxproj:371,550,572` + three `RunnerTests` lines) — set it to
-  `com.fireplace.app` to mirror Android before the first build; store identities are permanent. Building
-  needs macOS + Xcode (or a cloud Mac such as Codemagic) and the $99/yr Apple Developer account; the Dart
-  tree is shared, nothing forks (owner decision 2026-09-19: Android first).
+- iPhone: a native app is built from the same Dart tree, unsigned, on a GitHub-hosted Mac
+  (`.github/workflows/ios-build.yml`; bundle id `com.fireplace.app`, as on Android) and is NOT published.
+  It has no Firebase app, so no push. What asks the Mac: `docs/agents/testing-and-ci.md`; how it gets onto
+  an iPhone of ours: `docs/runbooks/ios-install.md`. A store release would need the $99/yr Apple Developer
+  account (owner decision 2026-09-19: Android first).

@@ -29,7 +29,9 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
   ///   pick photos and videos from the gallery). Gallery is the Android photo
   ///   picker, Camera and Record video the camera apps, File the document
   ///   picker as before.
-  /// - Desktop web, iOS: system picker via file_picker.
+  /// - Native iPhone: the same sheet. The document picker alone shows neither
+  ///   the photo library nor the camera there.
+  /// - Desktop web: system picker via file_picker.
   ///
   /// Every door that can browse (all but the two capture doors) allows
   /// selecting several files; the composer sends them all immediately, in
@@ -53,8 +55,10 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
       );
       return;
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      await _showNativeAndroidAttachmentSheet(context, pickedIn: pickedIn);
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      await _showNativeAttachmentSheet(context, pickedIn: pickedIn);
       return;
     }
 
@@ -163,11 +167,11 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
     ),
   );
 
-  /// The same four doors in the native Android app: Gallery is the system
-  /// photo picker (photos and videos, several at once) or, where Android has
-  /// none, the device's gallery app; Camera and Record video hand off to the
-  /// camera app, File is the system file picker.
-  Future<void> _showNativeAndroidAttachmentSheet(
+  /// The same four doors in the native apps: Gallery is the system photo
+  /// picker (photos and videos, several at once) or, where Android has none,
+  /// the device's gallery app; Camera and Record video hand off to the camera
+  /// app, File is the system file picker.
+  Future<void> _showNativeAttachmentSheet(
     BuildContext context, {
     required int pickedIn,
   }) => _showAttachmentDoors(
@@ -205,8 +209,13 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
   /// image_picker would open the document browser there, "a file picker, not
   /// a gallery" (owner 2026-11-21): the gallery app answers instead
   /// (`GalleryPicker.kt`), and the document browser only when the device has
-  /// no gallery app at all.
+  /// no gallery app at all. Every iPhone has the photo picker.
   static Future<List<PickedAttachment>?> _pickFromGallery() async {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return _fromXFiles(
+        await ImagePicker().pickMultipleMedia(limit: kMaxFilesPerPick),
+      );
+    }
     final hasPhotoPicker =
         await _galleryChannel.invokeMethod<bool>(
           'systemPhotoPickerAvailable',
