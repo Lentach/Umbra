@@ -42,6 +42,12 @@ These spend the shared `/auth/register` bucket, so they are opt-in and run on th
 Origin-wide Web Lock probe: `node scripts/verify-session-lock-probe.mjs` (also the `session-lock`
 CI job).
 
+## The everyday situations (`scripts/situations`), by hand, before a web release
+
+`node scripts/situations/run.mjs <folder of the finished build>` plays linking, removing, the code, a new phone and a
+reset on it, with real browsers' windows and a small server of its own, and says `right` or `WRONG`. Not in CI: it
+needs Docker with the staging image and Chrome. What each one plays: `docs/architecture/messaging.md`, end of section 10.
+
 ## Release APK workflow (`.github/workflows/release-apk.yml`)
 
 - `build` ("Build unsigned release APK") — on a `v<version>` tag, and on a pull request that touches
