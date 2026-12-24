@@ -175,7 +175,7 @@ Most of what people ran into came from situations the 20 steps leave out. Five o
 
 `node scripts/situations/run.mjs <folder of the build> [situation ...]`
 
-It says `right` or `WRONG` for each thing it looks at, keeps a picture of what is wrong, and leaves with 1 when something is. It takes the very build that goes live: its page server hands the bundle out with the address of a small server of its own in it, so the live one is never reached. It needs Docker with the staging image, Chrome, `npm ci` in `scripts/smoke`, and 5 GB of free memory. The first three take five and a half minutes together.
+It says `right` or `WRONG` for each thing it looks at, keeps a picture of what is wrong, and leaves with 1 when something is. It takes the very build that goes live: its page server hands the bundle out with the address of a small server of its own in it, so the live one is never reached. It needs Docker with the staging image, Chrome, `npm ci` in `scripts/smoke`, and 5 GB of free memory. The first three take five and a half minutes together, all five thirteen.
 
 | Situation | What is played | The old mistake it notices |
 |---|---|---|
@@ -187,6 +187,7 @@ It says `right` or `WRONG` for each thing it looks at, keeps a picture of what i
 
 - **`--old-mistake` shows that a situation can still see:** it puts that old mistake back into the finished build first, and then the situation has to say `WRONG`. Run it after a change to the kit, and when a release moves the code a situation looks at.
 - The sixth, the iPhone after a restore, takes a person: `docs/runbooks/iphone-after-a-restore.md`.
+- It sees and taps by what the app tells a screen reader. Something that lies over the screen without telling (a notice, a curtain) is looked through and tapped through: whether a cover covers is for a phone, or for a drive that goes by place alone.
 - Not in it: Android, photos and other files, an account that is deleted.
 
 ## 11. Known doc drift (found by the reading, not yet fixed)

@@ -19,6 +19,11 @@ export function putBack(text, place, old) {
 }
 const docker = async (...a) => (await promisify(execFile)('docker', a, { maxBuffer: 1 << 26 })).stdout.trim();
 const [DB, APP, PORT] = ['umbra-situations-db', 'umbra-situations-app', 3190];
+/** Stops one of the two and waits until it is gone: `--rm` gives the name free some time after the stop. */
+async function takeAway(name) {
+  await docker('stop', '-t', '2', name).catch(() => {});
+  for (const end = Date.now() + 30_000; await docker('container', 'inspect', name).then(() => true, () => false); await sleep(200)) if (Date.now() > end) throw new Error(`${name} does not go away`);
+}
 const DEVICES = 12;
 /** One round trip of an everyday line, in ms; this PC alone would answer within one. */
 export const EVERYDAY = 60;
@@ -67,12 +72,12 @@ export class Server {
   }
 
   /** Also empties the limits: 10 new accounts an hour, 60 `subscribe` in 15 minutes (three for each start of an app). */
-  async restart() { await docker('stop', '-t', '2', APP); await sleep(700); await this.#start('production'); }
+  async restart() { await takeAway(APP); await this.#start('production'); }
 
   sql(query) { return docker('exec', DB, 'psql', '-U', 'postgres', '-d', 'chatdb', '-Atc', query); }
 
   /** Exactly these two, by name; `--rm` takes them away. */
-  async down() { for (const name of [APP, DB]) await docker('stop', '-t', '2', name).catch(() => {}); }
+  async down() { await Promise.all([APP, DB].map(takeAway)); }
 }
 
 /** The one string of a bundle that says where its server is. The live address stands in it five times more, for links. */

@@ -27,10 +27,9 @@ process.on('SIGINT', async () => { await stop(); process.exit(130); });
 
 let wrong = 0; let known = 0; let blind = 0; let looked = 0;
 try {
-  const runs = await server.up(); print(`Umbra ${build.name}; server ${runs.version}, ${runs.gitCommit}`);
   for (const [i, name] of names.entries()) {
-    const situation = await import(`./${name}.mjs`); const changes = (back && situation.oldMistake.server) || [];
-    if (i || changes.length) { server.changes = changes; await server.restart(); }
+    const situation = await import(`./${name}.mjs`); server.changes = (back && situation.oldMistake.server) || [];
+    const runs = await server.up(); if (!i) print(`Umbra ${build.name}; server ${runs.version}, ${runs.gitCommit}`); // empty for each: nothing is left over from another situation
     print(`\n${situation.title}${back ? `, with an old mistake: ${situation.oldMistake.what}` : ''}`);
     ground = new Ground(); await ground.open(); const from = Date.now();
     const story = new Story({ ground, server, folder: join(out, name), print, back, build: back ? { ...build, main: situation.oldMistake.put(build.main) } : build });
@@ -41,7 +40,7 @@ try {
     }
     const [bad, old] = [story.results.filter((r) => !r.ok).length, story.results.filter((r) => r.known).length]; wrong += bad; known += old; looked += story.results.length;
     if (bad && !back) await story.logs();
-    await ground.close();
+    await stop();
     print(`  ${said ?? `${story.results.length - bad - old} of ${story.results.length} right${old ? `, ${old} known` : ''}`}, ${Math.round((Date.now() - from) / 1000)} s`);
   }
 } catch (e) { wrong++; blind++; print(`stopped: ${e.message}`); } finally { await stop(); }

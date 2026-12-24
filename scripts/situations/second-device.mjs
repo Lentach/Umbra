@@ -68,5 +68,5 @@ export async function play(s) {
   await s.check('and the second one the first', () => a1.shows(all, 30), a1, a2);
   await b.say('k18 to both again'); all.push('k18');
   await s.check('and the next text is on both', () => both(a1, all, a2, all), a1, a2);
-  await s.check('nobody has an unsent or unreadable row, and nothing is left on the server', () => s.calm(a1, a2, b), a1, a2, b);
+  await s.check('nobody has an unsent or unreadable row or a line about changed keys, and nothing is left on the server', () => s.calm(a1, a2, b), a1, a2, b);
 }

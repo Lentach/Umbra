@@ -11,8 +11,7 @@ export async function play(s) {
   const [ann, ben, cid] = await s.people('abc');
   const [a0, b] = await Promise.all([s.device('a0', ann), s.device('b', ben)]);
   await s.befriend(a0, b); await Promise.all([a0.chat(ben), b.chat(ann)]); await b.say('k01 from b'); await a0.shows(['k01']); await a0.say('k02 from the old phone'); await b.shows(['k01', 'k02']);
-  await a0.allowLinking(); await a0.close(); await a0.awayFor(24 * 60); await a0.open(); await a0.settle();
-  await a0.page.waitForFunction(() => !Object.keys(localStorage).some((k) => k.includes('contact_backup_due_')), null, { timeout: 60_000 }); await a0.close();
+  await a0.allowLinking(); await a0.close(); await s.aDayLater(a0); await a0.close();
 
   const a1 = await s.device('a1', ann, { open: false }); await a1.tap('identityResetStartAction', 20); await a1.tap('recoveryPhraseNoneAction');
   await s.check('the gate says that the reset has begun and how long it takes', async () => { const n = await a1.until((all) => all.find((x) => x.text.startsWith(words('linkGateResetPendingBody'))), 15); return { ok: /[56] godzin/.test(n?.text ?? ''), note: n?.text }; }, a1);
@@ -31,5 +30,6 @@ export async function play(s) {
   await s.check('after a new start everything is still there', () => a1.shows(['k05', 'k06']), a1);
   await a0.open();
   await s.check('the old phone, found again, is signed out', async () => !!(await a0.until((all) => all.some((n) => n.role === 'button' && n.text === words('authLoginButton')), 20)), a0);
-  await s.check('nobody has an unsent or unreadable row, and nothing is left on the server', () => s.calm(a1, b, c), a1, b, c);
+  await s.check('and the server keeps none of its queues', () => s.nothingLeftOf(a0), a0);
+  await s.check('nobody has an unsent or unreadable row or a line about changed keys, and nothing is left on the server', () => s.calm(a1, b, c), a1, b, c);
 }

@@ -78,6 +78,14 @@ export class Story {
     return codes;
   }
 
+  /** [device] was closed for a day and is opened again. The copy of the contacts, which the app may owe for up to six hours, is with the server by then; it may already owe the next one. */
+  async aDayLater(device) {
+    const copy = () => this.server.sql(`select rev from contact_backups join users on users.id = "userId" where username = '${device.account.name}'`);
+    const before = await copy(); await device.awayFor(24 * 60); await device.open(); await device.settle();
+    const owes = () => device.page.evaluate(() => Object.keys(localStorage).some((k) => k.includes('contact_backup_due_')));
+    for (const end = Date.now() + 60_000; await copy() === before && await owes(); await sleep(500)) if (Date.now() > end) throw new Error(`${device.name}: a day later the server has no newer copy of the contacts`);
+  }
+
   // ---------- The server ----------
   waiting() { return this.server.sql('select count(*) from box_msgs').then(Number); }
   /** Everything that waits on the server is gone, as after its time; it counts as the server itself does. Call it while only the device that is meant is closed. */
@@ -86,15 +94,17 @@ export class Story {
       queue as (update box_queues q set "msgCount" = q."msgCount" - per.n from per where q.rid = per.rid returning q.rid)
       update box_totals set "msgCount" = "msgCount" - (select count(*) from gone) where id = 1 and exists (select 1 from gone)`);
   }
-  /** How many of [device]'s queues the server still has; waits up to [seconds] for none. */
-  async leftOf(device, seconds) {
+  /** Whether the server has none of [device]'s queues any more; waits up to [seconds] for it. */
+  async nothingLeftOf(device, seconds = 20) {
+    if (!device.queues.size) return { ok: false, note: 'it never had one' };
     for (const end = Date.now() + seconds * 1000; ; await sleep(500)) {
       const there = (await this.server.sql(`select translate(encode(rid, 'base64'), '+/=', '-_') from box_queues`)).split('\n');
       const left = there.filter((rid) => device.queues.has(rid)).length;
-      if (!left || Date.now() > end) return left;
+      if (!left) return true;
+      if (Date.now() > end) return { ok: false, note: `${left} of its ${device.queues.size} queues are still there` };
     }
   }
-  /** Nobody has a row that was not sent or cannot be read, and the server keeps nothing back. */
+  /** Nobody has a row that was not sent or cannot be read, or a line about changed keys, and the server keeps nothing back. */
   async calm(...devices) {
     for (const d of devices) { const bad = await d.badRows(); if (bad.length) return { ok: false, note: `${d.name}: ${bad.join(', ')}` }; }
     if (this.crowded) return true; // what waits is for phones that are off

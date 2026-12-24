@@ -45,7 +45,7 @@ CI job).
 ## The everyday situations (`scripts/situations`), by hand, before a web release
 
 `node scripts/situations/run.mjs <folder of the finished build>` plays linking, removing, the code, a new phone and a
-reset on it, with real browsers' windows and a small server of its own, and says `right` or `WRONG`. Not in CI: it
+reset on it, in a real browser with a small server of its own, and says `right` or `WRONG`. Not in CI: it
 needs Docker with the staging image and Chrome. What each one plays: `docs/architecture/messaging.md`, end of section 10.
 
 ## Release APK workflow (`.github/workflows/release-apk.yml`)

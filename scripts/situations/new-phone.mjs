@@ -20,14 +20,12 @@ export async function play(s) {
   await s.befriend(a0, b); await s.befriend(a0, c); await Promise.all([a0.chat(ben), b.chat(ann), c.chat(ann)]);
   await b.say('k01 from b'); await a0.shows(['k01']); await a0.say('k02 from the old phone'); await b.shows(['k01', 'k02']);
   const twelve = await a0.allowLinking();
-  await s.crowd(CROWD / 2, ann); await s.server.restart(); await s.crowd(CROWD / 2, ann); await a0.invitations(); // thirty people at one address: it takes 30 sign-ins in 15 minutes
-  for (let i = 0; i < CROWD; i++) { await a0.tap('accept', 20); await a0.tap('invitationDone', 20); }
+  await s.crowd(CROWD / 2, ann); await s.server.restart(); await s.crowd(CROWD / 2, ann); // thirty people at one address: it takes 30 sign-ins in 15 minutes
+  for (let i = 0; i < CROWD; i++) await a0.accept();
   await s.check('the old phone has thirty friends', async () => { const n = await a0.friends(); return { ok: n === CROWD + 2, note: n === CROWD + 2 ? undefined : `it counts ${n}` }; }, a0);
 
   // A day later, and every person at an address of their own: the crowd has used up what the server allows this one.
-  await a0.close(); await s.server.restart(); await a0.awayFor(24 * 60); await a0.open(); await a0.settle();
-  await a0.page.waitForFunction(() => !Object.keys(localStorage).some((k) => k.includes('contact_backup_due_')), null, { timeout: 60_000 });
-  await a0.close(); await c.close();
+  await a0.close(); await s.server.restart(); await s.aDayLater(a0); await a0.close(); await c.close();
 
   const a1 = await s.device('a1', ann, { open: false }); await a1.restore(twelve); await a1.settle(60);
   await s.check('the new phone opens with all of them', async () => { for (let i = 0; i < 40; i++) { if (await a1.friends() === CROWD + 2) return true; await sleep(500); } return { ok: false, note: `it counts ${await a1.friends()}` }; }, a1);
@@ -42,6 +40,7 @@ export async function play(s) {
   await s.check('started again it still writes and reads', () => both(a1, ['k03', 'k04', 'k07', 'k08'], b, ['k01', 'k02', 'k03', 'k04', 'k07', 'k08']), a1, b);
   await s.check('and still has all thirty friends', async () => await a1.friends() === CROWD + 2, a1);
   await a0.open();
-  await s.check('the old phone, found again, is signed out and says why', async () => !!(await a0.until((all) => all.some((n) => n.text === words('deviceRevokedRestoredNotice')), 20)), a0);
-  await s.check('nobody has an unsent or unreadable row', () => s.calm(a1, b, c), a1, b, c);
+  await s.check('the old phone, found again, is signed out and says why', async () => !!(await a0.until((all) => all.some((n) => n.text === words('deviceRevokedNotice')), 20)), a0);
+  await s.check('and the server keeps none of its queues', () => s.nothingLeftOf(a0), a0);
+  await s.check('nobody has an unsent or unreadable row or a line about changed keys', () => s.calm(a1, b, c), a1, b, c);
 }

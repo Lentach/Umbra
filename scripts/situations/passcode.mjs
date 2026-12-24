@@ -52,5 +52,5 @@ export async function play(s) {
   await s.check('typed late it opens the chats', async () => { await a.unlock(CODE, again); return chats(); }, a);
   await s.check('and the text that came at the lock is there once', async () => { await a.chat(ben); return a.shows(['k01', 'k02', 'k03', 'k04']); }, a);
   await s.check('and an answer goes out', async () => { await a.say('k05 answer'); return b.shows(['k01', 'k02', 'k03', 'k04', 'k05']); }, a, b);
-  await s.check('nobody has an unsent or unreadable row, and nothing is left on the server', () => s.calm(a, b), a, b);
+  await s.check('nobody has an unsent or unreadable row or a line about changed keys, and nothing is left on the server', () => s.calm(a, b), a, b);
 }

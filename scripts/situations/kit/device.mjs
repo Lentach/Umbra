@@ -9,8 +9,15 @@ export function words(key) {
   if (!TEXTS[key]) throw new Error(`the app has no text "${key}" any more`);
   return (TEXTS[key].match(/(?:=1|one)\{([^}]*)\}/)?.[1] ?? TEXTS[key].split('{')[0]).trim();
 }
-const button = (key) => ({ role: 'button', text: words(key) });
-const has = (key) => (all) => all.some((n) => n.role === 'button' && n.text.includes(words(key)));
+/** Whether a text of the screen holds the app's words for [key], whatever stands in their gaps; of a plural any of its forms. */
+function says(key) {
+  words(key); // it has to be there
+  const forms = [...TEXTS[key].matchAll(/(?:=\d+|one|two|few|many|other)\{((?:[^{}]|\{\w+\})*)\}/g)].map((f) => f[1]);
+  const any = new RegExp((forms.length ? forms : [TEXTS[key]]).map((f) => f.split(/\{\w+\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')).join('|'));
+  return (shown) => any.test(shown);
+}
+const button = (key) => ({ role: 'button', key });
+const has = (key) => { const named = says(key); return (all) => all.some((n) => n.role === 'button' && named(n.text)); };
 /** Texts of a drive are numbered in the order of sending: "k07 …". */
 const NUMBER = /\bk\d\d\b/g;
 
@@ -84,10 +91,11 @@ export class Device {
       await sleep(120);
     }
   }
-  /** The thing named [what] (a text key, {role, text}, or a function that picks it), once it stands still. */
+  /** The thing named [what] (a text key, {role, text or key}, or a function that picks it), once it stands still. */
   async find(what, seconds = 10) {
-    const { role, text } = typeof what === 'string' ? { text: words(what) } : what; let before;
-    const pick = typeof what === 'function' ? what : (all) => { const hits = all.filter((n) => (!role || n.role === role) && n.text.includes(text)); return hits.find((n) => n.text === text) ?? hits[0]; };
+    const { role, key, text = key && words(key) } = typeof what === 'string' ? { key: what } : what; let before;
+    const named = key ? says(key) : (shown) => shown.includes(text);
+    const pick = typeof what === 'function' ? what : (all) => { const hits = all.filter((n) => (!role || n.role === role) && named(n.text)); return hits.find((n) => n.text === text) ?? hits[0]; };
     return this.until((all) => { const hit = pick(all); const still = hit && before && hit.x === before.x && hit.y === before.y; before = hit; return still ? hit : null; }, seconds);
   }
   sees(text) { return this.nodes().then((all) => all.some((n) => n.text.includes(text))); }
@@ -168,8 +176,14 @@ export class Device {
     await this.tap('invitationFindUser'); await this.tap('sendInvitation');
     if (!(await this.until((all) => all.some((n) => n.text.includes(words('invitationWaitingForResponse')) || n.text.includes(words('invitationStatusPending'))), 8))) await sleep(1000);
   }
-  async invitations() { await this.tab('contacts'); await this.find('contactNetworkPendingRequests', 20); await this.go('contactNetworkPendingRequests', has('accept')); }
-  async accept() { await this.invitations(); await this.go('accept', has('invitationDone')); }
+  /** Accepts an invitation, from wherever the person is. One alone stands open by itself, of several one has to be opened. */
+  async accept() {
+    const [closed, open] = [has('invitationSemanticIncoming'), has('accept')]; const there = (x) => closed(x) || open(x); let all = await this.nodes();
+    if (has('invitationDone')(all)) { await this.tap('invitationDone'); all = await this.nodes(); }
+    if (!there(all)) { await this.tab('contacts'); await this.find('contactNetworkPendingRequests', 20); await this.go('contactNetworkPendingRequests', there); }
+    if (!(await this.until(open, 1))) await this.go('invitationSemanticIncoming', open);
+    await this.go('accept', has('invitationDone'));
+  }
   /** How many friends the page of contacts counts. */
   async friends() { await this.tab('contacts'); const n = await this.until((all) => all.find((x) => x.text.startsWith(words('contactNetworkSemantic'))), 8); return Number(n?.text.match(/, (\d+)/)?.[1] ?? 0); }
 
@@ -181,7 +195,12 @@ export class Device {
   // ---------- Chats ----------
   /** Whether the chat list names each of [people]. */
   async lists(people, seconds = 0) { return !!(await this.until((all) => people.every((p) => all.some((n) => n.text.includes(p.name))), seconds)); }
-  async chat(person) { await this.tab('chat'); await this.go({ role: 'button', text: person.name }, (all) => all.some((n) => n.role === 'field' && n.text.includes(words('chatMessageHint')))); }
+  /** Opens the chat with [person]. A long list is gone through from its top, and the row has to stand clear of the bar at the bottom. */
+  async chat(person) {
+    await this.tab('chat'); const row = (all) => all.find((n) => n.role === 'button' && n.text.includes(person.name) && n.y < 1300);
+    for (let i = 0; i < 12 && !(await this.find(row, i ? 1 : 4)); i++) { await this.page.mouse.move(210, 700); await this.page.mouse.wheel(0, i ? 900 : -9000); }
+    await this.go({ role: 'button', text: person.name }, (all) => all.some((n) => n.role === 'field' && n.text.includes(words('chatMessageHint'))));
+  }
   /** A text into the open chat; it has to stand there afterwards. */
   async say(text) {
     const send = words('chatComposerSendSemantics');
@@ -210,8 +229,8 @@ export class Device {
     await this.page.mouse.move(70, row.y); await this.page.mouse.down(); await sleep(700); await this.page.mouse.move(210, 130, { steps: 3 }); await this.page.mouse.up();
     for (const key of keys) await this.tap(key);
   }
-  /** Rows that say they were not sent, and rows that cannot be read. */
-  async badRows() { return (await this.nodes()).filter((n) => n.text.includes(words('messageRetrySend')) || n.text.includes(words('messageUnreadableOnThisDevice'))).map((n) => n.text); }
+  /** What nobody should have in the open chat: rows that were not sent or cannot be read, and lines about changed keys. */
+  async badRows() { const bad = ['messageRetrySend', 'messageUnreadableOnThisDevice', 'peerIdentityHeldTimelineRow', 'peerIdentityChangedTimelineRow', 'calmHoldLine'].map(says); return (await this.nodes()).filter((n) => bad.some((is) => is(n.text))).map((n) => n.text); }
 
   // ---------- Devices ----------
   async devicesPage() { await this.tab('settings'); await this.go({ role: 'button', text: words('devices') }, (all) => all.some((n) => n.text === words('devicesExplainer'))); }
