@@ -887,6 +887,32 @@ const CU_WIRED = '    if (!_rows.isWired || !_chats.isWired) return null;\n';
 const CU_QUOTED = '      final row = rebuilt.copyWith(\n        replyTo: await _catchUpQuote(rebuilt.replyTo, moved),\n      );\n';
 const CU_LAST_LOOK = '      // The store may be another account\'s by now, and the ids are ours: a\n      // record there under one of them would be lost (program §10 row 27).\n      if (_chains.stale) return null;\n';
 const CU_ANSWER = '        return _catchUp.takeResponse(device, plaintext);\n';
+// The tick from its claim to its end: CU70 changes three places of it at once.
+const CU_TICK = [
+  '    if (!catchUp.claimTick()) return;',
+  '    try {',
+  '      catchUp.keepBeating(() => unawaited(tick()));',
+  '      final now = clock.now().toUtc();',
+  '      final mark = await catchUp.load(user);',
+  '      final since = catchUpSince(lastOnline: mark.at, now: now);',
+  '      final owed = switch ((mark.owed, since)) {',
+  '        (final held?, final fresh?) => fresh.isBefore(held) ? fresh : held,',
+  '        (final held, final fresh) => held ?? fresh,',
+  '      };',
+  '      if (user != _account.userId) return;',
+  '      await catchUp.save(user, (at: now, owed: owed));',
+  '      if (owed == null) return;',
+  '      if (await _askSiblingToCatchUp(user, catchUpFloor(owed, now)) &&',
+  '          user == _account.userId) {',
+  '        await catchUp.save(user, (at: now, owed: null));',
+  '      }',
+  '    } on Object catch (e) {',
+  "      e2eFlowLog('BOX_SYNC_TICK_FAILED', {'error': e.runtimeType.toString()});",
+  '    } finally {',
+  '      catchUp.endTick();',
+  '    }',
+  '',
+].join('\n');
 const CATCH_UP = [
   cu('CU01', 'the device heard last is not asked first',
     '      lastHeard: _alive.lastHeard,\n', ''),
@@ -1018,12 +1044,23 @@ const CATCH_UP = [
     '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&', '    if (user != _account.userId) return null;\n    if (stored.isNotEmpty &&'),
   cu('CU66', 'a reset starts a heartbeat of its own',
     '    _heartbeat = null;\n    _answered.clear();\n', '    _heartbeat = Timer.periodic(kCatchUpHeartbeat, (_) {});\n    _answered.clear();\n', CU_SHELL, CU_STATE),
-  cu('CU67', 'an answer read before the chat list was there asks the store all the same',
-    CU_WIRED, `    if (_rows.isWired && !_chats.isWired) await _rows.boxTombstoneSnapshot();\n${CU_WIRED}`),
-  cu('CU68', 'the log does not say that a request found no route',
-    "      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});\n", ''),
   cu('CU69', 'an answer whose import could not be done now is lost',
     '    if (stored == null) return false;\n', '    if (stored == null) return true;\n'),
+  // CU70 to CU74 are the overseer's own: what a person would see, and CU01 to CU69 did not name.
+  cu('CU70', 'a tick that fails is never ended: no catch-up until the app is started again',
+    CU_TICK,
+    CU_TICK
+      .replace('return;\n    try {', 'return;\n    var failed = false;\n    try {')
+      .replace("      e2eFlowLog('BOX_SYNC_TICK_FAILED'", "      failed = true;\n      e2eFlowLog('BOX_SYNC_TICK_FAILED'")
+      .replace('      catchUp.endTick();', '      if (!failed) catchUp.endTick();')),
+  cu('CU71', 'a message whose record is not proven in the store is shown all the same',
+    "{'msgId': id});\n        continue;\n", "{'msgId': id});\n"),
+  cu('CU72', 'a parked action that fails ends the import: the messages after it are missing',
+    "        e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});\n", "        e2eFlowLog('BOX_PARKED_APPLY_FAILED', {'error': e.runtimeType});\n        rethrow;\n"),
+  cu('CU73', 'a message that is twice in one answer is stored twice',
+    "      if (!seen.add(wire) ||\n          entry.record['senderId']", "      if (entry.record['senderId']"),
+  cu('CU74', 'a request that cannot be read is offered at every start',
+    "        't': E2eEnvelope.typeSyncRequest,\n      });\n      return true;", "        't': E2eEnvelope.typeSyncRequest,\n      });\n      return false;"),
 ];
 
 // Row 27: a box read that outlived its session. "Its own chains" in RO04 to

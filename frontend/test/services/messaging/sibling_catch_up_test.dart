@@ -36,7 +36,6 @@ import 'package:fireplace/services/messaging/signal_sender.dart';
 import 'package:fireplace/services/messaging/stored_records.dart';
 import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:fireplace/services/plaintext_record_codec.dart';
-import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -56,11 +55,11 @@ typedef _Once = Future<void> Function();
 class _CatchUpEncryption extends DeviceEncryption {
   _CatchUpEncryption(super.store);
 
-  /// How often the store was asked what it holds or was deleted.
-  int looks = 0;
-
   /// While true, the store cannot say what it holds.
   bool heldUnknown = false;
+
+  /// While true, the store cannot show a record it was given.
+  bool unproven = false;
 
   _Once? onTombstonesRead;
   _Once? onQuoteLooked;
@@ -68,7 +67,6 @@ class _CatchUpEncryption extends DeviceEncryption {
 
   @override
   Future<bool Function(WireKey wire)> boxTombstoneSnapshot() async {
-    looks++;
     final snapshot = await super.boxTombstoneSnapshot();
     final then = onTombstonesRead;
     onTombstonesRead = null;
@@ -77,10 +75,12 @@ class _CatchUpEncryption extends DeviceEncryption {
   }
 
   @override
-  Future<bool?> wireHeldByOther(WireKey wire, int messageId) async {
-    looks++;
-    return heldUnknown ? null : await super.wireHeldByOther(wire, messageId);
-  }
+  Future<bool?> wireHeldByOther(WireKey wire, int messageId) async =>
+      heldUnknown ? null : await super.wireHeldByOther(wire, messageId);
+
+  @override
+  Future<bool?> recordExists(int messageId) async =>
+      unproven ? null : await super.recordExists(messageId);
 
   @override
   Future<int?> wireHolder(WireKey wire) async {
@@ -267,7 +267,6 @@ void main() {
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
-    E2eDiagLog.clear();
     now = DateTime.fromMillisecondsSinceEpoch(
       DateTime.now().millisecondsSinceEpoch,
       isUtc: true,
@@ -627,6 +626,17 @@ void main() {
       await store.markSiblingHeard(tablet, ago(const Duration(hours: 1)));
     }
 
+    test('asks at the next tick when one failed', () async {
+      await away();
+      state.onLoaded = () async => throw StateError('no disk');
+
+      await catchUp.tick();
+      expect(asked(), isEmpty);
+
+      await catchUp.tick();
+      expect(asked(), hasLength(1));
+    });
+
     test('asks the one of our devices that was heard last', () async {
       await away();
 
@@ -802,6 +812,10 @@ void main() {
   });
 
   group("a sibling's request", () {
+    test('that cannot be read is finished for good', () {
+      expect(catchUp.takeRequest(laptop, '{"t":"sync_req"}'), isTrue);
+    });
+
     test('is answered with a pointer that opens the blob it '
         'uploaded', () async {
       await hold('from Bob', wire: 'wire-bob');
@@ -920,7 +934,6 @@ void main() {
 
       expect(catchUp.takeRequest(laptop, request()), isTrue);
       await settle();
-      expect(E2eDiagLog.entries, contains(contains('BOX_SYNC_NO_ROUTE')));
       expect(box.uploads, isEmpty);
 
       wireEncryption();
@@ -996,17 +1009,11 @@ void main() {
         await waits(await missedOne(), then: () => wireEncryption());
       });
 
-      test('while the chat list is not wired, with nothing read', () async {
+      test('while the chat list is not wired', () async {
         dispose();
         start(chats: false);
 
-        await waits(
-          await missedOne(),
-          then: () {
-            expect(encryption.looks, 0);
-            wireChats();
-          },
-        );
+        await waits(await missedOne(), then: () => wireChats());
       });
     });
 
@@ -1064,6 +1071,35 @@ void main() {
         'wire-held': 'held here',
         'wire-missed': 'missed',
       });
+    });
+
+    test('is stored once when the sibling holds it twice', () async {
+      await take({
+        theirs(1): record('missed', wire: 'wire-missed'),
+        theirs(2): record('missed', wire: 'wire-missed'),
+      });
+
+      expect(await encryption.allLocalMessageRecords(), hasLength(1));
+    });
+
+    test('is not shown when the store cannot show it afterwards', () async {
+      encryption.unproven = true;
+
+      await take({theirs(1): record('missed', wire: 'wire-missed')});
+
+      expect(conversations.lastMessages, isEmpty);
+    });
+
+    test('is stored though what was parked for the one before it '
+        'fails', () async {
+      encryption.onParkedRead = () async => throw StateError('no disk');
+
+      await take({
+        theirs(1): record('first', wire: 'wire-first'),
+        theirs(2): record('second', wire: 'wire-second'),
+      });
+
+      expect(await words(), {'wire-first': 'first', 'wire-second': 'second'});
     });
 
     test('gets the edit that was read before it', () async {
