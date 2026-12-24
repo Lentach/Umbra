@@ -109,8 +109,12 @@ android {
 
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
-        // app/src/test runs on the PC and in CI, with the app's own manifest.
-        unitTests.isIncludeAndroidResources = true
+        unitTests {
+            // app/src/test runs on the PC and in CI, with the app's own manifest.
+            isIncludeAndroidResources = true
+            // By name: a run that found no test says BUILD SUCCESSFUL as well.
+            all { it.testLogging { events("passed", "skipped", "failed") } }
+        }
     }
 
     buildTypes {
