@@ -27,12 +27,14 @@ import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_fakes.dart';
 import '../support/box_links.dart';
+import '../support/profile_photo_fakes.dart';
 
 /// Metadata-privacy slice (f), first contact, on REAL Signal and the real
 /// client chain: two strangers' `BoxSession`s over one routing box, each
@@ -51,8 +53,11 @@ class _Enc extends EncryptionProvider {
   @override
   bool get hadIdentityReset => false;
 
+  /// Which device of its account this one is.
+  int device = 1;
+
   @override
-  int get ownDeviceId => 1;
+  int get ownDeviceId => device;
 
   @override
   bool get ownDeviceIdConfirmed => true;
@@ -234,6 +239,9 @@ class _MemKv implements ContentKv {
   /// Runs once, inside the next write, before its caller hears of it.
   Future<void> Function()? onWritten;
 
+  /// Set: the next write that makes somebody a friend is refused.
+  bool refusesFriend = false;
+
   @override
   Future<void> reload() async {}
 
@@ -254,6 +262,9 @@ class _MemKv implements ContentKv {
 
   @override
   Future<bool> setString(String key, String value) async {
+    if (refusesFriend && value.contains('"state":"friend"')) {
+      return refusesFriend = false;
+    }
     _rows[key] = value;
     final then = onWritten;
     onWritten = null;
@@ -301,9 +312,10 @@ class _RoutingBox {
           }
           return {'ok': true, 'refused': <Object?>[]};
         case 'send':
-          final refusal = refuseSends;
+          final sid = f.frame['sid'];
+          final refusal = full.contains(sid) ? 'queue_full' : refuseSends;
           if (refusal != null) return {'ok': false, 'code': refusal};
-          final rid = _ridOfSid[f.frame['sid']];
+          final rid = _ridOfSid[sid];
           final reader = rid == null ? null : _reader[rid];
           if (reader != null) {
             final id = boxB64(_bytes(++_messages).sublist(0, 16));
@@ -327,6 +339,9 @@ class _RoutingBox {
 
   /// Set: every `send` is refused with this code.
   String? refuseSends;
+
+  /// The queues, by sid, that take nothing more.
+  final Set<String> full = {};
   final Map<String, String> _ridOfSid = {};
   final Map<String, FakeBoxSocket> _reader = {};
   final Map<String, List<Object?>> _kept = {};
@@ -334,10 +349,43 @@ class _RoutingBox {
   int _messages = 0;
 }
 
+/// A queue of a device that the test plays: it opens what is sealed to it.
+class _PlayedQueue {
+  _PlayedQueue(int fill) : sid = boxB64(List.filled(32, fill));
+
+  final String sid;
+  final QueueSealKeyPair keys = QueueSeal.mintKeyPair();
+
+  String get sealPub => boxB64(keys.publicKey);
+
+  /// Every frame that left for it, by whom and on which connection ever, in
+  /// order.
+  Future<List<BoxFrame>> frames(_RoutingBox box) async {
+    final seal = QueueSeal(cipher: PointyGcmSealer());
+    final sent = [
+      for (final socket in box.sockets.sockets)
+        for (final f in socket.emitted)
+          if (f.event == 'send' && f.frame['sid'] == sid) f.frame['blob'],
+    ];
+    return [
+      for (final blob in sent)
+        if (await seal.open(
+              keys.privateKey,
+              keys.publicKey,
+              boxB64Decode(blob, kBoxBlobBytes)!,
+            )
+            case final body?)
+          BoxFrame.decode(body)!,
+    ];
+  }
+}
+
 /// One account with one device (device 1, never enrolled: the default
 /// population), its store, box session and reader.
 class _Side {
-  _Side(this.userId, this.name, this.box);
+  _Side(this.userId, this.name, this.box, {int device = 1}) {
+    enc.device = device;
+  }
 
   final int userId;
   final String name;
@@ -464,9 +512,18 @@ class _Side {
     box.sockets.last.serverConnect('S$userId');
     socket = box.sockets.last;
     await settle();
-    session.accountReady(1);
+    session.accountReady(enc.device);
     await settle();
     expect(session.onBox, isTrue, reason: '$name publishes its request queue');
+  }
+
+  /// This account has a second device, [device], which the test plays: its
+  /// self-queue is [queue].
+  Future<void> alsoOn(int device, _PlayedQueue queue) async {
+    enc
+      ..ownId = userId
+      ..ownLive = ([enc.device, device]..sort());
+    await store.learnSibling(device, sid: queue.sid, sealPub: queue.sealPub);
   }
 
   /// The box connection breaks.
@@ -504,7 +561,7 @@ class _Side {
       'authorization': null,
       'devices': [
         {
-          'deviceId': 1,
+          'deviceId': enc.device,
           'bundle': {
             ...(upload['keyBundle'] as Map).cast<String, dynamic>(),
             'oneTimePreKeyId': otp['keyId'],
@@ -514,6 +571,59 @@ class _Side {
           'sealPub': store.requestQueue!.sealPub,
         },
       ],
+    };
+  }
+
+  /// [searchEntry] once the account has a second device, [device], and its
+  /// signed list: the test plays that one, [queue] is its request queue. Each
+  /// device is served with a one-time pre-key of its own.
+  /// [alone]: the device this side runs was removed from the list since.
+  Future<Map<String, dynamic>> searchEntryWith(
+    int device,
+    _PlayedQueue queue, {
+    bool alone = false,
+  }) async {
+    final entry = searchEntry;
+    final devices = [
+      if (!alone) ...entry['devices'] as List<Map<String, dynamic>>,
+      {
+        ...(searchEntry['devices'] as List<Map<String, dynamic>>).single,
+        'deviceId': device,
+        'requestSid': queue.sid,
+        'sealPub': queue.sealPub,
+      },
+    ]..sort((a, b) => (a['deviceId'] as int).compareTo(b['deviceId'] as int));
+    final dak = DeviceAuthorityEngine();
+    final enrollment = dak.mintEnrollment(
+      userId: userId,
+      identity: await enc.encryptionService.identityKeyPairForLinking(),
+      createdAtMs: 1,
+    );
+    final list = dak.signList(
+      DeviceList(
+        userId: userId,
+        version: 1,
+        devices: [
+          for (final d in devices)
+            DeviceListEntry(
+              deviceId: d['deviceId'] as int,
+              platform: 'web',
+              addedAtMs: 1000,
+            ),
+        ],
+      ),
+    );
+    return {
+      ...entry,
+      'authorization': {
+        'dakPub': enrollment['dakPub'],
+        'enrollmentSig': enrollment['enrollmentSig'],
+        'enrollmentCreatedAt': enrollment['createdAt'],
+        'listVersion': 1,
+        'listSignature': list['listSignature'],
+        'listCanonical': list['listCanonical'],
+      },
+      'devices': devices,
     };
   }
 
@@ -780,6 +890,12 @@ class _SlowPhotos implements ProfilePhotos {
 
   final Future<void> Function() onRefresh;
 
+  /// The photos of others whose file was asked for, in order.
+  final List<ProfilePhotoRef> fetched = [];
+
+  @override
+  void fetch(ProfilePhotoRef ref) => fetched.add(ref);
+
   @override
   Future<ProfilePhotoOutcome?> refreshIfDue() async {
     await onRefresh();
@@ -789,6 +905,14 @@ class _SlowPhotos implements ProfilePhotos {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// The profile photo of account [user].
+ProfilePhotoRef photoOf(int user) => ProfilePhotoRef(
+  rev: user,
+  mediaId: mediaIdOf(user),
+  key: base64Encode(List.filled(32, user)),
+  iv: base64Encode(List.filled(12, user)),
+);
 
 Future<void> settle() async {
   for (var i = 0; i < 12; i++) {
@@ -869,6 +993,16 @@ void main() {
     await settle();
     bob.answer = (_) => [alice.searchEntry];
     await bob.reader.acceptBoxFriendRequest(1);
+    await settle();
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+    expect(bob.recordOf(1)?.state, ContactState.friend);
+  }
+
+  /// Alice and Bob ask each other before either heard of it.
+  Future<void> askEachOther() async {
+    final (toBob, toAlice) = (bob.searchEntry, alice.searchEntry);
+    await alice.reader.sendBoxFriendRequest(toBob);
+    await bob.reader.sendBoxFriendRequest(toAlice);
     await settle();
     expect(alice.recordOf(5)?.state, ContactState.friend);
     expect(bob.recordOf(1)?.state, ContactState.friend);
@@ -1425,7 +1559,101 @@ void main() {
       FirstContactAccept.unverified,
     );
     expect(bob.recordOf(1), isNull);
+    expect(await bob.enc.encryptionService.peerTofuIdentityBase64(1), key);
   });
+
+  test('a request forged under another name takes nothing of the real one '
+      'with it when its name is looked up', () async {
+    await bob.session.firstContact.keep(
+      userId: 1,
+      deviceId: 1,
+      signal: '3:AQID',
+      claim: (username: 'mallory', tag: '0009'),
+    );
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+    bob.answer = (handle) => [
+      {...alice.searchEntry, if (handle == 'mallory#0009') 'id': 9},
+    ];
+
+    expect(
+      await bob.reader.acceptBoxFriendRequest(1),
+      FirstContactAccept.unverified,
+    );
+    expect(bob.recordOf(1)?.username, 'alice');
+    expect(
+      await bob.reader.acceptBoxFriendRequest(1),
+      FirstContactAccept.accepted,
+    );
+  });
+
+  test(
+    'a request from a device its account has removed since is not opened',
+    () async {
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+      await settle();
+      bob
+        ..answer = ((_) => [alice.searchEntry])
+        ..enc.servedList = VerifiedDeviceList.enrolled(
+          version: 2,
+          listHash: 'H' * 44,
+          devices: const [
+            DeviceListEntry(deviceId: 2, platform: 'test', addedAtMs: 0),
+          ],
+        );
+
+      expect(
+        await bob.reader.acceptBoxFriendRequest(1),
+        FirstContactAccept.unverified,
+      );
+      expect(await bob.enc.hasSessionWith(1), isFalse);
+    },
+  );
+
+  test(
+    'a request from a device its account has removed is no answer to ours',
+    () async {
+      final toAlice = await alice.searchEntryWith(
+        2,
+        _PlayedQueue(7),
+        alone: true,
+      );
+      await bob.reader.sendBoxFriendRequest(toAlice);
+
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+      await settle();
+
+      expect(bob.recordOf(1)?.state, ContactState.pendingOut);
+      expect(bob.enc.decryptedFrom, isEmpty);
+    },
+  );
+
+  test(
+    'a request under her name, but not under her keys, is no answer to ours',
+    () async {
+      final toBob = bob.searchEntry;
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      bob.boxGoes();
+      // The sides of a test share one key store, by account: whoever forges
+      // needs one of their own.
+      final keys = FlutterSecureStoragePlatform.instance;
+      FlutterSecureStorage.setMockInitialValues({});
+      final forger = _Side(1, 'alice', box);
+      await forger.start();
+      addTearDown(forger.session.dispose);
+      expect(
+        await forger.reader.sendBoxFriendRequest(toBob),
+        FirstContactSend.sent,
+      );
+      FlutterSecureStoragePlatform.instance = keys;
+
+      await bob.boxComes();
+
+      expect(bob.recordOf(1)?.state, ContactState.pendingOut);
+      expect(bob.recordOf(1)?.outbound, isEmpty);
+    },
+  );
 
   /// The identity key a search answer serves for its one device.
   String servedKey(Map<String, dynamic> entry) =>
@@ -2546,49 +2774,26 @@ void main() {
   /// The copy `friend_accepted` (E15e), as Bob's device 1 sends it to his
   /// device 2.
   group('the word to our other devices that somebody is a friend', () {
-    final keys = QueueSeal.mintKeyPair();
-    final second = boxB64(List.filled(32, 9));
+    final other = _PlayedQueue(9);
+    final _PlayedQueue(:keys, sid: second) = other;
 
-    setUp(() async {
-      bob.enc
-        ..ownId = 5
-        ..ownLive = [1, 2];
-      await bob.store.learnSibling(
-        2,
-        sid: second,
-        sealPub: boxB64(keys.publicKey),
-      );
-    });
+    setUp(() => bob.alsoOn(2, other));
 
     /// What left for Bob's device 2 about a friend of his, in the order it
     /// left, on every connection he had: what it is, and whom it names.
-    Future<List<(String, int?)>> told() async {
-      final seal = QueueSeal(cipher: PointyGcmSealer());
-      final sent = [
-        for (final socket in box.sockets.sockets)
-          for (final f in socket.emitted)
-            if (f.event == 'send' && f.frame['sid'] == second) f.frame['blob'],
-      ];
-      return [
-        for (final blob in sent)
-          if (await seal.open(
-                keys.privateKey,
-                keys.publicKey,
-                boxB64Decode(blob, kBoxBlobBytes)!,
-              )
-              case final body?)
-            if (utf8.decode(BoxFrame.decode(body)!.signal) case final json)
-              if ((jsonDecode(json) as Map)['t'] case final String type
-                  when type == E2eEnvelope.typeFriendAccepted ||
-                      type == E2eEnvelope.typeRelay)
-                (
-                  type,
-                  type == E2eEnvelope.typeRelay
-                      ? E2eEnvelope.parseRelay(json)?.user
-                      : E2eEnvelope.relayedPeer(json)?['id'] as int?,
-                ),
-      ];
-    }
+    Future<List<(String, int?)>> told() async => [
+      for (final frame in await other.frames(box))
+        if (utf8.decode(frame.signal) case final json)
+          if ((jsonDecode(json) as Map)['t'] case final String type
+              when type == E2eEnvelope.typeFriendAccepted ||
+                  type == E2eEnvelope.typeRelay)
+            (
+              type,
+              type == E2eEnvelope.typeRelay
+                  ? E2eEnvelope.parseRelay(json)?.user
+                  : E2eEnvelope.relayedPeer(json)?['id'] as int?,
+            ),
+    ];
 
     const word = (E2eEnvelope.typeFriendAccepted, 1);
     const passedOn = (E2eEnvelope.typeRelay, 1);
@@ -2813,6 +3018,348 @@ void main() {
         expect(await told(), isEmpty);
       });
     });
+  });
+
+  group('a first contact of ours, and our other device', () {
+    final other = _PlayedQueue(9);
+
+    setUp(() => bob.alsoOn(2, other));
+
+    /// What it heard, in order.
+    Future<List<Object?>> heard() async => [
+      for (final frame in await other.frames(box))
+        jsonDecode(utf8.decode(frame.signal)),
+    ];
+
+    test('hears of a request we sent, with all it needs to know the person '
+        'by', () async {
+      final her = alice.searchEntry;
+
+      await bob.reader.sendBoxFriendRequest(her);
+
+      expect(
+        await heard(),
+        contains(
+          equals(
+            E2eEnvelope.buildFriendRelay(
+              E2eEnvelope.typeFriendRequestSent,
+              FirstContactPeer.fromSearchEntry(her)!.toSiblingJson(),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('that does not hear of our request: there is none, and nobody was '
+        'asked (E15e)', () async {
+      box.full.add(other.sid);
+
+      expect(
+        await bob.reader.sendBoxFriendRequest(alice.searchEntry),
+        FirstContactSend.failed,
+      );
+      await settle();
+
+      expect(alice.recordOf(5), isNull);
+      expect(bob.recordOf(1), isNull);
+    });
+
+    test('hears of a request we declined', () async {
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+      await settle();
+
+      await bob.reader.declineBoxFriendRequest(1);
+
+      expect(
+        await heard(),
+        contains(equals(E2eEnvelope.buildFriendDeclined(1))),
+      );
+    });
+  });
+
+  test('asking somebody whose request waits here accepts it, by the answer '
+      'already in hand', () async {
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+
+    expect(
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry),
+      FirstContactSend.sent,
+    );
+    await settle();
+
+    expect(bob.lookups, isEmpty);
+    expect(bob.recordOf(1)?.state, ContactState.friend);
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+  });
+
+  test('between people on two devices each, every device is asked and every '
+      'device is handed a queue, in a session of its own', () async {
+    final herFirst = _PlayedQueue(7);
+    final hisSecond = _PlayedQueue(8);
+    final carol = _Side(7, 'carol', box, device: 2);
+    await carol.start();
+    addTearDown(carol.session.dispose);
+    await carol.alsoOn(1, _PlayedQueue(9));
+    final him = await bob.searchEntryWith(2, hisSecond);
+
+    expect(
+      await carol.reader.sendBoxFriendRequest(him),
+      FirstContactSend.sent,
+    );
+    await settle();
+    final asked = (await hisSecond.frames(box)).single;
+    expect(asked.senderDeviceId, 2);
+    expect(
+      PreKeySignalMessage(asked.signal).getPreKeyId().value,
+      (((him['devices'] as List)[1] as Map)['bundle']
+          as Map)['oneTimePreKeyId'],
+      reason: 'sealed for his second device, not for his first',
+    );
+    expect(bob.recordOf(7)!.boxOrigin!.kept.single.deviceId, 2);
+
+    final her = await carol.searchEntryWith(1, herFirst);
+    bob.answer = (_) => [her];
+    expect(
+      await bob.reader.acceptBoxFriendRequest(7),
+      FirstContactAccept.accepted,
+    );
+    await settleUntil(() => carol.recordOf(5)?.state == ContactState.friend);
+    expect(carol.recordOf(5)?.state, ContactState.friend);
+    final route = bob.recordOf(7)!.outbound.single;
+    expect(route.peerDeviceId, 2);
+    expect(
+      route.idk,
+      await bob.enc.encryptionService.peerTofuIdentityBase64(7),
+      reason: 'once she has a new key, this queue reads as an old one',
+    );
+    final handed = (await herFirst.frames(box)).single;
+    expect(
+      handed.kind,
+      BoxFrameKind.preKey,
+      reason: 'her first device never wrote: only a first message opens there',
+    );
+    expect(
+      await hisSecond.frames(box),
+      hasLength(2),
+      reason: 'the request, then her queue',
+    );
+    expect(bob.lookups, ['carol#0007'], reason: 'one search names them all');
+  });
+
+  test('when both asked at once, the second device of each is handed a queue '
+      'too', () async {
+    final (hers, his) = (_PlayedQueue(7), _PlayedQueue(8));
+    final toBob = await bob.searchEntryWith(2, his);
+    final toAlice = await alice.searchEntryWith(2, hers);
+
+    await alice.reader.sendBoxFriendRequest(toBob);
+    await bob.reader.sendBoxFriendRequest(toAlice);
+    await settle();
+
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+    expect(bob.recordOf(1)?.state, ContactState.friend);
+    expect(await his.frames(box), hasLength(2));
+    expect(await hers.frames(box), hasLength(2));
+  });
+
+  test(
+    'there is no request while the box makes us no queue for the answer',
+    () async {
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (socket, f) => f.event == 'createQueue'
+          ? {'ok': false, 'code': 'quota_exceeded'}
+          : inner(socket, f);
+
+      expect(
+        await alice.reader.sendBoxFriendRequest(bob.searchEntry),
+        FirstContactSend.failed,
+      );
+      await settle();
+
+      expect(alice.recordOf(5), isNull);
+      expect(bob.recordOf(1), isNull);
+    },
+  );
+
+  test('somebody we removed can be asked again, also while the box still holds '
+      'the queue they had', () async {
+    await befriend();
+    final inner = box.sockets.respond!;
+    box.sockets.respond = (s, f) =>
+        s == alice.socket && f.event == 'deleteQueue'
+        ? {'ok': false, 'code': 'internal'}
+        : inner(s, f);
+    await alice.endWith(5, block: false);
+    await settle();
+    expect(alice.recordOf(5)?.state, ContactState.former);
+
+    await befriend();
+  });
+
+  test('asking again is refused when another key is served for the person by '
+      'then', () async {
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+    final key = await alice.enc.encryptionService.peerTofuIdentityBase64(5);
+    final other = _Side(9, 'bob', _RoutingBox());
+    await other.start();
+    addTearDown(other.session.dispose);
+
+    expect(
+      await alice.reader.sendBoxFriendRequest({
+        ...other.searchEntry,
+        'id': 5,
+        'tag': bob.tag,
+      }),
+      FirstContactSend.failed,
+    );
+
+    expect(await alice.enc.encryptionService.peerTofuIdentityBase64(5), key);
+  });
+
+  test('a request that one of two devices does not take is sent all the same: '
+      'the other one has it', () async {
+    final second = _PlayedQueue(8);
+    box.full.add(second.sid);
+
+    expect(
+      await alice.reader.sendBoxFriendRequest(
+        await bob.searchEntryWith(2, second),
+      ),
+      FirstContactSend.sent,
+    );
+    await settle();
+
+    expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    expect(bob.recordOf(1)?.state, ContactState.pendingIn);
+  });
+
+  for (final (what, fails) in <(String, void Function(_Side))>[
+    (
+      'keep the list served',
+      (side) => side.enc.onAdopted = () async => throw StateError('no storage'),
+    ),
+    (
+      'open the request',
+      (side) => side.enc.decryptGate = Completer<void>()
+        ..future.ignore()
+        ..completeError(StateError('no storage')),
+    ),
+    ('keep the friend', (side) => side.kv.refusesFriend = true),
+  ]) {
+    test('an accept that cannot $what now leaves the request to the next '
+        'one', () async {
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+      await settle();
+      final opened = bob.recordOf(1)!.boxOrigin!.kept.single.localId;
+      bob.answer = (_) => [alice.searchEntry];
+      bob.enc.replaysRemoved.clear();
+      fails(bob);
+
+      expect(
+        await bob.reader.acceptBoxFriendRequest(1),
+        FirstContactAccept.failed,
+      );
+      expect(bob.recordOf(1)?.state, ContactState.pendingIn);
+      expect(bob.enc.replaysRemoved, isEmpty);
+
+      expect(
+        await bob.reader.acceptBoxFriendRequest(1),
+        FirstContactAccept.accepted,
+      );
+      expect(
+        bob.enc.replaysRemoved,
+        [opened],
+        reason: 'its opened text was kept for a second accept only',
+      );
+    });
+  }
+
+  test('their yes that cannot be kept now is read again', () async {
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+    bob.answer = (_) => [alice.searchEntry];
+    alice.kv.refusesFriend = true;
+    await bob.reader.acceptBoxFriendRequest(1);
+    await settle();
+    expect(alice.kv.refusesFriend, isFalse, reason: 'it was refused once');
+
+    alice.boxGoes();
+    await alice.boxComes();
+
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+  });
+
+  for (final crossing in [false, true]) {
+    test('each has the photo of the other as soon as they are friends'
+        '${crossing ? ', also when both asked at once' : ''}', () async {
+      // An old upload is made again right before it goes (decision 138).
+      _SlowPhotos photosOf(_Side side) {
+        final photos = _SlowPhotos(
+          () => side.store.updateSelfPhoto(
+            (_) => (avatar: photoOf(side.userId), pending: false),
+          ),
+        );
+        side.reader.boxLinks.wire(profilePhotos: photos);
+        return photos;
+      }
+
+      final (hers, his) = (photosOf(alice), photosOf(bob));
+
+      await (crossing ? askEachOther() : befriend());
+
+      expect(alice.recordOf(5)?.avatar, photoOf(5));
+      expect(hers.fetched, [photoOf(5)]);
+      expect(bob.recordOf(1)?.avatar, photoOf(1));
+      expect(his.fetched, [photoOf(1)]);
+    });
+  }
+
+  for (final (crossing, who) in [
+    (false, 'only the one who asked hears'),
+    (true, 'when both asked at once, each hears'),
+  ]) {
+    test('$who that the other accepted', () async {
+      final heard = <int, List<bool>>{1: [], 5: []};
+      for (final side in [alice, bob]) {
+        side.reader.onBoxFriendshipMade = (_, {required outgoing}) =>
+            heard[side.userId]!.add(outgoing);
+      }
+
+      await (crossing ? askEachOther() : befriend());
+
+      expect(heard, {
+        1: [true],
+        5: [crossing],
+      });
+    });
+  }
+
+  test('both can write as soon as they are friends', () async {
+    await befriend();
+
+    for (final (side, peer) in [(bob, 1), (alice, 5)]) {
+      final chat = localConversationIdFor(peer);
+      side.chats.openConversation(chat);
+      side.reader
+        ..setActiveConversationIdForTest(chat)
+        ..sendMessage('from ${side.name}');
+      await settle();
+    }
+
+    expect(await alice.textsFrom(5), ['from bob']);
+    expect(await bob.textsFrom(1), ['from alice']);
+  });
+
+  test('a request that came in is shown at once', () async {
+    final shown = <ContactState?>[];
+    bob.reader.onBoxContactsChanged = () => shown.add(bob.recordOf(1)?.state);
+
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+
+    expect(shown, [ContactState.pendingIn]);
   });
 
   /// Program §10 row 16: Alice's device 3 made a first contact and its copy
@@ -3348,6 +3895,51 @@ void main() {
 
       expect(await read(E2eEnvelope.buildFriendDeclined(5)), isTrue);
       expect(alice.recordOf(5), isNull);
+    });
+
+    test('with no switch, a request leaves the queue and the keys of the '
+        'person here too', () async {
+      await read(relayed(E2eEnvelope.typeFriendRequestSent));
+
+      final origin = alice.recordOf(5)!.boxOrigin!;
+      expect(origin.addresses.single.sid, bob.store.requestQueue!.sid);
+      expect(
+        origin.bundles[1]!['identityPublicKey'],
+        origin.addresses.single.idk,
+      );
+    });
+
+    test('with no switch, a copy whose served list cannot be kept now is '
+        'offered again', () async {
+      alice.enc.onAdopted = () async => throw StateError('no storage');
+
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isFalse);
+
+      expect(await read(relayed(E2eEnvelope.typeFriendAccepted)), isTrue);
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    test('with no switch, an accept is ours: nobody accepted us', () async {
+      final heard = <bool>[];
+      alice.reader.onBoxFriendshipMade = (_, {required outgoing}) =>
+          heard.add(outgoing);
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+
+      expect(heard, [false]);
+    });
+
+    test('with no switch, a request and a decline are shown at once', () async {
+      final shown = <ContactState?>[];
+      alice.reader.onBoxContactsChanged = () =>
+          shown.add(alice.recordOf(5)?.state);
+
+      await read(relayed(E2eEnvelope.typeFriendRequestSent));
+      expect(shown, [ContactState.pendingOut]);
+
+      await alice.store.update(5, (_) => bobAsks7());
+      await read(E2eEnvelope.buildFriendDeclined(5));
+      expect(shown, [ContactState.pendingOut, null]);
     });
 
     test('with no switch, the same accept makes the friend', () async {
