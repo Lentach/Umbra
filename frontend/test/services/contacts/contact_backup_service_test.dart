@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
+import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/connection_provider.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
@@ -1814,6 +1815,103 @@ void main() {
         expect(c.store.undeterminedCount, 0);
       });
     });
+  });
+
+  // Program row 72: the app counts as signed in as soon as the tokens are
+  // stored, and the shell connects at once. The connect looks ONCE whether the
+  // copy is being asked for; asked only behind the profile, a new account kept
+  // its copy to itself and an empty phone its friends out of sight.
+  group('a sign-in whose profile comes after the connect', () {
+    http.Response json(Object body) => http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'Content-Type': 'application/json'},
+    );
+
+    /// Signs in the way the app does: whoever hears that somebody is signed in
+    /// connects. The server names the profile only after that.
+    Future<void> signIn() async {
+      final jwt = [
+        {'alg': 'HS256', 'typ': 'JWT'},
+        {'sub': 7, 'username': 'me', 'tag': '0007', 'exp': 9999999999},
+      ].map((part) => base64Url.encode(utf8.encode(jsonEncode(part))));
+      final profile = Completer<http.Response>();
+      final svc = await service();
+      final connection = ConnectionProvider(socketService: _MuteSocket())
+        ..setProviders(
+          encryption: EncryptionProvider(),
+          friends: FriendsProvider(),
+          conversations: ConversationsProvider(),
+          messaging: MessagingProvider(),
+          contactStore: store,
+          contactBackup: svc,
+        );
+      addTearDown(connection.disconnect);
+      final auth = AuthProvider(
+        api: ApiService(
+          baseUrl: 'http://t',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/users/me') return profile.future;
+            return json({
+              'access_token': '${jwt.join('.').replaceAll('=', '')}.sig',
+              'refresh_token': 'opaque',
+            });
+          }),
+        ),
+        tokenStore: tokens,
+        contactBackup: svc,
+      );
+      Future<void>? connected;
+      auth.addListener(() {
+        if (auth.isLoggedIn) {
+          connected ??= connection.connect(7, auth.token!, 'http://t');
+        }
+      });
+
+      final door = auth.login('me#0007', 'pw');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(connected, isNotNull, reason: 'the tokens alone start the shell');
+      profile.complete(json({'id': 7, 'username': 'me', 'tag': '0007'}));
+      expect(await door, isTrue);
+      await connected;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    test('a new account has its copy on the server', () async {
+      await signIn();
+
+      expect(backend.puts, hasLength(1));
+      expect(backend.row, isNotNull);
+    });
+
+    test('an empty phone has its friends back', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+
+      await signIn();
+
+      expect(store.byUserId(41)?.username, 'peer41');
+    });
+  });
+
+  // The profile lost, the door asks again: the second question can overtake
+  // the first copy on its way out. A second key then would leave the row under
+  // a key this phone no longer has.
+  test('asked again before the first copy has landed, the key stays', () async {
+    final svc = await service();
+    svc.attach(store);
+    await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+    final landing = backend.holdNextPut = Completer<void>();
+    final first = svc.flushPending();
+    await backend.putHeld.future;
+
+    await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+    landing.complete();
+    await first;
+
+    // The next start has no password, only the key this phone keeps.
+    final next = await service();
+    await next.onSession(userId: 7, token: 'jwt');
+    expect(next.state, ContactBackupState.ready);
   });
 }
 
