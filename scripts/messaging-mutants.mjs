@@ -1924,6 +1924,70 @@ const BEGINNINGS = [
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
+// 2.4-4, its tests before its move: what the reader does with a frame that comes in. 185 faults were planted one
+// at a time against the nine part files of the reader; these are the ones no older test saw and a person can
+// reach, each with the test that sees it now. `what` is what a person would have got with the fault in.
+const READER_TESTS = [`${T}messaging_shell_reader_test.dart`];
+const rd = (id, file, what, find, replace) => ({ id, pr: '2.4-4', file: `${PART}${file}.dart`, what, find, replace, tests: READER_TESTS });
+const READER = [
+  rd('RD31', 'box', 'a friend whose frame could be read again is never asked to re-key a second time: what comes after stays unread until the app connects anew',
+    '    _rebuildRequestedPeers.remove(msg.senderId);\n', ''),
+  rd('RD32', 'box', 'a friend\'s device that writes to us is not noted as heard',
+    '    _boxLinks.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);\n', ''),
+  rd('RD39', 'box', 'our wait for a friend\'s re-key never ends: a later handoff nobody asked for counts as asked',
+    '        link.friendRekeyAnswered(msg.senderId, device);\n        return _takeFriendHandoff(', '        return _takeFriendHandoff('),
+  rd('RD41', 'box', 'a friend\'s ack is handed on without the identity it was read under: an ack of an old install counts for a new one',
+    '          sid,\n          learnedUnder: _frameIdentity(msg.encryptedContent!, sessionIdentity),', '          sid,\n          learnedUnder: null,'),
+  rd('RD42', 'box', 'a friend\'s ack of our queue that the store cannot take now is finished: it is lost',
+    '          FriendWrite.retryLater => false,', '          FriendWrite.retryLater => true,'),
+  rd('RD48', 'box', 'a friend\'s new photo is read and nothing changes',
+    '        return _takeFriendProfile(msg.senderId, plaintext);', '        return true;'),
+  rd('RD61', 'box_friend_read', 'a handoff on the request queue offered before the keys are ready is read anyway, fails and is finished',
+    '    if (enc == null || link == null || !enc.isE2EReady) return false;\n    final user = entry.peerUserId;', '    if (enc == null || link == null) return false;\n    final user = entry.peerUserId;'),
+  rd('RD62', 'box_friend_read', 'a handoff on the request queue from somebody who is blocked, or who only asked, is opened and goes on to the store',
+    '    if (peer?.state != ContactState.friend &&\n        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {', '    if (false &&\n        peer?.state != ContactState.friend &&\n        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {'),
+  rd('RD78', 'box_friend_read', 'a friend\'s handoff that the store cannot take now is finished: it is lost',
+    '      case FriendWrite.retryLater:\n        return false;', '      case FriendWrite.retryLater:\n        return true;'),
+  rd('RD91', 'box_sibling_read', 'a sent copy shown but not stored is opened a second time instead of only stored',
+    '    if (unsaved != null && unsaved.senderId == entry.peerUserId) {', '    if (false && unsaved != null && unsaved.senderId == entry.peerUserId) {'),
+  rd('RD111', 'box_sibling_read', 'what we did to a message on our other device is dropped when this device has not linked the chat yet',
+    '        if (conversationId == null) return chat.finished;\n        return _chatRows.takeAction(', '        if (conversationId == null) return true;\n        return _chatRows.takeAction('),
+  rd('RD112', 'box_sibling_read', 'a goodbye in our own name through the public request queue ends a friendship',
+    '          E2eEnvelope.typeTimer:\n        if (!viaSelf) {', '          E2eEnvelope.typeTimer:\n        if (false) {'),
+  rd('RD122', 'box_sibling_read', 'a profile frame in our own name through the public request queue changes our photo',
+    '      case E2eEnvelope.typeProfile:\n        if (!viaSelf) {', '      case E2eEnvelope.typeProfile:\n        if (false) {'),
+  rd('RD123', 'box_sibling_read', 'our own new photo from another device is read and nothing changes',
+    '        return _takeOwnProfile(plaintext);', '        return true;'),
+  rd('RD150', 'box_store', 'a friend made over the box is never re-keyed after a read that failed',
+    '      unawaited(friendLink.rekeyFriend(msg.senderId, msg.originDeviceId ?? 1));', '      // gone'),
+  rd('RD163', 'box_store', 'a message read while the store cannot say whether it holds it already is finished unread: it is lost',
+    '      if (held == null) return false;', '      if (held == null) return true;'),
+  rd('RD210', 'decrypt', 'a failed read from a friend the server does not know names the two to the server',
+    '    if (_lists.isBoxOnly(peerId)) {\n      e2eFlowLog(\'SESSION_RESET_SKIPPED\', {', '    if (false) {\n      e2eFlowLog(\'SESSION_RESET_SKIPPED\', {'),
+  rd('RD214', 'decrypt', 'after our own keys were made anew a failed read names a friend the server does not know to the server',
+    '      if (!_lists.isBoxOnly(senderId) &&\n          _identityResetRebuildNotified.add(senderId)) {', '      if (_identityResetRebuildNotified.add(senderId)) {'),
+  rd('RD222', 'box_relay', 'a message our other device relays from somebody who is blocked here is stored and shown',
+    '    if (peer == null || peer.state != ContactState.friend) {', '    if (peer == null) {'),
+  rd('RD224', 'box_relay', 'a relayed message for a chat this device has not linked yet is dropped',
+    '      e2eFlowLog(\'BOX_RELAY_WAITING\', {\'peer\': user});\n      return false;', '      e2eFlowLog(\'BOX_RELAY_WAITING\', {\'peer\': user});\n      return true;'),
+  rd('RD225', 'box_relay', 'a relayed message for a chat that never comes waits for ever',
+    '      if (DateTime.now().toUtc().difference(msg.createdAt) >\n          kBoxRedeliveryWindow) {\n        refused(\'expired\', user);', '      if (false) {\n        refused(\'expired\', user);'),
+  rd('RD226', 'box_relay', 'a relayed message shown but not stored is shown a second time instead of only stored',
+    '    if (unsaved != null && unsaved.senderId == user) {', '    if (false && unsaved != null && unsaved.senderId == user) {'),
+  rd('RD227', 'box_relay', 'a relayed message offered again after it was stored rings again',
+    '    if (await enc.recordExists(msg.id) == true) return true;\n    if (action) {', '    if (action) {'),
+  rd('RD251', 'profile', 'a friend\'s new photo is taken and nobody hears of it',
+    '      _afterProfileChange();', '      // gone'),
+  rd('RD253', 'profile', 'our own new photo from another device does not repaint the screen',
+    '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});\n      notifyListeners();', '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});'),
+  rd('RD254', 'profile', 'a friend\'s new photo does not reach the friends lists',
+    '    onBoxContactsChanged?.call();\n    _conversationsProvider?.refreshChats();', '    _conversationsProvider?.refreshChats();'),
+  rd('RD255', 'profile', 'a friend\'s new photo does not reach the chat list',
+    '    onBoxContactsChanged?.call();\n    _conversationsProvider?.refreshChats();', '    onBoxContactsChanged?.call();'),
+  rd('RD256', 'profile', 'a friend\'s new photo does not repaint the screen',
+    '    _conversationsProvider?.refreshChats();\n    notifyListeners();', '    _conversationsProvider?.refreshChats();'),
+];
+
 const MUTANTS = [
   {
     id: 'M01', pr: 'phase 0', file: OBX,
@@ -3692,6 +3756,7 @@ const MUTANTS = [
   ...SECOND_DEVICE,
   ...FRIENDSHIPS,
   ...BEGINNINGS,
+  ...READER,
 ];
 
 function git(...args) {
