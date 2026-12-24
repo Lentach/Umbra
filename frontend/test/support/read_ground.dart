@@ -228,7 +228,7 @@ class GroundChatRows extends Fake implements ChatRows {
   final List<String> steps;
 
   /// What applying the parked actions throws, if anything.
-  Object? parkedFails;
+  Error? parkedFails;
 
   @override
   void startCountdowns(int conversationId) =>

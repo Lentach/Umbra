@@ -115,9 +115,9 @@ void main() {
   });
 
   test('once a frame of that friend could be read, the next failure asks '
-      'them again; another friend\'s read does not count', () {
-    failed.ofFriend(frame(1), badMac);
+      "them again; another friend's read does not count", () {
     failed
+      ..ofFriend(frame(1), badMac)
       ..readWorked(carol)
       ..ofFriend(frame(2), badMac);
     expect(asked, [bob]);
@@ -176,15 +176,17 @@ void main() {
   });
 
   test('a reset forgets who was asked and who was told', () {
-    failed.ofFriend(frame(1), badMac);
-    failed.reset();
-    failed.ofFriend(frame(2), badMac);
+    failed
+      ..ofFriend(frame(1), badMac)
+      ..reset()
+      ..ofFriend(frame(2), badMac);
     expect(asked, [bob, bob]);
 
     ground.signal.hadIdentityReset = true;
-    failed.ofFriend(frame(3), noSession);
-    failed.reset();
-    failed.ofFriend(frame(4), noSession);
+    failed
+      ..ofFriend(frame(3), noSession)
+      ..reset()
+      ..ofFriend(frame(4), noSession);
 
     expect(asked, [bob, bob, bob, bob]);
   });

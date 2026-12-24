@@ -62,15 +62,15 @@ void main() {
   });
 
   group('showing a message', () {
-    test('a friend\'s message in the chat on screen: the chat comes back, the '
-        'row, the last message, read at once, the screen, the page\'s card, '
+    test("a friend's message in the chat on screen: the chat comes back, the "
+        "row, the last message, read at once, the screen, the page's card, "
         'its countdown, the cache, the sound; no badge', () {
       ground.arrived.show(message(1));
 
       expect(ground.steps, shownInView(1));
     });
 
-    test('a friend\'s message in another chat: its badge counts and the '
+    test("a friend's message in another chat: its badge counts and the "
         'page is asked for a card; nothing is marked read, nothing sounds, no '
         'countdown starts', () {
       ground.arrived.show(message(1, from: carol));
@@ -121,7 +121,7 @@ void main() {
       ]);
     });
 
-    test('a friend\'s ping in the chat on screen plays its effect before the '
+    test("a friend's ping in the chat on screen plays its effect before the "
         'row is there, and no sound; in another chat neither', () {
       ground.arrived.show(message(1, content: '', type: MessageType.ping));
 
@@ -139,7 +139,7 @@ void main() {
 
   group('storing a message', () {
     test('its record is written and read back, it is shown, the hidden '
-        'app\'s card is raised, then the arrival is owed to its sender, its '
+        "app's card is raised, then the arrival is owed to its sender, its "
         'attachment is fetched and the actions that waited for it are '
         'applied: finished', () async {
       final finished = await ground.arrived.store(
@@ -215,7 +215,7 @@ void main() {
       expect(ground.steps, isEmpty);
     });
 
-    test('the hidden app\'s card is not raised for a muted chat, nor for our '
+    test("the hidden app's card is not raised for a muted chat, nor for our "
         'own message from another device', () async {
       ground.chats.muted.add(10);
       await ground.arrived.store(
