@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -116,6 +117,78 @@ void main() {
         shell.dispose();
 
         expect(clock.nonPeriodicTimerCount, before);
+      });
+    });
+  });
+
+  group('the heartbeat of catch-up', () {
+    /// [body] with a sibling this device can write to and one tick behind it;
+    /// `beats` is how many heartbeats run.
+    void withHeartbeat(
+      void Function(FakeAsync clock, MessagingShell shell, int Function() beats)
+      body,
+    ) => inFakeTime((clock, shell) {
+      final before = clock.periodicTimerCount;
+      int beats() => clock.periodicTimerCount - before;
+      shell
+        ..siblingReachable()
+        ..refreshDeviceLists();
+      turns(clock);
+      expect(beats(), 1);
+      body(clock, shell, beats);
+    });
+
+    test('asks a sibling whose queue came after the device lists were looked '
+        'up, with nothing else happening', () {
+      inFakeTime((clock, shell) {
+        final then = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+        unawaited(BoxCatchUp().save(1, (at: then, owed: null)));
+        shell.siblingReachable();
+        final queues = {...shell.box.siblings};
+        shell.box.siblings.clear();
+        shell.refreshDeviceLists();
+        turns(clock);
+        expect(shell.syncFrames(E2eEnvelope.typeSyncRequest), 0);
+
+        shell.box.siblings.addAll(queues);
+        clock.elapse(kCatchUpHeartbeat);
+
+        expect(shell.syncFrames(E2eEnvelope.typeSyncRequest), 1);
+        shell.dispose();
+      });
+    });
+
+    test('stops at a sign-out', () {
+      withHeartbeat((clock, shell, beats) {
+        shell.signOut();
+
+        expect(beats(), 0);
+        shell.dispose();
+      });
+    });
+
+    test('runs on over a same-account reconnect', () {
+      withHeartbeat((clock, shell, beats) {
+        shell.reconnect();
+
+        expect(beats(), 1);
+        shell.dispose();
+      });
+    });
+
+    test('stops at a dispose', () {
+      withHeartbeat((clock, shell, beats) {
+        shell.dispose();
+
+        expect(beats(), 0);
+      });
+    });
+
+    test('never starts for a provider made and disposed at once', () {
+      fakeAsync((clock) {
+        MessagingShell.madeAndGone();
+
+        expect(clock.pendingTimers, isEmpty);
       });
     });
   });

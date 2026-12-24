@@ -299,6 +299,8 @@ class MessagingProvider extends ChangeNotifier {
 
   /// Catch-up sync between this account's own devices (decision 102).
   late final SiblingCatchUp _catchUp = _ShellCatchUp(this);
+  @visibleForTesting
+  SiblingCatchUp get catchUpForTest => _catchUp;
 
   // Per-process counter in every tempId: `temp_<millis>_<userId>` alone was
   // shared by two sends started in the same millisecond, and the second was
