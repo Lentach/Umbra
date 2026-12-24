@@ -20,7 +20,6 @@ import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
 import '../services/box/box_friends.dart';
 import '../services/box/box_media_url.dart';
-import '../services/box/box_siblings.dart';
 import '../services/box/box_wire.dart';
 import '../services/box_hidden_notifier.dart';
 import '../services/contacts/contact_record.dart';
@@ -55,6 +54,7 @@ import '../services/messaging/read_chains.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/sibling_alive.dart';
 import '../services/messaging/sibling_catch_up.dart';
+import '../services/messaging/sibling_reader.dart';
 import '../services/messaging/sibling_relay.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
@@ -80,7 +80,6 @@ part 'messaging/messaging_provider.box_actions.dart';
 part 'messaging/messaging_provider.box_friend_read.dart';
 part 'messaging/messaging_provider.box_local_rows.dart';
 part 'messaging/messaging_provider.box_receipts.dart';
-part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
@@ -140,6 +139,27 @@ class MessagingProvider extends ChangeNotifier {
     box: _boxLinks,
     arrived: _arrived,
     emit: (event, data) => _emit?.call(event, data),
+  );
+
+  /// The reader of what another device of this account sends, and of what it
+  /// relays from a friend.
+  late final SiblingReader _siblingReader = SiblingReader(
+    signal: _signal,
+    reads: _signal,
+    rows: _signal,
+    box: _boxLinks,
+    timeline: _timeline,
+    arrived: _arrived,
+    failed: _failed,
+    lists: _lists,
+    chains: _chains,
+    alive: _alive,
+    chatRows: _chatRows,
+    friendshipEnd: _friendshipEnd,
+    friendshipNews: _friendshipNews,
+    friendshipStart: _friendshipStart,
+    catchUp: _catchUp,
+    profile: _profile,
   );
 
   /// True when [tempId]'s last send attempt was refused by the account-anchor

@@ -49,6 +49,7 @@ const BEGIN_TESTS = ['test/services/messaging/friendship_start_test.dart'];
 const CHAINS_FILE = 'frontend/lib/services/messaging/read_chains.dart';
 const ARRIVED = 'frontend/lib/services/messaging/arrived_messages.dart';
 const FAILED = 'frontend/lib/services/messaging/failed_reads.dart';
+const SIBLING_READER = 'frontend/lib/services/messaging/sibling_reader.dart';
 const ALERTS_FILE = 'frontend/lib/services/messaging/arrival_alerts.dart';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
 const HOLDERS = [`${T}messaging_shell_holders_test.dart`];
@@ -1022,8 +1023,9 @@ const CATCH_UP = [
     "            'code': code.wire,\n          });\n          state.forgetAnswer(device);\n", "            'code': code.wire,\n          });\n", SYNC_TESTS),
   cu('CU50', 'a second blob is uploaded for a queue that is full',
     '      if (!outcome.takenOrFull) state.forgetAnswer(device);\n', '      if (outcome != BoxSendOutcome.taken) state.forgetAnswer(device);\n', SYNC_TESTS),
-  cu('CU51', 'history raises the card of a hidden app', CU_ANSWER, `        _alerts.nativeCard();\n${CU_ANSWER}`, SYNC_TESTS, CU_READER),
-  cu('CU52', 'history plays the arrival sound', CU_ANSWER, `        _alerts.sound();\n${CU_ANSWER}`, CU_SHELL, CU_READER),
+  // The reader of our own devices holds no alerts since 2.4-4 (b1): the two are planted where its answer comes back.
+  cu('CU51', 'history raises the card of a hidden app', '        finished: await _siblingReader.read(entry, signal),\n', '        finished: await _siblingReader.read(entry, signal).whenComplete(_alerts.nativeCard),\n', SYNC_TESTS, CU_READER),
+  cu('CU52', 'history plays the arrival sound', '        finished: await _siblingReader.read(entry, signal),\n', '        finished: await _siblingReader.read(entry, signal).whenComplete(_alerts.sound),\n', CU_SHELL, CU_READER),
   cu('CU53', 'history asks the web page for a card',
     '      stored.add(row);\n', '      stored.add(row);\n      _chats.postHiddenArrivalCard(row.conversationId);\n'),
   cu('CU54', 'history owes its sender an arrival receipt',
@@ -1123,7 +1125,7 @@ const OUTLIVED = [
     'await _chains.step(', 'await ZonedReadChains().step('),
   ro('RO05', `${PART}box_friend_read.dart`, "a friend's queue on the request queue: the same",
     'await _chains.step(', 'await ZonedReadChains().step('),
-  ro('RO06', `${PART}box_sibling_read.dart`, "a frame of our other device: the same",
+  ro('RO06', SIBLING_READER, "a frame of our other device: the same",
     'await _chains.step(', 'await ZonedReadChains().step('),
   ro('RO07', BEGINS, 'a request that crossed ours: the same',
     'await _chains.step(', 'await ZonedReadChains().step('),
@@ -1749,7 +1751,7 @@ const SECOND_DEVICE = [
 // (its end, the chat's timer, the word of a new friend) and one lookup of a friend.
 const FRIENDSHIP = [`${T}messaging_shell_friendship_test.dart`];
 const FRIEND_END = 'frontend/lib/services/messaging/friendship_end.dart';
-const SIBLING_READ = `${PART}box_sibling_read.dart`;
+const SIBLING_READ = SIBLING_READER;
 const fe = (id, what, file, find, replace, tests = FRIENDSHIP) => ({ id, pr: '2.5-2', file, what, find, replace, tests });
 // The order of an end, from one step to the next: a fault swaps two neighbours.
 const FRIENDSHIP_END = ['test/services/messaging/friendship_end_test.dart'];
@@ -2009,15 +2011,15 @@ const READER = [
     '    if (peer?.state != ContactState.friend &&\n        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {', '    if (false &&\n        peer?.state != ContactState.friend &&\n        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {'),
   rd('RD78', 'box_friend_read', 'a friend\'s handoff that the store cannot take now is finished: it is lost',
     '      case FriendWrite.retryLater:\n        return false;', '      case FriendWrite.retryLater:\n        return true;'),
-  rd('RD91', 'box_sibling_read', 'a sent copy shown but not stored is opened a second time instead of only stored',
+  rd('RD91', SIBLING_READER, 'a sent copy shown but not stored is opened a second time instead of only stored',
     '    if (unsaved != null && unsaved.senderId == entry.peerUserId) {', '    if (false && unsaved != null && unsaved.senderId == entry.peerUserId) {'),
-  rd('RD111', 'box_sibling_read', 'what we did to a message on our other device is dropped when this device has not linked the chat yet',
+  rd('RD111', SIBLING_READER, 'what we did to a message on our other device is dropped when this device has not linked the chat yet',
     '        if (conversationId == null) return chat.finished;\n        return _chatRows.takeAction(', '        if (conversationId == null) return true;\n        return _chatRows.takeAction('),
-  rd('RD112', 'box_sibling_read', 'a goodbye in our own name through the public request queue ends a friendship',
+  rd('RD112', SIBLING_READER, 'a goodbye in our own name through the public request queue ends a friendship',
     '          E2eEnvelope.typeTimer:\n        if (!viaSelf) {', '          E2eEnvelope.typeTimer:\n        if (false) {'),
-  rd('RD122', 'box_sibling_read', 'a profile frame in our own name through the public request queue changes our photo',
+  rd('RD122', SIBLING_READER, 'a profile frame in our own name through the public request queue changes our photo',
     '      case E2eEnvelope.typeProfile:\n        if (!viaSelf) {', '      case E2eEnvelope.typeProfile:\n        if (false) {'),
-  rd('RD123', 'box_sibling_read', 'our own new photo from another device is read and nothing changes',
+  rd('RD123', SIBLING_READER, 'our own new photo from another device is read and nothing changes',
     '        return _profile.takeOwn(plaintext);', '        return true;'),
   rd('RD150', FAILED, 'a friend made over the box is never re-keyed after a read that failed',
     '      unawaited(friendLink.rekeyFriend(msg.senderId, msg.originDeviceId ?? 1));', '      // gone'),
@@ -2027,16 +2029,16 @@ const READER = [
     '    if (_lists.isBoxOnly(peerId)) {\n      e2eFlowLog(\'SESSION_RESET_SKIPPED\', {', '    if (false) {\n      e2eFlowLog(\'SESSION_RESET_SKIPPED\', {'),
   rd('RD214', FAILED, 'after our own keys were made anew a failed read names a friend the server does not know to the server',
     '      if (!_lists.isBoxOnly(senderId) && _toldOfReset.add(senderId)) {', '      if (_toldOfReset.add(senderId)) {'),
-  rd('RD222', 'box_relay', 'a message our other device relays from somebody who is blocked here is stored and shown',
+  rd('RD222', SIBLING_READER, 'a message our other device relays from somebody who is blocked here is stored and shown',
     '    if (peer == null || peer.state != ContactState.friend) {', '    if (peer == null) {'),
-  rd('RD224', 'box_relay', 'a relayed message for a chat this device has not linked yet is dropped',
+  rd('RD224', SIBLING_READER, 'a relayed message for a chat this device has not linked yet is dropped',
     '      e2eFlowLog(\'BOX_RELAY_WAITING\', {\'peer\': user});\n      return false;', '      e2eFlowLog(\'BOX_RELAY_WAITING\', {\'peer\': user});\n      return true;'),
-  rd('RD225', 'box_relay', 'a relayed message for a chat that never comes waits for ever',
+  rd('RD225', SIBLING_READER, 'a relayed message for a chat that never comes waits for ever',
     '      if (DateTime.now().toUtc().difference(msg.createdAt) >\n          kBoxRedeliveryWindow) {\n        refused(\'expired\', user);', '      if (false) {\n        refused(\'expired\', user);'),
-  rd('RD226', 'box_relay', 'a relayed message shown but not stored is shown a second time instead of only stored',
+  rd('RD226', SIBLING_READER, 'a relayed message shown but not stored is shown a second time instead of only stored',
     '    if (unsaved != null && unsaved.senderId == user) {', '    if (false && unsaved != null && unsaved.senderId == user) {'),
-  rd('RD227', 'box_relay', 'a relayed message offered again after it was stored rings again',
-    '    if (await enc.recordExists(msg.id) == true) return true;\n    if (action) {', '    if (action) {'),
+  rd('RD227', SIBLING_READER, 'a relayed message offered again after it was stored rings again',
+    '    if (await _rows.recordExists(msg.id) == true) return true;\n    if (action) {', '    if (action) {'),
   rd('RD251', PROF, 'a friend\'s new photo is taken and nobody hears of it',
     '      friendPhotoChanged.raise();', '      // gone'),
   rd('RD253', PROF, 'our own new photo from another device does not repaint the screen',
@@ -2084,7 +2086,7 @@ const MUTANTS = [
     tests: OUTLIVED_TESTS,
   },
   {
-    id: 'Z01', pr: 'row 15', file: `${PART}box_relay.dart`,
+    id: 'Z01', pr: 'row 15', file: SIBLING_READER,
     what: "a relayed message read across an account switch is not refused",
     find: '    if (_chains.stale) return false;\n    void refused(',
     replace: '    void refused(',
@@ -3741,7 +3743,7 @@ const MUTANTS = [
     find: '    _reads = _reads\n        .then((_) async {', replace: '    _reads = Future<void>.value()\n        .then((_) async {', tests: INBOX_TESTS,
   },
   {
-    id: 'NC2', pr: '2.4-0', file: `${PART}box_relay.dart`, what: "a relayed message does not wait for the friend's running read",
+    id: 'NC2', pr: '2.4-0', file: SIBLING_READER, what: "a relayed message does not wait for the friend's running read",
     find: '    return _chains.run(\n      user,\n      () => _readRelayed(', replace: '    return Future<bool>.sync(\n      () => _readRelayed(', tests: CHAINS,
   },
   {
@@ -3759,7 +3761,7 @@ const MUTANTS = [
     replace: '      () => _chains.run(\n        own!,\n        () => _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        ),\n      ),\n', tests: ORDER,
   },
   {
-    id: 'NC6', pr: '2.4-0', file: `${PART}box_relay.dart`, what: "a relayed message is queued behind our own devices' reads, its own among them (it never ends)",
+    id: 'NC6', pr: '2.4-0', file: SIBLING_READER, what: "a relayed message is queued behind our own devices' reads, its own among them (it never ends)",
     find: '    return _chains.run(\n      user,\n      () => _readRelayed(', replace: '    return _chains.run(\n      msg.senderId,\n      () => _readRelayed(', tests: CHAINS,
   },
   {

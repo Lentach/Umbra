@@ -32,7 +32,8 @@
       "_friendshipStart",
       "_friendRequests",
       "_arrived",
-      "_failed"
+      "_failed",
+      "_siblingReader"
     ],
     "wiring": [
       "_api",
