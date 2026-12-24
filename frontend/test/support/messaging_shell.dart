@@ -15,6 +15,7 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
+import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
@@ -1113,6 +1114,11 @@ class MessagingShell {
   /// native library.
   void catchUpCrypto(MediaCryptoService crypto) =>
       _provider.boxCatchUp = BoxCatchUp(crypto: crypto);
+
+  // row 1
+  /// Opens the content store the encryption layer keeps its rows in: where
+  /// this device's catch-up stamp is.
+  Future<ContentKv> stamps() => encryption.store.contentKv;
 
   // PR 2.5-1
   /// How often the arrival sound was asked for, heard or not.

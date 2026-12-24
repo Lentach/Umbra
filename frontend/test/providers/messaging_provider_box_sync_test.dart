@@ -422,7 +422,11 @@ void main() {
     );
   }
 
-  Future<void> stampedAgo(Duration ago) => provider.boxCatchUp.save(1, (
+  /// The content store the stamp is kept in, and the stamp.
+  Future<ContentKv> stamps() => encryption.encryptionService.contentKv;
+  Future<BoxCatchUpMark> stamp() => provider.boxCatchUp.load(stamps, 1);
+
+  Future<void> stampedAgo(Duration ago) => provider.boxCatchUp.save(stamps, 1, (
     at: nowMs().subtract(ago),
     owed: null,
   ));
@@ -430,7 +434,7 @@ void main() {
   group('request', () {
     test('goes quiet to one live sibling after an absence, once', () async {
       final away = nowMs().subtract(const Duration(hours: 2));
-      await provider.boxCatchUp.save(1, (at: away, owed: null));
+      await provider.boxCatchUp.save(stamps, 1, (at: away, owed: null));
 
       await provider.catchUpTick();
       await provider.catchUpTick();
@@ -443,7 +447,7 @@ void main() {
         't': E2eEnvelope.typeSyncRequest,
         'since': away.subtract(kCatchUpMargin).millisecondsSinceEpoch,
       });
-      final mark = await provider.boxCatchUp.load(1);
+      final mark = await stamp();
       expect(mark.owed, isNull);
       expect(mark.at!.isAfter(away), isTrue);
     });
@@ -454,7 +458,7 @@ void main() {
       await provider.catchUpTick();
 
       expect(outbox.delivered, isEmpty);
-      final mark = await provider.boxCatchUp.load(1);
+      final mark = await stamp();
       expect(mark.owed, isNull);
       expect(
         nowMs().difference(mark.at!),
@@ -469,13 +473,13 @@ void main() {
       await provider.catchUpTick();
 
       expect(outbox.delivered, isEmpty);
-      expect((await provider.boxCatchUp.load(1)).owed, isNotNull);
+      expect((await stamp()).owed, isNotNull);
 
       outbox.siblings[3] = _selfQueue3;
       await provider.catchUpTick();
 
       expect(outbox.delivered, hasLength(1));
-      expect((await provider.boxCatchUp.load(1)).owed, isNull);
+      expect((await stamp()).owed, isNull);
     });
 
     test('stays owed while the only sibling is full, sealing nothing more '
@@ -487,14 +491,14 @@ void main() {
       await provider.catchUpTick();
 
       expect(outbox.delivered, hasLength(1), reason: 'paused (E93a)');
-      expect((await provider.boxCatchUp.load(1)).owed, isNotNull);
+      expect((await stamp()).owed, isNotNull);
 
       outbox.answer = BoxSendOutcome.taken;
       await fromSibling({'t': 'alive'});
       await provider.catchUpTick();
 
       expect(outbox.delivered, hasLength(2));
-      expect((await provider.boxCatchUp.load(1)).owed, isNull);
+      expect((await stamp()).owed, isNull);
     });
 
     test('stays owed after a request whose answer never came, and asks '
@@ -505,13 +509,13 @@ void main() {
       await provider.catchUpTick();
 
       expect(outbox.delivered, hasLength(1));
-      expect((await provider.boxCatchUp.load(1)).owed, isNotNull);
+      expect((await stamp()).owed, isNotNull);
 
       outbox.answer = BoxSendOutcome.taken;
       await provider.catchUpTick();
 
       expect(outbox.delivered, hasLength(2));
-      expect((await provider.boxCatchUp.load(1)).owed, isNull);
+      expect((await stamp()).owed, isNull);
     });
   });
 
