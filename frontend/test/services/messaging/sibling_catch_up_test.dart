@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/services/api_service.dart';
@@ -1260,14 +1259,6 @@ void main() {
         expect(await words(), {'wire-missed': 'missed'});
         expect(conversations.lastMessages, isEmpty);
       });
-    });
-  });
-
-  test('a reset before the first tick starts nothing', () {
-    fakeAsync((time) {
-      catchUp.reset();
-
-      expect(time.pendingTimers, isEmpty);
     });
   });
 }

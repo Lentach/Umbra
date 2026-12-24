@@ -880,6 +880,7 @@ const CU_FILE = 'frontend/lib/services/messaging/sibling_catch_up.dart';
 const CU_READER = `${PART}box_sibling_read.dart`;
 const CU_STATE = 'frontend/lib/services/box/box_catch_up.dart';
 const CU_TESTS = ['test/services/messaging/sibling_catch_up_test.dart'];
+const CU_SHELL = [`${T}messaging_shell_catch_up_test.dart`];
 const cu = (id, what, find, replace, tests = CU_TESTS, file = CU_FILE) => ({ id, pr: '2.5-1', file, what, find, replace, tests });
 const CU_READY = '    if (outbox == null || !_signal.isE2EReady) return false;\n';
 const CU_WIRED = '    if (!_rows.isWired || !_chats.isWired) return null;\n';
@@ -973,12 +974,12 @@ const CATCH_UP = [
     '        await _chatRows.applyParked(row);\n', ''),
   cu('CU42', 'the attachment of a message handed over is not fetched',
     '      _chatRows.prefetch(row, now);\n', ''),
-  cu('CU43', "a list lookup starts no catch-up", '    unawaited(_catchUp.tick());\n', '', SHELL_GROUND, MP),
-  cu('CU44', 'getting on the box starts no catch-up', '    unawaited(_catchUp.tick());\n', '', SHELL_GROUND, `${PART}box_friend_read.dart`),
+  cu('CU43', "a list lookup starts no catch-up", '    unawaited(_catchUp.tick());\n', '', CU_SHELL, MP),
+  cu('CU44', 'getting on the box starts no catch-up', '    unawaited(_catchUp.tick());\n', '', CU_SHELL, `${PART}box_friend_read.dart`),
   cu('CU45', 'a dispose leaves the heartbeat running',
-    '    _frames.reset(SendReset.dispose);\n    _catchUp.reset();\n', '    _frames.reset(SendReset.dispose);\n', SHELL_RESET_CALLS, MP),
+    '    _frames.reset(SendReset.dispose);\n    _catchUp.reset();\n', '    _frames.reset(SendReset.dispose);\n', CU_SHELL, MP),
   cu('CU46', 'the heartbeat asks nobody',
-    '      catchUp.keepBeating(() => unawaited(tick()));\n', '      catchUp.keepBeating(() {});\n', SHELL_RESET_CALLS),
+    '      catchUp.keepBeating(() => unawaited(tick()));\n', '      catchUp.keepBeating(() {});\n', CU_SHELL),
   cu('CU47', 'a request the box took is asked again at every tick',
     "            'since': since.millisecondsSinceEpoch,\n          });\n          return true;\n", "            'since': since.millisecondsSinceEpoch,\n          });\n          return false;\n", SYNC_TESTS),
   cu('CU48', 'a device whose queue is full is sealed to at every tick',
@@ -988,7 +989,7 @@ const CATCH_UP = [
   cu('CU50', 'a second blob is uploaded for a queue that is full',
     '      if (!outcome.takenOrFull) state.forgetAnswer(device);\n', '      if (outcome != BoxSendOutcome.taken) state.forgetAnswer(device);\n', SYNC_TESTS),
   cu('CU51', 'history raises the card of a hidden app', CU_ANSWER, `        _alerts.nativeCard();\n${CU_ANSWER}`, SYNC_TESTS, CU_READER),
-  cu('CU52', 'history plays the arrival sound', CU_ANSWER, `        _alerts.sound();\n${CU_ANSWER}`, SHELL_GROUND, CU_READER),
+  cu('CU52', 'history plays the arrival sound', CU_ANSWER, `        _alerts.sound();\n${CU_ANSWER}`, CU_SHELL, CU_READER),
   cu('CU53', 'history asks the web page for a card',
     '      stored.add(row);\n', '      stored.add(row);\n      _chats.postHiddenArrivalCard(row.conversationId);\n'),
   cu('CU54', 'history owes its sender an arrival receipt',
@@ -1016,7 +1017,7 @@ const CATCH_UP = [
   cu('CU65', 'an import whose session ended is shown when the same account signed in again',
     '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&', '    if (user != _account.userId) return null;\n    if (stored.isNotEmpty &&'),
   cu('CU66', 'a reset starts a heartbeat of its own',
-    '    _heartbeat = null;\n    _answered.clear();\n', '    _heartbeat = Timer.periodic(kCatchUpHeartbeat, (_) {});\n    _answered.clear();\n', [...CU_TESTS, ...SHELL_RESET_CALLS], CU_STATE),
+    '    _heartbeat = null;\n    _answered.clear();\n', '    _heartbeat = Timer.periodic(kCatchUpHeartbeat, (_) {});\n    _answered.clear();\n', CU_SHELL, CU_STATE),
   cu('CU67', 'an answer read before the chat list was there asks the store all the same',
     CU_WIRED, `    if (_rows.isWired && !_chats.isWired) await _rows.boxTombstoneSnapshot();\n${CU_WIRED}`),
   cu('CU68', 'the log does not say that a request found no route',
@@ -3356,14 +3357,14 @@ const MUTANTS = [
   cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.signOut);', '    _chatRows.reset(RowsReset.signOut);\n'),
   { id: 'RC17', pr: '2.4-0', file: MP, what: 'a sign-out keeps which old views of our list were answered', find: '    _lists.reset(ListReset.signOut);\n', replace: '    _lists.reset(ListReset.reconnect);\n', tests: READ_RESETS },
   cell('RC18', 'a sign-out keeps the seen marks written', '', '    _chatRows.reset(RowsReset.signOut);', '    // Before'),
-  cell('RC19', 'a sign-out keeps which siblings were answered, and its heartbeat', '', '    _catchUp.reset();', '    _account.userId = null;\n', [...SYNC_TESTS, ...SHELL_RESET_CALLS]),
+  cell('RC19', 'a sign-out keeps which siblings were answered, and its heartbeat', '', '    _catchUp.reset();', '    _account.userId = null;\n', [...SYNC_TESTS, ...CU_SHELL]),
   // PR 2.4-0: a same-account reconnect, and a dispose.
   { id: 'RC21', pr: '2.4-0', file: MP, what: 'a reconnect keeps the failed device-list lookup and its retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _lists.reset(ListReset.reconnect);\n', ''), tests: LISTS },
   { id: 'RC22', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was asked to re-key', find: RECONNECT_END, replace: inReconnect('_rebuildRequestedPeers.clear();'), tests: READ_RESETS },
   { id: 'RC23', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was told of the lost identity', find: RECONNECT_END, replace: inReconnect('_identityResetRebuildNotified.clear();'), tests: READ_RESETS },
   { id: 'RC24', pr: '2.4-0', file: MP, what: 'a reconnect forgets which old views of our list were answered', find: RECONNECT_END, replace: RECONNECT_END.replace('ListReset.reconnect', 'ListReset.freshConnect'), tests: READ_RESETS },
   { id: 'RC25', pr: '2.4-0', file: MP, what: "a reconnect forgets that a held frame was a friend's new install", find: RECONNECT_END, replace: inReconnect('_holds.reset(HoldReset.signOut);'), tests: READ_RESETS },
-  { id: 'RC26', pr: '2.4-0', file: MP, what: 'a reconnect forgets which siblings were answered', find: RECONNECT_END, replace: inReconnect('_catchUp.reset();'), tests: [...SYNC_TESTS, ...SHELL_RESET_CALLS] },
+  { id: 'RC26', pr: '2.4-0', file: MP, what: 'a reconnect forgets which siblings were answered', find: RECONNECT_END, replace: inReconnect('_catchUp.reset();'), tests: [...SYNC_TESTS, ...CU_SHELL] },
   {
     id: 'RC27', pr: '2.4-0', file: MP, what: 'a reconnect forgets the pings played', find: RECONNECT_END, replace: inReconnect('_alerts.reset(AlertReset.freshConnect);'), tests: READ_RESETS,
     survives: 'a ping offered again within the session is already stored, or held unsaved and only stored again: neither path shows it, so neither asks the set',
