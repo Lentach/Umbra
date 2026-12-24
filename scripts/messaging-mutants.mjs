@@ -1442,6 +1442,15 @@ const SECOND_DEVICE = [
     'link.whenReached() ?? Future.value(false)', 'link.whenReached() ?? Future.delayed(const Duration(milliseconds: 1), () => true)', FIRST_CONTACT, TELL),
   dv('SD14', 'it is told of somebody removed or blocked since',
     '    if (record?.state != ContactState.friend) return true;\n', '', FIRST_CONTACT, TELL),
+  dv('SD15', 'our accept tells it before the friendship is stored',
+    '    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n    await _relayFriendship(userId, served: peer);\n',
+    '    await _relayFriendship(userId, served: peer);\n    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
+  dv('SD16', 'the accept of the one we asked: the same',
+    '    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n    await _relayFriendship(userId);\n',
+    '    await _relayFriendship(userId);\n    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
+  dv('SD17', 'two requests that cross: the same',
+    '    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n    await _relayFriendship(user);\n',
+    '    await _relayFriendship(user);\n    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n', FIRST_CONTACT, `${PART}first_contact_receive.dart`),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
