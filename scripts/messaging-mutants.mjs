@@ -2091,7 +2091,7 @@ const MUTANTS = [
     find: '    if (_chains.stale) return false;\n    void refused(',
     replace: '    void refused(',
     tests: [`${T}messaging_provider_box_relay_test.dart`],
-    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
+    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check: 2.4-4 moved the read as it was and put no await there. The check stays as the guard of the rule written above it (no await between it and the queueing)',
   },
   {
     id: 'Z02', pr: 'row 16', file: BEGINS,
