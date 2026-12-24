@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installKeyboardInsetsFix(findViewById(FLUTTER_VIEW_ID))
         // Screen security (Signal parity): FLAG_SECURE blocks screenshots,
         // screen recording, and — critically — the recents-screen thumbnail,
         // which otherwise persists decrypted chat content in the system's

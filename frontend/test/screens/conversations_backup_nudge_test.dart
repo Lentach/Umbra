@@ -287,7 +287,7 @@ void main() {
       '(hasRecoveryPhrase true, hasIdentityBackup false) gets NO line and NO '
       'offer', (tester) async {
     final h = await _pump(tester, fresh: true);
-    // goonboy's shape, prod id 48.
+    // A real account's shape.
     _status(h.encryption, hasRecoveryPhrase: true, hasIdentityBackup: false);
     await tester.pumpAndSettle();
     expect(find.byKey(_nudge), findsNothing);
