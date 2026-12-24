@@ -47,6 +47,8 @@ const WE_ASK = 'frontend/lib/services/messaging/friend_requests.dart';
 const BEGIN_TESTS = ['test/services/messaging/friendship_start_test.dart'];
 // PR 2.4-3: the read chains and the alerts, which older faults name too.
 const CHAINS_FILE = 'frontend/lib/services/messaging/read_chains.dart';
+const ARRIVED = 'frontend/lib/services/messaging/arrived_messages.dart';
+const FAILED = 'frontend/lib/services/messaging/failed_reads.dart';
 const ALERTS_FILE = 'frontend/lib/services/messaging/arrival_alerts.dart';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
 const HOLDERS = [`${T}messaging_shell_holders_test.dart`];
@@ -1127,7 +1129,7 @@ const OUTLIVED = [
     'await _chains.step(', 'await ZonedReadChains().step('),
   ro('RO08', `${PART}box.dart`, "a read that outlived its session takes the other account's replay row with it, and is finished",
     '    if (!finished || _chains.stale) return false;\n', '    if (!finished) return false;\n'),
-  ro('RO09', `${PART}box_store.dart`, "a second copy is confirmed to the friend in the other account's name",
+  ro('RO09', ARRIVED, "a second copy is confirmed to the friend in the other account's name",
     '      if (_chains.stale) return false;\n      if (tombstone != null) {\n', '      if (tombstone != null) {\n'),
   { ...ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
     '    if (_chains.stale) return;\n    final addressed', '    final addressed', [...SR_TESTS, ...OUTLIVED_TESTS]),
@@ -2017,14 +2019,14 @@ const READER = [
     '      case E2eEnvelope.typeProfile:\n        if (!viaSelf) {', '      case E2eEnvelope.typeProfile:\n        if (false) {'),
   rd('RD123', 'box_sibling_read', 'our own new photo from another device is read and nothing changes',
     '        return _profile.takeOwn(plaintext);', '        return true;'),
-  rd('RD150', 'box_store', 'a friend made over the box is never re-keyed after a read that failed',
+  rd('RD150', FAILED, 'a friend made over the box is never re-keyed after a read that failed',
     '      unawaited(friendLink.rekeyFriend(msg.senderId, msg.originDeviceId ?? 1));', '      // gone'),
-  rd('RD163', 'box_store', 'a message read while the store cannot say whether it holds it already is finished unread: it is lost',
+  rd('RD163', ARRIVED, 'a message read while the store cannot say whether it holds it already is finished unread: it is lost',
     '      if (held == null) return false;', '      if (held == null) return true;'),
-  rd('RD210', 'decrypt', 'a failed read from a friend the server does not know names the two to the server',
+  rd('RD210', FAILED, 'a failed read from a friend the server does not know names the two to the server',
     '    if (_lists.isBoxOnly(peerId)) {\n      e2eFlowLog(\'SESSION_RESET_SKIPPED\', {', '    if (false) {\n      e2eFlowLog(\'SESSION_RESET_SKIPPED\', {'),
-  rd('RD214', 'decrypt', 'after our own keys were made anew a failed read names a friend the server does not know to the server',
-    '      if (!_lists.isBoxOnly(senderId) &&\n          _identityResetRebuildNotified.add(senderId)) {', '      if (_identityResetRebuildNotified.add(senderId)) {'),
+  rd('RD214', FAILED, 'after our own keys were made anew a failed read names a friend the server does not know to the server',
+    '      if (!_lists.isBoxOnly(senderId) && _toldOfReset.add(senderId)) {', '      if (_toldOfReset.add(senderId)) {'),
   rd('RD222', 'box_relay', 'a message our other device relays from somebody who is blocked here is stored and shown',
     '    if (peer == null || peer.state != ContactState.friend) {', '    if (peer == null) {'),
   rd('RD224', 'box_relay', 'a relayed message for a chat this device has not linked yet is dropped',
@@ -2039,6 +2041,8 @@ const READER = [
     '      friendPhotoChanged.raise();', '      // gone'),
   rd('RD253', PROF, 'our own new photo from another device does not repaint the screen',
     '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});\n      ownPhotoChanged.raise();', '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});'),
+  { id: 'RD259', pr: '2.4-4', file: MP, what: 'the shell does not hear that an arrived message was shown', find: '    alerts: _alerts,\n  )..changed.listen(notifyListeners);\n\n  /// What a box frame that could not be decrypted means', replace: '    alerts: _alerts,\n  );\n\n  /// What a box frame that could not be decrypted means', tests: NOTIFY },
+  { id: 'RD260', pr: '2.4-4', file: MP, what: 'the re-key request is sent through the socket as it was when the first frame failed, not as it is now: none goes out when that was before the socket was handed over', find: '    emit: (event, data) => _emit?.call(event, data),\n', replace: '    emit: _emit ?? (_, _) {},\n', tests: [`${T}messaging_provider_box_test.dart`] },
   { id: 'RD257', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s photo moved', find: '        ..friendPhotoChanged.listen(_afterProfileChange)\n', replace: '', tests: READER_TESTS },
   { id: 'RD258', pr: '2.4-4', file: MP, what: 'the shell does not hear that our own photo moved on another device', find: '\n        ..ownPhotoChanged.listen(notifyListeners);', replace: ';', tests: READER_TESTS },
   rd('RD254', 'profile', 'a friend\'s new photo does not reach the friends lists',
@@ -2072,10 +2076,10 @@ const MUTANTS = [
     tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
-    id: 'M04', pr: '2.0-2', file: `${PART}box_store.dart`,
+    id: 'M04', pr: '2.0-2', file: ARRIVED,
     what: 'storing a read: the first stale-session exit is gone',
-    find: '    if (_chains.stale) return false;\n    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
-    replace: '    final enc = _encryptionProvider!..cacheDecryption(msg.id, msg);',
+    find: '    if (_chains.stale) return false;\n    _rows.cacheDecryption(msg.id, msg);',
+    replace: '    _rows.cacheDecryption(msg.id, msg);',
     tests: OUTLIVED_TESTS,
   },
   {
@@ -2209,7 +2213,7 @@ const MUTANTS = [
     tests: FIRST_CONTACT,
   },
   {
-    id: 'M05', pr: '2.0-2', file: `${PART}box_store.dart`,
+    id: 'M05', pr: '2.0-2', file: ARRIVED,
     what: 'storing a read: the second stale-session exit is gone',
     find: "    // nowhere, and not finished, so the old account's next offer re-reads it.\n    if (_chains.stale) return false;\n",
     replace: "    // nowhere, and not finished, so the old account's next offer re-reads it.\n",
@@ -2373,15 +2377,15 @@ const MUTANTS = [
     tests: NOTIFY,
   },
   {
-    id: 'N02', pr: '2.0-4', file: `${PART}history.dart`, what: 'a message shown (own send settled, inbound, other chat) does not notify',
-    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
-    replace: '    _signalSender.messageShown(msg.conversationId);\n',
+    id: 'N02', pr: '2.0-4', file: ARRIVED, what: 'a message shown (own send settled, inbound, other chat) does not notify',
+    find: '    _signals.messageShown(msg.conversationId);\n    changed.raise();\n',
+    replace: '    _signals.messageShown(msg.conversationId);\n',
     tests: NOTIFY,
   },
   {
-    id: 'N03', pr: '2.0-4', file: `${PART}history.dart`, what: 'a shown message: the cache is written BEFORE the notification instead of after',
-    find: '    _signalSender.messageShown(msg.conversationId);\n    notifyListeners();\n',
-    replace: '    _signalSender.messageShown(msg.conversationId);\n    _updateCacheIfWarm(msg.conversationId);\n    notifyListeners();\n',
+    id: 'N03', pr: '2.0-4', file: ARRIVED, what: 'a shown message: the cache is written BEFORE the notification instead of after',
+    find: '    _signals.messageShown(msg.conversationId);\n    changed.raise();\n',
+    replace: '    _signals.messageShown(msg.conversationId);\n    _timeline.refreshCacheIfWarm(msg.conversationId, DateTime.now());\n    changed.raise();\n',
     tests: NOTIFY,
   },
   {
@@ -3779,13 +3783,13 @@ const MUTANTS = [
   // One call resets both sets since the reader's first move (2.4-4): RC04 and RC12 are the two places that call
   // it, RC05 and RC13 the two sets it clears.
   cell('RC04', 'a fresh connect keeps who was told of the lost identity, and who was asked to re-key', '', '      _failed.reset();', '      // Fresh'),
-  { id: 'RC05', pr: '2.4-0', file: `${PART}decrypt.dart`, what: 'who was asked to re-key is kept across a fresh connect and a sign-out', find: '    _shell._rebuildRequestedPeers.clear();\n', replace: '', tests: READ_RESETS },
+  { id: 'RC05', pr: '2.4-0', file: FAILED, what: 'who was asked to re-key is kept across a fresh connect and a sign-out', find: '    _asked.clear();\n', replace: '', tests: READ_RESETS },
   cell('RC06', 'a fresh connect keeps the pings played', 'redelivery stays silent.)\n', '      _alerts.reset(AlertReset.freshConnect);', '      // Local ids'),
   cell('RC07', 'a fresh connect keeps the marks of held frames', '', '      _holds.reset(HoldReset.freshConnect);', '      _profile'),
   // PR 2.4-0: a sign-out.
   { id: 'RC11', pr: '2.4-0', file: ALERTS_FILE, what: 'a sign-out keeps the ping animation', find: '      case AlertReset.signOut:\n        _pingShowing = false;\n', replace: '      case AlertReset.signOut:\n        break;\n', tests: READ_RESETS },
   cell('RC12', 'a sign-out keeps who was told of the lost identity, and who was asked to re-key', '', '    _failed.reset();', '    _alerts.reset(AlertReset.signOut);\n'),
-  { id: 'RC13', pr: '2.4-0', file: `${PART}decrypt.dart`, what: 'who was told of the lost identity is kept across a fresh connect and a sign-out', find: '    _shell._identityResetRebuildNotified.clear();\n', replace: '', tests: READ_RESETS },
+  { id: 'RC13', pr: '2.4-0', file: FAILED, what: 'who was told of the lost identity is kept across a fresh connect and a sign-out', find: '    _toldOfReset.clear();\n', replace: '', tests: READ_RESETS },
   cell('RC14', 'a sign-out keeps the pings played', '', '    _alerts.reset(AlertReset.signOut);', '    _chains'),
   cell('RC15', 'a sign-out keeps the marks of held frames', '', '    _holds.reset(HoldReset.signOut);', '    _profile'),
   cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.signOut);', '    _chatRows.reset(RowsReset.signOut);\n'),
@@ -3794,8 +3798,8 @@ const MUTANTS = [
   cell('RC19', 'a sign-out keeps which siblings were answered, and its heartbeat', '', '    _catchUp.reset();', '    _account.userId = null;\n', [...SYNC_TESTS, ...CU_SHELL]),
   // PR 2.4-0: a same-account reconnect, and a dispose.
   { id: 'RC21', pr: '2.4-0', file: MP, what: 'a reconnect keeps the failed device-list lookup and its retry', find: RECONNECT_END, replace: RECONNECT_END.replace('      _lists.reset(ListReset.reconnect);\n', ''), tests: LISTS },
-  { id: 'RC22', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was asked to re-key', find: RECONNECT_END, replace: inReconnect('_rebuildRequestedPeers.clear();'), tests: READ_RESETS },
-  { id: 'RC23', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was told of the lost identity', find: RECONNECT_END, replace: inReconnect('_identityResetRebuildNotified.clear();'), tests: READ_RESETS },
+  // One call forgets both since the reader's first move (2.4-4): RC23, the same reconnect for the other set, went into RC22.
+  { id: 'RC22', pr: '2.4-0', file: MP, what: 'a reconnect forgets who was asked to re-key and who was told of the lost identity', find: RECONNECT_END, replace: inReconnect('_failed.reset();'), tests: READ_RESETS },
   { id: 'RC24', pr: '2.4-0', file: MP, what: 'a reconnect forgets which old views of our list were answered', find: RECONNECT_END, replace: RECONNECT_END.replace('ListReset.reconnect', 'ListReset.freshConnect'), tests: READ_RESETS },
   { id: 'RC25', pr: '2.4-0', file: MP, what: "a reconnect forgets that a held frame was a friend's new install", find: RECONNECT_END, replace: inReconnect('_holds.reset(HoldReset.signOut);'), tests: READ_RESETS },
   { id: 'RC26', pr: '2.4-0', file: MP, what: 'a reconnect forgets which siblings were answered', find: RECONNECT_END, replace: inReconnect('_catchUp.reset();'), tests: [...SYNC_TESTS, ...CU_SHELL] },

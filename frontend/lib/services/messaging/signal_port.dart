@@ -3,15 +3,15 @@ import '../../providers/encryption_provider.dart';
 import '../../utils/reply_preview_helper.dart';
 import '../device_list/device_list_cache.dart';
 import '../encryption/prekey_identity.dart' show FriendFrameIdentity;
-import '../encryption_service.dart' show BoxSeenMarks, WireKey;
+import '../encryption_service.dart' show BoxSeenMarks, BoxTombstone, WireKey;
 
 /// The Signal layer as a messaging module reads it (plan §2 rule 6): the
 /// verified device lists, the sessions and the encrypt of one message to one
 /// device. Nothing here builds a session or looks a list up.
 abstract interface class SignalPort {
   /// Whether the encryption layer is wired yet; until it is, nothing is
-  /// routed and every other member fails, except [isE2EReady] (false) and
-  /// [clearPendingPreKeyFetch] (nothing).
+  /// routed and every other member fails, except [isE2EReady] and
+  /// [hadIdentityReset] (false) and [clearPendingPreKeyFetch] (nothing).
   bool get isWired;
 
   /// This device's id in its account's list.
@@ -23,6 +23,11 @@ abstract interface class SignalPort {
   /// Whether the encryption layer can seal now: false while it is not
   /// wired, too.
   bool get isE2EReady;
+
+  /// Whether this device's identity was made anew and is not uploaded yet (a
+  /// reinstall, lost storage): what was sealed to the old one is never read.
+  /// False while the encryption layer is not wired, too.
+  bool get hadIdentityReset;
 
   /// [user]'s verified device list as held now; null when none is.
   VerifiedDeviceList? cachedDeviceList(int user);
@@ -268,6 +273,11 @@ abstract interface class MessageRows {
   /// changes; the rows alone answer while the encryption layer is not wired.
   MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows);
 
+  /// The words that stand for [held] in a reply that quotes it: its text as
+  /// [cacheDecryption] holds it, cut short, else the name of its type. The
+  /// row alone answers while the encryption layer is not wired.
+  String replyPreviewOf(MessageModel held);
+
   /// The one message whose record holds [wire]; null when none or more than
   /// one does, or that cannot be told. The record itself may be gone.
   Future<int?>? wireHolder(WireKey wire);
@@ -292,6 +302,10 @@ abstract interface class MessageRows {
 
   /// Whether [wire] was destroyed here, for everyone or on this device alone.
   Future<bool>? boxTombstoned(WireKey wire);
+
+  /// Which of the two [boxTombstoned] means for [wire]; null when it was not
+  /// destroyed here.
+  Future<BoxTombstone?>? boxTombstoneOf(WireKey wire);
 
   /// [boxTombstoned] for many: the tombstones as they are now, read once.
   Future<bool Function(WireKey wire)>? boxTombstoneSnapshot();
@@ -384,6 +398,9 @@ final class EncryptionSignalPort
 
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
+
+  @override
+  bool get hadIdentityReset => provider?.hadIdentityReset == true;
 
   @override
   VerifiedDeviceList? cachedDeviceList(int user) =>
@@ -585,6 +602,22 @@ final class EncryptionSignalPort
       );
 
   @override
+  String replyPreviewOf(MessageModel held) {
+    const labels = kReplyPreviewLabels;
+    return replyPreviewForMessageModel(
+      held,
+      encryption: provider,
+      encryptedMessageLabel: labels.encryptedMessageLabel,
+      voiceMessageLabel: labels.voiceMessageLabel,
+      imageLabel: labels.imageLabel,
+      gifLabel: labels.gifLabel,
+      documentLabel: labels.documentLabel,
+      pingLabel: labels.pingLabel,
+      videoLabel: labels.videoLabel,
+    );
+  }
+
+  @override
   Future<int?>? wireHolder(WireKey wire) => provider?.wireHolder(wire);
 
   @override
@@ -609,6 +642,10 @@ final class EncryptionSignalPort
 
   @override
   Future<bool>? boxTombstoned(WireKey wire) => provider?.boxTombstoned(wire);
+
+  @override
+  Future<BoxTombstone?>? boxTombstoneOf(WireKey wire) =>
+      provider?.boxTombstoneOf(wire);
 
   @override
   Future<bool Function(WireKey wire)>? boxTombstoneSnapshot() =>

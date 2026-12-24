@@ -109,6 +109,10 @@ abstract interface class ChatDirectory {
   /// each one not counted yet adds to its chat's badge.
   void seedUnread(Iterable<MessageModel> rows);
 
+  /// The peer message [message] arrived in a chat that is not on screen: one
+  /// more on its badge. One counted while its frame was held counts on.
+  void countUnread(MessageModel message);
+
   /// The id of the chat between [own] and [peer] on this device; null when
   /// there is none.
   int? conversationWith(int peer, {required int own});
@@ -221,6 +225,9 @@ final class ConversationsChatDirectory implements ChatDirectory {
 
   @override
   void seedUnread(Iterable<MessageModel> rows) => provider?.seedUnread(rows);
+
+  @override
+  void countUnread(MessageModel message) => provider?.countUnread(message);
 
   @override
   int? conversationWith(int peer, {required int own}) => provider?.conversations

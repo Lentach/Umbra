@@ -41,8 +41,6 @@
       "_composerFocusRequest"
     ],
     "state": [
-      "_identityResetRebuildNotified",
-      "_rebuildRequestedPeers",
       "_tempIdMint",
       "_replyingToMessage",
       "_editingMessage",

@@ -341,27 +341,6 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     }
   }
 
-  /// The box failure policy ([decideDecryptionFailure]) for a sibling: what
-  /// may heal is offered again, the rest is finished. No re-key REQUEST:
-  /// `requestSessionRebuild` names an ACCOUNT and its receivers mark their
-  /// device-1 session for a rebuild — for the own account that is every
-  /// sibling's session with device 1, not the pair that failed; the reader
-  /// re-keys that sibling itself ([BoxSiblingLink.rekeySibling]).
-  DecryptionFailureDecision _siblingDecryptFailed(MessageModel msg, Object e) {
-    final decision = decideDecryptionFailure(
-      _classifyDecryptError(e),
-      hadIdentityReset: _encryptionProvider?.hadIdentityReset == true,
-      isHistory: false,
-    );
-    _logDecryptionFailure(decision.rule, msg, e);
-    e2eFlowLog('BOX_SIBLING_DECRYPT_FAILED', {
-      'msgId': msg.id,
-      'device': msg.originDeviceId,
-      'rule': decision.rule.name,
-    });
-    return decision;
-  }
-
   /// [DeviceSeals.own], as the box's sibling swap asks it.
   Future<BoxFrame?> encryptForOwnDevice(
     int deviceId,

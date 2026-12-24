@@ -48,7 +48,6 @@ import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
 import '../services/messaging/friendship_start.dart';
 import '../services/messaging/message_outbox.dart';
-import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
@@ -64,14 +63,11 @@ import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
     show FriendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
-import '../services/link_preview_thumb.dart';
-import '../services/plaintext_record_codec.dart';
 import '../services/profile/profile_photos.dart';
 import '../utils/decryption_failure_policy.dart';
 import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
-import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_edit_eligibility.dart';
 import '../utils/message_ids.dart';
 import '../utils/reply_preview_helper.dart';
@@ -86,11 +82,9 @@ part 'messaging/messaging_provider.box_local_rows.dart';
 part 'messaging/messaging_provider.box_receipts.dart';
 part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
-part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
-part 'messaging/messaging_provider.decrypt.dart';
 part 'messaging/messaging_provider.actions.dart';
 part 'messaging/messaging_provider.profile.dart';
 
@@ -140,24 +134,31 @@ class MessagingProvider extends ChangeNotifier {
   /// Active conversation ID — uses test override if set, otherwise reads from ConversationsProvider.
   int? get _effectiveActiveConversationId => _chats.activeConversationId;
 
-  // ---------- E2E Encryption ----------
-
-  /// Peers already told to re-key after our identity reset (once per session).
-  final Set<int> _identityResetRebuildNotified = {};
-
-  /// Peers we already sent `requestSessionRebuild` to. Cleared per peer when a
-  /// decrypt from them succeeds; cleared wholesale on fresh connect/logout.
-  /// Without this, every failed read re-asked the peer to re-key (the
-  /// SESSION_RESET loop), forcing rebuild churn on every send.
-  final Set<int> _rebuildRequestedPeers = {};
-
   /// What a box frame that was read becomes: its row, its record, what is
   /// shown.
-  late final ArrivedMessages _arrived = _ShellArrived(this);
+  late final ArrivedMessages _arrived = ArrivedMessages(
+    account: _account,
+    rows: _signal,
+    records: _records,
+    chats: _chats,
+    timeline: _timeline,
+    chains: _chains,
+    lists: _lists,
+    signals: _signalSender,
+    chatRows: _chatRows,
+    alerts: _alerts,
+  )..changed.listen(notifyListeners);
 
   /// What a box frame that could not be decrypted means, and who is asked to
-  /// re-key.
-  late final FailedReads _failed = _ShellFailedReads(this);
+  /// re-key. The socket's emit is read when a request goes, not when this is
+  /// built: the first failure may come before the socket is handed over.
+  late final FailedReads _failed = FailedReads(
+    signal: _signal,
+    lists: _lists,
+    box: _boxLinks,
+    arrived: _arrived,
+    emit: (event, data) => _emit?.call(event, data),
+  );
 
   /// True when [tempId]'s last send attempt was refused by the account-anchor
   /// gate. Read by the failed bubble to decide whether it may name the cause.
@@ -932,8 +933,9 @@ class MessagingProvider extends ChangeNotifier {
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
       // Clear typing/recording indicators (stale after reconnect).
-      // NOTE: _rebuildRequestedPeers is deliberately KEPT on reconnect —
-      // reconnect storms were exactly what re-fired the rebuild-request loop.
+      // NOTE: who was asked to re-key ([FailedReads]) is deliberately KEPT on
+      // reconnect — reconnect storms were exactly what re-fired the
+      // rebuild-request loop.
       _signalSender.reset(SignalReset.reconnect);
       _replyingToMessage = null;
       _editingMessage = null;
