@@ -1993,6 +1993,9 @@ const BEGINNINGS = [
 // reach, each with the test that sees it now. `what` is what a person would have got with the fault in.
 const READER_TESTS = [`${T}messaging_shell_reader_test.dart`];
 const rd = (id, file, what, find, replace) => ({ id, pr: '2.4-4', file: file.includes('/') ? file : `${PART}${file}.dart`, what, find, replace, tests: READER_TESTS });
+const ARRIVED_TESTS = ['test/services/messaging/arrived_messages_test.dart'];
+const FAILED_TESTS = ['test/services/messaging/failed_reads_test.dart'];
+const rdm = (id, file, tests, what, find, replace) => ({ id, pr: '2.4-4', file, what, find, replace, tests });
 const READER = [
   rd('RD31', INBOUND, 'a friend whose frame could be read again is never asked to re-key a second time: what comes after stays unread until the app connects anew',
     '    _failed.readWorked(msg.senderId);\n', ''),
@@ -2045,7 +2048,7 @@ const READER = [
   rd('RD253', PROF, 'our own new photo from another device does not repaint the screen',
     '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});\n      ownPhotoChanged.raise();', '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});'),
   { id: 'RD261', pr: '2.4-4', file: INBOUND, what: 'a friend\'s typing is read as a receipt and a receipt as typing: no dots, and no tick moves', find: '        return parsed.type == E2eEnvelope.typeTyping\n', replace: '        return parsed.type != E2eEnvelope.typeTyping\n', tests: RECEIPTS },
-  { id: 'RD262', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s handoff was stored: the notice above the composer is not read again', find: '    profile: _profile,\n  )..changed.listen(notifyListeners);\n', replace: '    profile: _profile,\n  );\n', tests: [`${T}messaging_provider_box_friend_handoff_test.dart`] },
+  { id: 'RD262', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s handoff was stored: the notice above the composer is not read again', find: '    profile: _profile,\n  )..changed.listen(notifyListeners);\n', replace: '    profile: _profile,\n  );\n', tests: [`${T}messaging_provider_box_first_contact_test.dart`] },
   { id: 'RD259', pr: '2.4-4', file: MP, what: 'the shell does not hear that an arrived message was shown', find: '    alerts: _alerts,\n  )..changed.listen(notifyListeners);\n\n  /// What a box frame that could not be decrypted means', replace: '    alerts: _alerts,\n  );\n\n  /// What a box frame that could not be decrypted means', tests: NOTIFY },
   { id: 'RD260', pr: '2.4-4', file: MP, what: 'the re-key request is sent through the socket as it was when the first frame failed, not as it is now: none goes out when that was before the socket was handed over', find: '    emit: (event, data) => _emit?.call(event, data),\n', replace: '    emit: _emit ?? (_, _) {},\n', tests: [`${T}messaging_provider_box_test.dart`] },
   { id: 'RD257', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s photo moved', find: '        ..friendPhotoChanged.listen(_afterProfileChange)\n', replace: '', tests: READER_TESTS },
@@ -2056,6 +2059,41 @@ const READER = [
     '    onBoxContactsChanged?.call();\n    _conversationsProvider?.refreshChats();', '    onBoxContactsChanged?.call();'),
   rd('RD256', 'profile', 'a friend\'s new photo does not repaint the screen',
     '    _conversationsProvider?.refreshChats();\n    notifyListeners();', '    _conversationsProvider?.refreshChats();'),
+  // The two modules by themselves. The first six no test saw before the move; the last two of ARRIVED and the two of the reader none after it.
+  rdm('RD166', ARRIVED, ARRIVED_TESTS, 'an empty message makes an empty bubble',
+    '    if (decrypted.content.isEmpty &&\n        decrypted.mediaUrl == null &&\n        decrypted.messageType == MessageType.text) {\n      return true;\n    }\n', ''),
+  rdm('RD175', ARRIVED, ARRIVED_TESTS, 'a message stored at last stays in the unsaved rows',
+    '      _timeline.releaseUnsaved(msg.id);\n      _signals.owe(msg);', '      _signals.owe(msg);'),
+  rdm('RD181', ARRIVED, ARRIVED_TESTS, 'a chat deleted here does not come back with its next message',
+    '    _chats.revealChat(msg.conversationId);\n', ''),
+  rdm('RD185', ARRIVED, ARRIVED_TESTS, 'our own sent copy asks for a card on a hidden page',
+    '    if (msg.senderId != _account.userId) {\n      _chats.postHiddenArrivalCard(msg.conversationId);\n    }', '    _chats.postHiddenArrivalCard(msg.conversationId);'),
+  rdm('RD186', ARRIVED, ARRIVED_TESTS, 'a message that reaches a hidden page asks for no card',
+    '    if (msg.senderId != _account.userId) {\n      _chats.postHiddenArrivalCard(msg.conversationId);\n    }', '    // gone'),
+  rdm('RD193', ARRIVED, ARRIVED_TESTS, 'our own sent copy counts as unread',
+    '    if (msg.senderId != _account.userId) {\n      if (msg.conversationId != activeConversationId) {', '    if (true) {\n      if (msg.conversationId != activeConversationId) {'),
+  rdm('RD206', ARRIVED, ARRIVED_TESTS, 'a link preview\'s picture is taken unchecked',
+    '      linkPreviewImage: LinkPreviewThumb.validated(parsed.linkPreviewImage),', '      linkPreviewImage: parsed.linkPreviewImage,'),
+  rdm('RD209', ARRIVED, ARRIVED_TESTS, 'a text message can carry an attachment address',
+    '    if (type == null || type == MessageType.text || type == MessageType.ping) {', '    if (type == null) {'),
+  rdm('RD201', FAILED, FAILED_TESTS, 'a bad MAC is not known as one',
+    '  bool _isBadMac(Object e) => e.toString().contains(\'Bad Mac\');', '  bool _isBadMac(Object e) => false;'),
+  rdm('RD202', FAILED, FAILED_TESTS, 'a missing session is not known as one',
+    '  bool _isNoSession(Object e) => e.toString().contains(\'NoSessionException\');', '  bool _isNoSession(Object e) => false;'),
+  rdm('RD211', FAILED, FAILED_TESTS, 'every failed read asks the peer to re-key again',
+    '    if (!_asked.add(peerId)) {', '    if (false) {'),
+  rdm('RD212', FAILED, FAILED_TESTS, 'a re-key request is never sent',
+    '    _emit(\'requestSessionRebuild\', {\'recipientId\': peerId});', '    // gone'),
+  rdm('RD215', FAILED, FAILED_TESTS, 'after a reset of our keys every failed read asks again',
+    '      if (!_lists.isBoxOnly(senderId) && _toldOfReset.add(senderId)) {', '      if (!_lists.isBoxOnly(senderId)) {'),
+  rdm('RD216', FAILED, FAILED_TESTS, 'a bad MAC asks nobody to re-key',
+    '      _requestRebuild(senderId, trigger: \'badMac\');', '      // gone'),
+  rdm('RD217', FAILED, FAILED_TESTS, 'after a reset of our keys nobody is asked to re-key',
+    '        _emit(\'requestSessionRebuild\', {\'recipientId\': senderId});', '        // gone'),
+  rd('RD128', SIBLING_READER, 'a sent copy carries its device\'s clock even when that is in the future',
+    '      createdAt: sentAt == null || sentAt.isAfter(receivedAt)\n          ? receivedAt\n          : sentAt,\n      encryptedContent: msg.encryptedContent,\n      originDeviceId: msg.originDeviceId,', '      createdAt: sentAt ?? receivedAt,\n      encryptedContent: msg.encryptedContent,\n      originDeviceId: msg.originDeviceId,'),
+  rd('RD229', SIBLING_READER, 'a relayed message carries its sender\'s clock even when that is in the future',
+    '      createdAt: sentAt == null || sentAt.isAfter(receivedAt)\n          ? receivedAt\n          : sentAt,\n      encryptedContent: msg.encryptedContent,\n      originDeviceId: device,', '      createdAt: sentAt ?? receivedAt,\n      encryptedContent: msg.encryptedContent,\n      originDeviceId: device,'),
 ];
 
 const MUTANTS = [
