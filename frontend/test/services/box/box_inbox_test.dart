@@ -12,6 +12,7 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/content_sealer.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart' show Curve;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -549,9 +550,16 @@ void main() {
         ..start();
       addTearDown(() => Curve.agreementCalculator = null);
       final blob = await signalBlob(bobQueue);
+      await E2ePersistentDiag.clear();
       Curve.agreementCalculator = (_, _) => throw StateError('memory');
       await push(bobQueue, 1, blob);
+      await Future<void>.delayed(soon * 4);
       expect(ackedIds(), isEmpty, reason: 'an error is no answer');
+      expect(
+        E2ePersistentDiag.entries.where((l) => l.contains('BOX_INBOX_FAILED')),
+        hasLength(1),
+        reason: 'said once, not for each try',
+      );
       Curve.agreementCalculator = null;
       await Future<void>.delayed(soon * 4);
       await inbox.idle;

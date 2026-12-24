@@ -175,9 +175,13 @@ class BoxInbox {
       await _route(delivery, rid, slot);
     } on Object catch (e) {
       _held[slot] = delivery;
-      E2ePersistentDiag.record('BOX_INBOX_FAILED', {
-        'error': e.runtimeType.toString(),
-      });
+      final error = e.runtimeType.toString();
+      // Tried again every [ackRetry], and said once: the log holds few lines.
+      E2ePersistentDiag.recordDeduped(
+        'BOX_INBOX_FAILED',
+        {'error': error},
+        matchAll: ['{error: $error}'],
+      );
       _drainLater();
     }
   }
