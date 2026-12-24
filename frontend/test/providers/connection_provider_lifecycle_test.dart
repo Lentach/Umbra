@@ -71,6 +71,27 @@ class _Socket extends SocketService {
   void drop() => _onDisconnect?.call('transport close');
 }
 
+/// [_Socket] that ends a live connection the way the library does
+/// (`Socket.disconnect` of socket_io_client): the `disconnect` handler is told
+/// inside the call. The other fakes end it in silence.
+class _TellingSocket extends _Socket {
+  bool _live = false;
+
+  @override
+  void transportConnect() {
+    _live = true;
+    super.transportConnect();
+  }
+
+  @override
+  void disconnect() {
+    super.disconnect();
+    if (!_live) return;
+    _live = false;
+    _onDisconnect?.call('io client disconnect');
+  }
+}
+
 class _Encryption extends EncryptionProvider {
   _Encryption(this.log);
   final List<String> log;
@@ -476,6 +497,23 @@ void main() {
         connection.disconnect(isLogout: true);
       });
     });
+
+    // Mutation: drop `_debouncedConnectTimer?.cancel()` from `disconnect()`.
+    test('does not bring back an account that signed out while it waited', () {
+      fakeAsync((async) {
+        unawaited(connection.connect(1, 'token', _url));
+        async.flushMicrotasks();
+        unawaited(connection.connect(1, 'token', _url));
+        async.flushMicrotasks();
+        expect(socket.connectTokens, ['token'], reason: 'deferred');
+
+        connection.disconnect(isLogout: true);
+        async.elapse(AppConstants.reconnectConnectCooldown);
+
+        expect(socket.connectTokens, ['token']);
+        expect(connection.currentUserId, isNull);
+      });
+    });
   });
 
   // CONN-05. Mutation: drop `_resumeProbeTimer?.cancel()` from `connect()`.
@@ -543,6 +581,67 @@ void main() {
 
       expect(socket.connectTokens, ['a', 'b']);
       connection.disconnect(isLogout: true);
+    });
+  });
+
+  // The provider ends its own live socket in two places, and the library
+  // reports both to the same `disconnect` handler that hears a lost line.
+  group('a live socket the provider ends itself', () {
+    late int probes;
+
+    setUp(() {
+      socket = _TellingSocket();
+      probes = 0;
+      connection = ConnectionProvider(socketService: socket)
+        ..onSessionRejected = () async => probes++;
+    });
+
+    const longEnough = Duration(minutes: 1);
+
+    // Back from the background, the socket still claims to be connected but
+    // the line is dead. Mutation: drop `_intentionalDisconnect = true` before
+    // the socket swap in `connect()`.
+    test('to replace it is no loss: one new connection, which stays', () {
+      fakeAsync((async) {
+        unawaited(connection.connect(1, 'token', _url));
+        async.flushMicrotasks();
+        socket
+          ..transportConnect()
+          ..serve('socketReady');
+        async.elapse(longEnough);
+
+        connection.ensureReconnectIfNeeded();
+        async.elapse(const Duration(seconds: 7));
+        expect(socket.connectTokens, hasLength(2), reason: 'no answer came');
+        socket
+          ..transportConnect()
+          ..serve('socketReady');
+        async.elapse(longEnough);
+
+        expect(socket.connectTokens, hasLength(2));
+        expect(connection.isConnected, isTrue);
+        expect(probes, 0, reason: 'nobody rejected this session');
+        connection.disconnect(isLogout: true);
+      });
+    });
+
+    // The server takes the connection but never finishes the login check.
+    // Mutation: `_intentionalDisconnect = true` before the watchdog's
+    // `_socketService.disconnect()`, as the other places that end it do.
+    test('because it never turned ready is a loss: the next try follows', () {
+      fakeAsync((async) {
+        unawaited(connection.connect(1, 'token', _url));
+        async.flushMicrotasks();
+        socket.transportConnect();
+        expect(socket.connectTokens, hasLength(1));
+
+        async.elapse(
+          const Duration(seconds: 10) + AppConstants.reconnectInitialDelay,
+        );
+
+        expect(socket.connectTokens, hasLength(2));
+        connection.disconnect(isLogout: true);
+      });
     });
   });
 
