@@ -476,14 +476,14 @@ void main() {
   // Opening a blob takes its time on another thread, and the app goes on
   // meanwhile (issue #376).
   group('while a message is being opened', () {
-    /// Bob's message is here and its opening has begun.
-    Future<void> opening() async {
-      final blob = await signalBlob(bobQueue);
+    /// [blob], or Bob's message, is here on [queue] and its opening has begun.
+    Future<void> opening({ContactQueue? queue, Uint8List? blob}) async {
+      final here = blob ?? await signalBlob(bobQueue);
       held = Completer<void>();
       sockets.last.push({
-        'rid': bobQueue.rid,
+        'rid': (queue ?? bobQueue).rid,
         'id': boxB64(_bytes(16, 1)),
-        'blob': boxB64(blob),
+        'blob': boxB64(here),
       });
       await pumpEventQueue();
     }
@@ -491,6 +491,28 @@ void main() {
     test('the account signs out and another one signs in: the message goes '
         'into neither store and is not acked', () async {
       await opening();
+      inbox.dispose();
+      store.close();
+      await store.open(7);
+      held!.complete();
+      await pumpEventQueue();
+      expect(store.pendingInbox, isEmpty);
+      expect(ackedIds(), isEmpty, reason: 'the box keeps it');
+    });
+
+    test('the same on the request queue', () async {
+      final request = _queue(0x60);
+      await store.claimRequestQueue(request);
+      final fromOurOtherDevice = await sealed(
+        request,
+        BoxFrame(
+          kind: BoxFrameKind.whisper,
+          senderDeviceId: 2,
+          senderUserId: 1,
+          signal: Uint8List.fromList(const [1, 2, 3, 4]),
+        ).encode(),
+      );
+      await opening(queue: request, blob: fromOurOtherDevice);
       inbox.dispose();
       store.close();
       await store.open(7);

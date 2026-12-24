@@ -120,6 +120,10 @@ void main() {
         _body(40),
       );
       expect(here, 0);
+      // Each isolate draws its own random numbers: one that began from a fixed
+      // seed would use the same ephemeral key, and so the same AES key, twice.
+      final again = (await away.seal(queue.publicKey, _body(40)))!;
+      expect(again.sublist(1, 33), isNot(blob.sublist(1, 33)));
     });
 
     test(
