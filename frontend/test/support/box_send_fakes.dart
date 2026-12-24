@@ -439,16 +439,20 @@ Map<String, dynamic> boxSendConversation({int? timer}) => {
 };
 
 /// The box as the provider sees it, with the friend write gate as a switch
-/// ([gateClosed]; open unless a test closes it).
+/// ([gateClosed]; open unless a test closes it, or keeps it at the start of a
+/// session, before [journalJudged]: then only an account's goodbyes pass).
 class ShellBox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
   bool gateClosed = false;
+  bool journalJudged = true;
 
   @override
   FriendPermit? permitFor(
     int friend, {
     Iterable<ContactOutbound> to = const [],
     bool goodbye = false,
-  }) => gateClosed ? null : FriendPermit.ungated(friend);
+  }) => gateClosed || !(journalJudged || goodbye)
+      ? null
+      : FriendPermit.ungated(friend);
 
   @override
   Future<BoxSendOutcome> deliverFriend(

@@ -28,6 +28,7 @@ import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_fakes.dart';
@@ -1490,6 +1491,59 @@ void main() {
     },
   );
 
+  /// Bob on a new install, as a search serves him: every key made anew under
+  /// [identity].
+  Map<String, dynamic> bobStartedOver(IdentityKeyPair identity) {
+    final signed = generateSignedPreKey(identity, 9);
+    final entry = bob.searchEntry;
+    final device = (entry['devices'] as List).single as Map<String, dynamic>;
+    return {
+      ...entry,
+      'devices': [
+        {
+          ...device,
+          'bundle': {
+            'registrationId': 4242,
+            'identityPublicKey': base64Encode(
+              identity.getPublicKey().serialize(),
+            ),
+            'signedPreKeyId': signed.id,
+            'signedPreKeyPublic': base64Encode(
+              signed.getKeyPair().publicKey.serialize(),
+            ),
+            'signedPreKeySignature': base64Encode(signed.signature),
+          },
+        },
+      ],
+    };
+  }
+
+  test('a friend who started over is taken back by one tap: the lookup behind '
+      'it finds their new key', () async {
+    await befriend();
+    final anew = generateIdentityKeyPair();
+    alice.answer = (_) => [bobStartedOver(anew)];
+
+    expect(
+      await alice.enc.confirmCalmKey(
+        5,
+        1,
+        base64Encode(anew.getPublicKey().serialize()),
+        noteAtMs: 1,
+      ),
+      CalmConfirm.confirmed,
+    );
+  });
+
+  test('a friend to be looked up while the app is locked is asked later: '
+      'nothing leaves, and it does not count as asked', () async {
+    await befriend();
+    alice.enc.ready = false;
+
+    expect(await alice.reader.lookupFriendAddresses(5), isFalse);
+    expect(alice.lookups, isEmpty);
+  });
+
   // The real `MessagingProvider.lookupBoxPeerList` is what pins the anchor
   // (mutation: drop its `adoptServedAccount`, and the lookup's own list is
   // refused `no_tofu_identity`); a friend from before the box (no
@@ -2019,6 +2073,78 @@ void main() {
 
       expect(alice.recordOf(5), isNull);
       expect(ended, [5]);
+    });
+  });
+
+  /// Alice's device 3 did something to her friendship with Bob; this device
+  /// reads its copy.
+  group('a step taken on another device of ours', () {
+    var localId = 9100;
+
+    setUp(() async {
+      await befriend();
+      alice.enc
+        ..ownId = 1
+        ..ownLive = [1, 3];
+    });
+
+    /// This device reads the copy [step] at [at].
+    Future<void> heard(Map<String, dynamic> step, {DateTime? at}) async {
+      alice.enc.plaintextOf = jsonEncode(step);
+      final finished = await alice.reader.consumeBoxEntry(
+        BoxInboxEntry(
+          rid: 'self-rid',
+          id: 'm$localId',
+          localId: localId++,
+          peerUserId: 1,
+          senderDeviceId: 3,
+          signal: '2:AQID',
+          receivedAt: at ?? DateTime.now().toUtc(),
+          acked: true,
+          viaSelfQueue: true,
+        ),
+        null,
+      );
+      expect(finished, isTrue);
+      await settle();
+    }
+
+    test('a block blocks the person here too', () async {
+      await heard(E2eEnvelope.buildGoodbye(sentTo: 5, block: true));
+
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+    });
+
+    test("a chat's timer counts here too", () async {
+      await heard(
+        E2eEnvelope.buildTimer(
+          ttl: 3600,
+          sentAt: DateTime.now().toUtc(),
+          sentTo: 5,
+        ),
+      );
+
+      expect(alice.recordOf(5)!.settings.disappearingTimer, 3600);
+    });
+
+    test("a chat's timer set after the friend's wins, although his clock runs "
+        'ahead', () async {
+      final now = DateTime.now().toUtc();
+      await bob.reader.sendBoxChatTimer(
+        1,
+        3600,
+        now.add(const Duration(minutes: 10)),
+      );
+      await settle();
+      expect(alice.recordOf(5)!.settings.disappearingTimer, 3600);
+
+      final later = now.add(const Duration(minutes: 2));
+      await heard(
+        E2eEnvelope.buildTimer(ttl: 60, sentAt: later, sentTo: 5),
+        at: later,
+      );
+
+      expect(alice.recordOf(5)!.settings.disappearingTimer, 60);
     });
   });
 
