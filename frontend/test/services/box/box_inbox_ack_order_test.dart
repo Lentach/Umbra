@@ -24,7 +24,7 @@ Uint8List _bytes(int length, int fill) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final seal = QueueSeal(cipher: PointyGcmSealer());
+  final seal = QueueSeal(cipher: PointyGcmSealer(), away: hereAway);
   late ContactStore store;
   late FakeBoxSockets sockets;
   late BoxClient box;
@@ -78,7 +78,7 @@ void main() {
           _ => {'ok': true},
         };
       };
-    box = BoxClient(baseUrl: 'http://box.test', socketFactory: sockets.call)
+    box = BoxClient(signer: hereSigner, baseUrl: 'http://box.test', socketFactory: sockets.call)
       ..connect();
     sockets.last.serverConnect('S1');
     await pumpEventQueue();

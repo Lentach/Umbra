@@ -12,7 +12,9 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/content_sealer.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart' show Curve;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/box_fakes.dart';
@@ -77,12 +79,12 @@ class _FaultySigner implements BoxSigner {
   bool fail = false;
 
   @override
-  BoxAuthKey mint() => boxSigner.mint();
+  BoxAuthKey mint() => hereSigner.mint();
 
   @override
   Future<Uint8List> sign(BoxAuthKey key, List<int> message) async {
     if (fail) throw StateError('sign');
-    return boxSigner.sign(key, message);
+    return hereSigner.sign(key, message);
   }
 }
 
@@ -108,7 +110,16 @@ void main() {
 
   final cipher = _FaultySealer();
   final signer = _FaultySigner();
-  final seal = QueueSeal(cipher: cipher);
+  /// While set, no blob is sealed or opened: the work on the other thread is
+  /// still under way.
+  Completer<void>? held;
+  final seal = QueueSeal(
+    cipher: cipher,
+    away: <I, R>(work, input) async {
+      await held?.future;
+      return work(input);
+    },
+  );
   late _RefusingKv kv;
   late ContactStore store;
   late FakeBoxSockets sockets;
@@ -153,6 +164,7 @@ void main() {
       };
     cipher.failUnseal = false;
     signer.fail = false;
+    held = null;
     box = BoxClient(
       baseUrl: 'http://box.test',
       signer: signer,
@@ -462,6 +474,110 @@ void main() {
       expect(box.subscribed.map(boxB64), isNot(contains(bobQueue.rid)));
     },
   );
+
+  // Opening a blob takes its time on another thread, and the app goes on
+  // meanwhile (issue #376).
+  group('while a message is being opened', () {
+    /// [blob], or Bob's message, is here on [queue] and its opening has begun.
+    Future<void> opening({ContactQueue? queue, Uint8List? blob}) async {
+      final here = blob ?? await signalBlob(bobQueue);
+      held = Completer<void>();
+      sockets.last.push({
+        'rid': (queue ?? bobQueue).rid,
+        'id': boxB64(_bytes(16, 1)),
+        'blob': boxB64(here),
+      });
+      await pumpEventQueue();
+    }
+
+    test('the account signs out and another one signs in: the message goes '
+        'into neither store and is not acked', () async {
+      await opening();
+      inbox.dispose();
+      store.close();
+      await store.open(7);
+      held!.complete();
+      await pumpEventQueue();
+      expect(store.pendingInbox, isEmpty);
+      expect(ackedIds(), isEmpty, reason: 'the box keeps it');
+    });
+
+    test('the same on the request queue', () async {
+      final request = _queue(0x60);
+      await store.claimRequestQueue(request);
+      final fromOurOtherDevice = await sealed(
+        request,
+        BoxFrame(
+          kind: BoxFrameKind.whisper,
+          senderDeviceId: 2,
+          senderUserId: 1,
+          signal: Uint8List.fromList(const [1, 2, 3, 4]),
+        ).encode(),
+      );
+      await opening(queue: request, blob: fromOurOtherDevice);
+      inbox.dispose();
+      store.close();
+      await store.open(7);
+      held!.complete();
+      await pumpEventQueue();
+      expect(store.pendingInbox, isEmpty);
+      expect(ackedIds(), isEmpty, reason: 'the box keeps it');
+    });
+
+    // The passcode locks the page: the store closes and the session lives on.
+    // No record holds the queue then either, as if the contact were gone.
+    test('the store closes: it is not acked, and comes once the store is open '
+        'again', () async {
+      await opening();
+      store.close();
+      held!.complete();
+      await pumpEventQueue();
+      expect(ackedIds(), isEmpty);
+      await store.open(1);
+      await inbox.drain();
+      expect(offered.single.peerUserId, 42);
+      expect(ackedIds(), hasLength(1));
+    });
+
+    test('its key work fails here and there: it is tried again by itself', () async {
+      inbox.dispose();
+      const soon = Duration(milliseconds: 40);
+      inbox = BoxInbox(box: box, store: store, seal: seal, ackRetry: soon)
+        ..consumer = (entry) async {
+          offered.add(entry);
+          return true;
+        }
+        ..start();
+      addTearDown(() => Curve.agreementCalculator = null);
+      final blob = await signalBlob(bobQueue);
+      await E2ePersistentDiag.clear();
+      Curve.agreementCalculator = (_, _) => throw StateError('memory');
+      await push(bobQueue, 1, blob);
+      await Future<void>.delayed(soon * 4);
+      expect(ackedIds(), isEmpty, reason: 'an error is no answer');
+      expect(
+        E2ePersistentDiag.entries.where((l) => l.contains('BOX_INBOX_FAILED')),
+        hasLength(1),
+        reason: 'said once, not for each try',
+      );
+      Curve.agreementCalculator = null;
+      await Future<void>.delayed(soon * 4);
+      await inbox.idle;
+      expect(offered, hasLength(1));
+      expect(ackedIds(), hasLength(1));
+    });
+
+    test('its contact is removed: it is acked and nothing of it stays', () async {
+      await opening();
+      await store.remove(42);
+      held!.complete();
+      await pumpEventQueue();
+      await inbox.idle;
+      expect(offered, isEmpty);
+      expect(store.pendingInbox, isEmpty);
+      expect(ackedIds(), [boxB64(_bytes(16, 1))]);
+    });
+  });
 
   test('a queue neither the store nor the box knows is left alone', () async {
     final stranger = _queue(0x70);

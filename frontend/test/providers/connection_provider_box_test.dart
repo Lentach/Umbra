@@ -214,7 +214,7 @@ void main() {
         ),
         boxClient: (baseUrl) {
           boxUrls.add(baseUrl);
-          return BoxClient(baseUrl: baseUrl, socketFactory: sockets.call);
+          return BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call);
         },
       );
   });
@@ -464,7 +464,7 @@ void main() {
               accepts: (_) => true,
             ),
             boxClient: (baseUrl) =>
-                BoxClient(baseUrl: baseUrl, socketFactory: boxes.call),
+                BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: boxes.call),
           );
         addTearDown(() => booted.disconnect(isLogout: true));
         Future<void> unlock() async {
@@ -538,7 +538,7 @@ void main() {
             accepts: (_) => true,
           ),
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       addTearDown(() => late.disconnect(isLogout: true));
 
@@ -580,7 +580,7 @@ void main() {
             accepts: (_) => true,
           ),
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       addTearDown(() => wired.disconnect(isLogout: true));
       int asks() =>
@@ -749,7 +749,7 @@ void main() {
             lock: <T>(_, action) => action(),
             accepts: (_) => true,
           ),
-          box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
+          box: (url) => BoxClient(signer: hereSigner, baseUrl: url, socketFactory: sockets.call),
         ),
       );
       await pumpEventQueue();
@@ -790,7 +790,7 @@ void main() {
           lock: <T>(_, action) => action(),
           accepts: (_) => true,
         ),
-        box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
+        box: (url) => BoxClient(signer: hereSigner, baseUrl: url, socketFactory: sockets.call),
       );
       await pumpEventQueue();
 
@@ -1437,7 +1437,7 @@ void main() {
           messaging: messaging,
           contactStore: store,
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       await connection.connect(1, 'token', 'http://api.test');
       expect(conversations.getConversationById(bobChat), isNotNull);
@@ -1585,7 +1585,7 @@ void main() {
           messaging: MessagingProvider(),
           contactStore: store,
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       addTearDown(() => conn.disconnect(isLogout: true));
       return conn;

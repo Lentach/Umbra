@@ -175,9 +175,14 @@ class BoxInbox {
       await _route(delivery, rid, slot);
     } on Object catch (e) {
       _held[slot] = delivery;
-      E2ePersistentDiag.record('BOX_INBOX_FAILED', {
-        'error': e.runtimeType.toString(),
-      });
+      final error = e.runtimeType.toString();
+      // Tried again every [ackRetry], and said once: the log holds few lines.
+      E2ePersistentDiag.recordDeduped(
+        'BOX_INBOX_FAILED',
+        {'error': error},
+        matchAll: ['{error: $error}'],
+      );
+      _drainLater();
     }
   }
 
@@ -193,12 +198,8 @@ class BoxInbox {
     }
     final owner = _ownerOf(rid);
     if (owner == null) {
-      // No record holds the queue any more (the contact is gone): nothing
-      // will read it. The box client still holds its key from the
-      // subscribe, so ack it and stop following.
-      if (await _ackAndDrop(delivery, slot, _box.authFor(delivery.rid))) {
-        _box.forget(delivery.rid);
-      }
+      // The box client still holds the queue's key from the subscribe.
+      await _dropUnowned(delivery, slot, _box.authFor(delivery.rid));
       return;
     }
     final (:peerUserId, :queue, :self) = owner;
@@ -206,6 +207,11 @@ class BoxInbox {
     if (auth == null) return;
 
     final frame = await _open(queue, delivery);
+    if (_heldAfterEnd(delivery, slot)) return;
+    if (_ownerOf(rid) == null) {
+      await _dropUnowned(delivery, slot, auth);
+      return;
+    }
     // A normal queue names its sender by itself: a frame claiming an
     // account is not one it carries.
     if (frame == null || frame.senderUserId != null) {
@@ -214,6 +220,26 @@ class BoxInbox {
       return;
     }
     await _journal(delivery, slot, peerUserId, frame, auth, viaSelf: self);
+  }
+
+  /// Opening a blob takes its time on another thread (issue #376), and the app
+  /// goes on meanwhile. Whether the session ended: then [delivery] is neither
+  /// journaled — another account's store may be open by now — nor acked, so the
+  /// box keeps it for the next one.
+  bool _heldAfterEnd(BoxDelivery delivery, String slot) {
+    if (!_disposed && _store.isOpen) return false;
+    _held[slot] = delivery;
+    return true;
+  }
+
+  /// No record holds the queue of [delivery] any more (the contact is gone):
+  /// nothing will read it, so it is acked and no longer followed.
+  Future<void> _dropUnowned(
+    BoxDelivery delivery,
+    String slot,
+    BoxQueueAuth? auth,
+  ) async {
+    if (await _ackAndDrop(delivery, slot, auth)) _box.forget(delivery.rid);
   }
 
   /// A delivery on this device's request queue: journaled only when it is an
@@ -232,6 +258,7 @@ class BoxInbox {
     final auth = QueueKeys.authOf(request);
     final own = _store.userId;
     final frame = await _open(request, delivery);
+    if (_heldAfterEnd(delivery, slot)) return;
     final sender = frame?.senderUserId;
     if (auth == null || own == null || frame == null || sender == null) {
       await _ackAndDrop(delivery, slot, auth);
@@ -321,12 +348,14 @@ class BoxInbox {
     return false;
   }
 
-  void _retryAcksLater(BoxResult<void> answer) {
+  void _retryAcksLater(BoxResult<void> answer) =>
+      _drainLater(answer is BoxRefused<void> ? answer.retryAfter : null);
+
+  /// What is held, and what the box has not confirmed, is tried again after
+  /// [wait], or after [ackRetry].
+  void _drainLater([Duration? wait]) {
     if (_disposed || _ackTimer != null) return;
-    final wait = answer is BoxRefused<void> && answer.retryAfter != null
-        ? answer.retryAfter!
-        : ackRetry;
-    _ackTimer = Timer(wait, () {
+    _ackTimer = Timer(wait ?? ackRetry, () {
       _ackTimer = null;
       unawaited(drain());
     });

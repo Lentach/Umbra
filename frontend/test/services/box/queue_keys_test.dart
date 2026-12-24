@@ -60,7 +60,7 @@ void main() {
         'subscribe' => {'ok': true, 'refused': <Object?>[]},
         _ => {'ok': true},
       };
-    box = BoxClient(baseUrl: 'http://box.test', socketFactory: sockets.call)
+    box = BoxClient(signer: hereSigner, baseUrl: 'http://box.test', socketFactory: sockets.call)
       ..connect();
     sockets.last.serverConnect('S1');
     await pumpEventQueue();
@@ -97,7 +97,7 @@ void main() {
       expect(box.subscribed.map(boxB64), [queue.rid]);
 
       // The stored seal pair opens what a peer seals to the stored public half.
-      final seal = QueueSeal(cipher: PointyGcmSealer());
+      final seal = QueueSeal(cipher: PointyGcmSealer(), away: hereAway);
       final pair = QueueKeys.sealOf(queue)!;
       final body = Uint8List.fromList([1, 2, 3]);
       final blob = (await seal.seal(pair.publicKey, body))!;
