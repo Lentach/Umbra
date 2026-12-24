@@ -1401,6 +1401,67 @@ const BOX_OWED = [
     survives: 'the hold must begin and end within the few microtasks between the check after signing and the answer; no caller does, and no test can place it there' },
 ];
 
+// Row 54 (program §10): the box wakes with the account socket ([BoxClient.wake]), and the word to our
+// other devices that somebody is a friend now waits for the box (`_relayFriendship`).
+const CPB_TESTS = ['test/providers/connection_provider_box_test.dart'];
+const TELL = `${PART}first_contact_relay.dart`;
+const WAITS = '      // A box that is there and did not take it is not asked again.\n      while (!link.boxReady) {\n        if (!await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriendship(userId, served)) return;\n      }\n';
+const dv = (id, what, find, replace, tests = BXC_TESTS, file = BXC) => ({ id, pr: 'row 54', file, what, find, replace, tests });
+const SECOND_DEVICE = [
+  dv('SD01', 'the box is not woken with the account socket',
+    '      ..releaseSubscribes()\n      ..wake();\n', '      ..releaseSubscribes();\n', CPB_TESTS, `${BOX}box_session_connection.dart`),
+  dv('SD02', 'the wake opens nothing',
+    'if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;\n    _open();\n',
+    'if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;\n'),
+  dv('SD03', 'every break of a bad line costs a subscribe',
+    '    if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;\n    _open();\n', '    _open();\n'),
+  dv('SD04', 'the last subscribe is not noted, so the floor never holds',
+    '          _askedAt = clock.now();\n', ''),
+  dv('SD05', 'the floor holds a moment too long',
+    'difference(asked) < kBoxAskAgain) return;\n    _open();', 'difference(asked) <= kBoxAskAgain) return;\n    _open();'),
+  dv('SD06', 'a wake replaces a connection that is up or being made',
+    '    if (!_wanted || _socket != null) return;\n    if (asked',
+    '    if (!_wanted) return;\n    if (_socket != null) _drop();\n    if (asked'),
+  dv('SD07', 'a wake opens a box nobody wants, or one that was closed',
+    '    if (!_wanted || _socket != null) return;\n    if (asked', '    if (_socket != null) return;\n    if (asked'),
+  dv('SD08', 'the word is told at once, the box there or not',
+    '    if (link.boxReady && await _tellFriendship(userId, served)) return;\n',
+    '    if (await _tellFriendship(userId, served) || true) return;\n', FIRST_CONTACT, TELL),
+  dv('SD09', 'the accept waits for the box',
+    `    _chains.run(userId, () async {\n${WAITS}    }).ignore();\n`,
+    `    await _chains.run(userId, () async {\n${WAITS}    });\n`, FIRST_CONTACT, TELL),
+  dv('SD10', 'it waits beside his read chain, so what he writes can be passed on first',
+    `    _chains.run(userId, () async {\n${WAITS}    }).ignore();\n`,
+    `    (() async {\n${WAITS}    })().ignore();\n`, FIRST_CONTACT, TELL),
+  dv('SD11', 'a sign-out does not end it: the next account tells it',
+    'if (!await link.whenBoxReady() || _chains.stale) return;', 'if (!await link.whenBoxReady()) return;', FIRST_CONTACT, TELL),
+  dv('SD12', 'it is lost when the box goes before it answered',
+    '        if (await _tellFriendship(userId, served)) return;\n      }\n',
+    '        await _tellFriendship(userId, served);\n        return;\n      }\n', FIRST_CONTACT, TELL),
+  dv('SD13', 'a box that refuses it is asked again and again',
+    WAITS, `      while (true) {\n        if (!link.boxReady && !await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriendship(userId, served)) return;\n        await Future<void>.delayed(const Duration(milliseconds: 1));\n      }\n`, FIRST_CONTACT, TELL),
+  dv('SD14', 'it is told of somebody blocked since',
+    'if (record == null || record.state != ContactState.friend) return true;', 'if (record == null) return true;', FIRST_CONTACT, TELL),
+  dv('SD15', 'our accept tells it before the friendship is stored',
+    '    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n    await _relayFriendship(userId, served: peer);\n',
+    '    await _relayFriendship(userId, served: peer);\n    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
+  dv('SD16', 'the accept of the one we asked: the same',
+    '    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n    await _relayFriendship(userId);\n',
+    '    await _relayFriendship(userId);\n    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
+  dv('SD17', 'two requests that cross: the same',
+    '    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n    await _relayFriendship(user);\n',
+    '    await _relayFriendship(user);\n    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n', FIRST_CONTACT, `${PART}first_contact_receive.dart`),
+  // SD18 and SD19: holes a reviewer found.
+  dv('SD18', 'a box that was there at the accept and went before it answered: not told again',
+    '    if (link.boxReady && await _tellFriendship(userId, served)) return;\n',
+    '    if (link.boxReady) {\n      await _tellFriendship(userId, served);\n      return;\n    }\n', FIRST_CONTACT, TELL),
+  dv('SD19', 'a wake whose connection fails starts the waits from anew',
+    'difference(asked) < kBoxAskAgain) return;\n    _open();', 'difference(asked) < kBoxAskAgain) return;\n    connect();'),
+  // SD20: a hole the overseer's own faults found.
+  dv('SD20', 'a box that is only being opened counts as there: the word is lost at the start of the app',
+    'bool get boxReady => _box.state == BoxState.ready;', 'bool get boxReady => _box.state != BoxState.offline;', FIRST_CONTACT, `${BOX}box_session.dart`),
+];
+
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
   {
@@ -3166,6 +3227,7 @@ const MUTANTS = [
   ...SEND_OUTLIVED,
   ...LAST_LINE, ...REMOVED, ...UNREAD,
   ...BOX_OWED,
+  ...SECOND_DEVICE,
 ];
 
 function git(...args) {

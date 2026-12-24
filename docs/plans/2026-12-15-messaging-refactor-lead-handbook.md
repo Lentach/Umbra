@@ -124,7 +124,7 @@ Before a module is cut, read its rows in the archive: `locks.md` (which guards a
 
 ## 7. Open, in order
 
-**The order since 2026-12-23 is program §2.1 item 64, with item 67:** the next Android version; beside it §10 rows 26, 25, 32 and 34; then row 54 if it can be made to happen (the cure for the account-switch rows is dropped), catch-up and first contact, #376's Android part, the reader alone, the rest of 2.5; then the owner decides whether to go on. A line below that names another order is history.
+**The order since 2026-12-23 is program §2.1 item 64, with item 67:** the next Android version; beside it §10 rows 26, 25, 32 and 34; then row 54 (it happens; cured; the cure for the account-switch rows is dropped), catch-up and first contact, #376's Android part, the reader alone, the rest of 2.5; then the owner decides whether to go on. A line below that names another order is history.
 
 1. ~~Device baseline on 0.2.128~~ done 2026-12-16.
 2. ~~The owner's go for release 1~~ given 2026-12-16. 2a. ~~Fix F1 and F2 of the baseline first (owner, item 16)~~ done 2026-12-16, PR #355 (`999be57d`), live since 0.2.129.

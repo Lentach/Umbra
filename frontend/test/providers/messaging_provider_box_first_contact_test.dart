@@ -9,6 +9,7 @@ import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_client.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
+import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_session.dart';
@@ -109,6 +110,43 @@ class _Enc extends EncryptionProvider {
 
   List<int>? ownLive;
   int? ownId;
+
+  /// Set: the next frame for another device of ours is sealed only after it.
+  Completer<void>? ownSealGate;
+
+  /// Another device of ours is run by no test: a frame for it is its
+  /// plaintext, under a session that always stands.
+  @override
+  Future<String> encrypt(
+    int recipientId,
+    String plaintext, {
+    int deviceId = 1,
+    bool Function(String? remoteIdentity)? admit,
+  }) async {
+    if (recipientId != ownId) {
+      return super.encrypt(
+        recipientId,
+        plaintext,
+        deviceId: deviceId,
+        admit: admit,
+      );
+    }
+    final gate = ownSealGate;
+    ownSealGate = null;
+    await gate?.future;
+    return '2:${base64Encode(utf8.encode(plaintext))}';
+  }
+
+  @override
+  Future<void> ensureSession(int recipientId, {int deviceId = 1}) async {
+    if (recipientId == ownId) return;
+    await super.ensureSession(recipientId, deviceId: deviceId);
+  }
+
+  @override
+  Future<bool> hasSessionWith(int peerUserId, {int deviceId = 1}) async =>
+      peerUserId == ownId ||
+      await super.hasSessionWith(peerUserId, deviceId: deviceId);
   final Set<int> extraChanged = {};
   VerifiedDeviceList? servedList;
 
@@ -235,7 +273,8 @@ class _MemKv implements ContentKv {
   }
 }
 
-/// A box that routes a `send` to whichever socket subscribed that sid.
+/// A box that routes a `send` to whichever socket subscribed that sid, and
+/// keeps it for that queue's next `subscribe` while the socket is gone.
 class _RoutingBox {
   _RoutingBox() {
     sockets.respond = (socket, f) {
@@ -253,7 +292,11 @@ class _RoutingBox {
           };
         case 'subscribe':
           for (final s in f.frame['subs']! as List<Object?>) {
-            _reader[(s! as Map)['rid']! as String] = socket;
+            final rid = (s! as Map)['rid']! as String;
+            _reader[rid] = socket;
+            for (final kept in _kept.remove(rid) ?? const <Object?>[]) {
+              Timer.run(() => socket.push(kept));
+            }
           }
           return {'ok': true, 'refused': <Object?>[]};
         case 'send':
@@ -263,8 +306,12 @@ class _RoutingBox {
           final reader = rid == null ? null : _reader[rid];
           if (reader != null) {
             final id = boxB64(_bytes(++_messages).sublist(0, 16));
-            final blob = f.frame['blob'];
-            Timer.run(() => reader.push({'rid': rid, 'id': id, 'blob': blob}));
+            final msg = {'rid': rid, 'id': id, 'blob': f.frame['blob']};
+            if (reader.connected) {
+              Timer.run(() => reader.push(msg));
+            } else {
+              (_kept[rid!] ??= []).add(msg);
+            }
           }
           return {'ok': true};
         default:
@@ -281,6 +328,7 @@ class _RoutingBox {
   String? refuseSends;
   final Map<String, String> _ridOfSid = {};
   final Map<String, FakeBoxSocket> _reader = {};
+  final Map<String, List<Object?>> _kept = {};
   int _queues = 0;
   int _messages = 0;
 }
@@ -420,6 +468,16 @@ class _Side {
     expect(session.onBox, isTrue, reason: '$name publishes its request queue');
   }
 
+  /// The box connection breaks.
+  void boxGoes() => socket.serverDrop();
+
+  /// The box connection is up again, without the wait of its backoff.
+  Future<void> boxComes() async {
+    session.resume();
+    socket = box.sockets.last..serverConnect('S$userId again');
+    await settle();
+  }
+
   /// `ConnectionProvider`'s `onRemoveConversationsForUser` for [peer].
   void removeChatWith(int peer) => reader.onConversationsRemovedForUser(
     chats.removeConversationsForUser(peer),
@@ -492,19 +550,24 @@ class _Side {
 
   /// A chat message from this device to [peer] over the box, the way a
   /// box send frames it (the routing is under test here, not the composer).
-  Future<void> sendText(int peer, String text) async {
+  /// [addressed]: the peer's devices it could address, when one was left out.
+  Future<void> sendText(int peer, String text, {List<int>? addressed}) async {
     final to = store.byUserId(peer)!.outbound.single;
     final permit = session.permitFor(peer, to: [to]);
     expect(permit, isNotNull, reason: '$name: the gate is open for $peer');
     final frame = await reader.encryptForFriend(
       peer,
       to.peerDeviceId,
-      jsonEncode(
-        E2eEnvelope.build(
-          text,
-          msgId: 'wire${text.hashCode.abs()}',
-          sentAt: DateTime.now().toUtc(),
+      E2eEnvelope.toFriend(
+        jsonEncode(
+          E2eEnvelope.build(
+            text,
+            msgId: 'wire${text.hashCode.abs()}',
+            sentAt: DateTime.now().toUtc(),
+          ),
         ),
+        relays: false,
+        addressed: addressed,
       ),
       permit: permit,
     );
@@ -542,6 +605,12 @@ class _RetireSpy implements BoxFirstContactLink {
   @override
   Future<BoxRequestSend> deliverRequest(ContactOutbound to, Uint8List body) =>
       _inner.deliverRequest(to, body);
+
+  @override
+  bool get boxReady => _inner.boxReady;
+
+  @override
+  Future<bool> whenBoxReady() => _inner.whenBoxReady();
 
   @override
   Future<ContactQueue?> firstContactQueue(int userId) =>
@@ -2322,6 +2391,278 @@ void main() {
       expect(refused(), isTrue, reason: 'the read ended at the liveness check');
     },
   );
+
+  /// The copy `friend_accepted` (E15e), as Bob's device 1 sends it to his
+  /// device 2.
+  group('the word to our other devices that somebody is a friend', () {
+    final keys = QueueSeal.mintKeyPair();
+    final second = boxB64(List.filled(32, 9));
+
+    setUp(() async {
+      bob.enc
+        ..ownId = 5
+        ..ownLive = [1, 2];
+      await bob.store.learnSibling(
+        2,
+        sid: second,
+        sealPub: boxB64(keys.publicKey),
+      );
+    });
+
+    /// What left for Bob's device 2 about a friend of his, in the order it
+    /// left, on every connection he had: what it is, and whom it names.
+    Future<List<(String, int?)>> told() async {
+      final seal = QueueSeal(cipher: PointyGcmSealer());
+      final sent = [
+        for (final socket in box.sockets.sockets)
+          for (final f in socket.emitted)
+            if (f.event == 'send' && f.frame['sid'] == second) f.frame['blob'],
+      ];
+      return [
+        for (final blob in sent)
+          if (await seal.open(
+                keys.privateKey,
+                keys.publicKey,
+                boxB64Decode(blob, kBoxBlobBytes)!,
+              )
+              case final body?)
+            if (utf8.decode(BoxFrame.decode(body)!.signal) case final json)
+              if ((jsonDecode(json) as Map)['t'] case final String type
+                  when type == E2eEnvelope.typeFriendAccepted ||
+                      type == E2eEnvelope.typeRelay)
+                (
+                  type,
+                  type == E2eEnvelope.typeRelay
+                      ? E2eEnvelope.parseRelay(json)?.user
+                      : E2eEnvelope.relayedPeer(json)?['id'] as int?,
+                ),
+      ];
+    }
+
+    const word = (E2eEnvelope.typeFriendAccepted, 1);
+    const passedOn = (E2eEnvelope.typeRelay, 1);
+
+    test('goes out before our accept ends', () async {
+      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+      await settle();
+      bob.answer = (_) => [alice.searchEntry];
+      await bob.reader.acceptBoxFriendRequest(1);
+      expect(await told(), [word]);
+    });
+
+    test('goes out when the one we asked accepts', () async {
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      alice.answer = (_) => [bob.searchEntry];
+      await alice.reader.acceptBoxFriendRequest(5);
+      await settle();
+      expect(bob.recordOf(1)?.state, ContactState.friend);
+      expect(await told(), [word]);
+    });
+
+    test('goes out when both asked at once', () async {
+      final toBob = bob.searchEntry;
+      final toAlice = alice.searchEntry;
+      await alice.reader.sendBoxFriendRequest(toBob);
+      await bob.reader.sendBoxFriendRequest(toAlice);
+      await settle();
+      expect(bob.recordOf(1)?.state, ContactState.friend);
+      expect(await told(), [word]);
+    });
+
+    /// Program §10 row 54: Bob accepts while his box connection is down (the
+    /// start of the app, a line that comes back). His device 2 was told into
+    /// nothing, and threw away what she wrote.
+    group('from an accept while the box is away', () {
+      setUp(() async {
+        await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+        await settle();
+        bob.answer = (_) => [alice.searchEntry];
+      });
+
+      test(
+        'shows the friend at once and tells the other device when the box is '
+        'back, once',
+        () async {
+          var made = 0;
+          bob.reader.onBoxFriendshipMade = (_, {required outgoing}) => made++;
+          bob.boxGoes();
+
+          expect(
+            await bob.reader.acceptBoxFriendRequest(1),
+            FirstContactAccept.accepted,
+          );
+          expect(bob.recordOf(1)?.state, ContactState.friend);
+          expect(made, 1, reason: 'the accept does not wait for the box');
+          expect(await told(), isEmpty);
+
+          await bob.boxComes();
+          expect(await told(), [word]);
+
+          bob.boxGoes();
+          await bob.boxComes();
+          expect(await told(), [word], reason: 'told once');
+        },
+      );
+
+      test('of two people tells of both', () async {
+        final carol = _Side(7, 'carol', box);
+        await carol.start();
+        addTearDown(carol.session.dispose);
+        await carol.reader.sendBoxFriendRequest(bob.searchEntry);
+        await settle();
+        bob
+          ..answer = ((handle) => [
+            (handle.startsWith('carol') ? carol : alice).searchEntry,
+          ])
+          ..boxGoes();
+        for (final asker in [1, 7]) {
+          await bob.reader.acceptBoxFriendRequest(asker);
+        }
+
+        await bob.boxComes();
+        expect(
+          await told(),
+          unorderedEquals([word, (E2eEnvelope.typeFriendAccepted, 7)]),
+        );
+      });
+
+      for (final (gone, how) in [
+        (false, 'blocked'),
+        (true, 'removed'),
+      ]) {
+        test('of somebody $how since tells nothing', () async {
+          bob.boxGoes();
+          await bob.reader.acceptBoxFriendRequest(1);
+          if (gone) {
+            await bob.store.remove(1);
+          } else {
+            await bob.store.update(
+              1,
+              (r) => r!.copyWith(state: ContactState.blocked),
+            );
+          }
+
+          await bob.boxComes();
+          expect(await told(), isEmpty);
+        });
+      }
+
+      test(
+        'is told on the next connection when the box goes before it answers, '
+        'and before anything she wrote is passed on',
+        () async {
+          bob.boxGoes();
+          await bob.reader.acceptBoxFriendRequest(1);
+          final inner = box.sockets.respond!;
+          box.sockets.respond = (socket, f) {
+            if (f.event != 'send' || f.frame['sid'] != second) {
+              return inner(socket, f);
+            }
+            box.sockets.respond = inner;
+            return null;
+          };
+          await bob.boxComes();
+          expect(await told(), [word], reason: 'left, and never answered');
+          expect(alice.recordOf(5)?.state, ContactState.friend);
+          bob.boxGoes();
+          await alice.sendText(5, 'written meanwhile', addressed: [1]);
+
+          final slow = bob.enc.ownSealGate = Completer<void>();
+          await bob.boxComes();
+          expect(await bob.textsFrom(1), isEmpty, reason: 'it waits its turn');
+          slow.complete();
+          await settleUntil(() => bob.store.pendingInbox.isEmpty);
+          expect(await bob.textsFrom(1), ['written meanwhile']);
+          expect(await told(), [word, word, passedOn]);
+        },
+      );
+
+      test('is not asked for again of a box that refuses it', () async {
+        final inner = box.sockets.respond!;
+        box.sockets.respond = (socket, f) =>
+            f.event == 'send' && f.frame['sid'] == second
+            ? {'ok': false, 'code': 'queue_full'}
+            : inner(socket, f);
+        bob.boxGoes();
+        await bob.reader.acceptBoxFriendRequest(1);
+        await bob.boxComes();
+        expect(await told(), [word]);
+
+        bob.boxGoes();
+        await bob.boxComes();
+        expect(await told(), [word]);
+      });
+
+      test('is told on the next connection too when the box was there at the '
+          'accept and goes before it answers', () async {
+        final inner = box.sockets.respond!;
+        box.sockets.respond = (socket, f) {
+          if (f.event != 'send' || f.frame['sid'] != second) {
+            return inner(socket, f);
+          }
+          box.sockets.respond = inner;
+          Timer.run(bob.boxGoes);
+          return null;
+        };
+        expect(
+          await bob.reader.acceptBoxFriendRequest(1),
+          FirstContactAccept.accepted,
+        );
+        expect(await told(), [word], reason: 'left, and never answered');
+
+        await bob.boxComes();
+        expect(await told(), [word, word]);
+      });
+
+      // The first seconds of the app: the connection is on its way, and a send
+      // still answers offline.
+      test('is told once when the box is only being opened at the accept',
+          () async {
+        bob.boxGoes();
+        bob.session.resume();
+        expect(box.sockets.last, isNot(bob.socket), reason: 'on its way');
+
+        expect(
+          await bob.reader.acceptBoxFriendRequest(1),
+          FirstContactAccept.accepted,
+        );
+        expect(await told(), isEmpty);
+
+        await bob.boxComes();
+        expect(await told(), [word]);
+      });
+
+      // The old account's queues are still being deleted over its session while
+      // the next one is signed in: that session reaches the box once more.
+      test('tells the next account nothing', () async {
+        bob.boxGoes();
+        await bob.reader.acceptBoxFriendRequest(1);
+        final friend = bob.recordOf(1)!;
+        bob.reader.clearAll();
+        bob.enc.clearAll();
+        await bob.store.open(8);
+        await bob.store.setSelf(
+          UserModel(id: 8, username: 'grace', tag: '0008'),
+        );
+        await bob.store.update(1, (_) => friend);
+        await bob.store.learnSibling(
+          2,
+          sid: second,
+          sealPub: boxB64(keys.publicKey),
+        );
+        await bob.enc.initializeE2E(8);
+        bob.enc.ownId = 8;
+        bob.chats.setCurrentUserId(8);
+        bob.reader
+          ..setCurrentUserId(8)
+          ..onConnect(false);
+
+        await bob.boxComes();
+        expect(await told(), isEmpty);
+      });
+    });
+  });
 
   /// Program §10 row 16: Alice's device 3 made a first contact and its copy
   /// is still being read here when account 1 signs out and account 7 signs

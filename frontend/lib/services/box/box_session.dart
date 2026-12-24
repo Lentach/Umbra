@@ -887,6 +887,12 @@ class BoxSession
   }
 
   @override
+  bool get boxReady => _box.state == BoxState.ready;
+
+  @override
+  Future<bool> whenBoxReady() => _box.states.any((s) => s == BoxState.ready);
+
+  @override
   void firstContactFriend(int userId) {
     if (!_disposed) _friends.friendChanged(userId);
   }
