@@ -361,7 +361,7 @@ class _PlayedQueue {
   /// Every frame that left for it, by whom and on which connection ever, in
   /// order.
   Future<List<BoxFrame>> frames(_RoutingBox box) async {
-    final seal = QueueSeal(cipher: PointyGcmSealer());
+    final seal = QueueSeal(cipher: PointyGcmSealer(), away: hereAway);
     final sent = [
       for (final socket in box.sockets.sockets)
         for (final f in socket.emitted)
@@ -461,6 +461,7 @@ class _Side {
           store.byUserId(peer)?.boxOrigin?.bundles[device]);
     session = BoxSession(
       box: BoxClient(
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
       ),
@@ -471,7 +472,7 @@ class _Side {
           Timer.run(() => session.onRequestQueueSet({'success': true}));
         }
       },
-      seal: QueueSeal(cipher: PointyGcmSealer()),
+      seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
     )..start();
     chats
       ..contactStore = store

@@ -419,12 +419,13 @@ class _Device {
   Future<void> _connect(bool lookupAtStart) async {
     session = BoxSession(
       box: BoxClient(
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
       ),
       store: store,
       emit: (event, _) => emitted.add(event),
-      seal: QueueSeal(cipher: sealer),
+      seal: QueueSeal(cipher: sealer, away: hereAway),
       now: () => clock,
       anchorOf: anchorOf,
     )..start();
@@ -1149,12 +1150,13 @@ void main() {
       }
       final session = BoxSession(
         box: BoxClient(
+          signer: hereSigner,
           baseUrl: 'http://box.test',
           socketFactory: box.sockets.call,
         ),
         store: store,
         emit: (_, _) {},
-        seal: QueueSeal(cipher: PointyGcmSealer()),
+        seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
       )..start();
       addTearDown(session.dispose);
       final socket = box.sockets.last;
@@ -2482,12 +2484,13 @@ void main() {
     BoxSession gated(String? Function(int) anchor, {bool wired = true}) {
       final s = BoxSession(
         box: BoxClient(
+          signer: hereSigner,
           baseUrl: 'http://box.test',
           socketFactory: box.sockets.call,
         ),
         store: a.store,
         emit: (event, _) {},
-        seal: QueueSeal(cipher: PointyGcmSealer()),
+        seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
         now: () => a.clock,
         anchorOf: anchor,
       )..start();
@@ -3757,7 +3760,7 @@ void main() {
             if (queue == null) continue;
             final id = boxB64(_bytes(16, 0x70 + ++n));
             Timer.run(() async {
-              final blob = await QueueSeal(cipher: PointyGcmSealer()).seal(
+              final blob = await QueueSeal(cipher: PointyGcmSealer(), away: hereAway).seal(
                 boxB64Decode(queue.sealPub, 32)!,
                 BoxFrame(
                   kind: BoxFrameKind.whisper,

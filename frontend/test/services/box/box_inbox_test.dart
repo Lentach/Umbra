@@ -77,12 +77,12 @@ class _FaultySigner implements BoxSigner {
   bool fail = false;
 
   @override
-  BoxAuthKey mint() => boxSigner.mint();
+  BoxAuthKey mint() => hereSigner.mint();
 
   @override
   Future<Uint8List> sign(BoxAuthKey key, List<int> message) async {
     if (fail) throw StateError('sign');
-    return boxSigner.sign(key, message);
+    return hereSigner.sign(key, message);
   }
 }
 
@@ -108,7 +108,16 @@ void main() {
 
   final cipher = _FaultySealer();
   final signer = _FaultySigner();
-  final seal = QueueSeal(cipher: cipher);
+  /// While set, no blob is sealed or opened: the work on the other thread is
+  /// still under way.
+  Completer<void>? held;
+  final seal = QueueSeal(
+    cipher: cipher,
+    away: <I, R>(work, input) async {
+      await held?.future;
+      return work(input);
+    },
+  );
   late _RefusingKv kv;
   late ContactStore store;
   late FakeBoxSockets sockets;
@@ -153,6 +162,7 @@ void main() {
       };
     cipher.failUnseal = false;
     signer.fail = false;
+    held = null;
     box = BoxClient(
       baseUrl: 'http://box.test',
       signer: signer,
@@ -462,6 +472,45 @@ void main() {
       expect(box.subscribed.map(boxB64), isNot(contains(bobQueue.rid)));
     },
   );
+
+  // Opening a blob takes its time on another thread, and the app goes on
+  // meanwhile (issue #376).
+  group('while a message is being opened', () {
+    /// Bob's message is here and its opening has begun.
+    Future<void> opening() async {
+      final blob = await signalBlob(bobQueue);
+      held = Completer<void>();
+      sockets.last.push({
+        'rid': bobQueue.rid,
+        'id': boxB64(_bytes(16, 1)),
+        'blob': boxB64(blob),
+      });
+      await pumpEventQueue();
+    }
+
+    test('the account signs out and another one signs in: the message goes '
+        'into neither store and is not acked', () async {
+      await opening();
+      inbox.dispose();
+      store.close();
+      await store.open(7);
+      held!.complete();
+      await pumpEventQueue();
+      expect(store.pendingInbox, isEmpty);
+      expect(ackedIds(), isEmpty, reason: 'the box keeps it');
+    });
+
+    test('its contact is removed: it is acked and nothing of it stays', () async {
+      await opening();
+      await store.remove(42);
+      held!.complete();
+      await pumpEventQueue();
+      await inbox.idle;
+      expect(offered, isEmpty);
+      expect(store.pendingInbox, isEmpty);
+      expect(ackedIds(), [boxB64(_bytes(16, 1))]);
+    });
+  });
 
   test('a queue neither the store nor the box knows is left alone', () async {
     final stranger = _queue(0x70);

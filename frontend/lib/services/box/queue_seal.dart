@@ -6,6 +6,7 @@ import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import '../device_link/link_crypto.dart' show hkdfSha256;
 import '../encryption/content_sealer.dart';
 import 'box_wire.dart';
+import 'crypto_away.dart';
 
 /// A queue's X25519 seal key pair, raw 32-byte halves. Minted by the queue's
 /// owner at `createQueue`; the private half never leaves the device, the
@@ -32,15 +33,25 @@ class QueueSealKeyPair {
 /// identity, so a revoked device could otherwise open every seal forever.
 /// No outer forward secrecy (the Signal ratchet inside carries it).
 ///
+/// The key work (mint, agreement, HKDF) is pure Dart and takes 23 to 58 ms on
+/// a phone, so it is done on another thread ([CryptoAway], issue #376); the
+/// AES step is native and stays here. Blobs are sealed one after the other and
+/// opened one after the other, so two of them leave in the order they were
+/// asked for; sealing never waits for opening.
+///
 /// HKDF is `link_crypto`'s (salt = 32 zero bytes); X25519 is libsignal's
 /// `Curve`, the same construction as the link ceremony. The AEAD is a
 /// [ContentSealer] seam — production [AesGcmContentSealer]; a test injects a
 /// pure-Dart GCM because webcrypto cannot load under `flutter test` here.
 class QueueSeal {
-  QueueSeal({ContentSealer? cipher})
-    : _cipher = cipher ?? AesGcmContentSealer();
+  QueueSeal({ContentSealer? cipher, CryptoAway away = cryptoAway})
+    : _cipher = cipher ?? AesGcmContentSealer(),
+      _away = away;
 
   final ContentSealer _cipher;
+  final CryptoAway _away;
+  final CryptoLane _seals = CryptoLane();
+  final CryptoLane _opens = CryptoLane();
 
   static const int _version = 0x01;
   static const int _keyBytes = 32;
@@ -63,7 +74,9 @@ class QueueSeal {
       privateKey: Uint8List.fromList(
         (pair.privateKey as DjbECPrivateKey).privateKey,
       ),
-      publicKey: Uint8List.fromList((pair.publicKey as DjbECPublicKey).publicKey),
+      publicKey: Uint8List.fromList(
+        (pair.publicKey as DjbECPublicKey).publicKey,
+      ),
     );
   }
 
@@ -79,30 +92,31 @@ class QueueSeal {
     if (body.length > maxBodyBytes) {
       throw ArgumentError.value(body.length, 'body', 'over $maxBodyBytes');
     }
-    final eph = Curve.generateKeyPair();
-    final ephPub = Uint8List.fromList((eph.publicKey as DjbECPublicKey).publicKey);
-    final Uint8List shared;
-    try {
-      shared = Curve.calculateAgreement(
-        DjbECPublicKey(Uint8List.fromList(sealPub)),
-        eph.privateKey,
-      );
-    } on Object {
-      return null;
-    }
-    final key = _deriveKey(shared, ephPub, sealPub);
-    final sealed = await _cipher.seal(key, _frame(body));
-    if (sealed == null || sealed.length != _ivBytes + frameBytes + _tagBytes) {
-      return null;
-    }
-    return Uint8List(kBoxBlobBytes)
-      ..[0] = _version
-      ..setRange(1, _headerBytes, ephPub)
-      ..setRange(_headerBytes, kBoxBlobBytes, sealed);
+    return _seals.run(() async {
+      final ({Uint8List ephPub, Uint8List key})? minted;
+      try {
+        minted = await awayOrHere(_away, _mintKey, Uint8List.fromList(sealPub));
+      } on Object {
+        return null;
+      }
+      if (minted == null) return null;
+      final sealed = await _cipher.seal(minted.key, _frame(body));
+      if (sealed == null ||
+          sealed.length != _ivBytes + frameBytes + _tagBytes) {
+        return null;
+      }
+      return Uint8List(kBoxBlobBytes)
+        ..[0] = _version
+        ..setRange(1, _headerBytes, minted.ephPub)
+        ..setRange(_headerBytes, kBoxBlobBytes, sealed);
+    });
   }
 
   /// The body of [blob] if it was sealed to this key pair; null for anything
   /// else — another queue's blob, a tampered byte, a wrong size or version.
+  ///
+  /// Null is an answer about the BLOB: the inbox acks and drops it for that.
+  /// Key work that could not be done at all throws, and the blob is kept.
   Future<Uint8List?> open(
     Uint8List sealPriv,
     Uint8List sealPub,
@@ -112,32 +126,67 @@ class QueueSeal {
     if (sealPriv.length != _keyBytes || sealPub.length != _keyBytes) {
       return null;
     }
-    final ephPub = Uint8List.fromList(blob.sublist(1, _headerBytes));
-    final Uint8List shared;
-    try {
-      shared = Curve.calculateAgreement(
-        DjbECPublicKey(Uint8List.fromList(ephPub)),
-        DjbECPrivateKey(Uint8List.fromList(sealPriv)),
+    return _opens.run(() async {
+      final key = await awayOrHere(_away, _agreedKey, (
+        priv: Uint8List.fromList(sealPriv),
+        pub: Uint8List.fromList(sealPub),
+        ephPub: Uint8List.fromList(blob.sublist(1, _headerBytes)),
+      ));
+      if (key == null) return null;
+      final frame = await _cipher.unseal(
+        key,
+        Uint8List.sublistView(blob, _headerBytes),
       );
-    } on Object {
-      return null;
-    }
-    final key = _deriveKey(shared, ephPub, sealPub);
-    final frame = await _cipher.unseal(
-      key,
-      Uint8List.sublistView(blob, _headerBytes),
-    );
-    if (frame == null || frame.length != frameBytes) return null;
-    final length =
-        (frame[0] << 24) | (frame[1] << 16) | (frame[2] << 8) | frame[3];
-    if (length > maxBodyBytes) return null;
-    return Uint8List.fromList(Uint8List.sublistView(frame, 4, 4 + length));
+      if (frame == null || frame.length != frameBytes) return null;
+      final length =
+          (frame[0] << 24) | (frame[1] << 16) | (frame[2] << 8) | frame[3];
+      if (length > maxBodyBytes) return null;
+      return Uint8List.fromList(Uint8List.sublistView(frame, 4, 4 + length));
+    });
   }
 
-  /// The AEAD key. A low-order point never gets here: libsignal's X25519
-  /// (`x25519` 0.1.1) THROWS on an all-zero output — RFC 7748 §6.1's check —
-  /// and both callers turn that into null, so no blob is ever keyed to a
-  /// value anyone could compute from the public key alone.
+  // ---------- The key work, bytes in and bytes out ([CryptoAway]) ----------
+
+  /// A fresh ephemeral and the AEAD key it agrees on with [sealPub]; null when
+  /// the point is refused ([_agree]).
+  static ({Uint8List ephPub, Uint8List key})? _mintKey(Uint8List sealPub) {
+    final eph = mintKeyPair();
+    final shared = _agree(eph.privateKey, sealPub);
+    if (shared == null) return null;
+    return (
+      ephPub: eph.publicKey,
+      key: _deriveKey(shared, eph.publicKey, sealPub),
+    );
+  }
+
+  /// The AEAD key a blob with that `ephPub` was sealed under for this key pair; null
+  /// when the point is refused ([_agree]).
+  static Uint8List? _agreedKey(
+    ({Uint8List priv, Uint8List pub, Uint8List ephPub}) k,
+  ) {
+    final shared = _agree(k.priv, k.ephPub);
+    return shared == null ? null : _deriveKey(shared, k.ephPub, k.pub);
+  }
+
+  /// X25519 of the two; null for the one refusal the library knows, a
+  /// low-order point (`x25519` 0.1.2 throws [ArgumentError] on an all-zero
+  /// output, RFC 7748 §6.1's check). Anything else it throws is no word about
+  /// the point — memory, a broken build — and goes on up.
+  static Uint8List? _agree(Uint8List priv, Uint8List pub) {
+    try {
+      return Curve.calculateAgreement(
+        DjbECPublicKey(pub),
+        DjbECPrivateKey(priv),
+      );
+      // The library's only word for a refused point.
+      // ignore: avoid_catching_errors
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  /// The AEAD key. A low-order point never gets here ([_agree]), so no blob is
+  /// ever keyed to a value anyone could compute from the public key alone.
   static Uint8List _deriveKey(
     Uint8List shared,
     Uint8List ephPub,

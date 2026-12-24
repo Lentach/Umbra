@@ -208,12 +208,13 @@ class _Device {
     await store.open(1);
     session = BoxSession(
       box: BoxClient(
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
       ),
       store: store,
       emit: (event, _) => emitted.add(event),
-      seal: QueueSeal(cipher: PointyGcmSealer()),
+      seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
       now: clock,
     )..start();
     socket = box.sockets.last;
@@ -445,7 +446,7 @@ void main() {
       final send = a.socket.emitted.lastWhere((f) => f.event == 'send').frame;
       final request = b.store.requestQueue!;
       expect(send['sid'], request.sid);
-      final body = await QueueSeal(cipher: PointyGcmSealer()).open(
+      final body = await QueueSeal(cipher: PointyGcmSealer(), away: hereAway).open(
         boxB64Decode(request.sealPriv, 32)!,
         boxB64Decode(request.sealPub, 32)!,
         boxB64Decode(send['blob'], kBoxBlobBytes)!,
@@ -739,7 +740,7 @@ void main() {
               seen.add((rid: rid, visible: queue != null));
               if (queue == null) continue;
               Timer.run(() async {
-                final blob = await QueueSeal(cipher: PointyGcmSealer()).seal(
+                final blob = await QueueSeal(cipher: PointyGcmSealer(), away: hereAway).seal(
                   boxB64Decode(queue.sealPub, 32)!,
                   BoxFrame(
                     kind: BoxFrameKind.whisper,

@@ -142,13 +142,14 @@ void main() {
       };
     session = BoxSession(
       box: BoxClient(
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: sockets.call,
         httpClient: MockClient((_) async => throw StateError('no http')),
       ),
       store: store,
       emit: (_, _) {},
-      seal: QueueSeal(cipher: PointyGcmSealer()),
+      seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
       anchorOf: (peer) => anchors[peer],
     )..start();
     sockets.last.serverConnect('S1');

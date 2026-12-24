@@ -191,7 +191,7 @@ void main() {
           ],
         };
       };
-    box = BoxClient(baseUrl: 'http://box.test', socketFactory: sockets.call)
+    box = BoxClient(signer: hereSigner, baseUrl: 'http://box.test', socketFactory: sockets.call)
       ..connect();
     sockets.last.serverConnect('S1');
     await pumpEventQueue();

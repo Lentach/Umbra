@@ -332,7 +332,7 @@ class _Online {
           ..setIncomingMessageSoundEnabledForTest(false),
         contactStore: store,
         boxClient: (url) =>
-            BoxClient(baseUrl: url, socketFactory: sockets.call),
+            BoxClient(signer: hereSigner, baseUrl: url, socketFactory: sockets.call),
       );
     await connection.connect(1, 'token', 'http://api.test');
     await store.update(

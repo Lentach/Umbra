@@ -66,10 +66,10 @@ void main() {
         _ => {'ok': true},
       };
     session = BoxSession(
-      box: BoxClient(baseUrl: 'http://box.test', socketFactory: sockets.call),
+      box: BoxClient(signer: hereSigner, baseUrl: 'http://box.test', socketFactory: sockets.call),
       store: store,
       emit: (_, _) {},
-      seal: QueueSeal(cipher: PointyGcmSealer()),
+      seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
     )..start();
   });
 

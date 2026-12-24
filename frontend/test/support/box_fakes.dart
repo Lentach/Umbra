@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:fireplace/services/box/box_client.dart';
+import 'package:fireplace/services/box/box_signer.dart';
 import 'package:fireplace/services/encryption/content_sealer.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
 import 'package:pointycastle/export.dart' as pc;
@@ -131,6 +132,15 @@ class FakeBoxSockets {
 
   FakeBoxSocket get last => sockets.last;
 }
+
+/// The box's key work done where it is asked for (`CryptoAway`): a stopped
+/// clock (`fakeAsync`) cannot wait for a real isolate.
+Future<R> hereAway<I, R>(R Function(I input) work, I input) async =>
+    work(input);
+
+/// The box's signatures made here, one event-loop turn each: for the same
+/// reason.
+const BoxSigner hereSigner = Ed25519BoxSigner(yields: true);
 
 /// Real AES-256-GCM (pointycastle) behind the [ContentSealer] seam, in the
 /// production envelope `IV(12) ‖ ciphertext ‖ tag(16)`. webcrypto's native
