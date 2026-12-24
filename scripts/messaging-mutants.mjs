@@ -876,13 +876,13 @@ const READS = [
 // PR 2.5-1: catch-up between our own devices. Rules the older box_sync test
 // already watches are RO12, RO13, UN35, F510, F511, and CU47 to CU51 here; the
 // shell's reset calls are RC19, RC26 and CU45.
-const CU_FILE = `${PART}box_sync.dart`;
+const CU_FILE = 'frontend/lib/services/messaging/sibling_catch_up.dart';
 const CU_READER = `${PART}box_sibling_read.dart`;
 const CU_STATE = 'frontend/lib/services/box/box_catch_up.dart';
 const CU_TESTS = ['test/services/messaging/sibling_catch_up_test.dart'];
 const cu = (id, what, find, replace, tests = CU_TESTS, file = CU_FILE) => ({ id, pr: '2.5-1', file, what, find, replace, tests });
-const CU_READY = '    if (outbox == null || enc == null || !enc.isE2EReady) return false;\n';
-const CU_WIRED = '    if (enc == null || convs == null) return null;\n';
+const CU_READY = '    if (outbox == null || !_signal.isE2EReady) return false;\n';
+const CU_WIRED = '    if (!_rows.isWired || !_chats.isWired) return null;\n';
 const CU_QUOTED = '      final row = rebuilt.copyWith(\n        replyTo: await _catchUpQuote(rebuilt.replyTo, moved),\n      );\n';
 const CU_LAST_LOOK = '      // The store may be another account\'s by now, and the ids are ours: a\n      // record there under one of them would be lost (program §10 row 27).\n      if (_chains.stale) return null;\n';
 const CU_ANSWER = '        return _catchUp.takeResponse(device, plaintext);\n';
@@ -904,7 +904,7 @@ const CATCH_UP = [
   cu('CU08', 'a catch-up owed while the box is not there is forgotten',
     CU_READY, `    if (outbox == null) return true;\n${CU_READY}`),
   cu('CU09', 'a catch-up owed before E2E is ready is forgotten',
-    CU_READY, `    if (enc != null && !enc.isE2EReady) return true;\n${CU_READY}`),
+    CU_READY, `    if (_signal.isWired && !_signal.isE2EReady) return true;\n${CU_READY}`),
   cu('CU10', 'a catch-up owed before our own list is there is forgotten',
     '    if (mine == null || _account.disposed) return false;\n', '    if (mine == null || _account.disposed) return true;\n'),
   cu('CU11', 'a request that could not be sealed counts as sent',
@@ -925,7 +925,7 @@ const CATCH_UP = [
   cu('CU18', 'an answer reaches back as far as it was asked to',
     '_answerCatchUp(device, catchUpFloor(since, now))', '_answerCatchUp(device, since)'),
   cu('CU19', 'a message deleted for everyone is handed to a sibling',
-    '        tombstoned: await enc.boxTombstoneSnapshot(),\n', '        tombstoned: (_) => false,\n'),
+    '        tombstoned: (await _rows.boxTombstoneSnapshot())!,\n', '        tombstoned: (_) => false,\n'),
   cu('CU20', 'an empty blob is uploaded when there is nothing to hand over',
     '      if (records.isEmpty || user != _account.userId) {\n', '      if (user != _account.userId) {\n'),
   cu('CU21', "the messages of the account that left are handed to the new one's device",
@@ -933,11 +933,11 @@ const CATCH_UP = [
   cu('CU22', 'a blob is uploaded for a sibling without a session',
     '      if (!await _frames.sessionUsable(user, device)) {\n', '      if (false) {\n'),
   cu('CU23', 'a request that found no session is not answered when it comes again',
-    "        e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});\n        boxCatchUp.forgetAnswer(device);\n", "        e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});\n"),
+    "        e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});\n        state.forgetAnswer(device);\n", "        e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});\n"),
   cu('CU24', 'a request whose upload went unanswered is not answered when it comes again',
-    "            'reason': reason.name,\n          });\n          boxCatchUp.forgetAnswer(device);\n", "            'reason': reason.name,\n          });\n"),
+    "            'reason': reason.name,\n          });\n          state.forgetAnswer(device);\n", "            'reason': reason.name,\n          });\n"),
   cu('CU25', 'a request read before the encryption layer was there is not answered when it comes again',
-    "      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});\n      boxCatchUp.forgetAnswer(device);\n", "      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});\n      if (enc != null) boxCatchUp.forgetAnswer(device);\n"),
+    "      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});\n      state.forgetAnswer(device);\n", "      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});\n      if (_rows.isWired) state.forgetAnswer(device);\n"),
   cu('CU26', 'an answer names another blob than the one uploaded',
     '          media: boxB64(id),\n', '          media: boxB64(Uint8List(kBoxMediaIdBytes)),\n'),
   cu('CU27', 'an answer names a key that does not open its blob',
@@ -956,9 +956,9 @@ const CATCH_UP = [
   cu('CU33', 'an answer is lost when no local ids are to be had',
     "      e2eFlowLog('BOX_SYNC_NO_IDS', {'count': fresh.length});\n      return null;\n", "      e2eFlowLog('BOX_SYNC_NO_IDS', {'count': fresh.length});\n      return 0;\n"),
   cu('CU34', 'an answer read before the encryption layer was there is lost',
-    CU_WIRED, `    if (enc == null) return 0;\n${CU_WIRED}`),
+    CU_WIRED, `    if (!_rows.isWired) return 0;\n${CU_WIRED}`),
   cu('CU35', 'an answer read before the chat list was there is lost',
-    CU_WIRED, `    if (convs == null) return 0;\n${CU_WIRED}`),
+    CU_WIRED, `    if (!_chats.isWired) return 0;\n${CU_WIRED}`),
   cu('CU36', 'an answer whose blob is gone is offered for ever',
     "        e2eFlowLog('BOX_SYNC_GONE', {'device': device, 'code': code.wire});\n        return true;\n", "        e2eFlowLog('BOX_SYNC_GONE', {'device': device, 'code': code.wire});\n        return false;\n"),
   cu('CU37', 'an answer whose blob does not open is offered for ever',
@@ -978,15 +978,15 @@ const CATCH_UP = [
   cu('CU45', 'a dispose leaves the heartbeat running',
     '    _frames.reset(SendReset.dispose);\n    _catchUp.reset();\n', '    _frames.reset(SendReset.dispose);\n', SHELL_RESET_CALLS, MP),
   cu('CU46', 'the heartbeat asks nobody',
-    '      catchUp.keepBeating(() => unawaited(catchUpTick()));\n', '      catchUp.keepBeating(() {});\n', SHELL_RESET_CALLS),
+    '      catchUp.keepBeating(() => unawaited(tick()));\n', '      catchUp.keepBeating(() {});\n', SHELL_RESET_CALLS),
   cu('CU47', 'a request the box took is asked again at every tick',
     "            'since': since.millisecondsSinceEpoch,\n          });\n          return true;\n", "            'since': since.millisecondsSinceEpoch,\n          });\n          return false;\n", SYNC_TESTS),
   cu('CU48', 'a device whose queue is full is sealed to at every tick',
     '      if (_frames.isPaused(user, device)) {\n', '      if (false) {\n', SYNC_TESTS),
   cu('CU49', 'a request whose upload was refused is not answered when it comes again',
-    "            'code': code.wire,\n          });\n          boxCatchUp.forgetAnswer(device);\n", "            'code': code.wire,\n          });\n", SYNC_TESTS),
+    "            'code': code.wire,\n          });\n          state.forgetAnswer(device);\n", "            'code': code.wire,\n          });\n", SYNC_TESTS),
   cu('CU50', 'a second blob is uploaded for a queue that is full',
-    '      if (!outcome.takenOrFull) boxCatchUp.forgetAnswer(device);\n', '      if (outcome != BoxSendOutcome.taken) boxCatchUp.forgetAnswer(device);\n', SYNC_TESTS),
+    '      if (!outcome.takenOrFull) state.forgetAnswer(device);\n', '      if (outcome != BoxSendOutcome.taken) state.forgetAnswer(device);\n', SYNC_TESTS),
   cu('CU51', 'history raises the card of a hidden app', CU_ANSWER, `        _alerts.nativeCard();\n${CU_ANSWER}`, SYNC_TESTS, CU_READER),
   cu('CU52', 'history plays the arrival sound', CU_ANSWER, `        _alerts.sound();\n${CU_ANSWER}`, SHELL_GROUND, CU_READER),
   cu('CU53', 'history asks the web page for a card',
@@ -1004,9 +1004,9 @@ const CATCH_UP = [
   cu('CU59', 'a message older than what was seen here counts as unread',
     '              (marks.chats[chat] ?? marks.base)) {\n', '              -1) {\n'),
   cu('CU60', 'a chat this device does not list gets a last message',
-    '      if (convs.getConversationById(chat) == null) continue;\n', ''),
+    '      if (_chats.chat(chat) == null) continue;\n', ''),
   cu('CU61', 'an open chat the list does not name yet does not show what was handed over',
-    '        _effectiveActiveConversationId ?? _timeline.openConversationId;\n', '        _effectiveActiveConversationId ?? -1;\n'),
+    '_chats.activeConversationId ?? _timeline.openConversationId;\n', '_chats.activeConversationId ?? -1;\n'),
   cu('CU62', 'what was handed over is stored for the account signed in while its ids were handed out',
     '    if (first == null || user != _account.userId) {\n', '    if (first == null) {\n'),
   cu('CU63', 'an import whose session ended is stored when the same account signed in again',
@@ -1014,11 +1014,11 @@ const CATCH_UP = [
   cu('CU64', 'the last look before a message is stored comes before its quote is looked up',
     `${CU_QUOTED}${CU_LAST_LOOK}`, `${CU_LAST_LOOK}${CU_QUOTED}`),
   cu('CU65', 'an import whose session ended is shown when the same account signed in again',
-    '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&\n', '    if (user != _account.userId) return null;\n    if (stored.isNotEmpty &&\n'),
+    '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&', '    if (user != _account.userId) return null;\n    if (stored.isNotEmpty &&'),
   cu('CU66', 'a reset starts a heartbeat of its own',
     '    _heartbeat = null;\n    _answered.clear();\n', '    _heartbeat = Timer.periodic(kCatchUpHeartbeat, (_) {});\n    _answered.clear();\n', [...CU_TESTS, ...SHELL_RESET_CALLS], CU_STATE),
   cu('CU67', 'an answer read before the chat list was there asks the store all the same',
-    CU_WIRED, `    if (enc != null && convs == null) await enc.boxTombstoneSnapshot();\n${CU_WIRED}`),
+    CU_WIRED, `    if (_rows.isWired && !_chats.isWired) await _rows.boxTombstoneSnapshot();\n${CU_WIRED}`),
   cu('CU68', 'the log does not say that a request found no route',
     "      e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});\n", ''),
   cu('CU69', 'an answer whose import could not be done now is lost',
@@ -1051,10 +1051,10 @@ const OUTLIVED = [
   { ...ro('RO10', RELAY, "a friend's message goes on to a device of the other account",
     '    if (_chains.stale) return;\n    final addressed', '    final addressed', [...SR_TESTS, ...OUTLIVED_TESTS]),
     survives: 'the check before each seal stops the same relay after its first lookup (RO11); this one only saves the lookups' },
-  ro('RO12', `${PART}box_sync.dart`, "the rest of an import goes into the other account's store",
-    '      if (_chains.stale) return null;\n      enc.cacheDecryption(id, row);\n', '      enc.cacheDecryption(id, row);\n', SYNC_TESTS),
-  ro('RO13', `${PART}box_sync.dart`, "an import is shown in the other account's chat list",
-    '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&\n', '    if (stored.isNotEmpty &&\n', SYNC_TESTS),
+  ro('RO12', CU_FILE, "the rest of an import goes into the other account's store",
+    '      if (_chains.stale) return null;\n      _rows.cacheDecryption(id, row);\n', '      _rows.cacheDecryption(id, row);\n', SYNC_TESTS),
+  ro('RO13', CU_FILE, "an import is shown in the other account's chat list",
+    '    if (_chains.stale) return null;\n    if (stored.isNotEmpty &&', '    if (stored.isNotEmpty &&', SYNC_TESTS),
   ro('RO11', RELAY, 'a relay is sealed by the account signed in meanwhile',
     '        if (_chains.stale) return;\n        if (!usable) {\n', '        if (!usable) {\n', SR_TESTS),
 ];
@@ -1385,7 +1385,7 @@ const UNREAD = [
   un('UN34', '"delete all" forgets what waits for the key',
     '    _takeUnread((_, _, unread) => !unread.held);\n', '    _unread.clear();\n', CACHE_TESTS),
   un('UN35', 'what a catch-up brought never counts',
-    '        unread.add(row);\n', '', [`${T}messaging_provider_box_sync_test.dart`], `${PART}box_sync.dart`),
+    '        unread.add(row);\n', '', [`${T}messaging_provider_box_sync_test.dart`], CU_FILE),
   un('UN36', 'a chat opened beside the list keeps its number',
     '    _activeConversationId = conversationId;\n    _unread.remove(conversationId);\n    notifyListeners();\n', '    _activeConversationId = conversationId;\n    notifyListeners();\n', [`${T}conversations_provider_test.dart`]),
   un('UN37', 'the frames held for a chat that was deleted here count again once it is back',
@@ -2690,11 +2690,11 @@ const MUTANTS = [
     find: '          if (outcome.takenOrFull) await alive.aliveSent(device);\n', replace: "          if (outcome.name != 'failed') await alive.aliveSent(device);\n", tests: ALIVE_TESTS,
   },
   {
-    id: 'F510', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up answer whose pointer went unanswered is not answered again',
-    find: '      if (!outcome.takenOrFull) boxCatchUp.forgetAnswer(device);\n', replace: '      if (outcome == BoxSendOutcome.failed) boxCatchUp.forgetAnswer(device);\n', tests: SYNC_TESTS,
+    id: 'F510', pr: 'F5', file: CU_FILE, what: 'a catch-up answer whose pointer went unanswered is not answered again',
+    find: '      if (!outcome.takenOrFull) state.forgetAnswer(device);\n', replace: '      if (outcome == BoxSendOutcome.failed) state.forgetAnswer(device);\n', tests: SYNC_TESTS,
   },
   {
-    id: 'F511', pr: 'F5', file: `${PART}box_sync.dart`, what: 'a catch-up request whose answer never came counts as asked',
+    id: 'F511', pr: 'F5', file: CU_FILE, what: 'a catch-up request whose answer never came counts as asked',
     find: '        case BoxSendOutcome.taken:\n          e2eFlowLog(\'BOX_SYNC_ASKED\'', replace: '        case BoxSendOutcome.unknown:\n        case BoxSendOutcome.taken:\n          e2eFlowLog(\'BOX_SYNC_ASKED\'', tests: SYNC_TESTS,
   },
   {

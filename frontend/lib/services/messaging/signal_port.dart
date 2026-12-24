@@ -2,7 +2,7 @@ import '../../models/message_model.dart';
 import '../../providers/encryption_provider.dart';
 import '../../utils/reply_preview_helper.dart';
 import '../device_list/device_list_cache.dart';
-import '../encryption_service.dart' show WireKey;
+import '../encryption_service.dart' show BoxSeenMarks, WireKey;
 
 /// The Signal layer as a messaging module reads it (plan §2 rule 6): the
 /// verified device lists, the sessions and the encrypt of one message to one
@@ -208,6 +208,10 @@ abstract interface class MessageRows {
   /// one does, or that cannot be told. The record itself may be gone.
   Future<int?>? wireHolder(WireKey wire);
 
+  /// Whether a record other than [messageId]'s holds [wire] (the box dedup);
+  /// null when that cannot be told.
+  Future<bool?>? wireHeldByOther(WireKey wire, int messageId);
+
   /// Message [messageId]'s record; null when none is stored.
   Future<Map<String, dynamic>?>? getDecryptedContent(int messageId);
 
@@ -245,6 +249,10 @@ abstract interface class MessageRows {
   /// [conversationId] was shown here with its newest box message sent at
   /// [upTo] (decision 73).
   Future<void>? markBoxChatSeen(int conversationId, DateTime upTo);
+
+  /// Every chat's seen mark and the mark of a chat never shown here (decision
+  /// 73, E73a); null when they cannot be read.
+  Future<BoxSeenMarks?>? boxSeenMarks();
 
   /// Keeps send [tempId] of account [own] that did not go out (decision
   /// 104) as [entry].
@@ -459,6 +467,10 @@ final class EncryptionSignalPort
   Future<int?>? wireHolder(WireKey wire) => provider?.wireHolder(wire);
 
   @override
+  Future<bool?>? wireHeldByOther(WireKey wire, int messageId) =>
+      provider?.wireHeldByOther(wire, messageId);
+
+  @override
   Future<Map<String, dynamic>?>? getDecryptedContent(int messageId) =>
       provider?.getDecryptedContent(messageId);
 
@@ -503,6 +515,9 @@ final class EncryptionSignalPort
   @override
   Future<void>? markBoxChatSeen(int conversationId, DateTime upTo) =>
       provider?.markBoxChatSeen(conversationId, upTo);
+
+  @override
+  Future<BoxSeenMarks?>? boxSeenMarks() => provider?.boxSeenMarks();
 
   @override
   Future<void>? saveBoxUnsent(

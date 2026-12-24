@@ -5,21 +5,37 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
-import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/api_service.dart';
 import 'package:fireplace/services/backup/history_backup_service.dart';
 import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/services/box/box_media_fetcher.dart';
 import 'package:fireplace/services/box/box_media_frame.dart';
 import 'package:fireplace/services/box/box_media_url.dart';
 import 'package:fireplace/services/box/box_sibling_alive.dart';
-import 'package:fireplace/services/box/box_siblings.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
+import 'package:fireplace/services/messaging/account_scope.dart';
+import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
+import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/chat_rows.dart';
+import 'package:fireplace/services/messaging/device_lists.dart';
+import 'package:fireplace/services/messaging/device_seals.dart';
+import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/message_outbox.dart';
+import 'package:fireplace/services/messaging/open_chat_timeline.dart';
+import 'package:fireplace/services/messaging/owed_frames.dart';
+import 'package:fireplace/services/messaging/read_chains.dart';
+import 'package:fireplace/services/messaging/sibling_alive.dart';
 import 'package:fireplace/services/messaging/sibling_catch_up.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/services/messaging/signal_sender.dart';
+import 'package:fireplace/services/messaging/stored_records.dart';
+import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -87,47 +103,6 @@ class _CatchUpEncryption extends DeviceEncryption {
     await then?.call();
     return parked;
   }
-}
-
-/// [_CatchUpEncryption] that lets a test act inside a read of the box reader:
-/// where a frame of our own devices is decrypted.
-class _ReaderEncryption extends _CatchUpEncryption {
-  _ReaderEncryption(super.store);
-
-  _Once? onDecrypt;
-
-  @override
-  Future<bool> carriesOwnIdentity(String ciphertext) async => true;
-
-  @override
-  Future<bool> preKeyWouldReplaceSession(
-    int userId,
-    int deviceId,
-    String ciphertext,
-  ) async => false;
-
-  @override
-  Future<String> decrypt(
-    int senderId,
-    String ciphertext, {
-    int? messageId,
-    int deviceId = 1,
-    void Function(String? remoteIdentity)? onIdentity,
-  }) async {
-    final then = onDecrypt;
-    onDecrypt = null;
-    await then?.call();
-    return 'no envelope';
-  }
-}
-
-/// The link the box reader wants before it reads a frame of our own devices.
-class _ReaderLink extends Fake implements BoxSiblingLink {
-  @override
-  bool awaitingRekeyFrom(int deviceId) => false;
-
-  @override
-  void rekeyAnswered(int deviceId) {}
 }
 
 /// [DeviceBox] whose media route can answer a download with something else
@@ -303,8 +278,7 @@ void main() {
       own,
       checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
     );
-    final reader = _ReaderEncryption(service);
-    encryption = reader
+    encryption = _CatchUpEncryption(service)
       ..lists[own] = deviceList(3, [1, laptop, tablet])
       ..lists[other] = deviceList(3, [1, laptop, tablet])
       ..lists[bob] = enrolledList([4])
@@ -346,55 +320,144 @@ void main() {
       },
     ]);
 
-    late MessagingProvider provider;
+    late AccountScope account;
+    late EncryptionSignalPort signal;
+    late ConversationsChatDirectory directory;
+    late BoxLinkHolder links;
+    late BoxDeviceLists lists;
+    late ReadChains chains;
+    late Timeline timeline;
+    late void Function() endModules;
     dispose = () {
-      if (!provider.isDisposed) provider.dispose();
+      if (account.disposed) return;
+      account.dispose();
+      endModules();
     };
-    outbox = ({required on}) => provider.boxLinks.attach(
-      BoxLinks(
-        outbox: on ? box : null,
-        friends: friends,
-        siblings: _ReaderLink(),
-        media: media,
-      ),
+    outbox = ({required on}) => links.attach(
+      BoxLinks(outbox: on ? box : null, friends: friends, media: media),
       alive: BoxSiblingAlive(store: store),
     );
-    wireEncryption = () => provider.setEncryptionProvider(reader);
-    wireChats = () => provider.setConversationsProvider(conversations);
-    signOut = () => provider.clearAll();
-    signIn = (user) => provider
-      ..clearAll()
-      ..onConnect(false)
-      ..setCurrentUserId(user);
-    refresh = () => provider.refreshBoxDeviceLists();
-    var frames = 0;
-    onReader = (read) async {
-      late bool answer;
-      reader.onDecrypt = () async => answer = await read();
-      await provider.consumeBoxEntry(
-        BoxInboxEntry(
-          rid: 'self',
-          id: 'm${++frames}',
-          localId: kFirstLocalMessageId + 9000 + frames,
-          peerUserId: own,
-          senderDeviceId: laptop,
-          signal: '2:AQID',
-          receivedAt: DateTime.now().toUtc(),
-          acked: true,
-          viaSelfQueue: true,
-        ),
-        null,
-      );
-      return answer;
+    wireEncryption = () => signal.provider = encryption;
+    wireChats = () => directory.provider = conversations;
+    signOut = () {
+      chains.reset(ReadReset.signOut);
+      lists.reset(ListReset.signOut);
+      catchUp.reset();
+      account.userId = null;
     };
-    openRows = (chat) => provider.getMessages(chat);
-    shown = () => provider.messages;
+    signIn = (user) {
+      signOut();
+      account.userId = user;
+    };
+    refresh = () => lists.refresh();
+    onReader = (read) => chains.run(own, read);
+    openRows = (chat) => timeline.openChat(chat, const [], DateTime.now());
+    shown = () => timeline.rows;
     start = ({encryption = true, chats = true}) {
-      provider = MessagingProvider()..setCurrentUserId(own);
+      account = AccountScope()..userId = own;
+      signal = EncryptionSignalPort();
+      directory = ConversationsChatDirectory();
+      links = BoxLinkHolder();
+      chains = ZonedReadChains();
+      timeline = OpenChatTimeline();
       if (chats) wireChats();
       if (encryption) wireEncryption();
       outbox(on: true);
-      catchUp = provider.catchUpForTest..state = state = _State();
+      lists = BoxDeviceLists(
+        account: account,
+        signal: signal,
+        source: signal,
+        box: links,
+        chats: directory,
+      );
+      final frames = FrameSender(
+        account: account,
+        signal: signal,
+        chats: directory,
+        holds: CalmHolds(),
+        box: links,
+        lists: lists,
+      );
+      final seals = SignalDeviceSeals(
+        account: account,
+        signal: signal,
+        source: signal,
+        box: links,
+        frames: frames,
+        lists: lists,
+      );
+      final records = BoxStoredRecords(
+        account: account,
+        signal: signal,
+        rows: signal,
+        chats: directory,
+      );
+      final signals = SignalSender(
+        account: account,
+        frames: frames,
+        box: links,
+        owed: signal,
+      );
+      final owed = OwedFrameLadder(
+        account: account,
+        box: links,
+        frames: frames,
+      );
+      final chatRows = BoxChatRows(
+        account: account,
+        rows: signal,
+        owed: signal,
+        box: links,
+        chats: directory,
+        timeline: timeline,
+        records: records,
+        signals: signals,
+        chains: chains,
+        outbox: BoxMessageOutbox(
+          account: account,
+          signal: signal,
+          rows: signal,
+          box: links,
+          chats: directory,
+          timeline: timeline,
+          frames: frames,
+          owed: owed,
+          signals: signals,
+          api: ApiService(baseUrl: 'http://localhost:3000'),
+          records: records,
+          sendTimer: (peer, seconds, at) async {},
+          mediaCrypto: ReversingMediaCrypto(),
+        ),
+      );
+      catchUp = BoxSiblingCatchUp(
+        account: account,
+        signal: signal,
+        rows: signal,
+        box: links,
+        lists: lists,
+        alive: QuietSiblingAlive(
+          account: account,
+          signal: signal,
+          box: links,
+          lists: lists,
+          frames: frames,
+          seals: seals,
+        ),
+        frames: frames,
+        seals: seals,
+        chains: chains,
+        records: records,
+        chatRows: chatRows,
+        chats: directory,
+        timeline: timeline,
+      )..state = state = _State();
+      endModules = () {
+        signals.reset(SignalReset.dispose);
+        lists.reset(ListReset.dispose);
+        owed.reset(SendReset.dispose);
+        frames.reset(SendReset.dispose);
+        catchUp.reset();
+      };
     };
     start();
   });

@@ -20,7 +20,6 @@ import '../services/box/box_first_contact.dart';
 import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
 import '../services/box/box_friends.dart';
-import '../services/box/box_media_frame.dart';
 import '../services/box/box_media_url.dart';
 import '../services/box/box_outbox.dart';
 import '../services/box/box_siblings.dart';
@@ -71,7 +70,6 @@ import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_edit_eligibility.dart';
-import '../utils/message_expiry.dart';
 import '../utils/message_ids.dart';
 import '../utils/reply_preview_helper.dart';
 import 'conversation_helpers.dart' as conv_helpers;
@@ -86,7 +84,6 @@ part 'messaging/messaging_provider.box_receipts.dart';
 part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
 part 'messaging/messaging_provider.box_store.dart';
-part 'messaging/messaging_provider.box_sync.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
@@ -298,9 +295,25 @@ class MessagingProvider extends ChangeNotifier {
   Future<void> keepSibling(int deviceId) => _alive.keep(deviceId);
 
   /// Catch-up sync between this account's own devices (decision 102).
-  late final SiblingCatchUp _catchUp = _ShellCatchUp(this);
+  late final SiblingCatchUp _catchUp = BoxSiblingCatchUp(
+    account: _account,
+    signal: _signal,
+    rows: _signal,
+    box: _boxLinks,
+    lists: _lists,
+    alive: _alive,
+    frames: _frames,
+    seals: _seals,
+    chains: _chains,
+    records: _records,
+    chatRows: _chatRows,
+    chats: _chats,
+    timeline: _timeline,
+  );
+
+  /// [SiblingCatchUp.tick]. Only tests ask: the app asks the module.
   @visibleForTesting
-  SiblingCatchUp get catchUpForTest => _catchUp;
+  Future<void> catchUpTick() => _catchUp.tick();
 
   // Per-process counter in every tempId: `temp_<millis>_<userId>` alone was
   // shared by two sends started in the same millisecond, and the second was
@@ -503,9 +516,10 @@ class MessagingProvider extends ChangeNotifier {
       _alerts.hiddenNotifier = notifier;
 
   /// Decision 102: this device's catch-up state (presence stamp, heartbeat,
-  /// the blob's crypto); replaced in tests.
+  /// the blob's crypto); replaced in tests. Held by the catch-up module.
   @visibleForTesting
-  BoxCatchUp boxCatchUp = BoxCatchUp();
+  BoxCatchUp get boxCatchUp => _catchUp.state;
+  set boxCatchUp(BoxCatchUp state) => _catchUp.state = state;
 
   // ---------- Typing / Recording Indicators ----------
 
