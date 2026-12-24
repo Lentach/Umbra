@@ -58,8 +58,8 @@ One account with two linked devices (A1, A2), a friend with one (B), two more pe
 
 ## Not as planned
 
-- **Program §10 row 72, on both builds, seen by its two signs.** An account that is minutes old may be left without the copy of its contacts on a busy PC. Then the first device's log has `LINK_BACKUP_FLUSH_FAILED {error: refused}` and a device linked right after has no chats, or after a lock with a code the sheet "Chroń swoje kontakty" lies over the list. A run with one of the two signs says nothing about this PR and was thrown away: "a device is removed" once and "the web with a code" twice on the new build, "a device is removed" once on the old one, one start of the play. Each was played again by itself.
-- **The kit and the play first ran side by side,** on grounds of their own, to save time. That is what brought row 72 out; everything that counts above ran alone.
+- **Program §10 row 72, on both builds, seen by its two signs.** An account that is minutes old may be left without the copy of its contacts. Then the first device's log has `LINK_BACKUP_FLUSH_FAILED {error: refused}` and a device linked right after has no chats, or after a lock with a code the sheet "Chroń swoje kontakty" lies over the list. A run with one of the two signs says nothing about this PR and was thrown away: "a device is removed" once and "the web with a code" twice on the new build, "a device is removed" once on the old one, one start of the play. Each was played again by itself. **Not a matter of a busy PC alone:** three of the five went beside other runs of this drive; two had nothing of this drive beside them ("the web with a code" as the second situation of a kit run, and the start of the play, a minute after its sign-up). Of seven starts with new accounts and nothing beside them, two showed a sign.
+- **The kit and the play first ran side by side,** on grounds of their own, to save time. Of what counts above, "a device is removed", "the web with a code" and the play ran with nothing beside them. "A second device is linked", "a new phone" and "all keys are lost" are of the kit's first run, which went wholly or partly beside the play's rehearsal on the old build; all three were right.
 - **Two rehearsals of the play found hands that held on to nothing** (the recipes below). Nothing of a rehearsal is counted, but for the eleven equal steps named at the top.
 
 ## Not driven
@@ -84,4 +84,4 @@ One account with two linked devices (A1, A2), a friend with one (B), two more pe
 - **In the browser a picked file goes at once,** without the send button, and only of a type the app takes.
 - **An invitation that waits beside others is closed:** put away the card of an accepted one, open the one meant, then decline.
 - **Look at a linked device before the first step:** no chats on it is row 72, and the run ends there. A minute after the sign-up does not keep it away.
-- **Two plays at once need grounds of their own** (a copy of `scripts/situations/kit/` with other container names and ports), but a busy PC brings row 72 out: one after the other is the rule.
+- **Two plays at once need grounds of their own** (a copy of `scripts/situations/kit/` with other container names and ports), and one after the other keeps a run easy to read. It does not keep row 72 away.
