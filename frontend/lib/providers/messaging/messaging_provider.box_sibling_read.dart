@@ -207,9 +207,9 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         }
         _alive.readsRelays(device);
         if (parsed.type == E2eEnvelope.typeSyncRequest) {
-          return _takeSyncRequest(device, plaintext);
+          return _catchUp.takeRequest(device, plaintext);
         }
-        return _takeSyncResponse(device, plaintext);
+        return _catchUp.takeResponse(device, plaintext);
       // A friend's message or action one of our devices read, relayed to
       // this one because the friend could not address it (decision 101 A).
       // Only through our self-queue: anyone can fill the request queue.

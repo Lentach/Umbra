@@ -53,6 +53,7 @@ import '../services/messaging/profile_sync.dart';
 import '../services/messaging/read_chains.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/sibling_alive.dart';
+import '../services/messaging/sibling_catch_up.dart';
 import '../services/messaging/sibling_relay.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
@@ -224,7 +225,7 @@ class MessagingProvider extends ChangeNotifier {
     // Decision 103: the daily `alive` to each live sibling.
     unawaited(_alive.pass());
     // Decision 102: an absence that just ended asks a sibling to catch up.
-    unawaited(catchUpTick());
+    unawaited(_catchUp.tick());
   }
 
   /// [DeviceLists.refresh], for the wiring layer.
@@ -295,6 +296,9 @@ class MessagingProvider extends ChangeNotifier {
 
   /// [SiblingAlive.keep], for the chat list's line.
   Future<void> keepSibling(int deviceId) => _alive.keep(deviceId);
+
+  /// Catch-up sync between this account's own devices (decision 102).
+  late final SiblingCatchUp _catchUp = _ShellCatchUp(this);
 
   // Per-process counter in every tempId: `temp_<millis>_<userId>` alone was
   // shared by two sends started in the same millisecond, and the second was
@@ -849,7 +853,7 @@ class MessagingProvider extends ChangeNotifier {
     _owed.reset(SendReset.signOut);
     _actions.reset(SendReset.signOut);
     _frames.reset(SendReset.signOut);
-    boxCatchUp.reset();
+    _catchUp.reset();
     _account.userId = null;
     _account.token = null;
     notifyListeners();
@@ -891,7 +895,7 @@ class MessagingProvider extends ChangeNotifier {
     _lists.reset(ListReset.dispose);
     _owed.reset(SendReset.dispose);
     _frames.reset(SendReset.dispose);
-    boxCatchUp.reset();
+    _catchUp.reset();
     _alerts.dispose();
     countdownTickNotifier.dispose();
     _actions.reset(SendReset.dispose);

@@ -25,7 +25,8 @@
       "_alerts",
       "_holds",
       "_relay",
-      "_alive"
+      "_alive",
+      "_catchUp"
     ],
     "wiring": [
       "_api",

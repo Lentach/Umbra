@@ -490,3 +490,30 @@ extension MessagingBoxSync on MessagingProvider {
     return deadline is int && deadline <= now.millisecondsSinceEpoch;
   }
 }
+
+/// [SiblingCatchUp] over the functions and the field the shell still holds.
+final class _ShellCatchUp implements SiblingCatchUp {
+  _ShellCatchUp(this._shell);
+
+  final MessagingProvider _shell;
+
+  @override
+  BoxCatchUp get state => _shell.boxCatchUp;
+
+  @override
+  set state(BoxCatchUp state) => _shell.boxCatchUp = state;
+
+  @override
+  Future<void> tick() => _shell.catchUpTick();
+
+  @override
+  bool takeRequest(int device, String plaintext) =>
+      _shell._takeSyncRequest(device, plaintext);
+
+  @override
+  Future<bool> takeResponse(int device, String plaintext) =>
+      _shell._takeSyncResponse(device, plaintext);
+
+  @override
+  void reset() => _shell.boxCatchUp.reset();
+}
