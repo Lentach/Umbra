@@ -33,11 +33,11 @@ class QueueSealKeyPair {
 /// identity, so a revoked device could otherwise open every seal forever.
 /// No outer forward secrecy (the Signal ratchet inside carries it).
 ///
-/// The key work (mint, agreement, HKDF) is pure Dart and takes 23 to 58 ms on
-/// a phone, so it is done on another thread ([CryptoAway], issue #376); the
-/// AES step is native and stays here. Blobs are sealed one after the other and
-/// opened one after the other, so two of them leave in the order they were
-/// asked for; sealing never waits for opening.
+/// The key work of a blob (its ephemeral pair, agreement, HKDF) is pure Dart
+/// and takes 23 to 58 ms on a phone, so it is done on another thread
+/// ([CryptoAway], issue #376); the AES step is native and stays here. Blobs are
+/// sealed one after the other, so two of them leave in the order they were
+/// asked for. Opening waits for nothing: the inbox asks for one at a time.
 ///
 /// HKDF is `link_crypto`'s (salt = 32 zero bytes); X25519 is libsignal's
 /// `Curve`, the same construction as the link ceremony. The AEAD is a
@@ -51,7 +51,6 @@ class QueueSeal {
   final ContentSealer _cipher;
   final CryptoAway _away;
   final CryptoLane _seals = CryptoLane();
-  final CryptoLane _opens = CryptoLane();
 
   static const int _version = 0x01;
   static const int _keyBytes = 32;
@@ -116,7 +115,9 @@ class QueueSeal {
   /// else — another queue's blob, a tampered byte, a wrong size or version.
   ///
   /// Null is an answer about the BLOB: the inbox acks and drops it for that.
-  /// Key work that could not be done at all throws, and the blob is kept.
+  /// Key work that could not be done at all throws, and the blob is kept. The
+  /// one exception is the AES step, whose [ContentSealer] says null for an error
+  /// of its own too (program §10, row 69).
   Future<Uint8List?> open(
     Uint8List sealPriv,
     Uint8List sealPub,
@@ -126,23 +127,21 @@ class QueueSeal {
     if (sealPriv.length != _keyBytes || sealPub.length != _keyBytes) {
       return null;
     }
-    return _opens.run(() async {
-      final key = await awayOrHere(_away, _agreedKey, (
-        priv: Uint8List.fromList(sealPriv),
-        pub: Uint8List.fromList(sealPub),
-        ephPub: Uint8List.fromList(blob.sublist(1, _headerBytes)),
-      ));
-      if (key == null) return null;
-      final frame = await _cipher.unseal(
-        key,
-        Uint8List.sublistView(blob, _headerBytes),
-      );
-      if (frame == null || frame.length != frameBytes) return null;
-      final length =
-          (frame[0] << 24) | (frame[1] << 16) | (frame[2] << 8) | frame[3];
-      if (length > maxBodyBytes) return null;
-      return Uint8List.fromList(Uint8List.sublistView(frame, 4, 4 + length));
-    });
+    final key = await awayOrHere(_away, _agreedKey, (
+      priv: Uint8List.fromList(sealPriv),
+      pub: Uint8List.fromList(sealPub),
+      ephPub: blob.sublist(1, _headerBytes),
+    ));
+    if (key == null) return null;
+    final frame = await _cipher.unseal(
+      key,
+      Uint8List.sublistView(blob, _headerBytes),
+    );
+    if (frame == null || frame.length != frameBytes) return null;
+    final length =
+        (frame[0] << 24) | (frame[1] << 16) | (frame[2] << 8) | frame[3];
+    if (length > maxBodyBytes) return null;
+    return Uint8List.fromList(Uint8List.sublistView(frame, 4, 4 + length));
   }
 
   // ---------- The key work, bytes in and bytes out ([CryptoAway]) ----------
@@ -169,9 +168,9 @@ class QueueSeal {
   }
 
   /// X25519 of the two; null for the one refusal the library knows, a
-  /// low-order point (`x25519` 0.1.2 throws [ArgumentError] on an all-zero
-  /// output, RFC 7748 §6.1's check). Anything else it throws is no word about
-  /// the point — memory, a broken build — and goes on up.
+  /// low-order point: `x25519` 0.1.2 throws [ArgumentError] on an all-zero output
+  /// (RFC 7748 §6.1's check), and for 32-byte halves on nothing else. Any other
+  /// error is no word about the point (memory, a broken build) and goes on up.
   static Uint8List? _agree(Uint8List priv, Uint8List pub) {
     try {
       return Curve.calculateAgreement(

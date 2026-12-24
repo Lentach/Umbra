@@ -13,6 +13,7 @@ import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/content_sealer.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart' show Curve;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/box_fakes.dart';
@@ -520,6 +521,42 @@ void main() {
       await pumpEventQueue();
       expect(store.pendingInbox, isEmpty);
       expect(ackedIds(), isEmpty, reason: 'the box keeps it');
+    });
+
+    // The passcode locks the page: the store closes and the session lives on.
+    // No record holds the queue then either, as if the contact were gone.
+    test('the store closes: it is not acked, and comes once the store is open '
+        'again', () async {
+      await opening();
+      store.close();
+      held!.complete();
+      await pumpEventQueue();
+      expect(ackedIds(), isEmpty);
+      await store.open(1);
+      await inbox.drain();
+      expect(offered.single.peerUserId, 42);
+      expect(ackedIds(), hasLength(1));
+    });
+
+    test('its key work fails here and there: it is tried again by itself', () async {
+      inbox.dispose();
+      const soon = Duration(milliseconds: 40);
+      inbox = BoxInbox(box: box, store: store, seal: seal, ackRetry: soon)
+        ..consumer = (entry) async {
+          offered.add(entry);
+          return true;
+        }
+        ..start();
+      addTearDown(() => Curve.agreementCalculator = null);
+      final blob = await signalBlob(bobQueue);
+      Curve.agreementCalculator = (_, _) => throw StateError('memory');
+      await push(bobQueue, 1, blob);
+      expect(ackedIds(), isEmpty, reason: 'an error is no answer');
+      Curve.agreementCalculator = null;
+      await Future<void>.delayed(soon * 4);
+      await inbox.idle;
+      expect(offered, hasLength(1));
+      expect(ackedIds(), hasLength(1));
     });
 
     test('its contact is removed: it is acked and nothing of it stays', () async {

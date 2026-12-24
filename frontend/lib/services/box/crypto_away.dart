@@ -12,8 +12,8 @@ typedef CryptoAway =
     Future<R> Function<I, R>(R Function(I input) work, I input);
 
 /// This platform's way: an isolate of its own for each call, so the thread
-/// that draws never waits for a key agreement or a signature (issue #376:
-/// 23 to 58 ms each on a phone). Starting one holds the caller for 0.05 ms and
+/// that draws never waits for a key agreement (issue #376: 23 to 58 ms on a
+/// phone) or a signature (10 to 16 ms). Starting one holds the caller for 0.05 ms and
 /// costs about 1 ms (measured 2026-12-24), so none is kept running. The web has
 /// no isolates: there it is done here, as before.
 const CryptoAway cryptoAway = platform.run;

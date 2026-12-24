@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/box/queue_seal.dart';
 import 'package:fireplace/services/device_link/link_crypto.dart' show hkdfSha256;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart' show Curve;
+import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart'
+    show Curve, DjbECPrivateKey, DjbECPublicKey;
 
 import '../../support/box_fakes.dart';
 
@@ -25,6 +27,47 @@ void main() {
       expect(blob, hasLength(kBoxBlobBytes));
       expect(await seal.open(queue.privateKey, queue.publicKey, blob), body);
     }
+  });
+
+  // Design §4.3, written out once more by hand: a phone and the web, an old app
+  // and a new one read each other only while both keep to these very bytes.
+  test('a blob is the one every other build writes and reads', () async {
+    Uint8List agree(Uint8List priv, Uint8List pub) =>
+        Curve.calculateAgreement(DjbECPublicKey(pub), DjbECPrivateKey(priv));
+    Uint8List keyOf(Uint8List shared, Uint8List ephPub) {
+      final prk = Hmac(sha256, Uint8List(32)).convert(shared).bytes;
+      return Uint8List.fromList(
+        Hmac(sha256, prk).convert([
+          ...ascii.encode('umbra.box.seal.v1'),
+          0,
+          ...ephPub,
+          ...queue.publicKey,
+          1,
+        ]).bytes,
+      );
+    }
+
+    final said = [0, 0, 1, 44, ..._body(300)];
+
+    // Theirs, read by us.
+    final eph = QueueSeal.mintKeyPair();
+    final theirKey = keyOf(agree(eph.privateKey, queue.publicKey), eph.publicKey);
+    final frame = Uint8List(16384 - 1 - 32 - 12 - 16)..setAll(0, said);
+    final sealed = (await PointyGcmSealer().seal(theirKey, frame))!;
+    final theirs = Uint8List.fromList([1, ...eph.publicKey, ...sealed]);
+    expect(
+      await seal.open(queue.privateKey, queue.publicKey, theirs),
+      _body(300),
+    );
+
+    // Ours, read by them.
+    final ours = (await seal.seal(queue.publicKey, _body(300)))!;
+    expect(ours[0], 1);
+    final ephPub = ours.sublist(1, 33);
+    final ourKey = keyOf(agree(queue.privateKey, ephPub), ephPub);
+    final read = (await PointyGcmSealer().unseal(ourKey, ours.sublist(33)))!;
+    expect(read.sublist(0, 304), said);
+    expect(read.sublist(304), everyElement(0));
   });
 
   test('a body one byte over the frame is a caller bug', () {

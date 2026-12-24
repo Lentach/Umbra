@@ -178,6 +178,7 @@ class BoxInbox {
       E2ePersistentDiag.record('BOX_INBOX_FAILED', {
         'error': e.runtimeType.toString(),
       });
+      _drainLater();
     }
   }
 
@@ -343,12 +344,14 @@ class BoxInbox {
     return false;
   }
 
-  void _retryAcksLater(BoxResult<void> answer) {
+  void _retryAcksLater(BoxResult<void> answer) =>
+      _drainLater(answer is BoxRefused<void> ? answer.retryAfter : null);
+
+  /// What is held, and what the box has not confirmed, is tried again after
+  /// [wait], or after [ackRetry].
+  void _drainLater([Duration? wait]) {
     if (_disposed || _ackTimer != null) return;
-    final wait = answer is BoxRefused<void> && answer.retryAfter != null
-        ? answer.retryAfter!
-        : ackRetry;
-    _ackTimer = Timer(wait, () {
+    _ackTimer = Timer(wait ?? ackRetry, () {
       _ackTimer = null;
       unawaited(drain());
     });

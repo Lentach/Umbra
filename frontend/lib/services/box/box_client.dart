@@ -759,8 +759,9 @@ class BoxClient {
       final answer = await _call(
         'subscribe',
         (sockId) async {
-          // Started together: WebCrypto signs them in parallel, the pure-Dart
-          // signer one per event-loop turn (see [BoxSigner]).
+          // Started together: WebCrypto signs them in parallel, a phone in one
+          // or two runs on another thread, the web's fallback one per
+          // event-loop turn (see [BoxSigner]).
           final sigs = await Future.wait([
             for (final rid in chunk)
               if (_set[rid] case final q?)
