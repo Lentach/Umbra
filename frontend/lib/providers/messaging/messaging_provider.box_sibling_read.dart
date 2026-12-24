@@ -177,12 +177,12 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         }
         final to = parsed.sentTo;
         return switch (parsed.type) {
-          E2eEnvelope.typeGoodbye when to != null => _takeGoodbye(
+          E2eEnvelope.typeGoodbye when to != null => _friendshipEnd.takeGoodbye(
             to,
             block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false,
           ),
           E2eEnvelope.typeTimer when to != null => Future.value(
-            _takeBoxTimer(to, plaintext, msg.createdAt),
+            _friendshipNews.takeTimer(to, plaintext, msg.createdAt),
           ),
           E2eEnvelope.typeGoodbye || E2eEnvelope.typeTimer => Future.value(
             true,
@@ -260,7 +260,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       return done;
     }
     final peer = link.contactOf(to);
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer?.boxChatId;
     if (peer?.state == ContactState.blocked) {
       e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'blocked'});
       return done;

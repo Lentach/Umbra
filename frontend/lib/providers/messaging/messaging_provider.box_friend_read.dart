@@ -228,21 +228,6 @@ extension MessagingBoxFriendRead on MessagingProvider {
   @visibleForTesting
   FriendPermit? friendPermitForTest(int userId) => _frames.permitFor(userId);
 
-  /// [BoxOutbox.deliver] for a friend's queue, under [permit] when the outbox
-  /// is the box session (a stand-in outbox has no gate).
-  Future<BoxSendOutcome> _deliverFriend(
-    BoxOutbox outbox,
-    ContactOutbound to,
-    Uint8List body, {
-    BoxSendMode? mode,
-    FriendPermit? permit,
-  }) {
-    if (outbox case final BoxFriendGateOutbox gate) {
-      return gate.deliverFriend(to, body, mode: mode, permit: permit);
-    }
-    return outbox.deliver(to, body, mode: mode);
-  }
-
   /// [DeviceLists.friendLive], as the box's friend handoff asks it.
   Future<Set<int>?> friendLiveDevices(int userId) => _lists.friendLive(userId);
 

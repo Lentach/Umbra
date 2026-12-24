@@ -358,7 +358,7 @@ final class BoxProfileSync implements ProfileSync {
         skipped('seal');
         return false;
       }
-      final outcome = await _deliver(
+      final outcome = await _frames.deliverUnder(
         outbox,
         to,
         frame.encode(),
@@ -373,23 +373,6 @@ final class BoxProfileSync implements ProfileSync {
       skipped(e.runtimeType.toString());
       return false;
     }
-  }
-
-  /// [BoxOutbox.deliver] for a device's queue, under [permit] when the
-  /// outbox is the box session (a stand-in outbox has no gate). The shell's
-  /// `_deliverFriend`, kept here as is: [FrameSender.deliverOne] hands a
-  /// null permit to `deliver`, not to the gate; one rule in release 5.
-  Future<BoxSendOutcome> _deliver(
-    BoxOutbox outbox,
-    ContactOutbound to,
-    Uint8List body, {
-    BoxSendMode? mode,
-    FriendPermit? permit,
-  }) {
-    if (outbox case final BoxFriendGateOutbox gate) {
-      return gate.deliverFriend(to, body, mode: mode, permit: permit);
-    }
-    return outbox.deliver(to, body, mode: mode);
   }
 
   /// RAM only: a fresh connect and a sign-out forget which devices took the

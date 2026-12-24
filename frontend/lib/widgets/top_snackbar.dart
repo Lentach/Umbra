@@ -5,6 +5,10 @@ import 'glass/glass_top_bar.dart';
 /// Shows a snackbar-style notification at the **top** of the screen
 /// so it does not cover the chat input bar at the bottom.
 ///
+/// With [onTap] the line has a button, [actionLabel], and a tap anywhere on
+/// it does what the button does: the line hides what lies under it, so
+/// whoever taps there means the line.
+///
 /// [overlay] targets a specific overlay instead of [context]'s; pass the root
 /// overlay together with its own context (`overlay.context`) to toast after
 /// the caller's screen is gone.
@@ -42,6 +46,11 @@ void showTopSnackBar(
   final topInset = MediaQuery.paddingOf(context).top;
 
   late OverlayEntry entry;
+  void act() {
+    entry.remove();
+    onTap!();
+  }
+
   entry = OverlayEntry(
     // Sit below the app-bar band (status-bar inset + toolbar height) so the
     // opaque fill never covers the back arrow it used to overlap at top:0.
@@ -86,42 +95,46 @@ void showTopSnackBar(
               elevation: 6,
               shape: shape,
               color: bg,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    if (themedDefault) ...[
-                      Icon(Icons.info_outline, size: 20, color: textColor),
-                      const SizedBox(width: 12),
+              child: InkWell(
+                onTap: act,
+                customBorder: shape,
+                // Keyboards and screen readers have the button.
+                canRequestFocus: false,
+                excludeFromSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      if (themedDefault) ...[
+                        Icon(Icons.info_outline, size: 20, color: textColor),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: Text(
+                          message,
+                          style: RpgTheme.bodyFont(
+                            fontSize: 14,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: act,
+                        style: TextButton.styleFrom(
+                          foregroundColor: RpgTheme.readableOn(bg),
+                          textStyle: RpgTheme.bodyFont(
+                            fontSize: 14,
+                            color: RpgTheme.readableOn(bg),
+                          ),
+                        ),
+                        child: Text(actionLabel!),
+                      ),
                     ],
-                    Expanded(
-                      child: Text(
-                        message,
-                        style: RpgTheme.bodyFont(
-                          fontSize: 14,
-                          color: textColor,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: () {
-                        entry.remove();
-                        onTap();
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: RpgTheme.readableOn(bg),
-                        textStyle: RpgTheme.bodyFont(
-                          fontSize: 14,
-                          color: RpgTheme.readableOn(bg),
-                        ),
-                      ),
-                      child: Text(actionLabel!),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

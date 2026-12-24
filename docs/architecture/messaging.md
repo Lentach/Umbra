@@ -10,7 +10,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 
 | Piece | Where | Size | What it is today |
 |---|---|---|---|
-| `MessagingProvider` | `MP` + 20 `part` files in `providers/messaging/` | 5,562 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since the catch-up move (step 2.5) the class keeps 38 (S 9, W 7, M 22: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
+| `MessagingProvider` | `MP` + 17 `part` files in `providers/messaging/` | 4,988 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since the second move of step 2.5 the class keeps 38 (S 9, W 5, M 24: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
 | `ConnectionProvider` | `CP` + 7 parts in `providers/connection/` | 2,148 lines | Owns the ACCOUNT socket, decides fresh connect vs reconnect, builds `BoxSession`, and wires box, messaging, encryption, friends and chat list together [lead] |
 | `BoxSession` | `S/box_session.dart` + 5 parts | 1,813 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements four interfaces the provider sees: `BoxOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
 | `BoxClient` | `S/box_client.dart` | 1156 lines | The ONE `/box` socket: one socket (`_socket`), one resubscribe map (`_set`), one hold flag (`_subscribesHeld`), one wait before a refused `subscribe` is asked again (`_askTimer`). After a break the account socket wakes it (`wake`), but not within 30 s of the last `subscribe`. Signs five verbs over the socket id [lead] |
@@ -86,7 +86,7 @@ sequenceDiagram
   - The four decrypts of a delivery are each a step of its read (`ReadChains.step`: a friend's message, a friend's handoff on the request queue, our other device's frame, a crossed request). Overtaken by the switch, it says so as a value the reader must handle, whatever the decrypt answered or threw. `BOX_READ_OUTLIVED` in the diagnostic log.
   - `_endRead` is the one end of all three readers: the raw replay row goes only with a read that is finished AND whose session still runs. Local ids restart per account, so that row can be another message's only copy.
   - Later awaits ask again: `_consumeBoxMessage` after its two lookups, `_storeBoxMessage` (twice), the forwarding relay at entry and before each seal (`BoxSiblingRelay`), `_announce` of a held frame, `_takeRelayed` before it queues the friend's part (row 15), an action once its message was looked up and before it is parked (`ChatRows.held`, `_park`), an import before each record and before it is shown (`_importCatchUp`). Two awaits of the import do not ask, as in 0.2.134, where both windows were wider: `_showCatchUp` after `boxSeenMarks()` (`services/messaging/sibling_catch_up.dart:508`: RAM only, one preview line and a badge) and the media prefetch after `recordExists` (`:489`: a ciphertext kept under the wrong account) (program §10 row 33).
-  - A sibling's copy of a first contact asks at entry and before each thing it would judge or write (`_takeFirstContactCopy`, `_openKept`, `_befriendServed`, `_dropKeptReplays`, `_dropBoxRequest`; row 16); a goodbye at entry and after its queue deletes, which run after the chat's history went (`_takeGoodbye`; row 17). Below them, `BoxSession.endBoxFriendship`, `retireFirstContact` and `_takeHandoff` stop after an await once the contact store belongs to another account; its other writes do not.
+  - A sibling's copy of a first contact asks at entry and before each thing it would judge or write (`_takeFirstContactCopy`, `_openKept`, `_befriendServed`, `_dropKeptReplays`, `_dropBoxRequest`; row 16); a goodbye at entry and after its queue deletes, which run after the chat's history went (`FriendshipEnd.takeGoodbye`; row 17). Below them, `BoxSession.endBoxFriendship`, `retireFirstContact` and `_takeHandoff` stop after an await once the contact store belongs to another account; its other writes do not.
   - Opening a kept request (`_openKept`) decrypts too, in a read of our own account or in none; it asks before each frame and its caller after them (row 16).
   - Not asked, and left so (none of it can happen in normal use: program §2.1 item 67): the hold of a frame, judged before its decrypt (row 19); the later awaits of a friend's handoff and a crossed request (row 20); a box session that outlives its account (row 22: a leftover on that account's own record, no leak) [map]. Nor can an action outside a read ask: `ReadChains.stale` is false there, so `ChatRows.held` does not see a sign-in after its second look and answers a row of the account that left (one between the two looks is refused by `names`). A profile frame needs no question: its write names the account at the call, and `ContactStore` refuses it once that account is closed (`_generation`) [lead].
 - Before the decrypt `_readBox` judges a friend's frame twice: its device number against the HELD list (named revoked: finished; not named: it waits without a word for the list that names it), then its key against the pinned one (another key: held for the person, `ForeignHolds`). Another key from a number the list does not name is held too, unless the list names a higher number: the list that names it is signed by the key that waits (E143h, program §10 row 65) [lead].
@@ -100,7 +100,7 @@ sequenceDiagram
 | Friend queue handoff | A device that answered ok: after 24 h, or when that device is heard, or its list or anchor changes. A refusal or timeout: every pass [map] |
 | The copy of that handoff to the friend's own queue, from an account that was started over (E143h) | Nothing: once, at the end of the pass that handed the queue over. Lost, the friend is asked with the first message instead [lead] |
 | First-contact request | Nothing. Sent once by a tap; the pending record lives 30 days shown, 60 held [map] |
-| The word to our own devices that somebody is a friend now (`friend_accepted`) | With the box away it waits for it, and it goes again when the box left before it answered, both within one sign-in (`_relayFriendship`; program §10 row 54). Not taken by a box that is there (refused, no address, no verified own list, no answer), or the app closed first: nothing [lead] |
+| The word to our own devices that somebody is a friend now (`friend_accepted`) | With the box away it waits for it, and it goes again when the box left before it answered, both within one sign-in (`FriendshipNews.friendMade`; program §10 row 54). Not taken by a box that is there (refused, no address, no verified own list, no answer), or the app closed first: nothing [lead] |
 | Request-queue publish (`setRequestQueue`, account socket) | Every app launch (the "published" mark is RAM only) [map] |
 | Catch-up between own devices (`sync_req`) | Once per absence longer than 10 minutes; a lost request or answer waits for the next absence [map] |
 | A queue the box refuses for good, on resubscribe or when it is asked for again | Request queue and self-queue: replaced. A friend's queue: not handled by the lost-queue listener (`S/box_session_queues.dart` `_onLost`) [lead] |
@@ -118,7 +118,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 7. Notifications
 
-- One notifier. 33 `notifyListeners()` calls in the shell and its parts, and four modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`: `..changed.listen(notifyListeners)`), all synchronous (counted on `a70228ce`).
+- One notifier. 33 `notifyListeners()` calls in the shell and its parts, and five modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`: `..changed.listen(notifyListeners)`; `FriendshipEnd`: the friends lists first, then the same), all synchronous (counted at PR 2.5-2).
 - `messages` returns the live internal list, the timeline's own rows (`MP:517` on `a70228ce`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
 - One inbound message synchronously notifies `MessagingProvider`, `ConversationsProvider` and, on a failed decrypt, `EncryptionProvider` [map].
 - Two side channels bypass the notifier: `countdownTickNotifier` and the stream `boxActionFailures` [map, unchecked].
@@ -169,7 +169,28 @@ Always true, on every step: no message is shown twice; no message is missing; or
 | 19 | Copy the diagnostic log on each device after the run | Counts of `SEND_DUPLICATE_BLOCKED`, `BOX_UNKNOWN_TYPE`, `DECRYPT_REFUSED_REVOKED_ORIGIN`, `BOX_RETRY_NO_ROUTE`, `BOX_HELD` compared with the baseline run |
 | 20 | Server: 10-minute log watch after deploy | 0 lines that contain "error" or "exception" |
 
-Not covered by v0 and added when a phase touches them: device link and revoke, key-change holds, account deletion, restore from the 12 words, iPhone.
+Not covered by v0 and added when a phase touches them: key-change holds, account deletion. Linking and removing a device, the restore and the iPhone are situations of their own, below.
+
+### The everyday situations beside it (since 2026-12-24)
+
+Most of what people ran into came from situations the 20 steps leave out. Five of them play by themselves on a finished web build, before it goes live:
+
+`node scripts/situations/run.mjs <folder of the build> [situation ...]`
+
+It says `right` or `WRONG` for each thing it looks at, keeps a picture of what is wrong, and leaves with 1 when something is. It takes the very build that goes live: its page server hands the bundle out with the address of a small server of its own in it, so the live one is never reached. It needs Docker with the staging image, Chrome, `npm ci` in `scripts/smoke`, and 5 GB of free memory. The first three take five and a half minutes together, all five thirteen.
+
+| Situation | What is played | The old mistake it notices |
+|---|---|---|
+| `second-device` | Linked right after a new friend, a text comes in meanwhile; everybody writes to everybody; a friend is made on the other device; closed for a moment (an edit, a deletion, a new friend); closed for long, with the texts gone from the server, once for each device | `955d6baf`: the friend made a minute ago is missing |
+| `removed` | Removed while open, linked again without closing it, removed while closed; what the server still has of it | `7f2503d3`: signed out without a word, its queues stay |
+| `passcode` | A wrong code, a code typed at once on a slow line, the padlock, no server, typed late with a text waiting | web 0.2.139 itself: an empty chat list |
+| `new-phone` | The twelve words on a new phone, thirty friends, one of them with the phone off, a new start, the old phone found again | `0a1e23e6` (server): nothing can be sent |
+| `reset` | Keys and words lost, the waiting time (its end is moved in the test database), an old friend, a new friend | `4212d169`: the time ends and nothing happens |
+
+- **`--old-mistake` shows that a situation can still see:** it puts that old mistake back into the finished build first, and then the situation has to say `WRONG`. Run it after a change to the kit, and when a release moves the code a situation looks at.
+- The sixth, the iPhone after a restore, takes a person: `docs/runbooks/iphone-after-a-restore.md`.
+- It sees and taps by what the app tells a screen reader. Something that lies over the screen without telling (a notice, a curtain) is looked through and tapped through: whether a cover covers is for a phone, or for a drive that goes by place alone.
+- Not in it: Android, photos and other files, an account that is deleted.
 
 ## 11. Known doc drift (found by the reading, not yet fixed)
 

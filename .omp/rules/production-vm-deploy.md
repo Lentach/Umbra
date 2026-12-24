@@ -74,6 +74,11 @@ cd $HOME\Desktop\fireplace ; git pull ; .\deploy-web.ps1
 Was the finished build tried on the test server first? Then publish exactly that one: `.\deploy-web.ps1 -SkipBuild`, the hashes
 of its files compared right before (`docs/plans/messaging-refactor-archive/release-0.2.139/drive.md`, Recipes).
 
+Save the live folder as a step of its own, before and apart from the publish, and look at it: `cp -a ~/fireplace/frontend-build
+~/web-rollback-<sha>`, then `diff -r` of the two says nothing (0.2.139: 100 files, 66 and their packed twins), and its `version.json`
+names what is live. Only then `-SkipBuild`; then `/version.json`, `/version` and the served `main.dart.js` against the finished
+one. One script does it, `DRY=1` stops after the saving: the diary's `designs/web-release-kit/publish.sh` (0.2.142).
+
 `deploy-web.ps1` builds `flutter build web --release` with `BASE_URL`, `GIT_COMMIT`, `BUILD_TIME`,
 `WEB_PUSH_VAPID_PUBLIC_KEY` dart-defines, scp's the bundle and `scripts/publish-web.sh` to a VM staging
 dir and runs that script there. It keeps the time (and so the ETag) of every unchanged file, packs a

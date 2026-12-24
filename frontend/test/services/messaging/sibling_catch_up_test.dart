@@ -448,7 +448,7 @@ void main() {
           signals: signals,
           api: ApiService(baseUrl: 'http://localhost:3000'),
           records: records,
-          sendTimer: (peer, seconds, at) async {},
+          sendTimer: (peer, seconds, at, {required refused}) async {},
           mediaCrypto: ReversingMediaCrypto(),
         ),
       );

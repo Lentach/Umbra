@@ -20,7 +20,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
     if (link == null || enc == null || !enc.isE2EReady) return false;
     final user = entry.peerUserId;
     final device = entry.senderDeviceId;
-    void refused(String why) => _firstContactLog(
+    void refused(String why) => friendFlowLog(
       'BOX_FIRST_CONTACT_REFUSED',
       user,
       {'device': device, 'why': why},
@@ -59,7 +59,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       claim: claim,
       localId: entry.localId,
     );
-    _firstContactLog('BOX_FIRST_CONTACT_KEPT', user, {
+    friendFlowLog('BOX_FIRST_CONTACT_KEPT', user, {
       'device': device,
       'kept': kept,
     });
@@ -101,7 +101,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
   ) async {
     final user = entry.peerUserId;
     final device = entry.senderDeviceId;
-    void refused(String why) => _firstContactLog(
+    void refused(String why) => friendFlowLog(
       'BOX_FIRST_CONTACT_REFUSED',
       user,
       {'device': device, 'why': why},
@@ -158,7 +158,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       learnedUnder: _frameIdentity(signal, sessionIdentity),
     );
     link.firstContactFriend(user);
-    await _relayFriendship(user);
+    await _friendshipNews.friendMade(user);
     _afterBoxFriendship(user, outgoing: true);
     return true;
   }
@@ -207,7 +207,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
         authorization: peer.authorization,
       );
     } on DeviceListVerificationException catch (e) {
-      _firstContactLog('BOX_SIBLING_COPY_REFUSED', userId, {
+      friendFlowLog('BOX_SIBLING_COPY_REFUSED', userId, {
         'why': 'served_list',
         'reason': e.reason,
       });

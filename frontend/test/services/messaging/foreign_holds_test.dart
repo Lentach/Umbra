@@ -282,7 +282,7 @@ void main() {
           rows: signal,
           chats: directory,
         ),
-        sendTimer: (peer, seconds, at) async {},
+        sendTimer: (peer, seconds, at, {required refused}) async {},
         mediaCrypto: ReversingMediaCrypto(),
       ),
     );

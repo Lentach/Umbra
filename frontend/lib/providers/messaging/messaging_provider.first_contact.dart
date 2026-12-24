@@ -28,20 +28,6 @@ extension MessagingFirstContact on MessagingProvider {
       record.boxOrigin != null &&
       record.legacy.requestId == null;
 
-  /// The chat of a box delivery's [record]: its server conversation, else —
-  /// a friendship made over the box, whose contact backup restores no
-  /// `legacy` — its local id (decision 52).
-  static int? _boxChatOf(ContactRecord? record) =>
-      record?.legacy.conversationId ??
-      (record != null &&
-              record.state == ContactState.friend &&
-              record.boxOrigin != null
-          ? localConversationIdFor(record.userId)
-          : null);
-
-  void _firstContactLog(String step, int peer, [Map<String, Object?>? more]) =>
-      e2eFlowLog(step, {'peer': peer, ...?more});
-
   // ---------- Send (E15a, E15b, E15e) ----------
 
   /// Sends a friend request to the account [entry] names — one raw
@@ -98,7 +84,7 @@ extension MessagingFirstContact on MessagingProvider {
     }
     final identity = peer.identityKey;
     if (identity == null) {
-      _firstContactLog('BOX_REQUEST_REFUSED', userId, {'why': 'identity'});
+      friendFlowLog('BOX_REQUEST_REFUSED', userId, {'why': 'identity'});
       return FirstContactSend.failed;
     }
     final VerifiedDeviceList list;
@@ -112,7 +98,7 @@ extension MessagingFirstContact on MessagingProvider {
         replaceStaleAnchor: fresh,
       );
     } on Object catch (e) {
-      _firstContactLog('BOX_REQUEST_REFUSED', userId, {
+      friendFlowLog('BOX_REQUEST_REFUSED', userId, {
         'why': 'served_list',
         'error': e.runtimeType.toString(),
       });
@@ -142,7 +128,7 @@ extension MessagingFirstContact on MessagingProvider {
     // that never learns of the request never hands the account a queue,
     // and then the account can never write to us over the box. Nothing has
     // reached the peer yet, so a copy that did not go undoes the request.
-    final relayed = await _relayToSiblings(
+    final relayed = await _friendshipNews.toSiblings(
       siblings,
       siblingAddresses,
       jsonEncode(
@@ -200,7 +186,7 @@ extension MessagingFirstContact on MessagingProvider {
       // The box is full (plan D2): the sender is told to try later.
       return busy ? FirstContactSend.busy : FirstContactSend.failed;
     }
-    _firstContactLog('BOX_REQUEST_SENT', userId, {
+    friendFlowLog('BOX_REQUEST_SENT', userId, {
       'devices': targets.length,
       'delivered': delivered,
     });
@@ -260,7 +246,7 @@ extension MessagingFirstContact on MessagingProvider {
         ).encode(),
       );
     } on Object catch (e) {
-      _firstContactLog('BOX_REQUEST_FRAME_FAILED', userId, {
+      friendFlowLog('BOX_REQUEST_FRAME_FAILED', userId, {
         'device': device.deviceId,
         'error': e.runtimeType.toString(),
       });

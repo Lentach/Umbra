@@ -52,7 +52,7 @@ extension MessagingBox on MessagingProvider {
     }
     // A friendship made over the box keys its chat by its local id, which a
     // restored contact backup (no `legacy`) must still find.
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer?.boxChatId;
     // The chat list still hangs off server conversation ids (release N).
     // A contact this account blocked gets nothing read; a friend without a
     // conversation yet gets only its queue handoff and ack read (item 5: a
@@ -359,9 +359,9 @@ extension MessagingBox on MessagingProvider {
       // chat's timer (E15k). A friendship the server knows keeps the
       // server's events for both.
       case E2eEnvelope.typeGoodbye:
-        return _takeGoodbye(msg.senderId, block: false);
+        return _friendshipEnd.takeGoodbye(msg.senderId, block: false);
       case E2eEnvelope.typeTimer:
-        return _takeBoxTimer(msg.senderId, plaintext, receivedAt);
+        return _friendshipNews.takeTimer(msg.senderId, plaintext, receivedAt);
       // A friend's new photo (decision 138): its reference, taken only from
       // a friend and only when newer than the one held. Needs no chat.
       case E2eEnvelope.typeProfile:

@@ -21,7 +21,6 @@ import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
 import '../services/box/box_friends.dart';
 import '../services/box/box_media_url.dart';
-import '../services/box/box_outbox.dart';
 import '../services/box/box_siblings.dart';
 import '../services/box/box_wire.dart';
 import '../services/box_hidden_notifier.dart';
@@ -44,6 +43,8 @@ import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
+import '../services/messaging/friendship_end.dart';
+import '../services/messaging/friendship_news.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -91,10 +92,7 @@ part 'messaging/messaging_provider.decrypt.dart';
 part 'messaging/messaging_provider.actions.dart';
 part 'messaging/messaging_provider.first_contact.dart';
 part 'messaging/messaging_provider.first_contact_accept.dart';
-part 'messaging/messaging_provider.first_contact_end.dart';
-part 'messaging/messaging_provider.first_contact_friend.dart';
 part 'messaging/messaging_provider.first_contact_receive.dart';
-part 'messaging/messaging_provider.first_contact_relay.dart';
 part 'messaging/messaging_provider.profile.dart';
 
 // ---------- Library-private top-level helpers ----------
@@ -442,7 +440,7 @@ class MessagingProvider extends ChangeNotifier {
     signals: _signalSender,
     api: _api,
     records: _records,
-    sendTimer: sendBoxChatTimer,
+    sendTimer: _friendshipNews.sendTimer,
     mediaCrypto: MediaCryptoService(),
   )..changed.listen(notifyListeners);
 
@@ -462,14 +460,68 @@ class MessagingProvider extends ChangeNotifier {
     outbox: _outbox,
   )..changed.listen(notifyListeners);
 
+  /// The quiet frames that keep a friendship in step: our own other devices
+  /// told, the chat's timer sent and read.
+  late final FriendshipNews _friendshipNews = FriendshipNews(
+    signal: _signal,
+    box: _boxLinks,
+    lists: _lists,
+    seals: _seals,
+    frames: _frames,
+    chains: _chains,
+    chats: _chats,
+  );
+
+  /// The end of a friendship the box carries: our own, a `goodbye` read, and
+  /// every friend's when the account is deleted.
+  late final FriendshipEnd _friendshipEnd =
+      FriendshipEnd(
+          box: _boxLinks,
+          seals: _seals,
+          frames: _frames,
+          chains: _chains,
+          news: _friendshipNews,
+          rows: _chatRows,
+          holds: _holds,
+        )
+        ..changed.listen(() {
+          onBoxContactsChanged?.call();
+          notifyListeners();
+        });
+
+  /// [FriendshipEnd.end], for the wiring layer.
+  Future<void> endBoxFriendship(int userId, {required bool block}) =>
+      _friendshipEnd.end(userId, block: block);
+
+  /// [FriendshipEnd.sealAccountGoodbyes], for the settings screen.
+  Future<Future<void> Function()> Function({
+    Duration budget,
+    Duration sendBudget,
+  })
+  get sealAccountGoodbyes => _friendshipEnd.sealAccountGoodbyes;
+
+  /// [MessageOutbox.sendTimer], for the wiring layer.
+  Future<void> sendBoxChatTimer(int peerUserId, int? seconds, DateTime at) =>
+      _outbox.sendTimer(peerUserId, seconds, at);
+
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.
   final Map<int, Future<void>> _crossingsInFlight = {};
 
-  /// One `searchUsers` of a handle and its raw answer (null: none came) —
-  /// the accept-time check of decision 53 and a box friend's list lookup
-  /// (E15h). `ConnectionProvider` wires `FriendsProvider.lookupHandle`.
-  Future<List<Object?>?> Function(String handle)? lookupHandle;
+  /// [DeviceLists.lookupHandle], for the wiring layer; the accept-time check of
+  /// decision 53 asks it too.
+  Future<List<Object?>?> Function(String handle)? get lookupHandle =>
+      _lists.lookupHandle;
+  set lookupHandle(Future<List<Object?>?> Function(String handle)? lookup) =>
+      _lists.lookupHandle = lookup;
+
+  /// [DeviceLists.listByHandle], for the encryption layer's own list fetch.
+  Future<Map<String, dynamic>?> lookupBoxPeerList(int userId) =>
+      _lists.listByHandle(userId);
+
+  /// [DeviceLists.relookupFriend], for the box's friend handoff.
+  Future<bool> lookupFriendAddresses(int userId) =>
+      _lists.relookupFriend(userId);
 
   /// A record made over the box changed (a request kept, sent, declined or
   /// accepted): the friends lists re-read the store.
@@ -478,9 +530,10 @@ class MessagingProvider extends ChangeNotifier {
   /// A friendship over the box began — `outgoing` when this account asked.
   void Function(int userId, {required bool outgoing})? onBoxFriendshipMade;
 
-  /// A friendship over the box ended from another device (a friend's
-  /// `goodbye`, a sibling's copy of ours, E15j): its chat and history go.
-  void Function(int userId)? onBoxFriendshipEnded;
+  /// [FriendshipEnd.onEnded], for the wiring layer.
+  void Function(int userId)? get onBoxFriendshipEnded => _friendshipEnd.onEnded;
+  set onBoxFriendshipEnded(void Function(int userId)? callback) =>
+      _friendshipEnd.onEnded = callback;
 
   /// Makes a picked image the ≤256 px JPEG that is sent
   /// ([ProfileSync.scale]). A seam for tests only: the platform image codec
