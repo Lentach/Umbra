@@ -33,7 +33,8 @@
       "_friendRequests",
       "_arrived",
       "_failed",
-      "_siblingReader"
+      "_siblingReader",
+      "_inbound"
     ],
     "wiring": [
       "_api",

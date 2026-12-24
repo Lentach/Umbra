@@ -18,7 +18,6 @@ import '../services/box/box_catch_up.dart';
 import '../services/box/box_first_contact.dart';
 import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
-import '../services/box/box_friends.dart';
 import '../services/box/box_media_url.dart';
 import '../services/box/box_wire.dart';
 import '../services/box_hidden_notifier.dart';
@@ -46,6 +45,7 @@ import '../services/messaging/friend_requests.dart';
 import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
 import '../services/messaging/friendship_start.dart';
+import '../services/messaging/inbound_reader.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
@@ -60,11 +60,8 @@ import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
 import '../services/messaging/timeline.dart';
-import '../services/encryption/prekey_identity.dart'
-    show FriendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
 import '../services/profile/profile_photos.dart';
-import '../utils/decryption_failure_policy.dart';
 import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
@@ -161,6 +158,32 @@ class MessagingProvider extends ChangeNotifier {
     catchUp: _catchUp,
     profile: _profile,
   );
+
+  /// The reader of every journaled box delivery: a friend's frame, what the
+  /// request queue brings, and the end of each read.
+  late final InboundReader _inbound = InboundReader(
+    account: _account,
+    signal: _signal,
+    reads: _signal,
+    rows: _signal,
+    box: _boxLinks,
+    timeline: _timeline,
+    frames: _frames,
+    chains: _chains,
+    holds: _holds,
+    lists: _lists,
+    relay: _relay,
+    arrived: _arrived,
+    failed: _failed,
+    siblings: _siblingReader,
+    chatRows: _chatRows,
+    signals: _signalSender,
+    outbox: _outbox,
+    friendshipEnd: _friendshipEnd,
+    friendshipNews: _friendshipNews,
+    friendshipStart: _friendshipStart,
+    profile: _profile,
+  )..changed.listen(notifyListeners);
 
   /// True when [tempId]'s last send attempt was refused by the account-anchor
   /// gate. Read by the failed bubble to decide whether it may name the cause.

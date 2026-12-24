@@ -50,6 +50,7 @@ const CHAINS_FILE = 'frontend/lib/services/messaging/read_chains.dart';
 const ARRIVED = 'frontend/lib/services/messaging/arrived_messages.dart';
 const FAILED = 'frontend/lib/services/messaging/failed_reads.dart';
 const SIBLING_READER = 'frontend/lib/services/messaging/sibling_reader.dart';
+const INBOUND = 'frontend/lib/services/messaging/inbound_reader.dart';
 const ALERTS_FILE = 'frontend/lib/services/messaging/arrival_alerts.dart';
 const RESETS = [`${T}messaging_shell_resets_test.dart`];
 const HOLDERS = [`${T}messaging_shell_holders_test.dart`];
@@ -763,7 +764,7 @@ const READS = [
     '      changed.raise();\n      await _announce(msg, receivedAt);\n      return false;\n', '      changed.raise();\n      await _announce(msg, receivedAt);\n      return true;\n'),
   ground('FH72', HOLDS, FH_TESTS, 'a frame behind the red bar is finished, and lost',
     '    if (_calm.remove(msg.senderId) != null) _outbox.kick(msg.senderId);\n    return false;\n', '    if (_calm.remove(msg.senderId) != null) _outbox.kick(msg.senderId);\n    return true;\n'),
-  ground('FH70', `${PART}box.dart`, SHELL_GROUND, 'the line of a new install stays once its key is accepted another way',
+  ground('FH70', INBOUND, SHELL_GROUND, 'the line of a new install stays once its key is accepted another way',
     '          final heldAsRemint = _holds.settle(msg);\n          newIdentity = newIdentity || heldAsRemint;\n', '          newIdentity = newIdentity || _holds.settle(msg);\n'),
   ground('AA07', `${PART}send.dart`, SHELL_GROUND, 'our own ping plays no effect',
     '    _alerts.showPing();\n', ''),
@@ -883,7 +884,7 @@ const READS = [
 // already watches are RO12, RO13, UN35, F510, F511, and CU47 to CU51 here; the
 // shell's reset calls are RC19, RC26 and CU45.
 const CU_FILE = 'frontend/lib/services/messaging/sibling_catch_up.dart';
-const CU_READER = `${PART}box_sibling_read.dart`;
+const CU_READER = `${PART}box.dart`;
 const CU_STATE = 'frontend/lib/services/box/box_catch_up.dart';
 const CU_TESTS = ['test/services/messaging/sibling_catch_up_test.dart'];
 const CU_SHELL = [`${T}messaging_shell_catch_up_test.dart`];
@@ -1023,9 +1024,9 @@ const CATCH_UP = [
     "            'code': code.wire,\n          });\n          state.forgetAnswer(device);\n", "            'code': code.wire,\n          });\n", SYNC_TESTS),
   cu('CU50', 'a second blob is uploaded for a queue that is full',
     '      if (!outcome.takenOrFull) state.forgetAnswer(device);\n', '      if (outcome != BoxSendOutcome.taken) state.forgetAnswer(device);\n', SYNC_TESTS),
-  // The reader of our own devices holds no alerts since 2.4-4 (b1): the two are planted where its answer comes back.
-  cu('CU51', 'history raises the card of a hidden app', '        finished: await _siblingReader.read(entry, signal),\n', '        finished: await _siblingReader.read(entry, signal).whenComplete(_alerts.nativeCard),\n', SYNC_TESTS, CU_READER),
-  cu('CU52', 'history plays the arrival sound', '        finished: await _siblingReader.read(entry, signal),\n', '        finished: await _siblingReader.read(entry, signal).whenComplete(_alerts.sound),\n', CU_SHELL, CU_READER),
+  // The readers hold no alerts since 2.4-4: the two are planted where a read's answer comes back to the shell.
+  cu('CU51', 'history raises the card of a hidden app', '      _inbound.consume(entry, peer);\n', '      _inbound.consume(entry, peer).whenComplete(_alerts.nativeCard);\n', SYNC_TESTS, CU_READER),
+  cu('CU52', 'history plays the arrival sound', '      _inbound.consume(entry, peer);\n', '      _inbound.consume(entry, peer).whenComplete(_alerts.sound);\n', CU_SHELL, CU_READER),
   cu('CU53', 'history asks the web page for a card',
     '      stored.add(row);\n', '      stored.add(row);\n      _chats.postHiddenArrivalCard(row.conversationId);\n'),
   cu('CU54', 'history owes its sender an arrival receipt',
@@ -1121,15 +1122,15 @@ const OUTLIVED = [
     '      return stale ? _outlived() : StepFailed(e);\n', '      return StepFailed(e);\n', CH_TESTS),
   ro('RO03', CHAINS_FILE, 'a frame of the last account is decrypted under the one signed in now',
     '    if (stale) return _outlived();\n', '', [...CH_TESTS, ...OUTLIVED_TESTS]),
-  ro('RO04', `${PART}box.dart`, "a friend's message: its decrypt is asked through its own chains",
-    'await _chains.step(', 'await ZonedReadChains().step('),
-  ro('RO05', `${PART}box_friend_read.dart`, "a friend's queue on the request queue: the same",
-    'await _chains.step(', 'await ZonedReadChains().step('),
+  ro('RO04', INBOUND, "a friend's message: its decrypt is asked through its own chains",
+    'await _chains.step(\n      () => _reads.decrypt(\n        msg.senderId,', 'await ZonedReadChains().step(\n      () => _reads.decrypt(\n        msg.senderId,'),
+  ro('RO05', INBOUND, "a friend's queue on the request queue: the same",
+    'await _chains.step(\n      () => _reads.decrypt(\n        user,', 'await ZonedReadChains().step(\n      () => _reads.decrypt(\n        user,'),
   ro('RO06', SIBLING_READER, "a frame of our other device: the same",
     'await _chains.step(', 'await ZonedReadChains().step('),
   ro('RO07', BEGINS, 'a request that crossed ours: the same',
     'await _chains.step(', 'await ZonedReadChains().step('),
-  ro('RO08', `${PART}box.dart`, "a read that outlived its session takes the other account's replay row with it, and is finished",
+  ro('RO08', INBOUND, "a read that outlived its session takes the other account's replay row with it, and is finished",
     '    if (!finished || _chains.stale) return false;\n', '    if (!finished) return false;\n'),
   ro('RO09', ARRIVED, "a second copy is confirmed to the friend in the other account's name",
     '      if (_chains.stale) return false;\n      if (tombstone != null) {\n', '      if (tombstone != null) {\n'),
@@ -1642,7 +1643,7 @@ const BOX_OWED = [
 // over has a new key and a new device number. A friend's app holds a frame of
 // it for the person instead of waiting for a list it cannot believe, and the
 // new device writes to the queues its friends made for the account, too.
-const ST_BOX = `${PART}box.dart`;
+const ST_BOX = INBOUND;
 const ST_TESTS = [`${T}messaging_provider_box_test.dart`];
 const ST_FOREIGN = '                FriendFrameIdentity.foreign) {\n          return _holds.hold(\n';
 const ST_UNDECIDED = '      case OriginVerdict.undecided:\n';
@@ -1660,8 +1661,8 @@ const STARTED_OVER = [
   st('ST04', 'a new key that waited longer than the box keeps a message is finished without a word',
     ST_UNDECIDED, `${ST_UNDECIDED}        if (DateTime.now().toUtc().difference(receivedAt) >\n            kBoxRedeliveryWindow) {\n          return true;\n        }\n`, ST_TESTS, ST_BOX),
   st('ST05', 'a foreign key on the PUBLIC request queue puts the line into the chat',
-    "        refused('foreign_identity');\n", "        refused('foreign_identity');\n        await enc.encryptionService.holdForeignFrame(user, signal);\n",
-    [`${T}messaging_provider_box_friend_handoff_test.dart`], `${PART}box_friend_read.dart`),
+    "        refused('foreign_identity');\n", "        refused('foreign_identity');\n        await (_signal as ForeignKeyPort).holdForeignFrame(user, signal);\n",
+    [`${T}messaging_provider_box_friend_handoff_test.dart`], INBOUND),
   st('ST06', 'a device that started the account over writes to the public request queue alone: a friend hears of the new key with the first text',
     ST_RING, '        if (_disposed) {\n'),
   st('ST07', 'every device whose handoff was not answered writes to the held queue too, its key unchanged',
@@ -1993,23 +1994,23 @@ const BEGINNINGS = [
 const READER_TESTS = [`${T}messaging_shell_reader_test.dart`];
 const rd = (id, file, what, find, replace) => ({ id, pr: '2.4-4', file: file.includes('/') ? file : `${PART}${file}.dart`, what, find, replace, tests: READER_TESTS });
 const READER = [
-  rd('RD31', 'box', 'a friend whose frame could be read again is never asked to re-key a second time: what comes after stays unread until the app connects anew',
+  rd('RD31', INBOUND, 'a friend whose frame could be read again is never asked to re-key a second time: what comes after stays unread until the app connects anew',
     '    _failed.readWorked(msg.senderId);\n', ''),
-  rd('RD32', 'box', 'a friend\'s device that writes to us is not noted as heard',
-    '    _boxLinks.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);\n', ''),
-  rd('RD39', 'box', 'our wait for a friend\'s re-key never ends: a later handoff nobody asked for counts as asked',
-    '        link.friendRekeyAnswered(msg.senderId, device);\n        return _takeFriendHandoff(', '        return _takeFriendHandoff('),
-  rd('RD41', 'box', 'a friend\'s ack is handed on without the identity it was read under: an ack of an old install counts for a new one',
+  rd('RD32', INBOUND, 'a friend\'s device that writes to us is not noted as heard',
+    '    _box.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);\n', ''),
+  rd('RD39', INBOUND, 'our wait for a friend\'s re-key never ends: a later handoff nobody asked for counts as asked',
+    '        link.friendRekeyAnswered(msg.senderId, device);\n        return _takeHandoff(', '        return _takeHandoff('),
+  rd('RD41', INBOUND, 'a friend\'s ack is handed on without the identity it was read under: an ack of an old install counts for a new one',
     '          sid,\n          learnedUnder: _frameIdentity(msg.encryptedContent!, sessionIdentity),', '          sid,\n          learnedUnder: null,'),
-  rd('RD42', 'box', 'a friend\'s ack of our queue that the store cannot take now is finished: it is lost',
+  rd('RD42', INBOUND, 'a friend\'s ack of our queue that the store cannot take now is finished: it is lost',
     '          FriendWrite.retryLater => false,', '          FriendWrite.retryLater => true,'),
-  rd('RD48', 'box', 'a friend\'s new photo is read and nothing changes',
+  rd('RD48', INBOUND, 'a friend\'s new photo is read and nothing changes',
     '        return _profile.takeFriend(msg.senderId, plaintext);', '        return true;'),
-  rd('RD61', 'box_friend_read', 'a handoff on the request queue offered before the keys are ready is read anyway, fails and is finished',
-    '    if (enc == null || link == null || !enc.isE2EReady) return false;\n    final user = entry.peerUserId;', '    if (enc == null || link == null) return false;\n    final user = entry.peerUserId;'),
-  rd('RD62', 'box_friend_read', 'a handoff on the request queue from somebody who is blocked, or who only asked, is opened and goes on to the store',
+  rd('RD61', INBOUND, 'a handoff on the request queue offered before the keys are ready is read anyway, fails and is finished',
+    '    if (link == null || !_signal.isE2EReady) return false;\n    final user = entry.peerUserId;', '    if (link == null) return false;\n    final user = entry.peerUserId;'),
+  rd('RD62', INBOUND, 'a handoff on the request queue from somebody who is blocked, or who only asked, is opened and goes on to the store',
     '    if (peer?.state != ContactState.friend &&\n        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {', '    if (false &&\n        peer?.state != ContactState.friend &&\n        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {'),
-  rd('RD78', 'box_friend_read', 'a friend\'s handoff that the store cannot take now is finished: it is lost',
+  rd('RD78', INBOUND, 'a friend\'s handoff that the store cannot take now is finished: it is lost',
     '      case FriendWrite.retryLater:\n        return false;', '      case FriendWrite.retryLater:\n        return true;'),
   rd('RD91', SIBLING_READER, 'a sent copy shown but not stored is opened a second time instead of only stored',
     '    if (unsaved != null && unsaved.senderId == entry.peerUserId) {', '    if (false && unsaved != null && unsaved.senderId == entry.peerUserId) {'),
@@ -2043,7 +2044,8 @@ const READER = [
     '      friendPhotoChanged.raise();', '      // gone'),
   rd('RD253', PROF, 'our own new photo from another device does not repaint the screen',
     '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});\n      ownPhotoChanged.raise();', '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});'),
-  { id: 'RD261', pr: '2.4-4', file: `${PART}box.dart`, what: 'a friend\'s typing is read as a receipt and a receipt as typing: no dots, and no tick moves', find: '        return parsed.type == E2eEnvelope.typeTyping\n', replace: '        return parsed.type != E2eEnvelope.typeTyping\n', tests: RECEIPTS },
+  { id: 'RD261', pr: '2.4-4', file: INBOUND, what: 'a friend\'s typing is read as a receipt and a receipt as typing: no dots, and no tick moves', find: '        return parsed.type == E2eEnvelope.typeTyping\n', replace: '        return parsed.type != E2eEnvelope.typeTyping\n', tests: RECEIPTS },
+  { id: 'RD262', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s handoff was stored: the notice above the composer is not read again', find: '    profile: _profile,\n  )..changed.listen(notifyListeners);\n', replace: '    profile: _profile,\n  );\n', tests: [`${T}messaging_provider_box_friend_handoff_test.dart`] },
   { id: 'RD259', pr: '2.4-4', file: MP, what: 'the shell does not hear that an arrived message was shown', find: '    alerts: _alerts,\n  )..changed.listen(notifyListeners);\n\n  /// What a box frame that could not be decrypted means', replace: '    alerts: _alerts,\n  );\n\n  /// What a box frame that could not be decrypted means', tests: NOTIFY },
   { id: 'RD260', pr: '2.4-4', file: MP, what: 'the re-key request is sent through the socket as it was when the first frame failed, not as it is now: none goes out when that was before the socket was handed over', find: '    emit: (event, data) => _emit?.call(event, data),\n', replace: '    emit: _emit ?? (_, _) {},\n', tests: [`${T}messaging_provider_box_test.dart`] },
   { id: 'RD257', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s photo moved', find: '        ..friendPhotoChanged.listen(_afterProfileChange)\n', replace: '', tests: READER_TESTS },
@@ -2230,9 +2232,9 @@ const MUTANTS = [
     tests: [`${T}messaging_provider_box_pump_test.dart`],
   },
   {
-    id: 'M07', pr: 'phase 0', file: `${PART}box.dart`,
+    id: 'M07', pr: 'phase 0', file: INBOUND,
     what: 'a frame already stored is read again',
-    find: '    if (await enc.recordExists(msg.id) == true) return true;\n',
+    find: '    if (await _rows.recordExists(msg.id) == true) return true;\n',
     replace: '',
     tests: [`${T}messaging_provider_box_test.dart`],
   },
@@ -3751,14 +3753,14 @@ const MUTANTS = [
     find: 'await _chains.run(\n          userId,\n          () => _keys.decrypt(', replace: 'await Future<String>.sync(\n          () => _keys.decrypt(', tests: CHAINS,
   },
   {
-    id: 'NC4', pr: '2.4-0', file: `${PART}box.dart`, what: "our own devices' deliveries are read side by side",
-    find: '      return _chains.run(\n        own,\n        () => _consumeSiblingBox(entry, signal),\n      );\n',
-    replace: '      return _consumeSiblingBox(entry, signal);\n', tests: CHAINS,
+    id: 'NC4', pr: '2.4-0', file: INBOUND, what: "our own devices' deliveries are read side by side",
+    find: '      return _chains.run(own, () => _consumeSibling(entry, signal));\n',
+    replace: '      return _consumeSibling(entry, signal);\n', tests: CHAINS,
   },
   {
-    id: 'NC5', pr: '2.4-0', file: `${PART}box.dart`, what: "a friend's read also waits for our own devices' (the reversed nesting)",
-    find: '      () => _consumeBox(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
-    replace: '      () => _chains.run(\n        own!,\n        () => _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        ),\n      ),\n', tests: ORDER,
+    id: 'NC5', pr: '2.4-0', file: INBOUND, what: "a friend's read also waits for our own devices' (the reversed nesting)",
+    find: '      () => _consumeFriend(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
+    replace: '      () => _chains.run(\n        own!,\n        () => _consumeFriend(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        ),\n      ),\n', tests: ORDER,
   },
   {
     id: 'NC6', pr: '2.4-0', file: SIBLING_READER, what: "a relayed message is queued behind our own devices' reads, its own among them (it never ends)",
@@ -3774,9 +3776,9 @@ const MUTANTS = [
     replace: '    final done = Completer<void>();\n    await null;\n    _crossings[user] = done.future;\n', tests: FIRST_CONTACT,
   },
   {
-    id: 'NC9', pr: '2.4-0', file: `${PART}box.dart`, what: "a friend's read waits for a read of our own devices still running",
-    find: '      () => _consumeBox(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
-    replace: '      () async {\n        await _chains.run(own!, () async {});\n        return _consumeBox(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        );\n      },\n', tests: CHAINS,
+    id: 'NC9', pr: '2.4-0', file: INBOUND, what: "a friend's read waits for a read of our own devices still running",
+    find: '      () => _consumeFriend(\n        msg,\n        entry.receivedAt,\n        controlOnly: conversationId == null,\n        peer: peer,\n      ),\n',
+    replace: '      () async {\n        await _chains.run(own!, () async {});\n        return _consumeFriend(\n          msg,\n          entry.receivedAt,\n          controlOnly: conversationId == null,\n          peer: peer,\n        );\n      },\n', tests: CHAINS,
   },
   // PR 2.4-0: a fresh connect. The app runs `clearAll` right before it, so in
   // the app each of these lines clears what is already clear.

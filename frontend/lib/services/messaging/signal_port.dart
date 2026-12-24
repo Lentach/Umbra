@@ -185,9 +185,9 @@ abstract interface class FrameReadPort {
   Future<void> removeRawReplay(int messageId);
 }
 
-/// What only the readers of the box inbox (`SiblingReader`) may ask of the
-/// encryption layer beside [FrameReadPort]: the two checks a frame passes
-/// BEFORE it is decrypted.
+/// What only the readers of the box inbox (`InboundReader`, `SiblingReader`)
+/// may ask of the encryption layer beside [FrameReadPort]: the checks a frame
+/// passes BEFORE it is decrypted, and who has a frame held unread.
 abstract interface class InboxReadPort implements FrameReadPort {
   /// Whether [ciphertext] may come from one of this account's own devices: a
   /// request queue is public, and a PreKey message under any other identity
@@ -201,6 +201,19 @@ abstract interface class InboxReadPort implements FrameReadPort {
     int deviceId,
     String ciphertext,
   );
+
+  /// Whether [ciphertext] from [deviceId] of [user] is a PreKey message of a
+  /// device that made a new identity since the session with it was built: a
+  /// friend's device that lost its storage (decision 88).
+  Future<bool> preKeyFromNewIdentity(
+    int user,
+    int deviceId,
+    String ciphertext,
+  );
+
+  /// Friends with a frame held unread under an identity other than their
+  /// pinned one (plan B3).
+  Set<int> get peersWithHeldMessages;
 }
 
 /// What only the beginning of a friendship (`FriendshipStart`,
@@ -529,6 +542,16 @@ final class EncryptionSignalPort
     int deviceId,
     String ciphertext,
   ) => provider!.preKeyWouldReplaceSession(user, deviceId, ciphertext);
+
+  @override
+  Future<bool> preKeyFromNewIdentity(
+    int user,
+    int deviceId,
+    String ciphertext,
+  ) => provider!.preKeyFromNewIdentity(user, deviceId, ciphertext);
+
+  @override
+  Set<int> get peersWithHeldMessages => provider!.peersWithHeldMessages;
 
   @override
   ({int version, List<int> live})? get announcedOwnList =>
