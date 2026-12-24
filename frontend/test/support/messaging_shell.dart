@@ -277,8 +277,14 @@ class ShellEncryption extends ScriptedSendEncryption {
     decryptDone.add(id);
     final answer = plaintexts[id];
     if (answer is Exception) throw answer;
+    if (sessionIdentity != null) onIdentity?.call(sessionIdentity);
     return answer! as String;
   }
+
+  // 2.4-4, the reader's rules
+  /// The identity the session a frame was decrypted on belongs to, when a
+  /// test names one: a decrypt hands it back for a whisper message.
+  String? sessionIdentity;
 
   @override
   Future<void> saveDecryptedContent(
@@ -707,12 +713,16 @@ class MessagingShell {
   /// How often the friends lists were told to read the contact records again.
   int contactsChanged = 0;
 
-  /// A device on which account [user] has just signed in ([signIn]).
-  static Future<MessagingShell> start({int user = 1}) async {
+  /// A device on which account [user] has just signed in ([signIn]), with
+  /// the chat list [conversations] when a test brings its own.
+  static Future<MessagingShell> start({
+    int user = 1,
+    ConversationsProvider? conversations,
+  }) async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     final shell = MessagingShell._(
-      ConversationsProvider(),
+      conversations ?? ConversationsProvider(),
       ShellEncryption(EncryptionService()),
       ShellBox(),
     );

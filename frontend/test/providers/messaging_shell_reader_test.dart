@@ -1,4 +1,5 @@
 import 'package:fireplace/models/profile_photo.dart';
+import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
@@ -27,9 +28,11 @@ void main() {
   const chat = 10;
 
   late MessagingShell shell;
+  late _ChatList chatList;
 
   setUp(() async {
-    shell = await MessagingShell.start()
+    chatList = _ChatList();
+    shell = await MessagingShell.start(conversations: chatList)
       ..friend(bob, chat: chat)
       ..linkSibling();
   });
@@ -84,6 +87,22 @@ void main() {
     shell.links.friendWrite = FriendWrite.stored;
     expect(await shell.offer(ack), isTrue);
   });
+
+  test(
+    "a friend's ack of our queue is handed on with the identity its frame "
+    'was read under: one of an old install must not count for the new one',
+    () async {
+      shell.encryption.sessionIdentity = 'the-key-this-session-is-with';
+      final ack = shell.inboundOf(
+        E2eEnvelope.buildQueueHandoffAck(sid: MessagingShell.requestQueueOf(1)),
+        from: bob,
+      );
+
+      expect(await shell.offer(ack), isTrue);
+
+      expect(shell.links.learnedUnder, ['the-key-this-session-is-with']);
+    },
+  );
 
   test('a message read while the store cannot say whether it holds that '
       'message already is offered again, not dropped', () async {
@@ -248,7 +267,7 @@ void main() {
     });
 
     test('of a friend with a newer photo: the photo is taken, and the friends '
-        'lists and the screen hear of it', () async {
+        'lists, the chat list and the screen hear of it', () async {
       final frame = E2eEnvelope.buildProfile(await photo(2));
 
       expect(await shell.offer(shell.inboundOf(frame, from: bob)), isTrue);
@@ -256,6 +275,7 @@ void main() {
 
       expect(bobsPhoto()?.rev, 2);
       expect(shell.contactsChanged, 1);
+      expect(chatList.refreshes, 1);
       expect(repaints, 1);
     });
 
@@ -298,4 +318,15 @@ void main() {
       expect(repaints, 0);
     });
   });
+}
+
+/// A chat list that counts how often it is told to read the chats again.
+class _ChatList extends ConversationsProvider {
+  int refreshes = 0;
+
+  @override
+  void refreshChats() {
+    refreshes++;
+    super.refreshChats();
+  }
 }
