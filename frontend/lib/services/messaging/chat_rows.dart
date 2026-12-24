@@ -133,7 +133,7 @@ abstract interface class ChatRows {
   /// mark moves. Only for the chat on screen, and nothing while the app is
   /// hidden, whatever chat is open: a hidden PWA with a mounted chat route
   /// used to mark every arriving message READ while the person was away (field
-  /// bug, users 48/90, Aug 2026). With no chat list wired it counts as
+  /// bug, users A/B, Aug 2026). With no chat list wired it counts as
   /// visible.
   void markRead(int conversationId);
 

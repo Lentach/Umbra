@@ -183,8 +183,8 @@ extension AuthSessionLifecycle on AuthProvider {
   /// `access_401_without_refresh`) are inferred from in-memory ABSENCE — if
   /// that absence was ever an artifact (a glitched read, a lost hydration),
   /// wiping storage here converts a transient fault into a permanent logout,
-  /// destroying a refresh token the server still honors (user 54's row was
-  /// valid to 2027 while he sat on a login screen). They clear the SESSION,
+  /// destroying a refresh token the server still honors (user C's row was
+  /// valid to 2027 while they sat on a login screen). They clear the SESSION,
   /// never the STORE; the next cold boot re-reads storage and recovers.
   ///
   /// True when the stored login is gone; always false without
