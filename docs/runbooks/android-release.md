@@ -867,5 +867,6 @@ Add this to the friend-facing text:
   `usesCleartextTraffic="true"`.
 - iPhone: a native app is built from the same Dart tree, unsigned, on a GitHub-hosted Mac
   (`.github/workflows/ios-build.yml`; bundle id `com.fireplace.app`, as on Android) and is NOT published.
-  It has no Firebase app, so no push. What asks the Mac: `docs/agents/testing-and-ci.md`. A store release
-  would need the $99/yr Apple Developer account (owner decision 2026-09-19: Android first).
+  It has no Firebase app, so no push. What asks the Mac: `docs/agents/testing-and-ci.md`; how it gets onto
+  an iPhone of ours: `docs/runbooks/ios-install.md`. A store release would need the $99/yr Apple Developer
+  account (owner decision 2026-09-19: Android first).
