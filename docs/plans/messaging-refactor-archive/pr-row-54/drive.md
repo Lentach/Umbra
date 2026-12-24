@@ -83,7 +83,7 @@ How long our second device waits for the word while the line KEEPS breaking, cou
 | up 20 s, down 40 s | 40 s | 0.5 s |
 | up 20 s, down 40 s | 62 s | 0.8 s |
 
-- The 9.6 s are the floor of 30 s: the box had come at 7.8 s, he was accepted at 29.7 s, and it came again at 38.9 s. So the wait on such a line is up to the rest of those 30 s and then the next time the line is up; 9.6 s is the longest one seen, not the longest possible.
+- The 9.6 s are the floor of 30 s, by the times and the code: the box had come at 7.8 s, he was accepted at 29.7 s, so the account was back then and asked the box to come, 22 s after its last `subscribe`: too early. It came at 38.9 s. So the wait on such a line is up to the rest of those 30 s and then the next time the line is up; 9.6 s is the longest one seen, not the longest possible.
 - The accept itself needs the line too: on 20/40 the last tap was the fourth.
 - A first round of these tries does not count and is not in the tables: the window of the accepting device was minimized, and a minimized page draws about once a second, so its taps came 4 to 7 s late. Nothing was lost in it either.
 
