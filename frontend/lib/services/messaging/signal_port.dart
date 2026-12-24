@@ -193,6 +193,10 @@ abstract interface class FirstContactPort implements FrameReadPort {
     bool replaceStaleAnchor = false,
   });
 
+  /// The key the session with [deviceId] of [user] stands under; null when
+  /// none is held.
+  Future<String?> sessionIdentity(int user, int deviceId);
+
   /// A new session with [deviceId] of [user] from [bundle], which a search
   /// answer served: no fetch. Throws when it cannot be built.
   Future<void> buildSessionFromServedBundle(
@@ -442,6 +446,10 @@ final class EncryptionSignalPort
     authorization: authorization,
     replaceStaleAnchor: replaceStaleAnchor,
   );
+
+  @override
+  Future<String?> sessionIdentity(int user, int deviceId) =>
+      provider!.sessionRemoteIdentity(user, deviceId: deviceId);
 
   @override
   Future<void> buildSessionFromServedBundle(

@@ -1969,6 +1969,17 @@ const BEGINNINGS = [
     '    _crossings[user] = done.future;\n', '    await null;\n    _crossings[user] = done.future;\n', BEGIN_TESTS),
   begin('FS59', 'the friends lists do not hear that our request is out', WE_ASK,
     '    contactsChanged.raise();\n    return FirstContactSend.sent;\n', '    return FirstContactSend.sent;\n', BEGIN_TESTS),
+  // Row 66: the word of our own device about somebody who has new keys since the last friendship.
+  ...[
+    ['NK01', 'our second device never takes it', '            record == null ||\n            record.state == ContactState.former ||\n            (record.isBoxRequest(ContactState.pendingIn) &&\n                _keptCarries(record, identity)),\n', '            false,\n'],
+    ['NK02', 'somebody removed a moment ago still counts as a contact', '            record == null ||\n            record.state == ContactState.former ||\n            (record.isBoxRequest', '            record == null ||\n            (record.isBoxRequest'],
+    ['NK03', 'it replaces the key of somebody we blocked', '            record == null ||\n            record.state == ContactState.former ||\n            (record.isBoxRequest(ContactState.pendingIn) &&\n                _keptCarries(record, identity)),\n', '            !(record?.isBoxRequest(ContactState.pendingIn) ?? false) ||\n                _keptCarries(record!, identity),\n'],
+    ['NK04', 'an invitation that waits here vouches for any key', '            (record.isBoxRequest(ContactState.pendingIn) &&\n                _keptCarries(record, identity)),\n', '            record.isBoxRequest(ContactState.pendingIn),\n'],
+    ['NK05', 'an invitation that waits here vouches for none', '            record.state == ContactState.former ||\n            (record.isBoxRequest(ContactState.pendingIn) &&\n                _keptCarries(record, identity)),\n', '            record.state == ContactState.former,\n'],
+    ['NK06', 'the sessions under the old key stay, and nothing can be sealed on them', '      await _renewSessions(peer, list);\n', ''],
+    ['NK07', 'it replaces the key of somebody we asked under it', '            record.state == ContactState.former ||\n            (record.isBoxRequest', '            record.state != ContactState.blocked ||\n            (record.isBoxRequest'],
+    ['NK08', 'a new session that cannot be built now is given up for good', '      await _keys.buildSessionFromServedBundle(user, deviceId, bundle);\n      if (_chains.stale) return;\n', '      try {\n        await _keys.buildSessionFromServedBundle(user, deviceId, bundle);\n      } on Object {\n        return;\n      }\n      if (_chains.stale) return;\n'],
+  ].map(([id, what, find, replace]) => ({ ...begin(id, what, BEGINS, find, replace), pr: 'row 66' })),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
