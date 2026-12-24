@@ -30,7 +30,9 @@
       "_friendshipNews",
       "_friendshipEnd",
       "_friendshipStart",
-      "_friendRequests"
+      "_friendRequests",
+      "_arrived",
+      "_failed"
     ],
     "wiring": [
       "_api",

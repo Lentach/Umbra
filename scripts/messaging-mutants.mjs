@@ -1990,7 +1990,7 @@ const READER_TESTS = [`${T}messaging_shell_reader_test.dart`];
 const rd = (id, file, what, find, replace) => ({ id, pr: '2.4-4', file: `${PART}${file}.dart`, what, find, replace, tests: READER_TESTS });
 const READER = [
   rd('RD31', 'box', 'a friend whose frame could be read again is never asked to re-key a second time: what comes after stays unread until the app connects anew',
-    '    _rebuildRequestedPeers.remove(msg.senderId);\n', ''),
+    '    _failed.readWorked(msg.senderId);\n', ''),
   rd('RD32', 'box', 'a friend\'s device that writes to us is not noted as heard',
     '    _boxLinks.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);\n', ''),
   rd('RD39', 'box', 'our wait for a friend\'s re-key never ends: a later handoff nobody asked for counts as asked',
@@ -3773,15 +3773,17 @@ const MUTANTS = [
   // the app each of these lines clears what is already clear.
   cell('RC01', 'a fresh connect keeps the failed device-list lookup and its retry', '', '      _lists.reset(ListReset.freshConnect);', '      _chatRows.reset(RowsReset.freshConnect);\n'),
   { id: 'RC02', pr: '2.4-0', file: MP, what: 'a fresh connect keeps which old views of our list were answered', find: '      _lists.reset(ListReset.freshConnect);\n', replace: '      _lists.reset(ListReset.reconnect);\n', tests: READ_RESETS },
-  cell('RC03', 'a fresh connect keeps the seen marks written', '', '      _chatRows.reset(RowsReset.freshConnect);', '      _identityReset'),
-  cell('RC04', 'a fresh connect keeps who was told of the lost identity', '', '      _identityResetRebuildNotified.clear();', '      _rebuild'),
-  cell('RC05', 'a fresh connect keeps who was asked to re-key', '', '      _rebuildRequestedPeers.clear();', '      // Fresh'),
+  cell('RC03', 'a fresh connect keeps the seen marks written', '', '      _chatRows.reset(RowsReset.freshConnect);', '      _failed'),
+  // One call resets both sets since the reader's first move (2.4-4): RC04 and RC12 are the two places that call
+  // it, RC05 and RC13 the two sets it clears.
+  cell('RC04', 'a fresh connect keeps who was told of the lost identity, and who was asked to re-key', '', '      _failed.reset();', '      // Fresh'),
+  { id: 'RC05', pr: '2.4-0', file: `${PART}decrypt.dart`, what: 'who was asked to re-key is kept across a fresh connect and a sign-out', find: '    _shell._rebuildRequestedPeers.clear();\n', replace: '', tests: READ_RESETS },
   cell('RC06', 'a fresh connect keeps the pings played', 'redelivery stays silent.)\n', '      _alerts.reset(AlertReset.freshConnect);', '      // Local ids'),
   cell('RC07', 'a fresh connect keeps the marks of held frames', '', '      _holds.reset(HoldReset.freshConnect);', '      _profile'),
   // PR 2.4-0: a sign-out.
   { id: 'RC11', pr: '2.4-0', file: ALERTS_FILE, what: 'a sign-out keeps the ping animation', find: '      case AlertReset.signOut:\n        _pingShowing = false;\n', replace: '      case AlertReset.signOut:\n        break;\n', tests: READ_RESETS },
-  cell('RC12', 'a sign-out keeps who was told of the lost identity', '', '    _identityResetRebuildNotified.clear();', '    _rebuildRequestedPeers.clear();\n    _alerts'),
-  cell('RC13', 'a sign-out keeps who was asked to re-key', '', '    _rebuildRequestedPeers.clear();', '    _alerts.reset(AlertReset.signOut);\n'),
+  cell('RC12', 'a sign-out keeps who was told of the lost identity, and who was asked to re-key', '', '    _failed.reset();', '    _alerts.reset(AlertReset.signOut);\n'),
+  { id: 'RC13', pr: '2.4-0', file: `${PART}decrypt.dart`, what: 'who was told of the lost identity is kept across a fresh connect and a sign-out', find: '    _shell._identityResetRebuildNotified.clear();\n', replace: '', tests: READ_RESETS },
   cell('RC14', 'a sign-out keeps the pings played', '', '    _alerts.reset(AlertReset.signOut);', '    _chains'),
   cell('RC15', 'a sign-out keeps the marks of held frames', '', '    _holds.reset(HoldReset.signOut);', '    _profile'),
   cell('RC16', 'a sign-out keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.signOut);', '    _chatRows.reset(RowsReset.signOut);\n'),

@@ -101,7 +101,7 @@ extension MessagingBoxRelay on MessagingProvider {
     // is owed.
     final unsaved = _timeline.unsaved(msg.id);
     if (unsaved != null && unsaved.senderId == user) {
-      return _storeBoxMessage(
+      return _arrived.store(
         unsaved,
         alreadyShown: true,
         receivedAt: receivedAt,
@@ -135,8 +135,8 @@ extension MessagingBoxRelay on MessagingProvider {
       originDeviceId: device,
       deliveryStatus: MessageDeliveryStatus.delivered,
     );
-    return _consumeBoxMessage(
-      await _withBoxExtras(_withEnvelope(row, parsed), parsed),
+    return _arrived.consume(
+      await _arrived.withExtras(_arrived.fromEnvelope(row, parsed), parsed),
       receivedAt: receivedAt,
     );
   }

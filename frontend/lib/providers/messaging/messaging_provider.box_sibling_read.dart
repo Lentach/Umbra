@@ -19,7 +19,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
     // the store is owed.
     final unsaved = _timeline.unsaved(entry.localId);
     if (unsaved != null && unsaved.senderId == entry.peerUserId) {
-      return _storeBoxMessage(
+      return _arrived.store(
         unsaved,
         alreadyShown: true,
         receivedAt: entry.receivedAt,
@@ -98,7 +98,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       case ReadOutlived():
         return false;
       case StepFailed(:final error):
-        final decision = _siblingDecryptFailed(msg, error);
+        final decision = _failed.ofSibling(msg, error);
         // The peer policy asks a peer to re-key; a sibling is re-keyed from
         // OUR side: a fresh handoff is a PreKey message it can read, and what
         // it sends next is under a session we hold.
@@ -304,10 +304,9 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       // Status is the model's default, `sent`: ours went out when the
       // sibling's box took every frame (decision 20).
     );
-    return _withBoxExtras(
-      _withEnvelope(row, parsed),
-      parsed,
-    ).then((copy) => _consumeBoxMessage(copy, receivedAt: receivedAt));
+    return _arrived
+        .withExtras(_arrived.fromEnvelope(row, parsed), parsed)
+        .then((copy) => _arrived.consume(copy, receivedAt: receivedAt));
   }
 
   /// Hands sibling [device]'s self-queue from its handoff to the box, which

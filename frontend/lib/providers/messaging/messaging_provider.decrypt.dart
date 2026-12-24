@@ -167,3 +167,31 @@ extension MessagingDecrypt on MessagingProvider {
     }
   }
 }
+
+/// [FailedReads] over the functions and the two sets the shell still holds.
+final class _ShellFailedReads implements FailedReads {
+  _ShellFailedReads(this._shell);
+
+  final MessagingProvider _shell;
+
+  @override
+  DecryptionFailureKind classify(Object error) =>
+      _shell._classifyDecryptError(error);
+
+  @override
+  bool ofFriend(MessageModel msg, Object error) =>
+      _shell._boxDecryptFailed(msg, error);
+
+  @override
+  DecryptionFailureDecision ofSibling(MessageModel msg, Object error) =>
+      _shell._siblingDecryptFailed(msg, error);
+
+  @override
+  void readWorked(int sender) => _shell._rebuildRequestedPeers.remove(sender);
+
+  @override
+  void reset() {
+    _shell._identityResetRebuildNotified.clear();
+    _shell._rebuildRequestedPeers.clear();
+  }
+}

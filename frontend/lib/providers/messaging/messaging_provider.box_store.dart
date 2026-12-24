@@ -320,3 +320,45 @@ extension MessagingBoxStore on MessagingProvider {
     }
   }
 }
+
+/// [ArrivedMessages] over the functions the shell still holds.
+final class _ShellArrived implements ArrivedMessages {
+  _ShellArrived(this._shell);
+
+  final MessagingProvider _shell;
+
+  @override
+  MessageModel fromEnvelope(MessageModel msg, E2eEnvelopeFields parsed) =>
+      _shell._withEnvelope(msg, parsed);
+
+  @override
+  Future<MessageModel> withExtras(
+    MessageModel row,
+    E2eEnvelopeFields parsed,
+  ) => _shell._withBoxExtras(row, parsed);
+
+  @override
+  Future<bool> consume(
+    MessageModel decrypted, {
+    required DateTime receivedAt,
+    void Function()? relay,
+  }) => _shell._consumeBoxMessage(
+    decrypted,
+    receivedAt: receivedAt,
+    relay: relay,
+  );
+
+  @override
+  Future<bool> store(
+    MessageModel msg, {
+    required bool alreadyShown,
+    required DateTime receivedAt,
+  }) => _shell._storeBoxMessage(
+    msg,
+    alreadyShown: alreadyShown,
+    receivedAt: receivedAt,
+  );
+
+  @override
+  void show(MessageModel msg) => _shell._showBoxMessage(msg);
+}

@@ -136,7 +136,7 @@ extension MessagingBox on MessagingProvider {
     if (unsaved != null &&
         unsaved.senderId == msg.senderId &&
         unsaved.conversationId == msg.conversationId) {
-      return _storeBoxMessage(
+      return _arrived.store(
         unsaved,
         alreadyShown: true,
         receivedAt: receivedAt,
@@ -257,15 +257,15 @@ extension MessagingBox on MessagingProvider {
         // while the held frame is a forgery — proceeds below.)
         if (!preKey &&
             enc.peersWithHeldMessages.contains(msg.senderId) &&
-            _classifyDecryptError(error) != DecryptionFailureKind.duplicate) {
+            _failed.classify(error) != DecryptionFailureKind.duplicate) {
           return _holds.holdBehind(msg, peer);
         }
-        return _boxDecryptFailed(msg, error);
+        return _failed.ofFriend(msg, error);
       case StepDone(:final value):
         plaintext = value;
     }
     _holds.opened(msg.id);
-    _rebuildRequestedPeers.remove(msg.senderId);
+    _failed.readWorked(msg.senderId);
     // A friend device that writes to us may have lost our handoff (item 5).
     _boxLinks.friends?.friendHeard(msg.senderId, msg.originDeviceId ?? 1);
 
@@ -391,9 +391,9 @@ extension MessagingBox on MessagingProvider {
         final createdAt = sentAt == null || sentAt.isAfter(receivedAt)
             ? receivedAt
             : sentAt;
-        return _consumeBoxMessage(
-          await _withBoxExtras(
-            _withEnvelope(msg, parsed).copyWith(createdAt: createdAt),
+        return _arrived.consume(
+          await _arrived.withExtras(
+            _arrived.fromEnvelope(msg, parsed).copyWith(createdAt: createdAt),
             parsed,
           ),
           receivedAt: receivedAt,

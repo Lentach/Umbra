@@ -30,6 +30,7 @@ import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/action_sender.dart';
 import '../services/messaging/arrival_alerts.dart';
+import '../services/messaging/arrived_messages.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
@@ -38,6 +39,7 @@ import '../services/messaging/chat_directory.dart';
 import '../services/messaging/chat_rows.dart';
 import '../services/messaging/device_lists.dart';
 import '../services/messaging/device_seals.dart';
+import '../services/messaging/failed_reads.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
@@ -148,6 +150,14 @@ class MessagingProvider extends ChangeNotifier {
   /// Without this, every failed read re-asked the peer to re-key (the
   /// SESSION_RESET loop), forcing rebuild churn on every send.
   final Set<int> _rebuildRequestedPeers = {};
+
+  /// What a box frame that was read becomes: its row, its record, what is
+  /// shown.
+  late final ArrivedMessages _arrived = _ShellArrived(this);
+
+  /// What a box frame that could not be decrypted means, and who is asked to
+  /// re-key.
+  late final FailedReads _failed = _ShellFailedReads(this);
 
   /// True when [tempId]'s last send attempt was refused by the account-anchor
   /// gate. Read by the failed bubble to decide whether it may name the cause.
@@ -905,8 +915,7 @@ class MessagingProvider extends ChangeNotifier {
       _owed.reset(SendReset.freshConnect);
       _lists.reset(ListReset.freshConnect);
       _chatRows.reset(RowsReset.freshConnect);
-      _identityResetRebuildNotified.clear();
-      _rebuildRequestedPeers.clear();
+      _failed.reset();
       // Fresh connect / user switch: forget which pings already fired.
       // (Reconnect deliberately KEEPS it so resync redelivery stays silent.)
       _alerts.reset(AlertReset.freshConnect);
@@ -947,8 +956,7 @@ class MessagingProvider extends ChangeNotifier {
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
-    _identityResetRebuildNotified.clear();
-    _rebuildRequestedPeers.clear();
+    _failed.reset();
     _alerts.reset(AlertReset.signOut);
     _chains.reset(ReadReset.signOut);
     _holds.reset(HoldReset.signOut);
