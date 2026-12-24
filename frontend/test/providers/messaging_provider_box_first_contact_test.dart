@@ -239,8 +239,8 @@ class _MemKv implements ContentKv {
   /// Runs once, inside the next write, before its caller hears of it.
   Future<void> Function()? onWritten;
 
-  /// Set: the next write is refused.
-  bool refusesOne = false;
+  /// Set: the next write that makes somebody a friend is refused.
+  bool refusesFriend = false;
 
   @override
   Future<void> reload() async {}
@@ -262,7 +262,9 @@ class _MemKv implements ContentKv {
 
   @override
   Future<bool> setString(String key, String value) async {
-    if (refusesOne) return refusesOne = false;
+    if (refusesFriend && value.contains('"state":"friend"')) {
+      return refusesFriend = false;
+    }
     _rows[key] = value;
     final then = onWritten;
     onWritten = null;
@@ -3180,6 +3182,42 @@ void main() {
     },
   );
 
+  test('somebody we removed can be asked again, also while the box still holds '
+      'the queue they had', () async {
+    await befriend();
+    final inner = box.sockets.respond!;
+    box.sockets.respond = (s, f) =>
+        s == alice.socket && f.event == 'deleteQueue'
+        ? {'ok': false, 'code': 'internal'}
+        : inner(s, f);
+    await alice.endWith(5, block: false);
+    await settle();
+    expect(alice.recordOf(5)?.state, ContactState.former);
+
+    await befriend();
+  });
+
+  test('asking again is refused when another key is served for the person by '
+      'then', () async {
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+    final key = await alice.enc.encryptionService.peerTofuIdentityBase64(5);
+    final other = _Side(9, 'bob', _RoutingBox());
+    await other.start();
+    addTearDown(other.session.dispose);
+
+    expect(
+      await alice.reader.sendBoxFriendRequest({
+        ...other.searchEntry,
+        'id': 5,
+        'tag': bob.tag,
+      }),
+      FirstContactSend.failed,
+    );
+
+    expect(await alice.enc.encryptionService.peerTofuIdentityBase64(5), key);
+  });
+
   test('a request that one of two devices does not take is sent all the same: '
       'the other one has it', () async {
     final second = _PlayedQueue(8);
@@ -3208,7 +3246,7 @@ void main() {
         ..future.ignore()
         ..completeError(StateError('no storage')),
     ),
-    ('keep the friend', (side) => side.kv.refusesOne = true),
+    ('keep the friend', (side) => side.kv.refusesFriend = true),
   ]) {
     test('an accept that cannot $what now leaves the request to the next '
         'one', () async {
@@ -3237,6 +3275,21 @@ void main() {
       );
     });
   }
+
+  test('their yes that cannot be kept now is read again', () async {
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+    bob.answer = (_) => [alice.searchEntry];
+    alice.kv.refusesFriend = true;
+    await bob.reader.acceptBoxFriendRequest(1);
+    await settle();
+    expect(alice.kv.refusesFriend, isFalse, reason: 'it was refused once');
+
+    alice.boxGoes();
+    await alice.boxComes();
+
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+  });
 
   for (final crossing in [false, true]) {
     test('each has the photo of the other as soon as they are friends'

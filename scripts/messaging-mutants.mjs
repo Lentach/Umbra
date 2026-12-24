@@ -1899,6 +1899,12 @@ const BEGINNINGS = [
     "    if (await enc.friendFrameIdentity(user, signal) !=\n        FriendFrameIdentity.matches) {\n      refused('foreign_identity');\n      return true;\n    }\n", ''),
   begin('FS49', 'a request from a removed device of somebody we asked makes a friend', BEGIN_READ,
     "    if (!await _lists.friendDeviceIsLive(user, device)) {\n      refused('not_live');\n      return true;\n    }\n", ''),
+  begin('FS50', 'somebody we removed cannot be asked again while the box holds their queue', BEGIN_ASK,
+    'final fresh = record == null || record.state == ContactState.former;', 'final fresh = record == null;'),
+  begin('FS51', 'asking again takes any key that is served by then', BEGIN_ASK,
+    '        replaceStaleAnchor: fresh,\n', '        replaceStaleAnchor: true,\n'),
+  begin('FS52', 'their yes is lost when it cannot be kept now', BEGIN_ACCEPT,
+    '      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n', '      avatar: theirs?.avatar,\n    )) {\n      return true;\n    }\n'),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
