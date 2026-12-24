@@ -115,14 +115,14 @@ export class Device {
     if (!n) throw new Error(`${this.name}: nothing here is called "${typeof what === 'string' ? words(what) : what.text}"`);
     await this.page.mouse.click(n.x, n.y); await sleep(350); return n;
   }
-  /** Taps [what] until [then] is true of what is shown. A tap gets lost when the app redraws the thing under the finger; a person taps again. */
-  async go(what, then) {
+  /** Taps [what] until [then] is true of what is shown. A tap gets lost when the app redraws the thing under the finger; a person taps again, [times] at the most. */
+  async go(what, then, times = 3) {
     const name = typeof what === 'string' ? words(what) : what.text;
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= times; i++) {
       await this.tap(what); if (!(await this.until(then, 4))) continue;
       if (i > 1) this.album.note(`${this.name}: "${name}" had to be tapped ${i} times`); return;
     }
-    throw new Error(`${this.name}: "${name}" leads nowhere`);
+    throw new Error(`${this.name}: ${times === 1 ? 'one tap on ' : ''}"${name}" leads nowhere`);
   }
   /**
    * Writes [text] into the field [which] (-1: the last one), in the place of what stands there. The field is let go
@@ -195,11 +195,11 @@ export class Device {
   // ---------- Chats ----------
   /** Whether the chat list names each of [people]. */
   async lists(people, seconds = 0) { return !!(await this.until((all) => people.every((p) => all.some((n) => n.text.includes(p.name))), seconds)); }
-  /** Opens the chat with [person]. A long list is gone through from its top, and the row has to stand clear of the bar at the bottom. */
+  /** Opens the chat with [person], with ONE tap: until #426 the line about an accepted invitation lay over the first row and took it. A long list is gone through from its top, and the row has to stand clear of the bar at the bottom. */
   async chat(person) {
     await this.tab('chat'); const row = (all) => all.find((n) => n.role === 'button' && n.text.includes(person.name) && n.y < 1300);
     for (let i = 0; i < 12 && !(await this.find(row, i ? 1 : 4)); i++) { await this.page.mouse.move(210, 700); await this.page.mouse.wheel(0, i ? 900 : -9000); }
-    await this.go({ role: 'button', text: person.name }, (all) => all.some((n) => n.role === 'field' && n.text.includes(words('chatMessageHint'))));
+    await this.go({ role: 'button', text: person.name }, (all) => all.some((n) => n.role === 'field' && n.text.includes(words('chatMessageHint'))), 1);
   }
   /** A text into the open chat; it has to stand there afterwards. */
   async say(text) {
@@ -228,6 +228,12 @@ export class Device {
     const row = (await this.rows()).findLast((r) => r.number === number); if (!row) throw new Error(`${this.name}: no row ${number}`);
     await this.page.mouse.move(70, row.y); await this.page.mouse.down(); await sleep(700); await this.page.mouse.move(210, 130, { steps: 3 }); await this.page.mouse.up();
     for (const key of keys) await this.tap(key);
+  }
+  /** In the open chat with somebody who has new keys: takes them, as a person does who has compared the numbers. One tap on the calm line, and the page with the numbers where the red bar stands or follows. */
+  async takeNewKeys() {
+    const gone = (...keys) => this.until((all) => !all.some((n) => keys.some((k) => says(k)(n.text))), 15);
+    if (await this.find({ key: 'calmHoldLine' }, 1)) { await this.tap({ key: 'calmHoldLine' }); await gone('calmHoldLine', 'calmHoldChecking'); }
+    if (await this.find({ key: 'peerIdentityHeldTimelineRow' }, 3)) { await this.tap({ key: 'peerIdentityHeldTimelineRow' }); await this.tap('peerIdentityMarkVerifiedAction'); await gone('peerIdentityHeldTimelineRow'); }
   }
   /** What nobody should have in the open chat: rows that were not sent or cannot be read, and lines about changed keys. */
   async badRows() { const bad = ['messageRetrySend', 'messageUnreadableOnThisDevice', 'peerIdentityHeldTimelineRow', 'peerIdentityChangedTimelineRow', 'calmHoldLine'].map(says); return (await this.nodes()).filter((n) => bad.some((is) => is(n.text))).map((n) => n.text); }

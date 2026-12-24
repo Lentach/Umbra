@@ -27,7 +27,7 @@ Two release web builds beside each other: the new one is this PR's code (tree `0
 
 ## Not driven
 
-- **Android: not driven for this half.** No moved line depends on the platform. An emulator as the second device plays steps 1, 2, 3, 5 and 9 together with the drive of PR 2.5-3.
+- **Android: not with this half.** An emulator as the second device played steps 1, 2, 3, 5 and 9 the same afternoon with PR 2.5-3: `../pr-2.5-3/drive.md`, there 11, 14, 17, 15 and 19.
 - An iPhone.
 - **A friend with several devices:** tests only (FE01, FE02, FE17, FE35, FE38). B had one.
 - Tests only as well: a goodbye the box does not take (FE07), an account deleted right after the start (FE08), a friend whose clock runs ahead (FE20), a search answer that names another account (FE21, FE22).

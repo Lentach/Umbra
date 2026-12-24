@@ -187,7 +187,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
           E2eEnvelope.typeGoodbye || E2eEnvelope.typeTimer => Future.value(
             true,
           ),
-          _ => _takeFirstContactCopy(parsed.type, plaintext),
+          _ => _friendshipStart.takeCopy(parsed.type, plaintext),
         };
       // A sibling's daily `alive` (decision 103): heard above, and nothing
       // more. Only through our self-queue, like every copy.

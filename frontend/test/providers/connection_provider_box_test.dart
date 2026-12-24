@@ -428,61 +428,75 @@ void main() {
     },
   );
 
-  // Mutations: drop `_box?.storeOpened()` or `_refreshBoxDeviceLists()` from
+  // The code can come on either side of `socketReady`, and each side leaves
+  // another half to do: before it the store opens first and E2E starts at the
+  // event; after it E2E is ready first and the store opens last. Mutations:
+  // drop `_box?.storeOpened()` or `_refreshBoxDeviceLists()` from
   // `_reopenContactStore`.
-  test(
-    'a web vault that booted locked publishes the request queue once the '
-    'unlock re-opens the store',
-    () async {
-      var locked = true;
-      final encryption = _QuietEncryption();
-      final lookups = _CountingMessaging();
-      final boxes = FakeBoxSockets()..respond = sockets.respond;
-      final lockedAccount = _AccountSocket();
-      final booted = _RecordingConnection(socketService: lockedAccount)
-        ..setProviders(
-          encryption: encryption,
-          friends: FriendsProvider(),
-          conversations: ConversationsProvider(),
-          messaging: lookups,
-          contactStore: ContactStore(
-            open: () async {
-              if (locked) {
-                throw const ContentStoreUnavailable('web-locked', locked: true);
-              }
-              return kv;
-            },
-            lock: <T>(_, action) => action(),
-            accepts: (_) => true,
-          ),
-          boxClient: (baseUrl) =>
-              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: boxes.call),
-        );
-      addTearDown(() => booted.disconnect(isLogout: true));
+  for (final early in [true, false]) {
+    test(
+      'a web vault that booted locked publishes the request queue once the '
+      'unlock re-opens the store: the code typed '
+      '${early ? 'before' : 'after'} the server was ready',
+      () async {
+        var locked = true;
+        final encryption = _QuietEncryption();
+        final lookups = _CountingMessaging();
+        final boxes = FakeBoxSockets()..respond = sockets.respond;
+        final lockedAccount = _AccountSocket();
+        final booted = _RecordingConnection(socketService: lockedAccount)
+          ..setProviders(
+            encryption: encryption,
+            friends: FriendsProvider(),
+            conversations: ConversationsProvider(),
+            messaging: lookups,
+            contactStore: ContactStore(
+              open: () async {
+                if (locked) {
+                  throw const ContentStoreUnavailable(
+                    'web-locked',
+                    locked: true,
+                  );
+                }
+                return kv;
+              },
+              lock: <T>(_, action) => action(),
+              accepts: (_) => true,
+            ),
+            boxClient: (baseUrl) =>
+                BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: boxes.call),
+          );
+        addTearDown(() => booted.disconnect(isLogout: true));
+        Future<void> unlock() async {
+          locked = false;
+          await encryption.restoreAfterPasscodeUnlock();
+          await pumpEventQueue();
+        }
 
-      await booted.connect(1, 'token', 'http://api.test');
-      lockedAccount.serve('socketReady', {'deviceId': 2});
-      await pumpEventQueue();
-      // A locked vault parks E2E init, so the box waits for the unlock.
-      expect(boxes.sockets, isEmpty);
+        await booted.connect(1, 'token', 'http://api.test');
+        if (early) await unlock();
+        lockedAccount.serve('socketReady', {'deviceId': 2});
+        await pumpEventQueue();
+        // A locked vault parks E2E init, so the box waits for the unlock.
+        expect(boxes.sockets, isEmpty);
 
-      // The app's order (`restoreAfterPasscodeUnlock`): E2E is ready first,
-      // the store opens after it.
-      locked = false;
-      encryption.onE2EReady!();
-      boxes.last.serverConnect('S1');
-      await pumpEventQueue();
-      expect(booted.published, isEmpty, reason: 'the store is still closed');
-      final before = lookups.refreshes;
+        encryption.onE2EReady!();
+        boxes.last.serverConnect('S1');
+        await pumpEventQueue();
+        if (!early) {
+          expect(booted.published, isEmpty, reason: 'the store is closed');
+          final before = lookups.refreshes;
+          await unlock();
+          expect(lookups.refreshes, before + 1);
+        }
 
-      await encryption.onPasscodeLockRestore!();
-      await pumpEventQueue();
-      expect(booted.published, [
-        {'sid': address['sid'], 'sealPub': isA<String>()},
-      ]);
-      expect(lookups.refreshes, before + 1);
-    },
-  );
+        expect(booted.published, [
+          {'sid': address['sid'], 'sealPub': isA<String>()},
+        ]);
+        expect(lookups.refreshes, greaterThan(0));
+      },
+    );
+  }
 
   // The other way a store opens too late: a slow phone needs more than
   // [ConnectionProvider.kContactStoreOpenBudget], and `connect()` went on
