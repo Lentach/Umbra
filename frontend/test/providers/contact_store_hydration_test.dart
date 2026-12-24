@@ -292,7 +292,10 @@ void main() {
 
   group('a session that booted locked', () {
     /// Account 1 with the [seedSession] graph plus frank (6), a friend
-    /// made over the box. The contact store is locked through `connect`.
+    /// made over the box. The contact store is locked through `connect`, and
+    /// the code comes before the server said `socketReady`: only that event
+    /// starts E2E, so the encryption layer does not know yet whose session
+    /// this is. Unlocked through the step the app takes, not through its hook.
     Future<(FriendsProvider, ConversationsProvider)> bootLockedThenUnlock() async {
       await seedSession();
       await store.update(
@@ -334,13 +337,14 @@ void main() {
       expect(convs.conversations, isEmpty);
 
       locked = false;
-      await encryption.onPasscodeLockRestore!();
+      await encryption.restoreAfterPasscodeUnlock();
       return (friends, convs);
     }
 
     final frankChat = localConversationIdFor(6);
 
-    test('lists the stored contacts after the unlock', () async {
+    test('lists the stored contacts after an unlock that came before the '
+        'server was ready', () async {
       final (friends, convs) = await bootLockedThenUnlock();
 
       expect(
