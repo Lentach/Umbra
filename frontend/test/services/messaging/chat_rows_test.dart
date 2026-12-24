@@ -44,6 +44,14 @@ class _RowsEncryption extends ScriptedSendEncryption {
 
   final List<String> log;
 
+  /// How clearing whole chats ends, while set; nothing is removed then.
+  Future<PlaintextPurgeResult>? chatsPurge;
+
+  @override
+  Future<PlaintextPurgeResult> purgeConversations(
+    Iterable<int> conversationIds,
+  ) => chatsPurge ?? super.purgeConversations(conversationIds);
+
   /// Runs once, right after the next record write was asked for.
   void Function()? onStore;
 
@@ -1223,22 +1231,23 @@ void main() {
 
       test('one of several chats cleared together leaves nothing until their '
           'purge is over', () async {
-        final purge = Completer<void>();
-        rows.clearing([chat, carolChat], purge.future);
+        final purge = Completer<PlaintextPurgeResult>();
+        encryption.chatsPurge = purge.future;
+        rows.purge([chat, carolChat]);
         final all = [carols(1), carols(2)];
         await stored(all);
         rows.deleteHere(all[1].id, carolChat);
         await settle();
         expect(preview(), isNull);
-        purge.complete();
+        purge.complete(const PlaintextPurgeResult.empty());
         await settle();
         expect(preview(), all[0].id);
       });
 
       test('one of a chat whose purge failed leaves the one before '
           'it', () async {
-        final purge = Future<void>.error(StateError('disk full'))..ignore();
-        rows.clearing([carolChat], purge);
+        encryption.chatsPurge = Future.error(StateError('disk full'));
+        rows.purge([carolChat]);
         final all = [carols(1), carols(2)];
         await stored(all);
         rows.deleteHere(all[1].id, carolChat);

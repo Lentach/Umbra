@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import '../../models/message_labels.dart';
 import '../../models/message_model.dart';
 import '../../utils/e2e_envelope.dart';
@@ -129,13 +127,10 @@ abstract interface class ChatRows {
   /// purging only the loaded rows would strand the rest permanently — a cleared
   /// or unfriended message has no expiry, so no later sweep would find it
   /// either.
-  void purge(Iterable<int> chats);
-
-  /// The stored messages of [chats] are being removed by [removal]:
-  /// [showLastLeft] does not read them before it is over. The one read of a
+  ///
+  /// [showLastLeft] does not read them before that is over. The one read of a
   /// launch does not ask (program §10 row 45).
-  @visibleForTesting
-  void clearing(Iterable<int> chats, Future<void> removal);
+  void purge(Iterable<int> chats);
 
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
   /// (E17c); never awaited.
@@ -338,7 +333,7 @@ final class BoxChatRows implements ChatRows {
   /// show that moves nothing writes nothing.
   final Map<int, int> _seenMarked = {};
 
-  /// Per chat cleared this session, the end of its purge ([clearing]).
+  /// Per chat cleared this session, the end of its [purge].
   final Map<int, Future<void>> _cleared = {};
 
   /// The chat on screen: the one the chat list names, else the one last
@@ -808,15 +803,10 @@ final class BoxChatRows implements ChatRows {
     final removal = _rows.purgeConversations(targets);
     if (removal == null) return;
     firePurge(removal);
-    clearing(targets, removal);
-  }
-
-  @override
-  void clearing(Iterable<int> chats, Future<void> removal) {
     // Its failure is [firePurge]'s to note: what it left behind a launch
     // finds too, until the backlog takes it.
     final over = removal.then<void>((_) {}, onError: (Object _) {});
-    for (final chat in chats) {
+    for (final chat in targets) {
       _cleared[chat] = over;
     }
   }
