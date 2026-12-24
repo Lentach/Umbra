@@ -2615,6 +2615,24 @@ void main() {
         expect(await told(), [word, word]);
       });
 
+      // The first seconds of the app: the connection is on its way, and a send
+      // still answers offline.
+      test('is told once when the box is only being opened at the accept',
+          () async {
+        bob.boxGoes();
+        bob.session.resume();
+        expect(box.sockets.last, isNot(bob.socket), reason: 'on its way');
+
+        expect(
+          await bob.reader.acceptBoxFriendRequest(1),
+          FirstContactAccept.accepted,
+        );
+        expect(await told(), isEmpty);
+
+        await bob.boxComes();
+        expect(await told(), [word]);
+      });
+
       // The old account's queues are still being deleted over its session while
       // the next one is signed in: that session reaches the box once more.
       test('tells the next account nothing', () async {

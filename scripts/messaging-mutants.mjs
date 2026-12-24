@@ -1457,6 +1457,9 @@ const SECOND_DEVICE = [
     '    if (link.boxReady) {\n      await _tellFriendship(userId, served);\n      return;\n    }\n', FIRST_CONTACT, TELL),
   dv('SD19', 'a wake whose connection fails starts the waits from anew',
     'difference(asked) < kBoxAskAgain) return;\n    _open();', 'difference(asked) < kBoxAskAgain) return;\n    connect();'),
+  // SD20: a hole the overseer's own faults found.
+  dv('SD20', 'a box that is only being opened counts as there: the word is lost at the start of the app',
+    'bool get boxReady => _box.state == BoxState.ready;', 'bool get boxReady => _box.state != BoxState.offline;', FIRST_CONTACT, `${BOX}box_session.dart`),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
