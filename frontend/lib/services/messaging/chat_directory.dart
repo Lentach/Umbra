@@ -116,6 +116,11 @@ abstract interface class ChatDirectory {
   /// The other party of chat [conversationId] of account [own]; null when
   /// this device holds no such chat.
   int? peerOf(int conversationId, {required int own});
+
+  /// The chat with [peer] has the timer [seconds] (null = off), set at [at]:
+  /// kept unless the one held is as new or newer. Null while no chat list is
+  /// wired.
+  Future<void>? applyTimer(int peer, int? seconds, DateTime at);
 }
 
 /// [ChatDirectory] over the app's [ConversationsProvider], once the shell is
@@ -225,4 +230,8 @@ final class ConversationsChatDirectory implements ChatDirectory {
     final c = provider?.getConversationById(conversationId);
     return c == null ? null : conv_helpers.getOtherUserId(c, own);
   }
+
+  @override
+  Future<void>? applyTimer(int peer, int? seconds, DateTime at) =>
+      provider?.applyLocalChatTimer(peer, seconds, at);
 }

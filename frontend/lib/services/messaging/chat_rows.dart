@@ -119,10 +119,18 @@ abstract interface class ChatRows {
     bool Function(WireKey wire) tombstoned,
   );
 
-  /// The stored messages of [chats] are being removed by [purge]:
-  /// [showLastLeft] does not read them before it is over. The one read of a
+  /// Destroys what this device holds of [chats] on disk: the sends kept for
+  /// them, then every stored message, those this session never loaded included.
+  ///
+  /// The records come from a scan of the store, keyed on the `_cid` stamped
+  /// into each, NOT from the open rows: up to 2000 persist across sessions, so
+  /// purging only the loaded rows would strand the rest permanently — a cleared
+  /// or unfriended message has no expiry, so no later sweep would find it
+  /// either.
+  ///
+  /// [showLastLeft] does not read them before that is over. The one read of a
   /// launch does not ask (program §10 row 45).
-  void clearing(Iterable<int> chats, Future<void> purge);
+  void purge(Iterable<int> chats);
 
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
   /// (E17c); never awaited.
@@ -325,7 +333,7 @@ final class BoxChatRows implements ChatRows {
   /// show that moves nothing writes nothing.
   final Map<int, int> _seenMarked = {};
 
-  /// Per chat cleared this session, the end of its purge ([clearing]).
+  /// Per chat cleared this session, the end of its [purge].
   final Map<int, Future<void>> _cleared = {};
 
   /// The chat on screen: the one the chat list names, else the one last
@@ -783,11 +791,22 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  void clearing(Iterable<int> chats, Future<void> purge) {
+  void purge(Iterable<int> chats) {
+    final targets = chats.toSet();
+    if (targets.isEmpty) return;
+    // The sends kept for these chats are part of them (decision 104): a chat
+    // made again must not open on a message the person discarded. Not in
+    // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
+    firePurge(_outbox.dropKeptOfChats(targets));
+    // Safe to fire and forget: it writes a durable backlog entry before it
+    // touches anything, so an interrupted purge is retried on the next launch.
+    final removal = _rows.purgeConversations(targets);
+    if (removal == null) return;
+    firePurge(removal);
     // Its failure is [firePurge]'s to note: what it left behind a launch
     // finds too, until the backlog takes it.
-    final over = purge.then<void>((_) {}, onError: (Object _) {});
-    for (final chat in chats) {
+    final over = removal.then<void>((_) {}, onError: (Object _) {});
+    for (final chat in targets) {
       _cleared[chat] = over;
     }
   }

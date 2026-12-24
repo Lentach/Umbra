@@ -35,7 +35,7 @@ class _HeldReadEncryption extends ScriptedSendEncryption {
 /// Issue #380: a send kept on the device because it did not go out
 /// (decision 104, `boxunsent`) belongs to its chat. Clearing the chat,
 /// unfriending, blocking and a goodbye all purge the chat on this device
-/// (`_purgeConversationsLocally`); the kept copy goes with it, or the chat
+/// (`ChatRows.purge`); the kept copy goes with it, or the chat
 /// opened again (a box chat's id is fixed per peer) shows the discarded
 /// message as a red row with Retry.
 void main() {

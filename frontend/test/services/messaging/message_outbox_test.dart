@@ -245,6 +245,9 @@ void main() {
   /// How many times the outbox said its rows changed.
   var raises = 0;
 
+  /// Says that a friend's device refused the last chat timer sent.
+  late void Function() refuseTimer;
+
   /// Called at each of those, once counted.
   void Function()? onRaise;
 
@@ -346,7 +349,8 @@ void main() {
         rows: signal,
         chats: chats,
       ),
-      sendTimer: (peer, seconds, at) async {},
+      sendTimer: (peer, seconds, at, {required refused}) async =>
+          refuseTimer = refused,
       mediaCrypto: crypto,
     );
     outbox.changed.listen(() {
@@ -686,6 +690,18 @@ void main() {
       box.gateClosed = false;
       outbox.kick(bob);
       await settle();
+      expect(outbox.stateForTest()['timerOwed'], isEmpty);
+    });
+
+    test('a timer that a second device of the friend refuses after a sign-out '
+        'is owed by nobody: the account that left owes no more', () async {
+      await outbox.sendTimer(bob, 3600, DateTime.now());
+      refuseTimer();
+      expect(outbox.stateForTest()['timerOwed'], {(own, bob)});
+
+      signInAs(null);
+      refuseTimer();
+
       expect(outbox.stateForTest()['timerOwed'], isEmpty);
     });
 
