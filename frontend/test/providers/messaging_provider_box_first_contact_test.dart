@@ -1544,6 +1544,31 @@ void main() {
     expect(alice.lookups, isEmpty);
   });
 
+  test('a search that answers with another account says nothing of the friend: '
+      'no address and no key of it is kept', () async {
+    await befriend();
+    final restored = _Side(7, 'carol', box);
+    await restored.start();
+    await restored.store.update(
+      5,
+      (_) => ContactRecord.fromJson(alice.recordOf(5)!.toBackupJson()),
+    );
+    restored.answer = (_) => [
+      {...bob.searchEntry, 'id': 6},
+    ];
+
+    await expectLater(restored.reader.lookupBoxPeerList(5), throwsStateError);
+    await settle();
+
+    expect(restored.store.friendLookedUpAt(5), isNull, reason: 'addresses');
+    expect(
+      await restored.enc.encryptionService.peerTofuIdentityBase64(5),
+      isNull,
+      reason: 'the key',
+    );
+    restored.session.dispose();
+  });
+
   // The real `MessagingProvider.lookupBoxPeerList` is what pins the anchor
   // (mutation: drop its `adoptServedAccount`, and the lookup's own list is
   // refused `no_tofu_identity`); a friend from before the box (no
