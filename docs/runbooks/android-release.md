@@ -300,6 +300,11 @@ versionCode `20137`. GitHub's unsigned file: 56,234,059 bytes, SHA256
 Tried: `messaging-refactor-archive/release-0.2.137/android.md`. **0.2.138 is taken** by the way-back file
 (`way-back.md` there), so the version after 0.2.137 is 0.2.139 (on the web since 2026-12-24, `af3c97fe`).
 
+**Build record — 0.2.140, 2026-12-24 (tag `v0.2.140`, Android only; the web stays 0.2.139, the server 0.2.137).**
+versionCode `20140`. New for Android since 0.2.137: #415 (the message box after the keyboard is gone), and #410 and #411, which the web
+has had since 0.2.139. Both hashes and what was tried are added when the file is signed. **0.2.141 is taken** by the way-back file
+(20141, the plain code of `v0.2.137`: 0.2.140 writes nothing on a phone that 0.2.137 does not know), so the next version is 0.2.142.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
