@@ -96,6 +96,19 @@ abstract interface class ChatDirectory {
   /// Chat [conversationId] as this device holds it; null when it holds none.
   ConversationModel? chat(int conversationId);
 
+  /// [count] local message ids in one block from the box's allocator (E64f):
+  /// the first of them. Null while no chat list or contact store is there, or
+  /// when the store could not hand them out.
+  Future<int?>? allocateLocalIds(int count);
+
+  /// Each of [rows] (chat id → a message) becomes its chat's last message
+  /// unless the one held is as new or newer.
+  void applyNewerLastMessages(Map<int, MessageModel> rows);
+
+  /// The stored peer messages [rows] were not shown here yet (decision 73):
+  /// each one not counted yet adds to its chat's badge.
+  void seedUnread(Iterable<MessageModel> rows);
+
   /// The id of the chat between [own] and [peer] on this device; null when
   /// there is none.
   int? conversationWith(int peer, {required int own});
@@ -189,6 +202,17 @@ final class ConversationsChatDirectory implements ChatDirectory {
   @override
   ConversationModel? chat(int conversationId) =>
       provider?.conversations.where((c) => c.id == conversationId).firstOrNull;
+
+  @override
+  Future<int?>? allocateLocalIds(int count) =>
+      provider?.contactStore?.allocateLocalIds(count);
+
+  @override
+  void applyNewerLastMessages(Map<int, MessageModel> rows) =>
+      provider?.applyNewerLastMessages(rows);
+
+  @override
+  void seedUnread(Iterable<MessageModel> rows) => provider?.seedUnread(rows);
 
   @override
   int? conversationWith(int peer, {required int own}) => provider?.conversations

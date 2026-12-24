@@ -1,7 +1,7 @@
 {
   "about": "Every field of class MessagingProvider (frontend/lib/providers/messaging_provider.dart), once, as wiring, state or a module. The authority for S, W and M of the messaging refactor program (docs/plans/2026-12-15-messaging-refactor-plan.md §4); read by scripts/messaging-metrics.mjs, which fails when a field is missing here or listed here and gone from the class.",
   "wiring": "A dependency the class is handed or builds once: another provider, a service, a box link, a callback into other code, the signed-in user id and its token. Moving one out lowers W.",
-  "state": "Everything else: message rows and caches, send and receive bookkeeping, latches, epochs, timers, UI flags, and the seam only tests replace (boxCatchUp). Moving one out lowers S.",
+  "state": "Everything else: message rows and caches, send and receive bookkeeping, latches, epochs, timers, UI flags. Moving one out lowers S.",
   "modules": "A final reference to a holder or module the program moved state, wiring or stateless logic into: a class declared under frontend/lib/services/messaging/ (the script checks both). Counted as M, in neither S nor W: a field that moved into it leaves S or W; a module of stateless logic (StoredRecords, PR 2.3-1) takes no field, so S and W stay.",
   "fields": {
     "modules": [
@@ -25,7 +25,8 @@
       "_alerts",
       "_holds",
       "_relay",
-      "_alive"
+      "_alive",
+      "_catchUp"
     ],
     "wiring": [
       "_api",
@@ -44,7 +45,6 @@
       "_editingMessage",
       "_pendingEdits",
       "_crossingsInFlight",
-      "boxCatchUp",
       "countdownTickNotifier",
       "isRecordingVoice"
     ]

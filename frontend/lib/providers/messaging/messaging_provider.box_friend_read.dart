@@ -271,7 +271,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   void onBoxReady() {
     notifyListeners();
     kickSendPumps();
-    unawaited(catchUpTick());
+    unawaited(_catchUp.tick());
     // Decision 138: the migration and the weekly upload need a box that
     // takes an upload.
     unawaited(syncOwnPhoto());

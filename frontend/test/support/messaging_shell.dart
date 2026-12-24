@@ -7,6 +7,7 @@ import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
 import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
@@ -17,6 +18,7 @@ import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/media_crypto_service.dart';
 import 'package:fireplace/services/messaging/box_action_failure.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
@@ -1178,6 +1180,45 @@ class MessagingShell {
     localId: localId,
     preKey: true,
   );
+
+  // PR 2.5-1
+  /// [linkSibling], and this device can write to it: the server confirmed
+  /// which device this one is, the sibling handed over its queue, and a
+  /// session with it is held.
+  void siblingReachable() {
+    linkSibling();
+    encryption
+      ..setOwnDeviceId(1)
+      ..sessions.add((_user!, siblingDevice));
+    box.siblings[siblingDevice] = boxAddress(siblingDevice);
+  }
+
+  // PR 2.5-1
+  /// The box took this device's request queue: it is on the box now.
+  void boxReady() => _provider.onBoxReady();
+
+  // PR 2.5-1
+  /// The frames of catch-up type [type] written to [siblingDevice] so far.
+  int syncFrames(String type) => [
+    for (final (to, frame) in box.delivered)
+      if (to.peerDeviceId == siblingDevice &&
+          E2eEnvelope.parse(utf8.decode(frame.signal)).type == type)
+        frame,
+  ].length;
+
+  // PR 2.5-1
+  /// What a catch-up blob is sealed and opened with: the app's own needs a
+  /// native library.
+  void catchUpCrypto(MediaCryptoService crypto) =>
+      _provider.boxCatchUp = BoxCatchUp(crypto: crypto);
+
+  // PR 2.5-1
+  /// How often the arrival sound was asked for, heard or not.
+  int get soundsAsked => _provider.incomingSoundRequestsForTest;
+
+  // PR 2.5-1
+  /// A provider made and disposed at once, nothing handed to it.
+  static void madeAndGone() => MessagingProvider().dispose();
 
   /// Whether the ping animation shows now, and the end of its animation.
   bool get pingShown => _provider.showPingEffect;
