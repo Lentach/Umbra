@@ -167,7 +167,28 @@ Always true, on every step: no message is shown twice; no message is missing; or
 | 19 | Copy the diagnostic log on each device after the run | Counts of `SEND_DUPLICATE_BLOCKED`, `BOX_UNKNOWN_TYPE`, `DECRYPT_REFUSED_REVOKED_ORIGIN`, `BOX_RETRY_NO_ROUTE`, `BOX_HELD` compared with the baseline run |
 | 20 | Server: 10-minute log watch after deploy | 0 lines that contain "error" or "exception" |
 
-Not covered by v0 and added when a phase touches them: device link and revoke, key-change holds, account deletion, restore from the 12 words, iPhone.
+Not covered by v0 and added when a phase touches them: key-change holds, account deletion. Linking and removing a device, the restore and the iPhone are situations of their own, below.
+
+### The everyday situations beside it (since 2026-12-24)
+
+Most of what people ran into came from situations the 20 steps leave out. Five of them play by themselves on a finished web build, before it goes live:
+
+`node scripts/situations/run.mjs <folder of the build> [situation ...]`
+
+It says `right` or `WRONG` for each thing it looks at, keeps a picture of what is wrong, and leaves with 1 when something is. It takes the very build that goes live: its page server hands the bundle out with the address of a small server of its own in it, so the live one is never reached. It needs Docker with the staging image, Chrome, `npm ci` in `scripts/smoke`, and 5 GB of free memory. The first three take five and a half minutes together, all five thirteen.
+
+| Situation | What is played | The old mistake it notices |
+|---|---|---|
+| `second-device` | Linked right after a new friend, a text comes in meanwhile; everybody writes to everybody; a friend is made on the other device; closed for a moment (an edit, a deletion, a new friend); closed for long, with the texts gone from the server, once for each device | `955d6baf`: the friend made a minute ago is missing |
+| `removed` | Removed while open, linked again without closing it, removed while closed; what the server still has of it | `7f2503d3`: signed out without a word, its queues stay |
+| `passcode` | A wrong code, a code typed at once on a slow line, the padlock, no server, typed late with a text waiting | web 0.2.139 itself: an empty chat list |
+| `new-phone` | The twelve words on a new phone, thirty friends, one of them with the phone off, a new start, the old phone found again | `0a1e23e6` (server): nothing can be sent |
+| `reset` | Keys and words lost, the waiting time (its end is moved in the test database), an old friend, a new friend | `4212d169`: the time ends and nothing happens |
+
+- **`--old-mistake` shows that a situation can still see:** it puts that old mistake back into the finished build first, and then the situation has to say `WRONG`. Run it after a change to the kit, and when a release moves the code a situation looks at.
+- The sixth, the iPhone after a restore, takes a person: `docs/runbooks/iphone-after-a-restore.md`.
+- It sees and taps by what the app tells a screen reader. Something that lies over the screen without telling (a notice, a curtain) is looked through and tapped through: whether a cover covers is for a phone, or for a drive that goes by place alone.
+- Not in it: Android, photos and other files, an account that is deleted.
 
 ## 11. Known doc drift (found by the reading, not yet fixed)
 
