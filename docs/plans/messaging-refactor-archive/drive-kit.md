@@ -50,7 +50,7 @@ How the baseline run (`docs/architecture/messaging-baseline-0.2.128.md`) and the
     await page.goto('http://127.0.0.1:8301/', {waitUntil: 'load'});
   });
   ```
-- Microphone, notifications and clipboard: `page.browserContext().overridePermissions('http://127.0.0.1:8301', ['microphone','notifications','clipboard-read','clipboard-write'])`. Repeat it after a reload. The recording then uses the PC's real default microphone, so a voice note needs a microphone attached to the PC.
+- Microphone, notifications and clipboard: `page.browserContext().overridePermissions('http://127.0.0.1:8301', ['microphone','notifications','clipboard-read','clipboard-write'])`. Repeat it after a reload. The recording then uses the PC's real default microphone, so a voice note needs a microphone attached to the PC, or a Chrome of your own with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, which hears a beep.
 - Coordinates at 420×860: first chat row (200,100), composer (220,811), mic button (377,811), back (40,34). Type with `page.keyboard.type(text, {delay: 40})`, then `Enter`.
 - Offline: `page.setOfflineMode(true/false)` cuts requests and NEW connections only; a websocket that is open stays open and still delivers (step 8 of the 4a gate was not valid the first time). For a real cut use `docker pause` of the backend for 50 s (§1), with the page offline too if it must not come back.
 - Websocket capture: `page.target().createCDPSession()`, then `Network.enable` and listen to `Network.webSocketCreated`, `…Closed`, `…FrameSent`, `…FrameReceived` and `…FrameError`.

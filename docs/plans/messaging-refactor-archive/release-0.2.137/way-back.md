@@ -32,7 +32,7 @@ What comes back with it: every bug cured since 0.2.132 except the three of the s
 
 - A branch from the tag with the six files. Then what `release-apk.yml` runs, by hand: `patch_webcrypto_16k.ps1`, `flutter build apk --release --android-project-arg=umbraUnsignedRelease=true --build-name=0.2.138 --build-number=20138` with its four `--dart-define`s; then `sign-ci-apk.ps1 -UnsignedApk`. The workflow itself refuses a tag that is not on master, so no public build stands behind the file: the record has to say so.
 - **Look for `libapp.so` in all three `lib/` folders before you call it a release file.** The first one had it for the emulator only (`--target-platform`): it installs on every phone and dies at the start.
-- The number belongs to the file, used or not: the next version is 0.2.139.
+- The number belongs to the file, used or not: the version after 0.2.137 is 0.2.139 (the web has it since 2026-12-24).
 
 ## For the next release
 
