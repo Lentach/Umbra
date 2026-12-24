@@ -1,0 +1,45 @@
+# The fault ledger on twelve machines at GitHub (2026-12-24, PR 2.4-4): minutes instead of hours, and the PC stays free.
+#
+# How: a throwaway branch `try/ledger-<name>` = the head under test + this file as
+# `.github/workflows/try-ledger.yml` + `ledger-ids.txt` at the root (one fault id a line, at least twelve).
+# Push it; read the verdicts with
+#   gh run view <run> --log | grep -E "  (KILLED|SURVIVED|COMPILE ERROR|NOT APPLIED|TOOL ERROR)  "
+# A job is red when one of its faults did not end as the ledger records it. Try 24 ids first, two in each part,
+# and compare with a run on a PC: a verdict that differs is looked at, not averaged. Delete the branch afterwards:
+# it is never merged. Twelve parts, not more: the checks of other pull requests need machines too.
+name: try-ledger
+on: { push: { branches: ['try/ledger-*'] } }
+permissions: { contents: read }
+# One run at a time: the next one waits behind it.
+concurrency: { group: try-ledger, cancel-in-progress: false }
+jobs:
+  faults:
+    name: faults (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] } }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Run the faults of this part
+        run: |
+          ids=$(awk "NR % 12 == ${{ matrix.part }}" ledger-ids.txt)
+          test -n "$ids"
+          node scripts/messaging-mutants.mjs $ids
