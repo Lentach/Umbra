@@ -24,6 +24,7 @@ Lint conventions are recorded in `frontend/analysis_options.yaml` (relative impo
 - Patrol runs only `patrolTest(...)` files; keep the four non-Patrol `*_device_test.dart` files on `flutter test integration_test -d`. Web leg is owner-owed, not a pending retry. `dev-workflow.md#patrol`.
 - Local devices: emulator `--dart-define=BASE_URL=http://10.0.2.2:3000`; phone on WiFi `.\run_web_for_phone.ps1`; low-space Android `.\run_android_on_x.ps1` (needs `X:`). `dev-workflow.md#local-devices`.
 - Android RELEASE APK: CI builds it unsigned from a `v<version>` tag, `..\sign-ci-apk.ps1` (repo root) signs it on the PC; `..\build-android.ps1` is the fallback (runbook `docs/runbooks/android-release.md`); `allowBackup=false` + `res/xml/data_extraction_rules.xml` — never relax. Signing/16KB/versionCode gates: `dev-workflow.md#android-release-apk`.
+- iPhone app (NOT published): `ios-build.yml` builds it unsigned on a GitHub Mac; onto an iPhone of ours, and again every 7 days: runbook `docs/runbooks/ios-install.md`.
 - Gradle cache corruption: `flutter clean` alone is not enough — `dev-workflow.md#gradle-cache-corruption`.
 - Production web deploy: `git pull ; .\deploy-web.ps1` from the repo root on the PC, not the VM; never run `flutter build web` on the 2 GB VM. `dev-workflow.md#production-web-deploy`.
 
