@@ -1214,23 +1214,34 @@ class MessagingShell {
           as Map<String, dynamic>;
 
   /// Our sibling read friend [of]'s message [text] and relays it to us.
-  BoxInboxEntry relayed(String text, {required int of}) => inboundOf(
-    E2eEnvelope.buildRelay(
-      user: of,
-      device: 1,
-      envelope: jsonEncode(
-        E2eEnvelope.build(text, msgId: 'wire-relayed-0001', sentAt: receivedAt),
-      ),
-    ),
-    from: _user!,
-  );
+  /// [sentAt]: what the friend's clock said (the time it came, unless given).
+  BoxInboxEntry relayed(String text, {required int of, DateTime? sentAt}) =>
+      inboundOf(
+        E2eEnvelope.buildRelay(
+          user: of,
+          device: 1,
+          envelope: jsonEncode(
+            E2eEnvelope.build(
+              text,
+              msgId: 'wire-relayed-0001',
+              sentAt: sentAt ?? receivedAt,
+            ),
+          ),
+        ),
+        from: _user!,
+      );
 
   /// Our sibling's copy of the message [text] it sent to friend [to].
-  BoxInboxEntry siblingSent(String text, {required int to}) => inboundOf(
+  /// [sentAt]: what the sibling's clock said (the time it came, unless given).
+  BoxInboxEntry siblingSent(
+    String text, {
+    required int to,
+    DateTime? sentAt,
+  }) => inboundOf(
     E2eEnvelope.build(
       text,
       msgId: 'wire-sibling-0001',
-      sentAt: receivedAt,
+      sentAt: sentAt ?? receivedAt,
       sentTo: to,
     ),
     from: _user!,

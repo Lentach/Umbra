@@ -18,9 +18,7 @@ import '../services/box/box_catch_up.dart';
 import '../services/box/box_first_contact.dart';
 import '../services/box/box_frame.dart';
 import '../services/box/box_friend_gate.dart';
-import '../services/box/box_friends.dart';
 import '../services/box/box_media_url.dart';
-import '../services/box/box_siblings.dart';
 import '../services/box/box_wire.dart';
 import '../services/box_hidden_notifier.dart';
 import '../services/contacts/contact_record.dart';
@@ -30,6 +28,7 @@ import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
 import '../services/messaging/action_sender.dart';
 import '../services/messaging/arrival_alerts.dart';
+import '../services/messaging/arrived_messages.dart';
 import '../services/messaging/box_action_failure.dart';
 import '../services/messaging/box_link_holder.dart';
 import '../services/messaging/box_link_slot.dart';
@@ -38,6 +37,7 @@ import '../services/messaging/chat_directory.dart';
 import '../services/messaging/chat_rows.dart';
 import '../services/messaging/device_lists.dart';
 import '../services/messaging/device_seals.dart';
+import '../services/messaging/failed_reads.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
@@ -45,8 +45,8 @@ import '../services/messaging/friend_requests.dart';
 import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
 import '../services/messaging/friendship_start.dart';
+import '../services/messaging/inbound_reader.dart';
 import '../services/messaging/message_outbox.dart';
-import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
@@ -54,22 +54,17 @@ import '../services/messaging/read_chains.dart';
 import '../services/messaging/send_wait_reason.dart';
 import '../services/messaging/sibling_alive.dart';
 import '../services/messaging/sibling_catch_up.dart';
+import '../services/messaging/sibling_reader.dart';
 import '../services/messaging/sibling_relay.dart';
 import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
 import '../services/messaging/timeline.dart';
-import '../services/encryption/prekey_identity.dart'
-    show FriendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
-import '../services/link_preview_thumb.dart';
-import '../services/plaintext_record_codec.dart';
 import '../services/profile/profile_photos.dart';
-import '../utils/decryption_failure_policy.dart';
 import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
-import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_edit_eligibility.dart';
 import '../utils/message_ids.dart';
 import '../utils/reply_preview_helper.dart';
@@ -82,33 +77,12 @@ part 'messaging/messaging_provider.box_actions.dart';
 part 'messaging/messaging_provider.box_friend_read.dart';
 part 'messaging/messaging_provider.box_local_rows.dart';
 part 'messaging/messaging_provider.box_receipts.dart';
-part 'messaging/messaging_provider.box_relay.dart';
 part 'messaging/messaging_provider.box_sibling_read.dart';
-part 'messaging/messaging_provider.box_store.dart';
 part 'messaging/messaging_provider.history.dart';
 part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
-part 'messaging/messaging_provider.decrypt.dart';
 part 'messaging/messaging_provider.actions.dart';
 part 'messaging/messaging_provider.profile.dart';
-
-// ---------- Library-private top-level helpers ----------
-// Hoisted from MessagingProvider statics so the part-file extensions can
-// reference them by bare name (an extension cannot see a class's statics).
-
-int _deliveryStatusRank(MessageDeliveryStatus status) {
-  switch (status) {
-    case MessageDeliveryStatus.sending:
-    case MessageDeliveryStatus.failed:
-      return 0;
-    case MessageDeliveryStatus.sent:
-      return 1;
-    case MessageDeliveryStatus.delivered:
-      return 2;
-    case MessageDeliveryStatus.read:
-      return 3;
-  }
-}
 
 /// MessagingProvider — owns all message state, send/receive handlers,
 /// encryption orchestration, typing/recording indicators, and reactions.
@@ -138,16 +112,78 @@ class MessagingProvider extends ChangeNotifier {
   /// Active conversation ID — uses test override if set, otherwise reads from ConversationsProvider.
   int? get _effectiveActiveConversationId => _chats.activeConversationId;
 
-  // ---------- E2E Encryption ----------
+  /// What a box frame that was read becomes: its row, its record, what is
+  /// shown.
+  late final ArrivedMessages _arrived = ArrivedMessages(
+    account: _account,
+    rows: _signal,
+    records: _records,
+    chats: _chats,
+    timeline: _timeline,
+    chains: _chains,
+    lists: _lists,
+    signals: _signalSender,
+    chatRows: _chatRows,
+    alerts: _alerts,
+  )..changed.listen(notifyListeners);
 
-  /// Peers already told to re-key after our identity reset (once per session).
-  final Set<int> _identityResetRebuildNotified = {};
+  /// What a box frame that could not be decrypted means, and who is asked to
+  /// re-key. The socket's emit is read when a request goes, not when this is
+  /// built: the first failure may come before the socket is handed over.
+  late final FailedReads _failed = FailedReads(
+    signal: _signal,
+    lists: _lists,
+    box: _boxLinks,
+    arrived: _arrived,
+    emit: (event, data) => _emit?.call(event, data),
+  );
 
-  /// Peers we already sent `requestSessionRebuild` to. Cleared per peer when a
-  /// decrypt from them succeeds; cleared wholesale on fresh connect/logout.
-  /// Without this, every failed read re-asked the peer to re-key (the
-  /// SESSION_RESET loop), forcing rebuild churn on every send.
-  final Set<int> _rebuildRequestedPeers = {};
+  /// The reader of what another device of this account sends, and of what it
+  /// relays from a friend.
+  late final SiblingReader _siblingReader = SiblingReader(
+    signal: _signal,
+    reads: _signal,
+    rows: _signal,
+    box: _boxLinks,
+    timeline: _timeline,
+    arrived: _arrived,
+    failed: _failed,
+    lists: _lists,
+    chains: _chains,
+    alive: _alive,
+    chatRows: _chatRows,
+    friendshipEnd: _friendshipEnd,
+    friendshipNews: _friendshipNews,
+    friendshipStart: _friendshipStart,
+    catchUp: _catchUp,
+    profile: _profile,
+  );
+
+  /// The reader of every journaled box delivery: a friend's frame, what the
+  /// request queue brings, and the end of each read.
+  late final InboundReader _inbound = InboundReader(
+    account: _account,
+    signal: _signal,
+    reads: _signal,
+    rows: _signal,
+    box: _boxLinks,
+    timeline: _timeline,
+    frames: _frames,
+    chains: _chains,
+    holds: _holds,
+    lists: _lists,
+    relay: _relay,
+    arrived: _arrived,
+    failed: _failed,
+    siblings: _siblingReader,
+    chatRows: _chatRows,
+    signals: _signalSender,
+    outbox: _outbox,
+    friendshipEnd: _friendshipEnd,
+    friendshipNews: _friendshipNews,
+    friendshipStart: _friendshipStart,
+    profile: _profile,
+  )..changed.listen(notifyListeners);
 
   /// True when [tempId]'s last send attempt was refused by the account-anchor
   /// gate. Read by the failed bubble to decide whether it may name the cause.
@@ -409,17 +445,20 @@ class MessagingProvider extends ChangeNotifier {
     owed: _owed,
   );
 
-  /// The sending half of the own profile photo (decision 138): its change,
-  /// the weekly upload and the `profile` frames still owed.
-  late final BoxProfileSync _profile = BoxProfileSync(
-    account: _account,
-    signal: _signal,
-    box: _boxLinks,
-    frames: _frames,
-    sealOwn: _seals.own,
-    ownDevices: _lists.ownLive,
-    sealFriend: _seals.friendAt,
-  );
+  /// The profile photo over the box (decision 138): the own photo's change,
+  /// the weekly upload, the `profile` frames still owed, and the frames read.
+  late final BoxProfileSync _profile =
+      BoxProfileSync(
+          account: _account,
+          signal: _signal,
+          box: _boxLinks,
+          frames: _frames,
+          sealOwn: _seals.own,
+          ownDevices: _lists.ownLive,
+          sealFriend: _seals.friendAt,
+        )
+        ..friendPhotoChanged.listen(_afterProfileChange)
+        ..ownPhotoChanged.listen(notifyListeners);
 
   /// Every message this device sends, from its first attempt to the box
   /// answer: the send, the upload, the failed row and its retries, the line
@@ -905,8 +944,7 @@ class MessagingProvider extends ChangeNotifier {
       _owed.reset(SendReset.freshConnect);
       _lists.reset(ListReset.freshConnect);
       _chatRows.reset(RowsReset.freshConnect);
-      _identityResetRebuildNotified.clear();
-      _rebuildRequestedPeers.clear();
+      _failed.reset();
       // Fresh connect / user switch: forget which pings already fired.
       // (Reconnect deliberately KEEPS it so resync redelivery stays silent.)
       _alerts.reset(AlertReset.freshConnect);
@@ -920,8 +958,9 @@ class MessagingProvider extends ChangeNotifier {
     } else {
       // Reconnect (same user): keep messages to avoid flicker.
       // Clear typing/recording indicators (stale after reconnect).
-      // NOTE: _rebuildRequestedPeers is deliberately KEPT on reconnect —
-      // reconnect storms were exactly what re-fired the rebuild-request loop.
+      // NOTE: who was asked to re-key ([FailedReads]) is deliberately KEPT on
+      // reconnect — reconnect storms were exactly what re-fired the
+      // rebuild-request loop.
       _signalSender.reset(SignalReset.reconnect);
       _replyingToMessage = null;
       _editingMessage = null;
@@ -947,8 +986,7 @@ class MessagingProvider extends ChangeNotifier {
     _replyingToMessage = null;
     _editingMessage = null;
     _pendingEdits.clear();
-    _identityResetRebuildNotified.clear();
-    _rebuildRequestedPeers.clear();
+    _failed.reset();
     _alerts.reset(AlertReset.signOut);
     _chains.reset(ReadReset.signOut);
     _holds.reset(HoldReset.signOut);

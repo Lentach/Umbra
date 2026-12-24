@@ -249,6 +249,36 @@ void main() {
     expect(shell.soundsAsked, 1);
   });
 
+  group('a clock that runs ahead', () {
+    late DateTime ahead;
+
+    setUp(() async {
+      await shell.openChat(chat);
+      ahead = shell.receivedAt.add(const Duration(days: 1));
+    });
+
+    test('on our other device: the copy of what it sent is filed at the time '
+        'it came', () async {
+      expect(
+        await shell.offer(shell.siblingSent('hello', to: bob, sentAt: ahead)),
+        isTrue,
+      );
+
+      expect(shell.messaging.messages.single.createdAt, shell.receivedAt);
+    });
+
+    test("on a friend's device: the message our other device relayed is "
+        'filed at the time it came', () async {
+      expect(
+        await shell.offer(shell.relayed('hello', of: bob, sentAt: ahead)),
+        isTrue,
+      );
+      await shell.settle();
+
+      expect(shell.messaging.messages.single.createdAt, shell.receivedAt);
+    });
+  });
+
   group('for a chat this device has not linked yet', () {
     final now = DateTime.now().toUtc();
 

@@ -30,7 +30,11 @@
       "_friendshipNews",
       "_friendshipEnd",
       "_friendshipStart",
-      "_friendRequests"
+      "_friendRequests",
+      "_arrived",
+      "_failed",
+      "_siblingReader",
+      "_inbound"
     ],
     "wiring": [
       "_api",
@@ -39,8 +43,6 @@
       "_composerFocusRequest"
     ],
     "state": [
-      "_identityResetRebuildNotified",
-      "_rebuildRequestedPeers",
       "_tempIdMint",
       "_replyingToMessage",
       "_editingMessage",

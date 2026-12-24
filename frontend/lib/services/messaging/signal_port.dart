@@ -3,15 +3,15 @@ import '../../providers/encryption_provider.dart';
 import '../../utils/reply_preview_helper.dart';
 import '../device_list/device_list_cache.dart';
 import '../encryption/prekey_identity.dart' show FriendFrameIdentity;
-import '../encryption_service.dart' show BoxSeenMarks, WireKey;
+import '../encryption_service.dart' show BoxSeenMarks, BoxTombstone, WireKey;
 
 /// The Signal layer as a messaging module reads it (plan §2 rule 6): the
 /// verified device lists, the sessions and the encrypt of one message to one
 /// device. Nothing here builds a session or looks a list up.
 abstract interface class SignalPort {
   /// Whether the encryption layer is wired yet; until it is, nothing is
-  /// routed and every other member fails, except [isE2EReady] (false) and
-  /// [clearPendingPreKeyFetch] (nothing).
+  /// routed and every other member fails, except [isE2EReady] and
+  /// [hadIdentityReset] (false) and [clearPendingPreKeyFetch] (nothing).
   bool get isWired;
 
   /// This device's id in its account's list.
@@ -23,6 +23,11 @@ abstract interface class SignalPort {
   /// Whether the encryption layer can seal now: false while it is not
   /// wired, too.
   bool get isE2EReady;
+
+  /// Whether this device's identity was made anew and is not uploaded yet (a
+  /// reinstall, lost storage): what was sealed to the old one is never read.
+  /// False while the encryption layer is not wired, too.
+  bool get hadIdentityReset;
 
   /// [user]'s verified device list as held now; null when none is.
   VerifiedDeviceList? cachedDeviceList(int user);
@@ -180,6 +185,37 @@ abstract interface class FrameReadPort {
   Future<void> removeRawReplay(int messageId);
 }
 
+/// What only the readers of the box inbox (`InboundReader`, `SiblingReader`)
+/// may ask of the encryption layer beside [FrameReadPort]: the checks a frame
+/// passes BEFORE it is decrypted, and who has a frame held unread.
+abstract interface class InboxReadPort implements FrameReadPort {
+  /// Whether [ciphertext] may come from one of this account's own devices: a
+  /// request queue is public, and a PreKey message under any other identity
+  /// is a stranger's.
+  Future<bool> carriesOwnIdentity(String ciphertext);
+
+  /// Whether [ciphertext] from [deviceId] of [user] would replace this
+  /// device's session with it (decision 37, item 5).
+  Future<bool> preKeyWouldReplaceSession(
+    int user,
+    int deviceId,
+    String ciphertext,
+  );
+
+  /// Whether [ciphertext] from [deviceId] of [user] is a PreKey message of a
+  /// device that made a new identity since the session with it was built: a
+  /// friend's device that lost its storage (decision 88).
+  Future<bool> preKeyFromNewIdentity(
+    int user,
+    int deviceId,
+    String ciphertext,
+  );
+
+  /// Friends with a frame held unread under an identity other than their
+  /// pinned one (plan B3).
+  Set<int> get peersWithHeldMessages;
+}
+
 /// What only the beginning of a friendship (`FriendshipStart`,
 /// `FriendRequests`) may ask of the encryption layer beside [FrameReadPort].
 abstract interface class FirstContactPort implements FrameReadPort {
@@ -268,6 +304,11 @@ abstract interface class MessageRows {
   /// changes; the rows alone answer while the encryption layer is not wired.
   MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows);
 
+  /// The words that stand for [held] in a reply that quotes it: its text as
+  /// [cacheDecryption] holds it, cut short, else the name of its type. The
+  /// row alone answers while the encryption layer is not wired.
+  String replyPreviewOf(MessageModel held);
+
   /// The one message whose record holds [wire]; null when none or more than
   /// one does, or that cannot be told. The record itself may be gone.
   Future<int?>? wireHolder(WireKey wire);
@@ -292,6 +333,10 @@ abstract interface class MessageRows {
 
   /// Whether [wire] was destroyed here, for everyone or on this device alone.
   Future<bool>? boxTombstoned(WireKey wire);
+
+  /// Which of the two [boxTombstoned] means for [wire]; null when it was not
+  /// destroyed here.
+  Future<BoxTombstone?>? boxTombstoneOf(WireKey wire);
 
   /// [boxTombstoned] for many: the tombstones as they are now, read once.
   Future<bool Function(WireKey wire)>? boxTombstoneSnapshot();
@@ -368,6 +413,7 @@ final class EncryptionSignalPort
         DeviceListSource,
         ForeignKeyPort,
         FirstContactPort,
+        InboxReadPort,
         OwedReceiptStore,
         MessageRows {
   /// The encryption layer; null until the shell is wired.
@@ -384,6 +430,9 @@ final class EncryptionSignalPort
 
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
+
+  @override
+  bool get hadIdentityReset => provider?.hadIdentityReset == true;
 
   @override
   VerifiedDeviceList? cachedDeviceList(int user) =>
@@ -482,6 +531,27 @@ final class EncryptionSignalPort
   @override
   Future<void> removeRawReplay(int messageId) =>
       provider!.removeRawReplay(messageId);
+
+  @override
+  Future<bool> carriesOwnIdentity(String ciphertext) =>
+      provider!.carriesOwnIdentity(ciphertext);
+
+  @override
+  Future<bool> preKeyWouldReplaceSession(
+    int user,
+    int deviceId,
+    String ciphertext,
+  ) => provider!.preKeyWouldReplaceSession(user, deviceId, ciphertext);
+
+  @override
+  Future<bool> preKeyFromNewIdentity(
+    int user,
+    int deviceId,
+    String ciphertext,
+  ) => provider!.preKeyFromNewIdentity(user, deviceId, ciphertext);
+
+  @override
+  Set<int> get peersWithHeldMessages => provider!.peersWithHeldMessages;
 
   @override
   ({int version, List<int> live})? get announcedOwnList =>
@@ -585,6 +655,22 @@ final class EncryptionSignalPort
       );
 
   @override
+  String replyPreviewOf(MessageModel held) {
+    const labels = kReplyPreviewLabels;
+    return replyPreviewForMessageModel(
+      held,
+      encryption: provider,
+      encryptedMessageLabel: labels.encryptedMessageLabel,
+      voiceMessageLabel: labels.voiceMessageLabel,
+      imageLabel: labels.imageLabel,
+      gifLabel: labels.gifLabel,
+      documentLabel: labels.documentLabel,
+      pingLabel: labels.pingLabel,
+      videoLabel: labels.videoLabel,
+    );
+  }
+
+  @override
   Future<int?>? wireHolder(WireKey wire) => provider?.wireHolder(wire);
 
   @override
@@ -609,6 +695,10 @@ final class EncryptionSignalPort
 
   @override
   Future<bool>? boxTombstoned(WireKey wire) => provider?.boxTombstoned(wire);
+
+  @override
+  Future<BoxTombstone?>? boxTombstoneOf(WireKey wire) =>
+      provider?.boxTombstoneOf(wire);
 
   @override
   Future<bool Function(WireKey wire)>? boxTombstoneSnapshot() =>
