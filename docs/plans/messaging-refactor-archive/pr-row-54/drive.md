@@ -61,7 +61,31 @@ A on the new build and N on 0.2.137, each behind its own line, both lines breaki
 | up 20 s, down 40 s | 0 | 15 | 0% | 82% |
 
 - A sum in plain node from the rules in the code gave 100, 25 and 15 to 16. The same sum without the floor of 30 s: up 3 s and down 5 s would cost 68, over the limit, where it costs none today.
-- The floor's price: on such a line the word waits for the next connection that lives long enough.
+- The floor's price: on such a line the word waits for the next connection that lives long enough. How long that is stands in the next part.
+
+## Once more, on a build of the code after the reviews
+
+`row54-e1`, a web build of `f1e9d634`, the same devices and the same steps. Nothing lost in 9 tries, every one watched on both screens.
+
+| What | Tapped | What happened |
+|---|---|---|
+| a start on 600 ms, hand 1 s | 1.7 s before the box was there | the friend on the own screen after 0.8 s; the word is the first `send`, 36 ms after the box |
+| gone for 20 s | 2.2 s before the line was back | the account back after 3.6 s, the box 0.3 s later |
+| gone for 40 s | 7.4 s before the line was back | the account back after 1.5 s, the box 0.2 s later |
+
+How long our second device waits for the word while the line KEEPS breaking, counted from the moment the first one shows "accepted":
+
+| Line | Tapped after it had been breaking for | The word waited |
+|---|---|---|
+| up 3 s, down 5 s | 5 s, twice | 0.8 s, 0.5 s |
+| up 3 s, down 5 s | 21 s | **9.6 s** |
+| up 3 s, down 5 s | 32 s | 0.5 s |
+| up 20 s, down 40 s | 40 s | 0.5 s |
+| up 20 s, down 40 s | 62 s | 0.8 s |
+
+- The 9.6 s are the floor of 30 s: the box had come at 7.8 s, he was accepted at 29.7 s, and it came again at 38.9 s. So the wait on such a line is up to the rest of those 30 s and then the next time the line is up; 9.6 s is the longest one seen, not the longest possible.
+- The accept itself needs the line too: on 20/40 the last tap was the fourth.
+- A first round of these tries does not count and is not in the tables: the window of the accepting device was minimized, and a minimized page draws about once a second, so its taps came 4 to 7 s late. Nothing was lost in it either.
 
 ## The other way, driven and dropped
 
@@ -109,6 +133,7 @@ The Android device was linked about two minutes after A, N and B had become frie
 ## Recipes
 
 - **A slow or breaking line for one device:** `node slow-line.mjs 3191 3192`, and that Chrome with `--host-resolver-rules="MAP 127.0.0.1:3100 127.0.0.1:3191"` (Android: `adb reverse tcp:3100 tcp:3191`). `curl 'http://127.0.0.1:3192/set?rtt=300&hand=2'`, `/cut?how=off` (flight mode), `silent` (a tunnel), `no`. After `no` the `rtt` stays: `/set?rtt=0` makes the line good. `/notes` tells when the account and the box were back, for an app whose wire nobody can watch.
+- **Look at the frames before and after every try** (`requestAnimationFrame` counted for a second, on every page you read or tap): a minimized window says it is visible and draws once a second.
 - Each start costs three `subscribe`, all devices of this PC share one address: `docker restart fireplace-staging-backend-1` between tries. It also ends a device link that is under way ("unknown_stage"): take a new code.
 - An emulator that finds the crash report of another one asks about it in a window and waits. `-crash-report-mode never` starts at once and throws that report away.
 - Android's `uiautomator` needs 1 to 2 s for one look at the screen: a tap it finds comes later than a person's.
