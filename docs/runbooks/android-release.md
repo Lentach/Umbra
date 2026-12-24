@@ -300,10 +300,14 @@ versionCode `20137`. GitHub's unsigned file: 56,234,059 bytes, SHA256
 Tried: `messaging-refactor-archive/release-0.2.137/android.md`. **0.2.138 is taken** by the way-back file
 (`way-back.md` there), so the version after 0.2.137 is 0.2.139 (on the web since 2026-12-24, `af3c97fe`).
 
-**Build record — 0.2.140, 2026-12-24 (tag `v0.2.140`, Android only; the web stays 0.2.139, the server 0.2.137).**
+**Build record — 0.2.140, 2026-12-24 (tag `v0.2.140` on `4ba7a4d7`, 14/14 green; Android only, the web stays 0.2.139; signed, tried, offered to the apps since 09:55 UTC).**
 versionCode `20140`. New for Android since 0.2.137: #415 (the message box after the keyboard is gone), and #410 and #411, which the web
-has had since 0.2.139. Both hashes and what was tried are added when the file is signed. **0.2.141 is taken** by the way-back file
-(20141, the plain code of `v0.2.137`: 0.2.140 writes nothing on a phone that 0.2.137 does not know), so the next version is 0.2.142.
+has had since 0.2.139. GitHub's unsigned file: 56,242,047 bytes, SHA256
+`37fabb667eb6e02983ed123c89ef64ae0f1136e77d2aaf24bbeb7aadb80b8a9c`. Signed on the PC with `sign-ci-apk.ps1 -Tag`:
+56,248,239 bytes, SHA256 `2b144c5e1481b1361edb4185b7109b2c4f7d23cda05092c2ce5b317314026d48`. Signer pinned, v2 only, 16KB 18/18,
+byte for byte the unsigned file plus the signature. Tried: `messaging-refactor-archive/release-0.2.140/android.md`.
+**0.2.141 is taken** by the way-back file (20141, the plain code of `v0.2.137`: 0.2.140 writes nothing on a phone that 0.2.137 does
+not know; `way-back.md` there), so the next version is 0.2.142.
 
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
