@@ -1699,7 +1699,36 @@ const FRIEND_END = `${PART}first_contact_end.dart`;
 const FRIEND_KEPT = `${PART}first_contact_friend.dart`;
 const SIBLING_READ = `${PART}box_sibling_read.dart`;
 const fe = (id, what, file, find, replace, tests = FRIENDSHIP) => ({ id, pr: '2.5-2', file, what, find, replace, tests });
+// The order of an end, from one step to the next: a fault swaps two neighbours.
+const FRIENDSHIP_END = ['test/services/messaging/friendship_end_test.dart'];
+const swap = (id, what, first, second, tests = FRIENDSHIP_END) => fe(id, what, FRIEND_END, first + second, second + first, tests);
+const END_OURS = '    if (!await _relayToAllSiblings(\n      jsonEncode(E2eEnvelope.buildGoodbye(sentTo: userId, block: block)),\n      peer: userId,\n    )) {\n      throw StateError(\'box end of $userId: a sibling was not told\');\n    }\n';
+const END_THEIRS = '    if (record!.state == ContactState.friend && outbox != null) {\n      final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());\n      for (final MapEntry(key: device, value: to)\n          in outbox.addressesFor(userId).entries) {\n        final sealed = await _seals.friendAt(userId, device, to, goodbye);\n        // No message in a goodbye: quiet, no wake (decision 91). A closed\n        // gate drops it: the old queue is dead, the record still ends here.\n        final sent =\n            sealed.frame != null &&\n            await _deliverFriend(\n                  outbox,\n                  to,\n                  sealed.frame!.encode(),\n                  mode: BoxSendMode.quiet,\n                  permit: sealed.permit,\n                ) ==\n                BoxSendOutcome.taken;\n        if (!sent) {\n          _firstContactLog(\'BOX_GOODBYE_NOT_SENT\', userId, {\'device\': device});\n        }\n      }\n    }\n';
+const END_QUEUES = '    await link.endBoxFriendship(userId, block: block);\n';
+const END_TOLD = '    _afterBoxFriendshipEnded(userId);\n';
+const READ_HISTORY = '    if (chat != null) _purgeConversationsLocally([chat]);\n';
+const READ_STALE = '    if (_chains.stale) return false;\n';
+const READ_CHAT = '    // The chat goes, and its history with it, while its row still names the\n    // peer: a list refresh first would drop the row and leave the history\n    // on disk for a later friendship to show again (review).\n    onBoxFriendshipEnded?.call(userId);\n';
 const FRIENDSHIPS = [
+  swap('FE26', 'the friend hears that we ended it before our own devices do', END_OURS, END_THEIRS),
+  swap('FE27', "our end: the friend's queues go before the goodbye", END_THEIRS, END_QUEUES),
+  swap('FE28', 'our end: the lists are told before the queues go', END_QUEUES, END_TOLD),
+  swap('FE29', 'a goodbye read: the queues go, over the network, before the history', READ_HISTORY, END_QUEUES),
+  swap('FE30', 'a goodbye read: the chat goes before anybody asks whose account it is now', READ_STALE, READ_CHAT, FIRST_CONTACT),
+  swap('FE31', 'a goodbye read: the lists are told while the chat is still there', READ_CHAT, END_TOLD),
+  swap('FE32', 'the lists are told while the held frame is still there', '    _holds.end(userId);\n', '    _friendshipEnd.changed.raise();\n'),
+  fe('FE33', 'a frame that waits for the person outlives the friendship', FRIEND_END, '    _holds.end(userId);\n', '', FRIENDSHIP_END),
+  fe('FE34', 'the lists do not hear that a friendship ended', FRIEND_END, '    _friendshipEnd.changed.raise();\n', '', FRIENDSHIP_END),
+  fe('FE35', 'the timer an account owed comes back after it signed out', OBX,
+    '  Future<void> sendTimer(int peer, int? seconds, DateTime at) => _sendTimer(\n    peer,\n    seconds,\n    at,\n    refused: () {\n      final own = _account.userId;\n      if (own != null) oweTimer(own, peer);\n    },\n  );\n',
+    '  Future<void> sendTimer(int peer, int? seconds, DateTime at) {\n    final own = _account.userId;\n    return _sendTimer(\n      peer,\n      seconds,\n      at,\n      refused: () {\n        if (own != null) oweTimer(own, peer);\n      },\n    );\n  }\n', MO),
+  // FE36-FE38: rules of FriendshipNews that older tests watch ("an unfriend whose sibling copy cannot go throws before
+  // any goodbye…", "a chat timer refused while the gate was closed is sent as it stands when the gate opens…").
+  fe('FE36', 'a device of ours whose queue we do not hold counts as told', TELL,
+    '      final to = addresses[device];\n      var taken = false;\n', '      final to = addresses[device];\n      if (to == null) continue;\n      var taken = false;\n', FIRST_CONTACT),
+  fe('FE37', "a timer the friend's gate refused is not owed", FRIEND_KEPT, '      if (sealed.permit == null) refused();\n', '', FIRST_CONTACT),
+  fe('FE38', 'a gate closed to one device of the friend stops the rest', FRIEND_KEPT,
+    '      if (sealed.permit == null) refused();\n', '      if (sealed.permit == null) break;\n', FIRST_CONTACT),
   fe('FE01', "only the first device of the friend hears that it ended", FRIEND_END,
     'in outbox.addressesFor(userId).entries) {', 'in outbox.addressesFor(userId).entries.take(1)) {'),
   fe('FE02', "an account that is deleted says goodbye to each friend's first device only", FRIEND_END,

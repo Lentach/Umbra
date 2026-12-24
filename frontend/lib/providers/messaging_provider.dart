@@ -474,6 +474,9 @@ class MessagingProvider extends ChangeNotifier {
   late final FriendshipEnd _friendshipEnd = _ShellFriendshipEnd(this)
     ..changed.listen(_onFriendshipEnded);
 
+  @visibleForTesting
+  FriendshipEnd get friendshipEndForTest => _friendshipEnd;
+
   /// A friendship ended ([FriendshipEnd.changed]).
   void _onFriendshipEnded() {
     onBoxContactsChanged?.call();
