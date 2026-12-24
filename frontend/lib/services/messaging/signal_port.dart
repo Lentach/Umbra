@@ -194,7 +194,7 @@ abstract interface class FirstContactPort implements FrameReadPort {
   });
 
   /// The key the session with [deviceId] of [user] stands under; null when
-  /// none is held.
+  /// none is held, or it cannot be read now.
   Future<String?> sessionIdentity(int user, int deviceId);
 
   /// A new session with [deviceId] of [user] from [bundle], which a search
