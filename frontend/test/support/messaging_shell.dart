@@ -417,9 +417,14 @@ class ShellEncryption extends ScriptedSendEncryption {
   Future<int?> wireHolder(WireKey wire) =>
       _answeredLate(super.wireHolder(wire));
 
+  // 2.4-4, the reader's rules
+  /// While true, the store cannot say which row holds a wire id: it is closed.
+  bool wireUnknown = false;
+
   @override
-  Future<bool?> wireHeldByOther(WireKey wire, int messageId) =>
-      _answeredLate(super.wireHeldByOther(wire, messageId));
+  Future<bool?> wireHeldByOther(WireKey wire, int messageId) => wireUnknown
+      ? Future<bool?>.value()
+      : _answeredLate(super.wireHeldByOther(wire, messageId));
 
   // row 27
   /// The key the account [user]'s raw replay row of [localId] is kept under:

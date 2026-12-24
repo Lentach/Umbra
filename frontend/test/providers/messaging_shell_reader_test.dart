@@ -1,4 +1,5 @@
 import 'package:fireplace/models/profile_photo.dart';
+import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -47,6 +48,54 @@ void main() {
         expect(shell.links.acts, isEmpty);
       });
     }
+  });
+
+  group("a friend's queue handoff on our public request queue", () {
+    test('that the store cannot take now is kept for the next offer', () async {
+      shell.links.friendWrite = FriendWrite.retryLater;
+      final handoff = shell.requestHandoff(from: bob);
+      expect(await shell.offer(handoff), isFalse);
+
+      shell.links.friendWrite = FriendWrite.stored;
+      expect(await shell.offer(handoff), isTrue);
+
+      expect(shell.links.handoffsTaken, [(bob, 1), (bob, 1)]);
+    });
+
+    test('offered before the keys are ready is handed back unread', () async {
+      shell.encryption.ready = false;
+
+      expect(await shell.offer(shell.requestHandoff(from: bob)), isFalse);
+
+      expect(shell.encryption.decryptStarted, isEmpty);
+      expect(shell.links.acts, isEmpty);
+    });
+  });
+
+  test("a friend's ack of our queue that the store cannot take now is kept "
+      'for the next offer', () async {
+    shell.links.friendWrite = FriendWrite.retryLater;
+    final ack = shell.inboundOf(
+      E2eEnvelope.buildQueueHandoffAck(sid: MessagingShell.requestQueueOf(1)),
+      from: bob,
+    );
+    expect(await shell.offer(ack), isFalse);
+
+    shell.links.friendWrite = FriendWrite.stored;
+    expect(await shell.offer(ack), isTrue);
+  });
+
+  test('a message read while the store cannot say whether it holds that '
+      'message already is offered again, not dropped', () async {
+    final hello = shell.inbound('hello', from: bob);
+    shell.encryption.wireUnknown = true;
+    expect(await shell.offer(hello), isFalse);
+
+    shell.encryption.wireUnknown = false;
+    expect(await shell.offer(hello), isTrue);
+    await shell.openChat(chat);
+
+    expect(shell.messaging.messages.map((m) => m.content), ['hello']);
   });
 
   test('a goodbye in the name of our own account, through the public request '
@@ -104,6 +153,43 @@ void main() {
 
       expect(shell.soundsAsked, 1);
       expect(shell.messaging.messages.map((m) => m.content), ['hello']);
+    });
+  });
+
+  test("a friend's message our other device relayed, offered again after it "
+      'was stored, is finished and does not ring again', () async {
+    await shell.openChat(chat);
+    final relayed = shell.relayed('hello', of: bob);
+    expect(await shell.offer(relayed), isTrue);
+
+    expect(await shell.offer(relayed), isTrue);
+    await shell.settle();
+
+    expect(shell.soundsAsked, 1);
+  });
+
+  group('for a chat this device has not linked yet', () {
+    final now = DateTime.now().toUtc();
+
+    setUp(() => shell.friendWithoutChat(carol));
+
+    test('what we did to a message on our other device waits', () async {
+      final reaction = E2eEnvelope.buildAction(
+        E2eEnvelope.typeReact,
+        targetSender: carol,
+        targetWire: 'wire-in-00000001',
+        sentAt: now,
+        emoji: '+',
+        on: true,
+        sentTo: carol,
+      );
+
+      expect(
+        await shell.offer(
+          shell.deliveredAt(shell.inboundOf(reaction, from: 1), now),
+        ),
+        isFalse,
+      );
     });
   });
 
