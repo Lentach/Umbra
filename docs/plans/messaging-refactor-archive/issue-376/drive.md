@@ -39,17 +39,17 @@ Three rounds each. Twenty texts come in within 36 s while the chat scrolls witho
 
 | Step | Result |
 |---|---|
-| 35 texts out in each of six rounds | 35 at the friend each time, none twice |
+| 35 texts out in each of three rounds (the three rounds of "before" gave the same on the old code) | 35 at the friend each time, none twice |
 | Five texts while the app is closed, then a start, three back | 5 and 3, none twice |
 | The line silent for 33 s, three texts each way | 3 and 3, the last one 1 s after the line is back |
 | The line cut hard for 32 s, three texts each way | The friend's three arrive. The phone's three say "Ponów" at once and go over once each with a tap on it. Not new: the log of that phone has the same line from 21 December (`SEND_FAIL`, device list not looked up this connect) |
 | A photo and a voice note from the friend | Both there |
 | Four texts while the app is in the background | 4, none twice |
-| The app's log | No `BOX_CRYPTO_HERE`: the helper never failed |
+| The app's log | **Not read for this.** A fallback writes `BOX_CRYPTO_HERE` into the live log of the running app only, and only the lasting log was read. That the helper does the work is seen from the kernel (above); whether it ever fell back is not known |
 
 ## Not verified
 
 - **From the phone, with this change: a photo, a voice note, linking a device, a break of minutes.** The gate of the next Android update has to play them.
 - An iPhone, and any phone but this Samsung. The numbers are from one slow phone; a faster one gains less.
-- A helper that fails on a real phone: only by test.
+- **Whether the helper ever failed on that phone** and the thread that draws did the work instead: the live log was not read. What happens then is held by tests only.
 - The web part (the inbox asks again after the open, the retry, the order of sealing): by test only, until the next web release is driven.
