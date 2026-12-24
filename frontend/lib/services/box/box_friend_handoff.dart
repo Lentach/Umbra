@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import '../../utils/e2e_diag_log.dart';
 import '../../utils/e2e_envelope.dart';
@@ -611,6 +612,13 @@ class BoxFriendHandoff {
       }
       if (!await _handTo(plan.userId, plan.queue, plan.to)) return;
     }
+    // Only now, and in no order: a request queue names its account, a
+    // friend's own queue names nobody, and one right behind the other would
+    // say whose it is.
+    _toRing.shuffle(Random.secure());
+    while (_toRing.isNotEmpty) {
+      await _toRing.removeLast()();
+    }
   }
 
   /// Which queue goes to which devices of which friend, every queue made that
@@ -909,7 +917,7 @@ class BoxFriendHandoff {
           'viaRequest': target.viaRequest,
         });
         if (target.viaRequest && !queue.handedAt.containsKey(device)) {
-          await _ring(userId, device, handoff);
+          _toRing.add(() => _ring(userId, device, handoff));
         }
         continue;
       }
@@ -921,15 +929,17 @@ class BoxFriendHandoff {
     return true;
   }
 
+  /// The words to friends' own queues ([_ring]) that wait for the last handoff.
+  final List<Future<void> Function()> _toRing = [];
+
   /// Somebody who lost every device and started the account over has a key no
   /// friend knows, and a friend's app finishes a frame under it unread on its
-  /// public request queue: anyone may write there in any name. So [handoff]
-  /// also goes to the queue that friend [userId]'s [device] made for this
-  /// account, which the contact backup gave back: there it is held and the
-  /// person is asked (decision 143). The friend learns of the new key without
-  /// waiting for the first message. With the first handoff of our queue to
-  /// that device, not with its daily repeats: each is one more card for a
-  /// friend who leaves the question alone.
+  /// public request queue: anyone may write there in any name. So the first
+  /// [handoff] to friend [userId]'s [device] also goes to the queue that device
+  /// made for this account, which the contact backup gave back: there it is
+  /// held and the person is asked (decision 143) before the first message. Not
+  /// the daily repeats: each is one more card for a friend who leaves the
+  /// question alone.
   ///
   /// Only from a device its account's list names alone, under a number that is
   /// not the first: a linked device and one restored with the words have the

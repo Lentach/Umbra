@@ -1665,6 +1665,8 @@ const STARTED_OVER = [
     ST_ALONE, '    return devices.length == 1;\n'),
   st('ST10', 'a device that started over writes to the held queue with every daily repeat: a card a day for a friend who leaves the question alone',
     ST_RING, '        if (target.viaRequest) {\n'),
+  st('ST12', "a word to a friend's own queue goes right behind the handoff to his request queue, which names his account",
+    '          _toRing.add(() => _ring(userId, device, handoff));\n', '          await _ring(userId, device, handoff);\n'),
   st('ST11', 'a frame from a number no list names is read once its key is accepted: accepted by mistake, its sender is written to',
     ST_WAITS, `        if (preKey) break;\n${ST_WAITS}`, [`${T}messaging_provider_box_friend_crossing_test.dart`], ST_BOX),
 ];

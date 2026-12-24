@@ -1417,14 +1417,15 @@ void main() {
   );
 
   group('a device whose restored address the friend device never answered', () {
-    /// The queue the friend device made for ANOTHER device of this account,
-    /// as the contact backup gives it back.
-    final held = ContactOutbound(
-      peerDeviceId: 3,
-      sid: boxB64(_bytes(32, 0xEE)),
-      sealPub: boxB64(_bytes(32, 0xEF)),
+    /// The queue friend device [device] made for ANOTHER device of this
+    /// account, as the contact backup gives it back.
+    ContactOutbound heldOf(int device) => ContactOutbound(
+      peerDeviceId: device,
+      sid: boxB64(_bytes(32, 0xE0 + device)),
+      sealPub: boxB64(_bytes(32, 0xF0 + device)),
       idk: null,
     );
+    final held = heldOf(3);
 
     /// This account's signed list, as a request-queue handoff carries it.
     Map<String, dynamic> ownList(
@@ -1457,7 +1458,10 @@ void main() {
       b.deaf = true;
       await b.start();
       await a.start();
-      await a.store.update(5, (c) => c!.copyWith(outbound: [held]));
+      await a.store.update(
+        5,
+        (c) => c!.copyWith(outbound: [for (final d in a.friendLive!) heldOf(d)]),
+      );
       a.session
         ..ownDeviceList = (() async => list)
         ..friendAnswered = ((_, _) async => false)
@@ -1486,6 +1490,30 @@ void main() {
         reason: 'a day later it hands off again',
       );
       expect(box.sent.where((sid) => sid == held.sid), hasLength(1));
+    });
+
+    test('writes there only when its last handoff has gone: a request queue '
+        'names its account, the other queue names nobody, and one right '
+        'behind the other would say whose it is', () async {
+      final second = _Device(5, 4, 1, box)
+        ..friendLive = {2}
+        ..deaf = true;
+      await second.start();
+      addTearDown(() => second.session.dispose());
+      a
+        ..friendLive = {3, 4}
+        ..peers.add(second);
+
+      expect(await ringsUnder(ownList([2])), 1);
+
+      final requests = {
+        for (final d in [b, second]) d.store.requestQueue!.sid,
+      };
+      expect(box.sent.where(requests.contains), hasLength(2));
+      expect(
+        box.sent.skip(box.sent.lastIndexWhere(requests.contains) + 1),
+        unorderedEquals([heldOf(3).sid, heldOf(4).sid]),
+      );
     });
 
     for (final (who, list) in [
