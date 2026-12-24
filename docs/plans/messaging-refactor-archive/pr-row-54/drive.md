@@ -8,7 +8,7 @@ The line of ONE device goes through `../tools/slow-line.mjs`: slow (`rtt` for on
 
 ## A connection that comes back, a good line of 50 ms
 
-| Gone for | 0.2.137, lost: web / phone | New build, lost: web / phone |
+| Gone for | 0.2.137, lost: web / Android | New build, lost: web / Android |
 |---|---|---|
 | 5 s | 1 of 1 / not tried | 0 of 1 / not tried |
 | 10 s | 0 of 2 / 0 of 1 | not tried |
@@ -19,7 +19,7 @@ The line of ONE device goes through `../tools/slow-line.mjs`: slow (`rtt` for on
 | the app in the background, 40 s | not tried | not tried / 0 of 1 |
 
 - Every tap on the new build came while the line was gone or before the account was back.
-- The box is back 3.3, 12.3 and 22.3 s after the line on 0.2.137 (gone for 5, 20, 40 s), and 0.2 to 0.3 s after the ACCOUNT on the new build, on the phone too.
+- The box is back 3.3, 12.3 and 22.3 s after the line on 0.2.137 (gone for 5, 20, 40 s), and 0.2 to 0.3 s after the ACCOUNT on the new build, on Android too.
 
 ## The start of the app
 
@@ -29,12 +29,12 @@ The line of ONE device goes through `../tools/slow-line.mjs`: slow (`rtt` for on
 | 400, 450 ms | 1 s | 0 of 2 | not tried |
 | 500 ms | 1 s | 2 of 2 | 0 of 1 |
 | 600 ms | 1 s | 2 of 2 | 0 of 2 |
-| 700, 800 ms | 1 s | 2 of 2 | 0 of 1 (800), on the phone 0 of 1 |
+| 700, 800 ms | 1 s | 2 of 2 | 0 of 1 (800), on Android 0 of 1 |
 | 1000 ms | 1 s | not tried | 0 of 1 |
 | 600 ms, the app closed 0.15 s after the friend was there, the box not yet | 1 s | not tried | 1 of 1, as before |
 
 - The friend stands on the own screen 0.5 s (300 ms) to 1.0 s (800 ms) after the tap; the box was there 0.8 to 3.1 s after it. The accept does not wait for it.
-- Two more cold starts on the phone (300 and 600 ms) say nothing: `uiautomator` is slow, the taps came after the box.
+- Two more cold starts on Android (300 and 600 ms) say nothing: `uiautomator` is slow, the taps came after the box.
 
 ## The order on the wire
 
@@ -81,7 +81,7 @@ A removes B, and the app ends before the removal is through. That takes about th
 | tab closed | 300 ms | 0.5, 0.7, 1.0 s | yes, 3 of 3 |
 | tab closed | 500 ms | 1.0, 1.5 s | yes, 2 of 2 |
 | signed out, a quick hand | 1000 ms / 500 ms | 2.7 s | yes / no |
-| swiped away on the phone | 300 ms | about 1.5 s | no, all was finished |
+| swiped away on Android | 300 ms | about 1.5 s | no, all was finished |
 
 Our second device and he have ended it. A message to him shows one tick, for good, and reaches nobody. Removing him once more helps, each time. The card stays open without a sign that something still runs.
 
@@ -91,20 +91,23 @@ Our second device and he have ended it. A message to him shows one tick, for goo
 
 ## Seen once, not looked for
 
-The phone was linked about two minutes after A, N and B had become friends, and showed the invitation as still waiting. A new device takes its contacts from the stored copy, which was older than the accept.
+The Android device was linked about two minutes after A, N and B had become friends, and showed the invitation as still waiting. A new device takes its contacts from the stored copy, which was older than the accept.
 
 ## Not driven: tests only
 
-- Two people accepted while the box is away, one removed or blocked since, a sign-out, the next account, a box that refuses the word, a box that goes before it answered: `messaging_provider_box_first_contact_test.dart`, on real Signal and two box sessions. Each lasts a moment and cannot be hit by hand.
+- Two people accepted while the box is away, one removed or blocked since, the next account, a box that refuses the word, a box that goes before it answered (away at the accept, or there): `messaging_provider_box_first_contact_test.dart`, on real Signal and two box sessions. Each lasts a moment and cannot be hit by hand.
 - Row 21 with the app swiped away on a slower line.
 
-## The faults
+## The faults and the reviews
 
-- SD01 to SD17 (`--pr "row 54"`): 17 KILLED. SD15 to SD17 come from the overseer's question what happens when the word is asked for too early: at two of the three places no test had watched it.
+- SD01 to SD19 (`--pr "row 54"`): 19 KILLED. SD15 to SD17 come from the overseer's question what happens when the word is asked for too early: at two of the three places no test had watched it.
+- Two reviews after the drive, one for bugs, one for the rules. No blocker. SD18 and SD19 are the first one's: a box that was THERE at the accept and went before it answered (the code was right, no test said so), and a wake whose connection fails and that then started the box's waits from anew, a burst of tries at every return of the account if the box is out of order. Now `wake` only opens; the sum of the 60 `subscribe` stays the same to the digit.
+- The second one found a test that could not fail (deleted), four comments the change had made false, and wrong sentences here and in the PR.
+- What the first one found and what is left: §10 of the program, "Row 54's mechanism".
 
 ## Recipes
 
-- **A slow or breaking line for one device:** `node slow-line.mjs 3191 3192`, and that Chrome with `--host-resolver-rules="MAP 127.0.0.1:3100 127.0.0.1:3191"` (a phone: `adb reverse tcp:3100 tcp:3191`). `curl 'http://127.0.0.1:3192/set?rtt=300&hand=2'`, `/cut?how=off` (flight mode), `silent` (a tunnel), `no`. `/notes` tells when the account and the box were back, for a phone whose wire nobody can watch.
+- **A slow or breaking line for one device:** `node slow-line.mjs 3191 3192`, and that Chrome with `--host-resolver-rules="MAP 127.0.0.1:3100 127.0.0.1:3191"` (Android: `adb reverse tcp:3100 tcp:3191`). `curl 'http://127.0.0.1:3192/set?rtt=300&hand=2'`, `/cut?how=off` (flight mode), `silent` (a tunnel), `no`. `/notes` tells when the account and the box were back, for an app whose wire nobody can watch.
 - Each start costs three `subscribe`, all devices of this PC share one address: `docker restart fireplace-staging-backend-1` between tries. It also ends a device link that is under way ("unknown_stage"): take a new code.
 - An emulator that finds the crash report of another one asks about it in a window and waits. `-crash-report-mode never` starts at once and throws that report away.
 - Android's `uiautomator` needs 1 to 2 s for one look at the screen: a tap it finds comes later than a person's.

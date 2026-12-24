@@ -2,7 +2,7 @@
 // app is not touched: it talks to its usual address, Chrome maps that address
 // here (--host-resolver-rules), a phone comes here through `adb reverse`.
 //   node slow-line.mjs <listen port> <control port> [target port, 3100]
-//   curl 'http://127.0.0.1:<control>/set?rtt=300&hand=2&kbps=400'
+//   curl 'http://127.0.0.1:<control>/set?rtt=300&hand=2'
 //   curl 'http://127.0.0.1:<control>/cut?how=off'     off: every connection breaks at once and new ones are refused (flight mode)
 //   curl 'http://127.0.0.1:<control>/cut?how=silent'  silent: nothing passes, nobody is told (a tunnel)
 //   curl 'http://127.0.0.1:<control>/cut?how=no'      the line is back
@@ -15,7 +15,7 @@ import net from 'node:net';
 import http from 'node:http';
 
 const [port, control, target = 3100] = process.argv.slice(2).map(Number);
-const line = { rtt: 0, hand: 2, kbps: 0, cut: 'no' };
+const line = { rtt: 0, hand: 2, cut: 'no' };
 let backAt = 0;
 // What passed the line and when (ms, Date.now()), for a device whose own wire cannot be watched:
 // /notes reads them, /notes?clear=1 starts again.
@@ -66,8 +66,7 @@ function pass(pair, from, to, firstWait) {
   const add = (piece) => {
     const extra = first ? firstWait() : 0;
     first = false;
-    const travel = line.rtt / 2 + (line.kbps && piece ? (piece.length * 8) / line.kbps : 0);
-    last = Math.max(last, performance.now() + extra + travel);
+    last = Math.max(last, performance.now() + extra + line.rtt / 2);
     waiting.push({ piece, due: last });
     if (!timer) timer = setTimeout(pump, 0);
   };
@@ -93,10 +92,13 @@ net.createServer({ allowHalfOpen: true }, (client) => {
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const q = url.searchParams;
-  if (url.pathname === '/set') for (const k of ['rtt', 'hand', 'kbps']) if (q.has(k)) line[k] = Number(q.get(k));
+  res.setHeader('content-type', 'application/json');
+  if (url.pathname === '/set') for (const k of ['rtt', 'hand']) if (q.has(k)) line[k] = Number(q.get(k));
   if (url.pathname === '/cut') {
-    if (line.cut === 'silent' && q.get('how') === 'no') backAt = Date.now();
-    line.cut = q.get('how');
+    const how = ['off', 'silent', 'no'].find((x) => x === q.get('how'));
+    if (!how) { res.statusCode = 400; res.end('"how: off, silent or no"\n'); return; }
+    if (line.cut === 'silent' && how === 'no') backAt = Date.now();
+    line.cut = how;
     if (line.cut === 'off') for (const { client, server } of [...open]) { client.resetAndDestroy(); server.destroy(); }
   }
   if (url.pathname === '/notes') { const n = notes; if (q.has('clear')) notes = []; res.end(JSON.stringify(n) + '\n'); return; }
