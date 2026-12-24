@@ -887,9 +887,10 @@ class BoxSession
   }
 
   @override
-  Future<bool>? whenReached() => _box.state == BoxState.ready
-      ? null
-      : _box.states.any((s) => s == BoxState.ready);
+  bool get boxReady => _box.state == BoxState.ready;
+
+  @override
+  Future<bool> whenBoxReady() => _box.states.any((s) => s == BoxState.ready);
 
   @override
   void firstContactFriend(int userId) {

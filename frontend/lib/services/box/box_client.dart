@@ -164,7 +164,7 @@ enum _Asked {
 /// `subscribe` got no ok, when the box named no time: the first wait of a
 /// connection, doubled from miss to miss up to [kBoxAskAgainMax]. The box
 /// allows 60 of these frames per address in 15 minutes, for every device
-/// behind that address together.
+/// behind that address together; so [BoxClient.wake] keeps it too.
 const Duration kBoxAskAgain = Duration(seconds: 30);
 
 /// The longest wait [kBoxAskAgain] grows to.
@@ -327,12 +327,13 @@ class BoxClient {
   /// arrives (messaging program §10 row 54). Not within [kBoxAskAgain] of the
   /// last `subscribe`: on a line that keeps breaking every wake costs one, and
   /// the box takes 60 per address in 15 minutes, then none for the rest of
-  /// them. The backoff still runs there.
+  /// them. The backoff still runs there, and it goes on where it was when the
+  /// connection opened here fails.
   void wake() {
     final asked = _askedAt;
     if (!_wanted || _socket != null) return;
     if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;
-    connect();
+    _open();
   }
 
   /// The app came back from the background (`ConnectionProvider
@@ -481,9 +482,9 @@ class BoxClient {
     }
     // The shared manager stops after `reconnectMaxAttempts`; the box must
     // not ([connect]'s contract: "until close"). Past the fast attempts it
-    // keeps retrying at the manager's ceiling — nothing else would ever
-    // reopen it once the account socket recovers on its own (device-found
-    // 2026-09-24: a 195 s backend restart left the app with no box).
+    // keeps retrying at the manager's ceiling: [wake] comes only with the
+    // account socket, which may never have gone (device-found 2026-09-24: a
+    // 195 s backend restart left the app with no box).
     if (!_reconnect.onDisconnect(reopen, (_) {})) {
       _reconnect.scheduleReconnectAfter(AppConstants.reconnectMaxDelay, reopen);
     }

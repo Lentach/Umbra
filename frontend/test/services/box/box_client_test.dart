@@ -288,7 +288,7 @@ void main() {
       return box;
     }
 
-    // Mutation: `connect()` out of `wake`.
+    // Mutation: `_open()` out of `wake`.
     test('opens a connection that waits for its next try at once', () {
       fakeAsync((clock) {
         final box = subscribed(clock);
@@ -309,6 +309,29 @@ void main() {
         sockets.last.serverConnect('S2');
         clock.flushMicrotasks();
         expect(sockets.last.emitted.single.event, 'subscribe');
+      });
+    });
+
+    // Else a box that is out of order costs a burst of tries at every return
+    // of the account socket. Mutation: `connect()` in `wake`.
+    test('and when that one fails, the wait goes on where it was', () {
+      fakeAsync((clock) {
+        final box = subscribed(clock);
+        clock.elapse(const Duration(minutes: 1));
+        sockets.last.serverDrop();
+        for (final wait in [1, 2, 4, 8]) {
+          clock.elapse(Duration(seconds: wait));
+          sockets.last.refuseConnection();
+        }
+
+        box.wake();
+        sockets.last.refuseConnection();
+
+        final tries = sockets.sockets.length;
+        clock.elapse(const Duration(seconds: 29));
+        expect(sockets.sockets, hasLength(tries));
+        clock.elapse(const Duration(seconds: 1));
+        expect(sockets.sockets, hasLength(tries + 1));
       });
     });
 

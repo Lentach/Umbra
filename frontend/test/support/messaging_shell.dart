@@ -569,9 +569,8 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
     return FriendWrite.stored;
   }
 
-  /// The box is there.
   @override
-  Future<bool>? whenReached() => null;
+  bool get boxReady => true;
 
   @override
   void firstContactFriend(int userId) => acts.add('firstContactFriend');

@@ -607,7 +607,10 @@ class _RetireSpy implements BoxFirstContactLink {
       _inner.deliverRequest(to, body);
 
   @override
-  Future<bool>? whenReached() => _inner.whenReached();
+  bool get boxReady => _inner.boxReady;
+
+  @override
+  Future<bool> whenBoxReady() => _inner.whenBoxReady();
 
   @override
   Future<ContactQueue?> firstContactQueue(int userId) =>
@@ -2591,13 +2594,25 @@ void main() {
         expect(await told(), [word]);
       });
 
-      test('ends with the sign-out', () async {
-        bob.boxGoes();
-        await bob.reader.acceptBoxFriendRequest(1);
-        bob.reader.clearAll();
-        bob.session.dispose();
-        await settle();
-        expect(await told(), isEmpty);
+      test('is told on the next connection too when the box was there at the '
+          'accept and goes before it answers', () async {
+        final inner = box.sockets.respond!;
+        box.sockets.respond = (socket, f) {
+          if (f.event != 'send' || f.frame['sid'] != second) {
+            return inner(socket, f);
+          }
+          box.sockets.respond = inner;
+          Timer.run(bob.boxGoes);
+          return null;
+        };
+        expect(
+          await bob.reader.acceptBoxFriendRequest(1),
+          FirstContactAccept.accepted,
+        );
+        expect(await told(), [word], reason: 'left, and never answered');
+
+        await bob.boxComes();
+        expect(await told(), [word, word]);
       });
 
       // The old account's queues are still being deleted over its session while
