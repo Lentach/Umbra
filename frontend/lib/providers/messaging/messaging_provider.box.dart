@@ -157,6 +157,13 @@ extension MessagingBox on MessagingProvider {
     // device keeps our old queue's sid for 30 d (E50e) and claims any device
     // id. A list naming it REVOKED is a verdict, finished at once; an absent
     // or undecided one waits only while the box could still redeliver it.
+    // Under a FOREIGN key it is held for the person instead, as one from a
+    // named device is below: somebody who lost every device and started the
+    // account over has a new key AND a new number, and the list that names it
+    // is signed by that key. Waiting for it would be waiting for ever.
+    final preKey = msg.encryptedContent!.startsWith(
+      '${BoxFrameKind.preKey.byte}:',
+    );
     switch (await _lists.judgeOrigin(msg)) {
       case OriginVerdict.live:
         break;
@@ -167,6 +174,19 @@ extension MessagingBox on MessagingProvider {
         });
         return true;
       case OriginVerdict.undecided:
+        if (preKey &&
+            await enc.friendFrameIdentity(
+                  msg.senderId,
+                  msg.encryptedContent!,
+                ) ==
+                FriendFrameIdentity.foreign) {
+          return _holds.hold(
+            msg,
+            peer,
+            remint: false,
+            receivedAt: receivedAt,
+          );
+        }
         return DateTime.now().toUtc().difference(receivedAt) >
             kBoxRedeliveryWindow;
     }
@@ -178,9 +198,6 @@ extension MessagingBox on MessagingProvider {
     // by construction, so no revoked device of it exists to mint a key of
     // its own, and its identity changes only by that re-mint. An enrolled
     // account never re-mints on a login (it gates).
-    final preKey = msg.encryptedContent!.startsWith(
-      '${BoxFrameKind.preKey.byte}:',
-    );
     var newIdentity =
         preKey &&
         enc.cachedDeviceList(msg.senderId)?.enrolled == false &&

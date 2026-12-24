@@ -11,6 +11,7 @@ import 'package:fireplace/services/box_hidden_notifier.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
+import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/signal_stores.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
@@ -92,8 +93,12 @@ class _BoxEncryption extends EncryptionProvider {
   @override
   bool get hadIdentityReset => false;
 
+  /// The verified list of friend 2 this device HOLDS; null: none is held.
+  VerifiedDeviceList? heldList;
+
   @override
-  VerifiedDeviceList? cachedDeviceList(int userId) => null;
+  VerifiedDeviceList? cachedDeviceList(int userId) =>
+      userId == 2 ? heldList : null;
 
   /// No list reachable: device 1 decrypts, a device >= 2 is withheld (§12 (e)).
   @override
@@ -359,8 +364,13 @@ void main() {
   /// under another one. Returns the attacker's identity (base64).
   late String attackerIdentity;
 
-  Future<BoxInboxEntry> pinFriendAndForge({bool verified = true}) async {
-    final real = generateIdentityKeyPair();
+  Future<BoxInboxEntry> pinFriendAndForge({
+    bool verified = true,
+    int device = 1,
+    bool underPinnedKey = false,
+  }) async {
+    final attackerKeys = generateIdentityKeyPair();
+    final real = underPinnedKey ? attackerKeys : generateIdentityKeyPair();
     await SecureIdentityKeyStore(
       DualStorage(const FlutterSecureStorage()),
       'e2e_1_',
@@ -369,7 +379,6 @@ void main() {
     // Decision 152: only a VERIFIED friend (or warnings ON) keeps the hold.
     if (verified) await encryption.store.verifyPinned(2);
     final b = (await encryption.store.getKeyBundleForReupload())!;
-    final attackerKeys = generateIdentityKeyPair();
     attackerIdentity = base64Encode(attackerKeys.getPublicKey().serialize());
     final attacker = InMemorySignalProtocolStore(
       attackerKeys,
@@ -401,7 +410,7 @@ void main() {
       id: 'forged',
       localId: nextLocal++,
       peerUserId: 2,
-      senderDeviceId: 1,
+      senderDeviceId: device,
       signal: '${m.getType()}:${base64Encode(m.serialize())}',
       receivedAt: receivedAt,
       acked: true,
@@ -517,6 +526,126 @@ void main() {
     expect(encryption.peersCalmHeld, isEmpty);
     expect(encryption.peersWithChangedIdentity, contains(2));
     expect(encryption.decryptedIds, isEmpty);
+  });
+
+  /// Somebody who lost every device and started the account over writes under
+  /// a new key AND from a new device number. The list that names that number is
+  /// signed by the new key, which this device may not believe yet: to wait for
+  /// it would be to wait for ever.
+  group('a PreKey frame from a device number the held list does not name', () {
+    VerifiedDeviceList list(List<int> live, {List<int> revoked = const []}) =>
+        VerifiedDeviceList.enrolled(
+          version: 3,
+          listHash: 'H' * 44,
+          devices: [
+            for (final id in [...live, ...revoked]..sort())
+              DeviceListEntry(
+                deviceId: id,
+                platform: 'test',
+                addedAtMs: 0,
+                revokedAtMs: revoked.contains(id) ? 1 : null,
+              ),
+          ],
+        );
+
+    BoxInboxEntry receivedAgo(BoxInboxEntry e, Duration age) => BoxInboxEntry(
+      rid: e.rid,
+      id: e.id,
+      localId: e.localId,
+      peerUserId: e.peerUserId,
+      senderDeviceId: e.senderDeviceId,
+      signal: e.signal,
+      receivedAt: DateTime.now().toUtc().subtract(age),
+      acked: true,
+    );
+
+    test(
+      "under a key other than the friend's is HELD and the person is told, "
+      'however long it has waited; nothing is read, nobody is asked',
+      () async {
+        final frame = await pinFriendAndForge(device: 2);
+        encryption.heldList = list([1]);
+        final pinned = await encryption.store.peerTofuIdentityBase64(2);
+        envelope('it is me, on a new phone');
+
+        for (final age in [Duration.zero, kBoxRedeliveryWindow * 2]) {
+          expect(
+            await deliver(
+              receivedAgo(frame, age),
+              _peer(2, conversationId: 10),
+            ),
+            isFalse,
+          );
+        }
+
+        expect(encryption.peersWithHeldMessages, contains(2));
+        expect(encryption.peersWithChangedIdentity, contains(2));
+        expect(encryption.decryptedIds, isEmpty);
+        expect(await encryption.store.peerTofuIdentityBase64(2), pinned);
+        expect(emitted, isEmpty, reason: 'a frame alone asks nobody');
+      },
+    );
+
+    test(
+      'under a foreign key waits CALMLY where decision 152 lets one',
+      () async {
+        final frame = await pinFriendAndForge(verified: false, device: 2);
+        encryption.heldList = const VerifiedDeviceList.notEnrolled();
+        await heldNotEnrolled();
+        envelope('it is me, on a new phone');
+
+        expect(await deliver(frame, _peer(2, conversationId: 10)), isFalse);
+
+        expect(provider.calmHoldState(2), CalmHoldState.waiting);
+        expect(encryption.peersWithChangedIdentity, isEmpty);
+        expect(encryption.decryptedIds, isEmpty);
+        expect(emitted, isEmpty, reason: 'a frame alone asks nobody');
+      },
+    );
+
+    test('is finished without a word when the list names that number REVOKED, '
+        'at once or later, whatever its key', () async {
+      final frame = await pinFriendAndForge(device: 2);
+      encryption.heldList = list([1], revoked: [2]);
+
+      expect(await deliver(frame, _peer(2, conversationId: 10)), isTrue);
+
+      expect(encryption.peersWithHeldMessages, isEmpty);
+      expect(encryption.peersWithChangedIdentity, isEmpty);
+      expect(encryption.decryptedIds, isEmpty);
+
+      final later = receivedAgo(
+        await pinFriendAndForge(device: 4),
+        Duration.zero,
+      );
+      expect(await deliver(later, _peer(2, conversationId: 10)), isFalse);
+      encryption.heldList = list([1], revoked: [2, 4]);
+      expect(await deliver(later, _peer(2, conversationId: 10)), isTrue);
+      expect(encryption.decryptedIds, isEmpty);
+    });
+
+    test("under the friend's OWN key waits in silence for the list that names "
+        'it, and is finished when the box could push it no more', () async {
+      final frame = await pinFriendAndForge(device: 2, underPinnedKey: true);
+      encryption.heldList = list([1]);
+      const window = kBoxRedeliveryWindow;
+      const hour = Duration(hours: 1);
+
+      for (final (age, finished) in [
+        (window - hour, false),
+        (window + hour, true),
+      ]) {
+        expect(
+          await deliver(receivedAgo(frame, age), _peer(2, conversationId: 10)),
+          finished,
+        );
+      }
+
+      expect(encryption.peersWithHeldMessages, isEmpty);
+      expect(encryption.peersWithChangedIdentity, isEmpty);
+      expect(provider.calmHoldState(2), isNull);
+      expect(encryption.decryptedIds, isEmpty);
+    });
   });
 
   test('decision 152: clearing the chat removes its permanent key-change '

@@ -17,6 +17,7 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/box/queue_seal.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
@@ -1414,6 +1415,86 @@ void main() {
       expect(b.outboundOf(2)?.sid, a.friend.queues.single.sid);
     },
   );
+
+  group('a device whose restored address the friend device never answered', () {
+    /// The queue the friend device made for ANOTHER device of this account,
+    /// as the contact backup gives it back.
+    final held = ContactOutbound(
+      peerDeviceId: 3,
+      sid: boxB64(_bytes(32, 0xEE)),
+      sealPub: boxB64(_bytes(32, 0xEF)),
+      idk: null,
+    );
+
+    /// This account's signed list, as a request-queue handoff carries it.
+    Map<String, dynamic> ownList(
+      List<int> live, {
+      List<int> revoked = const [],
+    }) => {
+      'listVersion': 7,
+      'listCanonical': base64Encode(
+        encodeCanonicalDeviceList(
+          DeviceList(
+            userId: 1,
+            version: 7,
+            devices: [
+              for (final id in [...live, ...revoked]..sort())
+                DeviceListEntry(
+                  deviceId: id,
+                  platform: 'web',
+                  addedAtMs: 1,
+                  revokedAtMs: revoked.contains(id) ? 2 : null,
+                ),
+            ],
+          ),
+        ),
+      ),
+    };
+
+    /// How often this device wrote to [held] in one pass under [list].
+    Future<int> ringsUnder(Map<String, dynamic> list) async {
+      // A friend's app reads no frame under a key it must ask about.
+      b.deaf = true;
+      await b.start();
+      await a.start();
+      await a.store.update(5, (c) => c!.copyWith(outbound: [held]));
+      a.session
+        ..ownDeviceList = (() async => list)
+        ..friendAnswered = ((_, _) async => false)
+        ..runPass();
+      await settle();
+      return box.sent.where((sid) => sid == held.sid).length;
+    }
+
+    test('writes there too when it started the account over: its key is new, '
+        'a friend must refuse it unread on the public request queue, and only '
+        'the queue he made for this account holds it for him to decide '
+        '(decision 143); once, as often as the handoff itself', () async {
+      expect(await ringsUnder(ownList([2])), 1);
+      expect(
+        box.sent,
+        contains(b.store.requestQueue!.sid),
+        reason: 'and the handoff goes where it always goes',
+      );
+
+      await reconnect(a);
+      a.session.runPass();
+      await settle();
+      expect(box.sent.where((sid) => sid == held.sid), hasLength(1));
+    });
+
+    for (final (who, list) in [
+      ('was linked beside another', ownList([1, 2])),
+      ('was restored with the words', ownList([2], revoked: [1])),
+      ('is the first the account ever had', ownList([1])),
+    ]) {
+      test('writes nothing there when it $who: its key is the one the friend '
+          'knows', () async {
+        expect(await ringsUnder(list), 0);
+        expect(box.sent, contains(b.store.requestQueue!.sid));
+      });
+    }
+  });
 
   // Mutation: `_handoffTargets` sends every held address to the request
   // queue (drops the answer check).

@@ -1631,6 +1631,42 @@ const BOX_OWED = [
     survives: 'the hold must begin and end within the few microtasks between the check after signing and the answer; no caller does, and no test can place it there' },
 ];
 
+// Row 65 (program §10): somebody who lost every device and started the account
+// over has a new key and a new device number. A friend's app holds a frame of
+// it for the person instead of waiting for a list it cannot believe, and the
+// new device writes to the queues its friends made for the account, too.
+const ST_BOX = `${PART}box.dart`;
+const ST_TESTS = [`${T}messaging_provider_box_test.dart`];
+const ST_FOREIGN = '                FriendFrameIdentity.foreign) {\n          return _holds.hold(\n';
+const ST_UNDECIDED = '      case OriginVerdict.undecided:\n';
+const ST_ALONE = '    return devices.length == 1 && devices.single.deviceId > 1;\n';
+const ST_RING = '        if (target.viaRequest) await _ring(userId, device, handoff);\n';
+const ST_DUE = '      if (!_handoffDue(userId, device, queue)) continue;\n';
+const st = (id, what, find, replace, tests = BXF_TESTS, file = HANDOFF) => ({ id, pr: 'row 65', file, what, find, replace, tests });
+const STARTED_OVER = [
+  st('ST01', 'a new key from a number the held list does not name waits in silence for a list that never comes',
+    ST_FOREIGN, ST_FOREIGN.replace('foreign', 'noAnchor'), [...ST_TESTS, `${T}messaging_provider_box_friend_crossing_test.dart`], ST_BOX),
+  st('ST02', "a frame under the friend's OWN key is held too: his next device raises a line about changed keys",
+    ` ==\n${ST_FOREIGN}`, ` !=\n${ST_FOREIGN.replace('foreign', 'noAnchor')}`, ST_TESTS, ST_BOX),
+  st('ST03', 'a frame from a number the list names REVOKED is held instead of finished',
+    `        return true;\n${ST_UNDECIDED}`, `        return _holds.hold(\n          msg,\n          peer,\n          remint: false,\n          receivedAt: receivedAt,\n        );\n${ST_UNDECIDED}`, ST_TESTS, ST_BOX),
+  st('ST04', 'a new key that waited longer than the box keeps a message is finished without a word',
+    ST_UNDECIDED, `${ST_UNDECIDED}        if (DateTime.now().toUtc().difference(receivedAt) >\n            kBoxRedeliveryWindow) {\n          return true;\n        }\n`, ST_TESTS, ST_BOX),
+  st('ST05', 'a foreign key on the PUBLIC request queue puts the line into the chat',
+    "        refused('foreign_identity');\n", "        refused('foreign_identity');\n        await enc.encryptionService.holdForeignFrame(user, signal);\n",
+    [`${T}messaging_provider_box_friend_handoff_test.dart`], `${PART}box_friend_read.dart`),
+  st('ST06', 'a device that started the account over writes to the public request queue alone: a friend hears of the new key with the first text',
+    ST_RING, ''),
+  st('ST07', 'every device whose handoff was not answered writes to the held queue too, its key unchanged',
+    ST_ALONE, '    return devices.isNotEmpty;\n'),
+  st('ST08', 'a device restored with the words writes to the held queue too',
+    ST_ALONE, '    final live = devices.where((d) => d.revokedAtMs == null);\n    return live.length == 1 && live.single.deviceId > 1;\n'),
+  st('ST09', 'the first device an account ever had writes to the held queue too',
+    ST_ALONE, '    return devices.length == 1;\n'),
+  st('ST10', 'a device that started over writes to the held queue at every connect',
+    ST_DUE, `      if (target.viaRequest) await _ring(userId, device, handoff);\n${ST_DUE}`),
+];
+
 // Row 54 (program §10): the box wakes with the account socket ([BoxClient.wake]), and the word to our
 // other devices that somebody is a friend now waits for the box (`_relayFriendship`).
 const CPB_TESTS = ['test/providers/connection_provider_box_test.dart'];
@@ -3522,6 +3558,7 @@ const MUTANTS = [
   ...SEND_OUTLIVED,
   ...LAST_LINE, ...REMOVED, ...UNREAD,
   ...BOX_OWED,
+  ...STARTED_OVER,
   ...CATCH_UP,
   ...STAMP,
   ...SECOND_DEVICE,
