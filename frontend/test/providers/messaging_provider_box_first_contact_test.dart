@@ -2201,7 +2201,7 @@ void main() {
     return held.queues.single.rid;
   }
 
-  // Mutation: `_readFirstContact` reads a lapsed own ask as shown, so the
+  // Mutation: `FriendshipStart.readRequest` reads a lapsed own ask as shown, so the
   // request is taken as its accept (the `shownPending` guard dropped).
   test('a request from an account whose request of ours lapsed is a new '
       'request, not its accept: kept undecrypted, no friendship, our old '
@@ -3360,6 +3360,22 @@ void main() {
     await settle();
 
     expect(shown, [ContactState.pendingIn]);
+  });
+
+  test('a request of ours is shown as soon as it is out, and the screen is '
+      'told that they accepted', () async {
+    final shown = <ContactState?>[];
+    final told = <ContactState?>[];
+    alice.reader
+      ..onBoxContactsChanged = (() => shown.add(alice.recordOf(5)?.state))
+      ..addListener(() => told.add(alice.recordOf(5)?.state));
+
+    await befriend();
+
+    expect(shown, [ContactState.pendingOut, ContactState.friend]);
+    // Once for the friendship, once for the daily sign of life to our own
+    // devices, which the refreshed device lists start.
+    expect(told, [ContactState.friend, ContactState.friend]);
   });
 
   /// Program §10 row 16: Alice's device 3 made a first contact and its copy

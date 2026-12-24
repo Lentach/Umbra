@@ -603,7 +603,7 @@ void main() {
     expect(moved, [peerId]);
   });
 
-  // A2-ENC-A-3: `first_contact_accept` drops a request as `unverified` on this
+  // A2-ENC-A-3: `FriendshipStart.accept` drops a request as `unverified` on this
   // exception type and keeps it as `failed` on any other, so a garbage served
   // key must surface as exactly this reason, with nothing adopted.
   test('a served identity key that is not base64 is refused as '

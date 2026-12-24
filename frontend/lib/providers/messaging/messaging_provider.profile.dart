@@ -3,17 +3,6 @@ part of '../messaging_provider.dart';
 // Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
 // ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
 
-/// The newest of [refs] (highest counter), or null for none. Library-level
-/// so the first-contact extension reads it too (an extension cannot see
-/// another's statics).
-ProfilePhotoRef? _newestPhoto(Iterable<ProfilePhotoRef?> refs) {
-  ProfilePhotoRef? best;
-  for (final ref in refs) {
-    if (ref != null && (best == null || ref.rev > best.rev)) best = ref;
-  }
-  return best;
-}
-
 /// Profile photos over the box (decision 138). The files, references and
 /// downloads are `ProfilePhotos`; the SENDING half (the own photo's change,
 /// the weekly upload, the frames still owed) is [ProfileSync]; this keeps

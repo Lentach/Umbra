@@ -121,6 +121,9 @@ abstract interface class ChatDirectory {
   /// kept unless the one held is as new or newer. Null while no chat list is
   /// wired.
   Future<void>? applyTimer(int peer, int? seconds, DateTime at);
+
+  /// A friendship began: the chat list takes the store's chats again.
+  void refreshChats();
 }
 
 /// [ChatDirectory] over the app's [ConversationsProvider], once the shell is
@@ -234,4 +237,7 @@ final class ConversationsChatDirectory implements ChatDirectory {
   @override
   Future<void>? applyTimer(int peer, int? seconds, DateTime at) =>
       provider?.applyLocalChatTimer(peer, seconds, at);
+
+  @override
+  void refreshChats() => provider?.refreshChats();
 }
