@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import '../../utils/e2e_envelope.dart';
@@ -17,11 +16,15 @@ import 'profile_sync.dart';
 import 'shell_notice.dart';
 import 'signal_port.dart';
 
-/// Our own request to somebody we found by handle (slice (f), E15a, E15b): it
-/// goes over the box only when every device on both sides is on it, never
-/// split, else it fails. It is one claim-bearing PreKey frame per target
-/// device, and our siblings are told over the self-queues (E15e). What the
-/// other side answers is [FriendshipStart]'s. Holds no state.
+/// Our own request to somebody we found by handle (E15a to E15e, explained at
+/// [BoxFirstContact]). What they answer is [FriendshipStart]'s. Holds no state.
+///
+/// * It goes only when every device on both sides is on the box, never split:
+///   one claim-bearing PreKey frame per device of theirs. One frame taken
+///   counts as sent.
+/// * Our own devices are told FIRST: when one does not take the word, nobody is
+///   asked.
+/// * Asking somebody whose request waits here is an accept.
 final class FriendRequests {
   FriendRequests({
     required FirstContactPort keys,
@@ -190,7 +193,7 @@ final class FriendRequests {
         case BoxRequestSend.taken:
           delivered++;
           // This device started that session: the device's answer may come
-          // as a PreKey message replacing it (item 5's "asked" rule).
+          // as a PreKey message replacing it.
           friends.friendSessionStarted(userId, d);
         case BoxRequestSend.busy:
           busy = true;

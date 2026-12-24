@@ -625,9 +625,7 @@ class BoxFirstContact {
       final state = current?.state;
       if (current != null &&
           state != ContactState.former &&
-          !(state == ContactState.pendingOut &&
-              current.boxOrigin != null &&
-              current.legacy.requestId == null)) {
+          !current.isBoxRequest(ContactState.pendingOut)) {
         return null;
       }
       asked = true;

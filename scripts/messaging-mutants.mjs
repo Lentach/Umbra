@@ -44,6 +44,7 @@ const BOX = 'frontend/lib/services/box/';
 const T = 'test/providers/';
 const BEGINS = 'frontend/lib/services/messaging/friendship_start.dart';
 const WE_ASK = 'frontend/lib/services/messaging/friend_requests.dart';
+const BEGIN_TESTS = ['test/services/messaging/friendship_start_test.dart'];
 // PR 2.4-3: the read chains and the alerts, which older faults name too.
 const CHAINS_FILE = 'frontend/lib/services/messaging/read_chains.dart';
 const ALERTS_FILE = 'frontend/lib/services/messaging/arrival_alerts.dart';
@@ -1797,7 +1798,7 @@ const FRIENDSHIPS = [
 
 // PR 2.5-3, its tests before its move: how a friendship begins. Two devices on each side, the photo that
 // travels with a request and its accept, what our other devices hear, what a request that cannot be judged now does.
-const begin = (id, what, file, find, replace) => ({ id, pr: '2.5-3', file, what, find, replace, tests: FIRST_CONTACT });
+const begin = (id, what, file, find, replace, tests = FIRST_CONTACT) => ({ id, pr: '2.5-3', file, what, find, replace, tests });
 const NO_PHOTO = 'profile: (username: me.username, tag: me.tag, avatar: null),\n';
 const BEGINNINGS = [
   begin('FS01', 'our other devices do not hear that we asked somebody', WE_ASK,
@@ -1904,6 +1905,22 @@ const BEGINNINGS = [
     '        replaceStaleAnchor: fresh,\n', '        replaceStaleAnchor: true,\n'),
   begin('FS52', 'their yes is lost when it cannot be kept now', BEGINS,
     '      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n', '      avatar: theirs?.avatar,\n    )) {\n      return true;\n    }\n'),
+  // The move: the shell listens to both modules, and the module's own rules without a shell.
+  begin('FS53', 'the screen does not hear that a friendship began', MP,
+    '        ..changed.listen(notifyListeners);\n\n  /// Our own request', '        ;\n\n  /// Our own request'),
+  begin('FS54', 'the friends lists do not hear of a request of ours', MP,
+    '    start: _friendshipStart,\n  )..contactsChanged.listen(() => onBoxContactsChanged?.call());', '    start: _friendshipStart,\n  );'),
+  begin('FS55', 'the screen hears of a new friend before the friends lists do', BEGINS,
+    "    contactsChanged.raise();\n    onMade?.call(userId, outgoing: outgoing);\n    _chats.refreshChats();\n    _lists.refresh();\n    _outbox.kick(userId);\n    changed.raise();\n",
+    "    changed.raise();\n    contactsChanged.raise();\n    onMade?.call(userId, outgoing: outgoing);\n    _chats.refreshChats();\n    _lists.refresh();\n    _outbox.kick(userId);\n", BEGIN_TESTS),
+  begin('FS56', 'what waited for a new friend is not looked at again', BEGINS,
+    '    _outbox.kick(userId);\n', '', BEGIN_TESTS),
+  begin('FS57', 'E02 without the shell: a failed request of ours does not wait for the crossing one', WE_ASK,
+    '    await _start.crossing(userId);\n', '', BEGIN_TESTS),
+  begin('FS58', 'NC8 without the shell: a crossing request is noted one await late', BEGINS,
+    '    _crossings[user] = done.future;\n', '    await null;\n    _crossings[user] = done.future;\n', BEGIN_TESTS),
+  begin('FS59', 'the friends lists do not hear that our request is out', WE_ASK,
+    '    contactsChanged.raise();\n    return FirstContactSend.sent;\n', '    return FirstContactSend.sent;\n', BEGIN_TESTS),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */

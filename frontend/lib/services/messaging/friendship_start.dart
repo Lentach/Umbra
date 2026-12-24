@@ -25,17 +25,21 @@ import 'signal_port.dart';
 
 /// A friendship over the box begins on this device (owner decisions 52 to 55):
 /// a stranger's request kept, our accept or decline, both asking at once, the
-/// word of one of our own devices, and the handoff that accepts our request
-/// (`FriendRequests` sends it). The records live in `BoxFirstContact`, the box
-/// half in `BoxSession`.
+/// word of one of our own devices, and the handoff that accepts the request
+/// `FriendRequests` sent. The records live in `BoxFirstContact`, the box half
+/// in `BoxSession`.
 ///
 /// * A stranger's request is KEPT undecrypted (E15c): a PreKey decrypt pins
 ///   whatever identity key the frame brings. The accept looks the handle up
 ///   once (decision 53), checks the kept frame's key against the one the
-///   server serves, and only then decrypts it (E15d).
-/// * Both asking at once is an accept (E15f); a decline tells nobody but our
-///   siblings (decision 54); the request and the accept carry each side's
-///   profile (decision 55).
+///   server serves, and only then decrypts it (E15d). A friend's, a blocked or
+///   a former contact's request is refused.
+/// * Both asking at once is an accept (E15f). It is noted ([crossing]) before
+///   the first await: a request of ours that fails meanwhile waits for it. That
+///   note is the only state here, cleared by the read that made it, by no
+///   reset.
+/// * A decline tells nobody but our own devices (decision 54); the request and
+///   the accept carry each side's profile (decision 55).
 final class FriendshipStart {
   FriendshipStart({
     required FirstContactPort keys,
@@ -73,8 +77,8 @@ final class FriendshipStart {
   /// A record made over the box changed: the friends lists re-read the store.
   final ShellNotice contactsChanged = ShellNotice();
 
-  /// A friendship began, and everything that hears of it has: the shell
-  /// notifies.
+  /// A friendship began: raised last, after the lists and [onMade], so that
+  /// the shell notifies.
   final ShellNotice changed = ShellNotice();
 
   /// A friendship over the box began, `outgoing` when this account asked.
@@ -136,7 +140,7 @@ final class FriendshipStart {
       });
       // Frame and claim are unauthenticated: only the frames under the
       // name just looked up go, and a request other frames still claim
-      // stays, shown under their name, for another accept (review).
+      // stays, shown under their name, for another accept.
       if (looked == null ||
           !await link.firstContact.dropClaim(userId, looked)) {
         await _dropBoxRequest(link, userId);
@@ -234,7 +238,7 @@ final class FriendshipStart {
       if (_chains.stale) return (offered: offered, failed: true);
       try {
         // Replayed under the delivery's local id: an accept that fails after
-        // this point reads the same plaintext again (review).
+        // this point reads the same plaintext again.
         final plaintext = await _chains.run(
           userId,
           () => _keys.decrypt(
@@ -337,8 +341,8 @@ final class FriendshipStart {
     return true;
   }
 
-  /// A friendship over the box began here: the lists, the chat list and the
-  /// box lists re-read, and the screen is told.
+  /// A friendship over the box began here: the friends lists, [onMade], the chat
+  /// list and the device lists, then what waited to go out, and the screen last.
   void _afterBoxFriendship(int userId, {required bool outgoing}) {
     friendFlowLog('BOX_FRIENDSHIP_MADE', userId, {'outgoing': outgoing});
     contactsChanged.raise();
@@ -437,11 +441,10 @@ final class FriendshipStart {
     return true;
   }
 
-  /// E15f: a request from an account we asked over the box is its accept,
-  /// as the old path's auto-accept. Its PreKey identity must be the anchor
-  /// our own search pinned, so it is decrypted at once — the session our
-  /// request built counts as asked, so a crossing PreKey replaces it (item
-  /// 5's rule, decision 49).
+  /// E15f: a request from an account we asked over the box is its accept. Its
+  /// PreKey identity must be the anchor our own search pinned, so it is
+  /// decrypted at once — the session our request built counts as asked, so a
+  /// crossing PreKey replaces it (decision 49).
   Future<bool> _takeCrossedRequest(
     BoxFirstContactLink link,
     BoxInboxEntry entry,
