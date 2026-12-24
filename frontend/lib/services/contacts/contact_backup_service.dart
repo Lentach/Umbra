@@ -152,6 +152,10 @@ class ContactBackupService {
 
   ContactBackupState _state = ContactBackupState.idle;
   Completer<void>? _resolving;
+
+  /// Moves when a session ends or starts over: what awaited something across
+  /// that belongs to nobody any more and writes nothing.
+  int _session = 0;
   Timer? _debounce;
   bool _dirty = false;
   bool _uploading = false;
@@ -239,6 +243,7 @@ class ContactBackupService {
     String? password,
     String? phrase,
   }) async {
+    final session = _session;
     // A loop, not one await: every caller queued on one gate wakes in the
     // same round, and only the first may take the next gate. The rest see it
     // and wait again, so resolves run one after the other.
@@ -246,6 +251,8 @@ class ContactBackupService {
       await gate.future;
       gate = _resolving;
     }
+    // Signed out while it waited, and not in again to this account.
+    if (session != _session && _userId != userId) return;
     if (_userId != userId) {
       _resetSession();
       _userId = userId;
@@ -274,6 +281,7 @@ class ContactBackupService {
     } finally {
       if (!gate.isCompleted) gate.complete();
     }
+    await onAnswer?.call();
   }
 
   /// Mints the row from [password] for a session that restored without one,
@@ -282,21 +290,16 @@ class ContactBackupService {
   /// nobody, and a row nobody opens locks the backup for good. Runs the
   /// login resolve again, so a row another device minted meanwhile is opened
   /// instead of replaced. True once the server holds a row this session
-  /// opens: this device's view, or that other device's row. In that case the
-  /// write of this device's view stays owed (an upload now is refused by the
-  /// pending restore) until this session's next connect applies the restore
-  /// ([flushPending]); a reload drops it, as before this method existed.
+  /// opens: this device's view, or that other device's row, and then the
+  /// write of this device's view may still be owed. False while the keys of
+  /// this install are not in order ([mayPublish]): owed until they are.
   Future<bool> mintFromPassword(String password) async {
     final userId = _userId;
     final token = _token;
     if (userId == null || token == null || !awaitsPasswordToMint) return false;
     await onSession(userId: userId, token: token, password: password);
     if (_state != ContactBackupState.ready) return false;
-    if (_pendingRestore != null) {
-      _dirty = true;
-      return true;
-    }
-    return uploadNow();
+    return await uploadNow() || _blob != null;
   }
 
   /// Publishes a row a password login MINTED but could not write: at the
@@ -332,8 +335,14 @@ class ContactBackupService {
   /// invitation. A refused upload stays owed while gated; the fresh device
   /// life that ends the gate (a link, a stale restore, a reset's disposal)
   /// drops it with the old store ([restartForEmptiedStore]): it was the old
-  /// life's view, never this device's.
+  /// life's view, never this device's. False too until this session has
+  /// looked at its keys: before that nobody knows which install this is, and
+  /// an empty view would take the row from the device that has the contacts.
   bool Function()? mayPublish;
+
+  /// Called at the end of every [onSession], which waits for it: the restore
+  /// an answer brought is due, and the write it owes.
+  Future<void> Function()? onAnswer;
 
   /// Writes every restored contact this device has LOST
   /// (`ContactStoreEnded.lost`), and the account's own profile when the store
@@ -379,7 +388,8 @@ class ContactBackupService {
         return 0;
       }
     }
-    _pendingRestore = null;
+    // Another answer may have come meanwhile: it has its own turn.
+    if (identical(_pendingRestore, payload)) _pendingRestore = null;
     // The copy is older than a removal made here. The upload that removal owed
     // is still to come, or was lost with a session that could not open the
     // backup ([_dirty] is memory only): owed again then, by the same random
@@ -725,6 +735,8 @@ class ContactBackupService {
   // ---------- internals ----------
 
   void _resetSession() {
+    _session++;
+    _uploading = false;
     _debounce?.cancel();
     _debounce = null;
     _dueTimer?.cancel();
@@ -755,6 +767,7 @@ class ContactBackupService {
     try {
       raw = await _api.fetchContactBackup(token);
     } on Object {
+      if (_state == ContactBackupState.ready) return; // asked again: see below
       // A failed GET is ignorance, and it must OUTRANK a 404 answered earlier
       // in the same session (`onSession` does not reset for the same account).
       _rowAbsent = false;
@@ -767,6 +780,10 @@ class ContactBackupService {
       // The server ANSWERED: this account has no row. That is knowledge, and
       // `rowStatusUnknown` must not read it as ignorance.
       _rowAbsent = true;
+      // A door that lost the profile asks again, and the answer can cross the
+      // first copy on its way out. The key that copy is under stays: a second
+      // one would replace it on this device, and the row would open for nobody.
+      if (_state == ContactBackupState.ready) return;
       // No row. Only a session that can also make a wrap may mint one — a
       // content key nobody can unwrap is worse than no backup at all.
       if (password == null) {
@@ -1032,6 +1049,7 @@ class ContactBackupService {
       _dirty = true;
       return false;
     }
+    final session = _session;
     _uploading = true;
     final done = _uploadDone = Completer<void>();
     _debounce?.cancel();
@@ -1044,6 +1062,7 @@ class ContactBackupService {
         } on ContactBackupCorrupt {
           return false;
         }
+        if (session != _session) return false;
         try {
           final answer = await _api.putContactBackup(
             token,
@@ -1053,6 +1072,7 @@ class ContactBackupService {
             wraps: [for (final w in _wraps) w.toJson()],
             blob: blob,
           );
+          if (session != _session) return false;
           final rev = answer['rev'];
           if (rev is int) _rev = rev;
           _blob = blob;
@@ -1073,17 +1093,22 @@ class ContactBackupService {
           _dirty = true;
           return false;
         }
-        if (!await _rereadForRetry(token, ckId, salt)) return false;
+        if (!await _rereadForRetry(token, ckId, salt, session)) return false;
       }
       return false;
     } finally {
-      _uploading = false;
+      if (session == _session) _uploading = false;
       done.complete();
     }
   }
 
   /// Re-reads the row after a 409 and reports whether a retry is legitimate.
-  Future<bool> _rereadForRetry(String token, String ckId, String salt) async {
+  Future<bool> _rereadForRetry(
+    String token,
+    String ckId,
+    String salt,
+    int session,
+  ) async {
     final Map<String, dynamic>? raw;
     try {
       raw = await _api.fetchContactBackup(token);
@@ -1091,6 +1116,7 @@ class ContactBackupService {
       _dirty = true;
       return false;
     }
+    if (session != _session) return false;
     if (raw == null) {
       // The row vanished (account reset elsewhere). Writing ours back under
       // baseRev 0 is a creation, which is exactly right.

@@ -182,9 +182,14 @@ class ConnectionProvider extends ChangeNotifier {
     _boxClient = boxClient;
     if (contactStore != null) contactBackup?.attach(contactStore);
     // Issue #208: an install on the link gate is not a live device; its store
-    // is the view of the device it used to be.
-    contactBackup?.mayPublish = () =>
-        !encryption.needsDeviceLink && !encryption.keepKeysPending;
+    // is the view of the device it used to be. Which install this is, nobody
+    // knows before its keys are in order (program row 72).
+    contactBackup
+      ?..mayPublish = (() =>
+          encryption.isE2EReady &&
+          !encryption.needsDeviceLink &&
+          !encryption.keepKeysPending)
+      ..onAnswer = _settleContactBackup;
     friends.contactStore = contactStore;
     conversations.contactStore = contactStore;
     _encryptionProvider = encryption;
@@ -412,6 +417,7 @@ class ConnectionProvider extends ChangeNotifier {
               _messagingProvider?.kickSendPumps();
               _box?.storeOpened();
               _refreshBoxDeviceLists();
+              unawaited(_settleContactBackup());
             }),
           );
         }
@@ -461,6 +467,7 @@ class ConnectionProvider extends ChangeNotifier {
     // pays one identity comparison.
     if (backup != null && store != null) backup.attach(store);
     if (backup != null && store != null && store.isOpen) {
+      unawaited(_settleContactBackup());
       if (store.all.isEmpty) {
         final inTime = await _withinBudget(
           backup.ready,
@@ -473,7 +480,6 @@ class ConnectionProvider extends ChangeNotifier {
           });
         }
       }
-      _settleContactBackup(generation);
     }
 
     // 4d. The box (PR3.1): its own socket, no account on its path. One
@@ -663,6 +669,8 @@ class ConnectionProvider extends ChangeNotifier {
       // Decision 21: the device lists a box send reads are looked up here,
       // once per connect — never by a send.
       _refreshBoxDeviceLists();
+      // The copy of the contacts may go out only now (`mayPublish`).
+      unawaited(_settleContactBackup());
       // E2E ready is a state change the gate reads (a kick for every friend
       // that has a waiting message).
       _messagingProvider?.kickSendPumps();

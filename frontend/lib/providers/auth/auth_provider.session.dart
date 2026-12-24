@@ -45,7 +45,15 @@ extension AuthSessionLifecycle on AuthProvider {
     } catch (_) {}
   }
 
-  Future<void> _persistTokens(Map<String, dynamic> body) async {
+  /// [askForCopy] gets the account the token names, before anybody hears that
+  /// it is signed in: the listeners start the shell, and its connect looks only
+  /// once whether the copy of the contacts is being asked for. A token that
+  /// names nobody asks nothing: the tokens are stored by then, and a door that
+  /// throws here would call a sign-in that worked a failure.
+  Future<void> _persistTokens(
+    Map<String, dynamic> body, {
+    void Function(int userId)? askForCopy,
+  }) async {
     final access = body['access_token'] as String?;
     final refresh = body['refresh_token'] as String?;
     if (access == null || refresh == null) {
@@ -63,6 +71,8 @@ extension AuthSessionLifecycle on AuthProvider {
     // parked. A new account arrives through `_adoptSession`, which resolves
     // the row from scratch.
     _contactBackup.onToken(access);
+    final userId = _accessUserId(access);
+    if (userId != null) askForCopy?.call(userId);
     notifyListeners();
   }
 

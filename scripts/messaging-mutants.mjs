@@ -1394,6 +1394,23 @@ const REMOVED = [
     '        final record = _records[peerUserId];\n        if (record != null) await _markEnded', '        final record = _decode(kv.getString(recordKey(userId, peerUserId)), peerUserId).record;\n        if (record != null) await _markEnded', CS_TESTS, CS),
 ];
 
+// Row 72: the copy of the contacts needs the server's answer, an open store and the keys of this install. Each can come last, and says so.
+const nc = (id, what, file, find, replace = '') => ({ id, pr: 'row 72', file, what, find, replace, tests: CBS_TESTS });
+const COPY_ASKED = [
+  nc('NC01', 'the copy is asked for only when the profile has answered, long after the connect', 'frontend/lib/providers/auth/auth_provider.session.dart',
+    '    if (userId != null) askForCopy?.call(userId);\n', '    if (userId != null && askForCopy != null) {\n      _api.fetchMe(access).then((_) => askForCopy(userId)).ignore();\n    }\n'),
+  nc('NC02', 'a door that asks again makes a second key while the copy under the first is on its way', CBS,
+    '      if (_state == ContactBackupState.ready) return;\n'),
+  nc('NC03', 'an install that has not looked at its keys yet sends its empty view', 'frontend/lib/providers/connection_provider.dart',
+    '          encryption.isE2EReady &&\n'),
+  nc('NC04', 'nobody sends what is owed when the keys are in order', 'frontend/lib/providers/connection_provider.dart',
+    '      // The copy of the contacts may go out only now (`mayPublish`).\n      unawaited(_settleContactBackup());\n'),
+  nc('NC05', "the answer to a door's second try is taken in by nobody", CBS,
+    '    await onAnswer?.call();\n'),
+  nc('NC06', 'a question that waited goes on after a sign-out and stores the key again', CBS,
+    '    if (session != _session && _userId != userId) return;\n'),
+];
+
 // Rows 32 and 34: the ids of the unread messages are the badge, and one rule takes them out again.
 const JOURNAL = 'frontend/lib/services/contacts/contact_store_inbox.dart';
 const JOURNAL_TESTS = ['test/services/contacts/contact_store_inbox_test.dart'];
@@ -3860,6 +3877,7 @@ const MUTANTS = [
   ...OUTLIVED,
   ...SEND_OUTLIVED,
   ...LAST_LINE, ...REMOVED, ...UNREAD,
+  ...COPY_ASKED,
   ...BOX_OWED,
   ...STARTED_OVER,
   ...CATCH_UP,
