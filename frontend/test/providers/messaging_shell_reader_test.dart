@@ -75,6 +75,45 @@ void main() {
     });
   });
 
+  test("a friend's queue handoff over our queue for it ends our wait for its "
+      're-key, then is stored', () async {
+    final queue = MessagingShell.requestQueueOf(1);
+    final handoff = shell.inboundOf(
+      E2eEnvelope.buildQueueHandoff(sid: queue, sealPub: queue),
+      from: bob,
+    );
+
+    expect(await shell.offer(handoff), isTrue);
+
+    expect(
+      shell.links.acts,
+      containsAllInOrder(['friendRekeyAnswered', 'takeFriendHandoff']),
+    );
+  });
+
+  test("a friend's device that writes to us is noted as heard", () async {
+    await shell.offer(shell.inbound('hello', from: bob));
+
+    expect(shell.links.acts, contains('friendHeard'));
+  });
+
+  test('a friend whose frame could be read again is asked anew when a later '
+      'one cannot', () async {
+    Future<bool> unreadable() => shell.offer(
+      shell.inboundOf(Exception('NoSessionException'), from: bob),
+    );
+
+    await unreadable();
+    await shell.offer(shell.inbound('hello', from: bob));
+    await unreadable();
+    await shell.settle();
+
+    expect(
+      shell.emitted.where((event) => event == 'requestSessionRebuild'),
+      hasLength(2),
+    );
+  });
+
   test("a friend's ack of our queue that the store cannot take now is kept "
       'for the next offer', () async {
     shell.links.friendWrite = FriendWrite.retryLater;
@@ -141,6 +180,29 @@ void main() {
         expect(shell.emitted, isNot(contains('requestSessionRebuild')));
       });
     }
+
+    test('after our own keys were made anew is not told to the server '
+        'either', () async {
+      shell.encryption.identityWasReset = true;
+
+      await shell.offer(
+        shell.inboundOf(Exception('NoSessionException'), from: carol),
+      );
+      await shell.settle();
+
+      expect(shell.emitted, isNot(contains('requestSessionRebuild')));
+    });
+  });
+
+  test('a message our other device relays from somebody who is blocked here '
+      'is neither stored nor shown', () async {
+    shell.overBox(carol, chat: 11, devices: [1], state: ContactState.blocked);
+
+    expect(await shell.offer(shell.relayed('hello', of: carol)), isTrue);
+    await shell.openChat(11);
+
+    expect(shell.encryption.saved, isEmpty);
+    expect(shell.messaging.messages, isEmpty);
   });
 
   group('shown, but its record did not commit', () {
