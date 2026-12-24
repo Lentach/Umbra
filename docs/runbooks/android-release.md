@@ -297,7 +297,7 @@ versionCode `20137`. GitHub's unsigned file: 56,234,059 bytes, SHA256
 56,240,047 bytes, SHA256 `b153d8c689d2dd3561c30aca008ed5ea95bfa9da3bf6d69560c0da51b08fd95b`. Signer pinned, v2 only,
 16KB 18/18, byte for byte the unsigned file plus the signature, `libapp.so` in all three `lib/` folders.
 Tried: `messaging-refactor-archive/release-0.2.137/android.md`. **0.2.138 is taken** by the way-back file
-(`way-back.md` there), so the next version is 0.2.139.
+(`way-back.md` there), so the version after 0.2.137 is 0.2.139 (on the web since 2026-12-24, `af3c97fe`).
 
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a

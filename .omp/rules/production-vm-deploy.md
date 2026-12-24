@@ -20,7 +20,9 @@ rows twice, 2026-09-08):
 gh api repos/Lentach/Umbra/commits/master/check-runs --jq '.check_runs[] | [.name, .conclusion] | @tsv'
 ```
 
-Every row `success` (or `skipped` for opt-in probes). Any `failure` → do not deploy.
+Every row `success` (or `skipped` for opt-in probes). Any `failure` → do not deploy. (Once, 2026-12-24, a release went out
+beside a red `Analyze (ruby)`, GitHub's own try at a language we have no source in: its log was read and the GO named it.)
+Read the rows again right before the deploy: that one came 12 minutes after all the others were green.
 
 **A commit of documents only shows 4 green rows and ran no test** (`ci.yml`, `paths-ignore`), and `deploy-backend.sh` builds
 the newest commit of master, whatever it is. So look for the row "Backend tests". Is it missing, go back to the last commit
@@ -68,6 +70,9 @@ via `${VAR:?}`). This is intentional — see NODE_ENV note below.
 ```powershell
 cd $HOME\Desktop\fireplace ; git pull ; .\deploy-web.ps1
 ```
+
+Was the finished build tried on the test server first? Then publish exactly that one: `.\deploy-web.ps1 -SkipBuild`, the hashes
+of its files compared right before (`docs/plans/messaging-refactor-archive/release-0.2.139/drive.md`, Recipes).
 
 `deploy-web.ps1` builds `flutter build web --release` with `BASE_URL`, `GIT_COMMIT`, `BUILD_TIME`,
 `WEB_PUSH_VAPID_PUBLIC_KEY` dart-defines, scp's the bundle and `scripts/publish-web.sh` to a VM staging
