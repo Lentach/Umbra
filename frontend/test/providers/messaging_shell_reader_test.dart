@@ -49,6 +49,17 @@ void main() {
     }
   });
 
+  test('a goodbye in the name of our own account, through the public request '
+      'queue, which anybody can fill, ends no friendship', () async {
+    shell.overBox(bob, chat: chat, devices: [1]);
+    final goodbye = E2eEnvelope.buildGoodbye(sentTo: bob);
+
+    expect(await shell.offer(shell.ownOnRequestQueue(goodbye)), isTrue);
+    await shell.settle();
+
+    expect(shell.links.ended, isEmpty);
+  });
+
   group('a frame of a friend made over the box that cannot be read', () {
     setUp(() => shell.overBox(carol, chat: 11, devices: [1]));
 
