@@ -152,3 +152,38 @@ extension MessagingFirstContactRelay on MessagingProvider {
     );
   }
 }
+
+/// [FriendshipNews] over the functions the shell still holds.
+final class _ShellFriendshipNews implements FriendshipNews {
+  _ShellFriendshipNews(this._shell);
+
+  final MessagingProvider _shell;
+
+  @override
+  Future<bool> toSiblings(
+    Iterable<int> devices,
+    Map<int, ContactOutbound> addresses,
+    String json, {
+    required int peer,
+  }) => _shell._relayToSiblings(devices, addresses, json, peer: peer);
+
+  @override
+  Future<bool> toAllSiblings(String json, {required int peer}) =>
+      _shell._relayToAllSiblings(json, peer: peer);
+
+  @override
+  Future<void> friendMade(int user, {FirstContactPeer? served}) =>
+      _shell._relayFriendship(user, served: served);
+
+  @override
+  Future<void> sendTimer(
+    int peer,
+    int? seconds,
+    DateTime at, {
+    required void Function() refused,
+  }) => _shell._sendChatTimer(peer, seconds, at, refused: refused);
+
+  @override
+  bool takeTimer(int peer, String plaintext, DateTime receivedAt) =>
+      _shell._takeBoxTimer(peer, plaintext, receivedAt);
+}

@@ -177,12 +177,12 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         }
         final to = parsed.sentTo;
         return switch (parsed.type) {
-          E2eEnvelope.typeGoodbye when to != null => _takeGoodbye(
+          E2eEnvelope.typeGoodbye when to != null => _friendshipEnd.takeGoodbye(
             to,
             block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false,
           ),
           E2eEnvelope.typeTimer when to != null => Future.value(
-            _takeBoxTimer(to, plaintext, msg.createdAt),
+            _friendshipNews.takeTimer(to, plaintext, msg.createdAt),
           ),
           E2eEnvelope.typeGoodbye || E2eEnvelope.typeTimer => Future.value(
             true,

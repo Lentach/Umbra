@@ -337,9 +337,9 @@ extension MessagingBox on MessagingProvider {
       // chat's timer (E15k). A friendship the server knows keeps the
       // server's events for both.
       case E2eEnvelope.typeGoodbye:
-        return _takeGoodbye(msg.senderId, block: false);
+        return _friendshipEnd.takeGoodbye(msg.senderId, block: false);
       case E2eEnvelope.typeTimer:
-        return _takeBoxTimer(msg.senderId, plaintext, receivedAt);
+        return _friendshipNews.takeTimer(msg.senderId, plaintext, receivedAt);
       // A friend's new photo (decision 138): its reference, taken only from
       // a friend and only when newer than the one held. Needs no chat.
       case E2eEnvelope.typeProfile:

@@ -26,7 +26,9 @@
       "_holds",
       "_relay",
       "_alive",
-      "_catchUp"
+      "_catchUp",
+      "_friendshipNews",
+      "_friendshipEnd"
     ],
     "wiring": [
       "_api",

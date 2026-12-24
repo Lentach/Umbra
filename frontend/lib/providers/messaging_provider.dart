@@ -44,6 +44,8 @@ import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
+import '../services/messaging/friendship_end.dart';
+import '../services/messaging/friendship_news.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -51,6 +53,7 @@ import '../services/messaging/owed_frames.dart';
 import '../services/messaging/profile_sync.dart';
 import '../services/messaging/read_chains.dart';
 import '../services/messaging/send_wait_reason.dart';
+import '../services/messaging/shell_notice.dart';
 import '../services/messaging/sibling_alive.dart';
 import '../services/messaging/sibling_catch_up.dart';
 import '../services/messaging/sibling_relay.dart';
@@ -442,7 +445,7 @@ class MessagingProvider extends ChangeNotifier {
     signals: _signalSender,
     api: _api,
     records: _records,
-    sendTimer: sendBoxChatTimer,
+    sendTimer: _friendshipNews.sendTimer,
     mediaCrypto: MediaCryptoService(),
   )..changed.listen(notifyListeners);
 
@@ -461,6 +464,38 @@ class MessagingProvider extends ChangeNotifier {
     chains: _chains,
     outbox: _outbox,
   )..changed.listen(notifyListeners);
+
+  /// The quiet frames that keep a friendship in step: our own other devices
+  /// told, the chat's timer sent and read.
+  late final FriendshipNews _friendshipNews = _ShellFriendshipNews(this);
+
+  /// The end of a friendship the box carries: our own, a `goodbye` read, and
+  /// every friend's when the account is deleted.
+  late final FriendshipEnd _friendshipEnd = _ShellFriendshipEnd(this)
+    ..changed.listen(_onFriendshipEnded);
+
+  /// A friendship ended ([FriendshipEnd.changed]).
+  void _onFriendshipEnded() {
+    onBoxContactsChanged?.call();
+    notifyListeners();
+  }
+
+  /// [FriendshipEnd.end], for the wiring layer.
+  Future<void> endBoxFriendship(int userId, {required bool block}) =>
+      _friendshipEnd.end(userId, block: block);
+
+  /// [FriendshipEnd.sealAccountGoodbyes], for the settings screen.
+  Future<Future<void> Function()> sealAccountGoodbyes({
+    Duration budget = const Duration(seconds: 10),
+    Duration sendBudget = const Duration(seconds: 10),
+  }) => _friendshipEnd.sealAccountGoodbyes(
+    budget: budget,
+    sendBudget: sendBudget,
+  );
+
+  /// [MessageOutbox.sendTimer], for the wiring layer.
+  Future<void> sendBoxChatTimer(int peerUserId, int? seconds, DateTime at) =>
+      _outbox.sendTimer(peerUserId, seconds, at);
 
   /// Peers whose crossing request is being taken as an accept right now
   /// (`_takeCrossedRequest`), until it finished.

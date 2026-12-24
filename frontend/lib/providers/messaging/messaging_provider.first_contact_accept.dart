@@ -99,7 +99,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     final made = await _befriendServed(link, peer, opened.offered);
     if (!made) return FirstContactAccept.failed;
     await _dropKeptReplays(enc, record);
-    await _relayFriendship(userId, served: peer);
+    await _friendshipNews.friendMade(userId, served: peer);
     _afterBoxFriendship(userId, outgoing: false);
     return FirstContactAccept.accepted;
   }
@@ -244,7 +244,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     if (link == null || !MessagingFirstContact._boxPending(record, ContactState.pendingIn)) return;
     if (!await _dropBoxRequest(link, userId)) return;
     onBoxContactsChanged?.call();
-    await _relayToAllSiblings(
+    await _friendshipNews.toAllSiblings(
       jsonEncode(E2eEnvelope.buildFriendDeclined(userId)),
       peer: userId,
     );
@@ -299,7 +299,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     final photo = theirs?.avatar;
     if (photo != null) _boxLinks.profilePhotos?.fetch(photo);
     link.firstContactFriend(userId);
-    await _relayFriendship(userId);
+    await _friendshipNews.friendMade(userId);
     _afterBoxFriendship(userId, outgoing: true);
     return true;
   }

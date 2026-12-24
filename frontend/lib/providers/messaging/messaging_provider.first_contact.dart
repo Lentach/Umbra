@@ -142,7 +142,7 @@ extension MessagingFirstContact on MessagingProvider {
     // that never learns of the request never hands the account a queue,
     // and then the account can never write to us over the box. Nothing has
     // reached the peer yet, so a copy that did not go undoes the request.
-    final relayed = await _relayToSiblings(
+    final relayed = await _friendshipNews.toSiblings(
       siblings,
       siblingAddresses,
       jsonEncode(

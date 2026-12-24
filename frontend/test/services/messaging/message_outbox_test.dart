@@ -346,7 +346,7 @@ void main() {
         rows: signal,
         chats: chats,
       ),
-      sendTimer: (peer, seconds, at) async {},
+      sendTimer: (peer, seconds, at, {required refused}) async {},
       mediaCrypto: crypto,
     );
     outbox.changed.listen(() {

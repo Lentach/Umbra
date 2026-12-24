@@ -526,7 +526,7 @@ const CHAT_ROWS = [
   cr('CR97', 'a chat shown before the device lists landed is never reported',
     '    _chatRows.reportShown();\n    unawaited(syncOwnPhoto());\n', '    unawaited(syncOwnPhoto());\n', RECEIPTS, MP),
   cr('CR98', 'the shell does not hear that a row changed: nothing of it is drawn',
-    '  )..changed.listen(notifyListeners);\n\n  /// Peers whose crossing', '  );\n\n  /// Peers whose crossing', NOTIFY, MP),
+    '  )..changed.listen(notifyListeners);\n\n  /// The quiet frames', '  );\n\n  /// The quiet frames', NOTIFY, MP),
   cr('CR99', 'a hidden app runs the three steps of a chat being read',
     '  void markRead(int conversationId) {\n    if (_chats.isClientVisible == false) return;\n', '  void markRead(int conversationId) {\n'),
   cr('CR100', 'an unpin that names another message than the pinned one does nothing',
@@ -1632,7 +1632,7 @@ const BOX_OWED = [
 ];
 
 // Row 54 (program §10): the box wakes with the account socket ([BoxClient.wake]), and the word to our
-// other devices that somebody is a friend now waits for the box (`_relayFriendship`).
+// other devices that somebody is a friend now waits for the box (`FriendshipNews.friendMade`).
 const CPB_TESTS = ['test/providers/connection_provider_box_test.dart'];
 const TELL = `${PART}first_contact_relay.dart`;
 const WAITS = '      // A box that is there and did not take it is not asked again.\n      while (!link.boxReady) {\n        if (!await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriendship(userId, served)) return;\n      }\n';
@@ -1673,14 +1673,14 @@ const SECOND_DEVICE = [
   dv('SD14', 'it is told of somebody blocked since',
     'if (record == null || record.state != ContactState.friend) return true;', 'if (record == null) return true;', FIRST_CONTACT, TELL),
   dv('SD15', 'our accept tells it before the friendship is stored',
-    '    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n    await _relayFriendship(userId, served: peer);\n',
-    '    await _relayFriendship(userId, served: peer);\n    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
+    '    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n    await _friendshipNews.friendMade(userId, served: peer);\n',
+    '    await _friendshipNews.friendMade(userId, served: peer);\n    final made = await _befriendServed(link, peer, opened.offered);\n    if (!made) return FirstContactAccept.failed;\n    await _dropKeptReplays(enc, record);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
   dv('SD16', 'the accept of the one we asked: the same',
-    '    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n    await _relayFriendship(userId);\n',
-    '    await _relayFriendship(userId);\n    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
+    '    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n    await _friendshipNews.friendMade(userId);\n',
+    '    await _friendshipNews.friendMade(userId);\n    if (!await link.firstContact.befriend(\n      userId,\n      avatar: theirs?.avatar,\n    )) {\n      return false;\n    }\n    final photo = theirs?.avatar;\n    if (photo != null) _boxLinks.profilePhotos?.fetch(photo);\n    link.firstContactFriend(userId);\n', FIRST_CONTACT, `${PART}first_contact_accept.dart`),
   dv('SD17', 'two requests that cross: the same',
-    '    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n    await _relayFriendship(user);\n',
-    '    await _relayFriendship(user);\n    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n', FIRST_CONTACT, `${PART}first_contact_receive.dart`),
+    '    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n    await _friendshipNews.friendMade(user);\n',
+    '    await _friendshipNews.friendMade(user);\n    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n', FIRST_CONTACT, `${PART}first_contact_receive.dart`),
   // SD18 and SD19: holes a reviewer found.
   dv('SD18', 'a box that was there at the accept and went before it answered: not told again',
     '    if (link.boxReady && await _tellFriendship(userId, served)) return;\n',
@@ -1723,7 +1723,7 @@ const FRIENDSHIPS = [
   fe('FE10', "the block in our other device's copy is not read", SIBLING_READ,
     'block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false', 'block: false', FIRST_CONTACT),
   fe('FE11', "a timer set on our other device is not read", SIBLING_READ,
-    '            _takeBoxTimer(to, plaintext, msg.createdAt),\n', '            true,\n', FIRST_CONTACT),
+    '            _friendshipNews.takeTimer(to, plaintext, msg.createdAt),\n', '            true,\n', FIRST_CONTACT),
   fe('FE12', 'a copy wakes our own closed device', TELL,
     '                    mode: BoxSendMode.quiet,\n', ''),
   fe('FE13', 'our devices count as told while our own list is unknown', TELL,

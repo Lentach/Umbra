@@ -1,8 +1,5 @@
 part of '../messaging_provider.dart';
 
-// Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-
 /// The end of a friendship made over the box, out of
 /// [MessagingFirstContact] (E15j, decision 113): our own end of one, a
 /// `goodbye` read, and the goodbye to every friend when the account is
@@ -20,7 +17,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// peer deletes (review). The chat and its history are the caller's
   /// (`FriendsProvider` removes them right after, while the chat row still
   /// names the peer).
-  Future<void> endBoxFriendship(int userId, {required bool block}) async {
+  Future<void> _endFriendship(int userId, {required bool block}) async {
     final link = _boxLinks.firstContact;
     final friends = _boxLinks.friends;
     final outbox = _boxLinks.outbox;
@@ -94,8 +91,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   void _afterBoxFriendshipEnded(int userId) {
     _firstContactLog('BOX_FRIENDSHIP_ENDED', userId);
     _holds.end(userId);
-    onBoxContactsChanged?.call();
-    notifyListeners();
+    _friendshipEnd.changed.raise();
   }
 
   // ---------- The end of an account (decisions 113 and 163, E114h, E114i) ----------
@@ -112,7 +108,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// delete. Friends are sealed at the same time, one friend's devices one
   /// after the other.
   ///
-  /// The goodbye is [endBoxFriendship]'s own: the friend's copy, no `sentTo`,
+  /// The goodbye is [_endFriendship]'s own: the friend's copy, no `sentTo`,
   /// quiet so it wakes nobody (decision 91). None of its other steps apply —
   /// our siblings are NOT told (the account is ending, they lose their
   /// session at the delete), no record is removed (the app tears itself down
@@ -138,9 +134,9 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// took a goodbye for, those it did not, and the time spent sealing and
   /// sending, as of the moment the send step returns. A send step that is
   /// never called (the delete was refused) logs nothing.
-  Future<Future<void> Function()> sealAccountGoodbyes({
-    Duration budget = const Duration(seconds: 10),
-    Duration sendBudget = const Duration(seconds: 10),
+  Future<Future<void> Function()> _sealGoodbyes({
+    required Duration budget,
+    required Duration sendBudget,
   }) async {
     final sealing = Stopwatch()..start();
     final outbox = _boxLinks.outbox;
@@ -255,7 +251,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
 }
 
 /// One friend device's goodbye, sealed before the account delete and
-/// delivered after it ([MessagingFirstContactEnd.sealAccountGoodbyes]).
+/// delivered after it ([FriendshipEnd.sealAccountGoodbyes]).
 typedef _SealedGoodbye = ({
   int device,
   ContactOutbound to,
@@ -277,4 +273,35 @@ Future<void> _withinBudget(Future<void> work, Duration budget) async {
   unawaited(work.whenComplete(finish));
   await over.future;
   timer.cancel();
+}
+
+/// [FriendshipEnd] over the functions and the callback the shell still holds.
+final class _ShellFriendshipEnd implements FriendshipEnd {
+  _ShellFriendshipEnd(this._shell);
+
+  final MessagingProvider _shell;
+
+  @override
+  final ShellNotice changed = ShellNotice();
+
+  @override
+  void Function(int user)? get onEnded => _shell.onBoxFriendshipEnded;
+
+  @override
+  set onEnded(void Function(int user)? callback) =>
+      _shell.onBoxFriendshipEnded = callback;
+
+  @override
+  Future<void> end(int user, {required bool block}) =>
+      _shell._endFriendship(user, block: block);
+
+  @override
+  Future<bool> takeGoodbye(int user, {required bool block}) =>
+      _shell._takeGoodbye(user, block: block);
+
+  @override
+  Future<Future<void> Function()> sealAccountGoodbyes({
+    Duration budget = const Duration(seconds: 10),
+    Duration sendBudget = const Duration(seconds: 10),
+  }) => _shell._sealGoodbyes(budget: budget, sendBudget: sendBudget);
 }

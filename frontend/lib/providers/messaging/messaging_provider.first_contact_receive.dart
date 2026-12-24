@@ -158,7 +158,7 @@ extension MessagingFirstContactReceive on MessagingProvider {
       learnedUnder: _frameIdentity(signal, sessionIdentity),
     );
     link.firstContactFriend(user);
-    await _relayFriendship(user);
+    await _friendshipNews.friendMade(user);
     _afterBoxFriendship(user, outgoing: true);
     return true;
   }

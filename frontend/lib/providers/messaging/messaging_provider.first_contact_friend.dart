@@ -12,11 +12,12 @@ extension MessagingFirstContactFriend on MessagingProvider {
   /// [at]: every device of the friend this device holds an address for, and
   /// our siblings, are told. Best effort; the latest write wins on every
   /// device.
-  Future<void> sendBoxChatTimer(
+  Future<void> _sendChatTimer(
     int peerUserId,
     int? seconds,
-    DateTime at,
-  ) async {
+    DateTime at, {
+    required void Function() refused,
+  }) async {
     final outbox = _boxLinks.outbox;
     if (outbox == null ||
         !(_boxLinks.friends?.contactOf(peerUserId)?.onBoxRoute ?? false)) {
@@ -29,10 +30,7 @@ extension MessagingFirstContactFriend on MessagingProvider {
       // A setting, not a message: quiet, no wake (decision 91). A closed gate
       // leaves it unsent and OWED: the pump sends the current timer once
       // when the gate opens.
-      if (sealed.permit == null) {
-        final own = _account.userId;
-        if (own != null) _outbox.oweTimer(own, peerUserId);
-      }
+      if (sealed.permit == null) refused();
       if (sealed.frame == null ||
           await _deliverFriend(
                 outbox,
