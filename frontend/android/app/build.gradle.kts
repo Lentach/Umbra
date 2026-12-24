@@ -109,6 +109,12 @@ android {
 
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
+        unitTests {
+            // app/src/test runs on the PC and in CI, with the app's own manifest.
+            isIncludeAndroidResources = true
+            // By name: a run that found no test says BUILD SUCCESSFUL as well.
+            all { it.testLogging { events("passed", "skipped", "failed") } }
+        }
     }
 
     buildTypes {
@@ -168,4 +174,7 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     androidTestUtil("androidx.test:orchestrator:1.5.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("org.mockito:mockito-core:5.17.0")
 }
