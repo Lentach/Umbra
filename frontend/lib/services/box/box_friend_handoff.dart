@@ -908,7 +908,9 @@ class BoxFriendHandoff {
           'device': device,
           'viaRequest': target.viaRequest,
         });
-        if (target.viaRequest) await _ring(userId, device, handoff);
+        if (target.viaRequest && !queue.handedAt.containsKey(device)) {
+          await _ring(userId, device, handoff);
+        }
         continue;
       }
       if (answer is BoxRefused<void> && answer.code == BoxCode.rateLimited) {
@@ -925,7 +927,9 @@ class BoxFriendHandoff {
   /// also goes to the queue that friend [userId]'s [device] made for this
   /// account, which the contact backup gave back: there it is held and the
   /// person is asked (decision 143). The friend learns of the new key without
-  /// waiting for the first message.
+  /// waiting for the first message. With the first handoff of our queue to
+  /// that device, not with its daily repeats: each is one more card for a
+  /// friend who leaves the question alone.
   ///
   /// Only from a device its account's list names alone, under a number that is
   /// not the first: a linked device and one restored with the words have the

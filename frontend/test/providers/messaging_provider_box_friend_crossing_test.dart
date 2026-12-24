@@ -1666,24 +1666,25 @@ void main() {
 
     test('S3: accepted on the red bar all the same, without a look at the '
         'numbers: the list that is served does not fit that key, so the frame '
-        'is still not read and nothing is written to who sent it', () async {
+        'is still not read and nothing is written to who sent it, not by a '
+        'new text and not by its Retry', () async {
       final (other, outbox) = await refusedLine();
       b.enc.servedListFails = true;
 
       await acceptAndReoffer(b);
       final row = await writeFromB('after that');
+      expect(
+        row.deliveryStatus,
+        MessageDeliveryStatus.failed,
+        reason: 'it stands there as not sent',
+      );
+      await b.reader.retryFailedMessage(row.tempId!);
+      await pumpEventQueue();
 
       expect(b.held, hasLength(1));
       expect(b.link.learned, a.sid, reason: 'no handoff was read');
       expect(onNew(outbox, other), isEmpty);
       expect(outbox.delivered, hasLength(1), reason: 'only the one before it');
-      expect(
-        b.reader.messages.singleWhere((m) => m.tempId == row.tempId),
-        isA<MessageModel>()
-            .having((m) => m.deliveryStatus, 'status', MessageDeliveryStatus.failed)
-            .having((m) => m.waitingToSend, 'waits', isFalse),
-        reason: 'it stands there as not sent, for the person to send again',
-      );
     });
 
     test('E1: a message written while the calm line waits is NOT sealed on '

@@ -1640,8 +1640,8 @@ const ST_TESTS = [`${T}messaging_provider_box_test.dart`];
 const ST_FOREIGN = '                FriendFrameIdentity.foreign) {\n          return _holds.hold(\n';
 const ST_UNDECIDED = '      case OriginVerdict.undecided:\n';
 const ST_ALONE = '    return devices.length == 1 && devices.single.deviceId > 1;\n';
-const ST_RING = '        if (target.viaRequest) await _ring(userId, device, handoff);\n';
-const ST_DUE = '      if (!_handoffDue(userId, device, queue)) continue;\n';
+const ST_WAITS = '        return DateTime.now().toUtc().difference(receivedAt) >\n            kBoxRedeliveryWindow;\n';
+const ST_RING = '        if (target.viaRequest && !queue.handedAt.containsKey(device)) {\n';
 const st = (id, what, find, replace, tests = BXF_TESTS, file = HANDOFF) => ({ id, pr: 'row 65', file, what, find, replace, tests });
 const STARTED_OVER = [
   st('ST01', 'a new key from a number the held list does not name waits in silence for a list that never comes',
@@ -1656,15 +1656,17 @@ const STARTED_OVER = [
     "        refused('foreign_identity');\n", "        refused('foreign_identity');\n        await enc.encryptionService.holdForeignFrame(user, signal);\n",
     [`${T}messaging_provider_box_friend_handoff_test.dart`], `${PART}box_friend_read.dart`),
   st('ST06', 'a device that started the account over writes to the public request queue alone: a friend hears of the new key with the first text',
-    ST_RING, ''),
+    ST_RING, '        if (_disposed) {\n'),
   st('ST07', 'every device whose handoff was not answered writes to the held queue too, its key unchanged',
     ST_ALONE, '    return devices.isNotEmpty;\n'),
   st('ST08', 'a device restored with the words writes to the held queue too',
     ST_ALONE, '    final live = devices.where((d) => d.revokedAtMs == null);\n    return live.length == 1 && live.single.deviceId > 1;\n'),
   st('ST09', 'the first device an account ever had writes to the held queue too',
     ST_ALONE, '    return devices.length == 1;\n'),
-  st('ST10', 'a device that started over writes to the held queue at every connect',
-    ST_DUE, `      if (target.viaRequest) await _ring(userId, device, handoff);\n${ST_DUE}`),
+  st('ST10', 'a device that started over writes to the held queue with every daily repeat: a card a day for a friend who leaves the question alone',
+    ST_RING, '        if (target.viaRequest) {\n'),
+  st('ST11', 'a frame from a number no list names is read once its key is accepted: accepted by mistake, its sender is written to',
+    ST_WAITS, `        if (preKey) break;\n${ST_WAITS}`, [`${T}messaging_provider_box_friend_crossing_test.dart`], ST_BOX),
 ];
 
 // Row 54 (program §10): the box wakes with the account socket ([BoxClient.wake]), and the word to our

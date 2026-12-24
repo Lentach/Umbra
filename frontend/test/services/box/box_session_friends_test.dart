@@ -8,7 +8,7 @@ import 'package:fireplace/services/box/box_first_contact.dart'
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_friend_handoff.dart'
-    show kFriendLookupInterval;
+    show kFriendHandoffResend, kFriendLookupInterval;
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_session.dart';
@@ -1469,7 +1469,8 @@ void main() {
     test('writes there too when it started the account over: its key is new, '
         'a friend must refuse it unread on the public request queue, and only '
         'the queue he made for this account holds it for him to decide '
-        '(decision 143); once, as often as the handoff itself', () async {
+        '(decision 143); with the first handoff, not with its daily repeats: '
+        'each would be one more card for him', () async {
       expect(await ringsUnder(ownList([2])), 1);
       expect(
         box.sent,
@@ -1477,9 +1478,13 @@ void main() {
         reason: 'and the handoff goes where it always goes',
       );
 
+      a.clock = a.clock.add(kFriendHandoffResend);
       await reconnect(a);
-      a.session.runPass();
-      await settle();
+      expect(
+        box.sent.where((sid) => sid == b.store.requestQueue!.sid),
+        hasLength(2),
+        reason: 'a day later it hands off again',
+      );
       expect(box.sent.where((sid) => sid == held.sid), hasLength(1));
     });
 
