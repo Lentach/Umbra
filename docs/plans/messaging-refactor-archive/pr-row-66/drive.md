@@ -29,6 +29,7 @@ A1 and B showed the same on both builds, but for A2's texts.
 
 ## Not driven
 
+- **The second device opened after the first one's copy of the contacts went up**, which it does within six hours of the new friendship. Here A2 was opened minutes later. By reading, the copy makes the friend first then, and the old key stays (program §10, row 71).
 - Android: no line of the change depends on the platform.
 - Tests only: an invitation that waits under another key (NK04), somebody blocked (NK03), somebody asked under the old key (NK07), a new session that cannot be built at the first try (NK08).
 
