@@ -89,49 +89,46 @@ void main() {
     },
   );
 
+  // Right after an accept the line hides the new friend's row in the chat
+  // list, and people tap the name they see on it: that did nothing until the
+  // line was gone.
   testWidgets(
-    'action top snackbar invokes its callback and dismisses',
+    'a tap anywhere on a line with a button does what the button does, once',
     (tester) async {
-      var taps = 0;
-
+      var opened = 0;
+      late BuildContext screen;
       await tester.pumpWidget(
         MaterialApp(
           theme: RpgTheme.themeDataDarkGray,
           home: Scaffold(
             body: Builder(
               builder: (ctx) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  showTopSnackBar(
-                    ctx,
-                    l10n.invitationAccepted,
-                    actionLabel: l10n.invitationOpenChat,
-                    onTap: () => taps += 1,
-                  );
-                });
+                screen = ctx;
                 return const SizedBox.expand();
               },
             ),
           ),
         ),
       );
-      await tester.pump();
-      await tester.pump();
 
-      expect(find.text(l10n.invitationOpenChat), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is IgnorePointer && widget.ignoring,
-        ),
-        findsNothing,
-      );
+      final places = [l10n.invitationOpenChat, l10n.invitationAccepted];
+      for (final (i, place) in places.indexed) {
+        showTopSnackBar(
+          screen,
+          l10n.invitationAccepted,
+          actionLabel: l10n.invitationOpenChat,
+          onTap: () => opened += 1,
+        );
+        await tester.pump();
 
-      await tester.tap(find.text(l10n.invitationOpenChat));
-      await tester.pump();
+        await tester.tap(find.text(place));
+        await tester.pump();
 
-      expect(taps, 1);
-      expect(find.text(l10n.invitationAccepted), findsNothing);
+        expect(opened, i + 1, reason: 'a tap on "$place"');
+        expect(find.text(l10n.invitationAccepted), findsNothing);
 
-      await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 3));
+      }
     },
   );
 
