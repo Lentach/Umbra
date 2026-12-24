@@ -88,24 +88,6 @@ part 'messaging/messaging_provider.send.dart';
 part 'messaging/messaging_provider.actions.dart';
 part 'messaging/messaging_provider.profile.dart';
 
-// ---------- Library-private top-level helpers ----------
-// Hoisted from MessagingProvider statics so the part-file extensions can
-// reference them by bare name (an extension cannot see a class's statics).
-
-int _deliveryStatusRank(MessageDeliveryStatus status) {
-  switch (status) {
-    case MessageDeliveryStatus.sending:
-    case MessageDeliveryStatus.failed:
-      return 0;
-    case MessageDeliveryStatus.sent:
-      return 1;
-    case MessageDeliveryStatus.delivered:
-      return 2;
-    case MessageDeliveryStatus.read:
-      return 3;
-  }
-}
-
 /// MessagingProvider — owns all message state, send/receive handlers,
 /// encryption orchestration, typing/recording indicators, and reactions.
 /// Wired by [ConnectionProvider] and ConversationsScreen (setEncryptionProvider, setConversationsProvider).

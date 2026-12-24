@@ -2041,6 +2041,7 @@ const READER = [
     '      friendPhotoChanged.raise();', '      // gone'),
   rd('RD253', PROF, 'our own new photo from another device does not repaint the screen',
     '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});\n      ownPhotoChanged.raise();', '      e2eFlowLog(\'BOX_PROFILE_OWN_TAKEN\', {\'rev\': parsed.avatar.rev});'),
+  { id: 'RD261', pr: '2.4-4', file: `${PART}box.dart`, what: 'a friend\'s typing is read as a receipt and a receipt as typing: no dots, and no tick moves', find: '        return parsed.type == E2eEnvelope.typeTyping\n', replace: '        return parsed.type != E2eEnvelope.typeTyping\n', tests: RECEIPTS },
   { id: 'RD259', pr: '2.4-4', file: MP, what: 'the shell does not hear that an arrived message was shown', find: '    alerts: _alerts,\n  )..changed.listen(notifyListeners);\n\n  /// What a box frame that could not be decrypted means', replace: '    alerts: _alerts,\n  );\n\n  /// What a box frame that could not be decrypted means', tests: NOTIFY },
   { id: 'RD260', pr: '2.4-4', file: MP, what: 'the re-key request is sent through the socket as it was when the first frame failed, not as it is now: none goes out when that was before the socket was handed over', find: '    emit: (event, data) => _emit?.call(event, data),\n', replace: '    emit: _emit ?? (_, _) {},\n', tests: [`${T}messaging_provider_box_test.dart`] },
   { id: 'RD257', pr: '2.4-4', file: MP, what: 'the shell does not hear that a friend\'s photo moved', find: '        ..friendPhotoChanged.listen(_afterProfileChange)\n', replace: '', tests: READER_TESTS },
@@ -2443,7 +2444,7 @@ const MUTANTS = [
     tests: [...NOTIFY, ...TIMELINE_TESTS],
   },
   {
-    id: 'N13', pr: '2.0-4', file: `${PART}box_receipts.dart`, what: 'a receipt received moves no row',
+    id: 'N13', pr: '2.0-4', file: ROWS_FILE, what: 'a receipt received moves no row',
     find: '            : row.copyWith(deliveryStatus: to),\n',
     replace: '            : null,\n',
     tests: NOTIFY,
@@ -2592,7 +2593,7 @@ const MUTANTS = [
   // F1 of the 0.2.128 device baseline: a peer's receipt for a send kept red
   // (decision 104) promotes it (`_promoteConfirmedUnsent`).
   {
-    id: 'F101', pr: 'F1', file: `${PART}box_receipts.dart`, what: 'a receipt for a send kept red is dropped as before (no promotion)',
+    id: 'F101', pr: 'F1', file: ROWS_FILE, what: 'a receipt for a send kept red is dropped as before (no promotion)',
     find: '        await _outbox.promoteConfirmed(\n', replace: '        if (false) await _outbox.promoteConfirmed(\n', tests: RECEIPTS,
   },
   {

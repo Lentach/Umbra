@@ -370,7 +370,9 @@ extension MessagingBox on MessagingProvider {
       // never held for a chat this device has not linked yet.
       case E2eEnvelope.typeReceipt || E2eEnvelope.typeTyping:
         if (controlOnly) return true;
-        return _takeBoxSignal(msg, parsed.type, plaintext);
+        return parsed.type == E2eEnvelope.typeTyping
+            ? _signalSender.takeTyping(msg.conversationId, plaintext)
+            : _chatRows.takeReceipt(msg.conversationId, plaintext);
       case _ when controlOnly:
         // No conversation to show it in yet (release N's chat list hangs off
         // server conversation ids). A friend always has one on the server,

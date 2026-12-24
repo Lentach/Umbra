@@ -425,6 +425,27 @@ final class SignalSender {
     }
   }
 
+  /// The `typ` frame [plaintext] of the peer of [conversationId]. Always
+  /// finished: with the switch off it is ignored, and a malformed one is
+  /// dropped whole.
+  Future<bool> takeTyping(int conversationId, String plaintext) async {
+    void dropped(String why) => e2eFlowLog('BOX_SIGNAL_DROPPED', {
+      't': E2eEnvelope.typeTyping,
+      'why': why,
+    });
+    if (!receiptsAndTyping()) {
+      dropped('switch_off');
+      return true;
+    }
+    final typing = E2eEnvelope.parseTyping(plaintext);
+    if (typing == null) {
+      dropped('unreadable');
+      return true;
+    }
+    showTyping(conversationId, typing);
+    return true;
+  }
+
   /// The peer's [typing] in [conversationId], in the state the chat reads
   /// (E61e): text shows until [_boxTypingShown] after its last frame, voice
   /// from `on` to `off` or until [_boxVoiceShown] after its last `on` (an

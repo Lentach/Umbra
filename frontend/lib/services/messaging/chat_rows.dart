@@ -29,6 +29,20 @@ import 'timeline.dart';
 /// written; null leaves it.
 typedef RowUpdate = MessageModel? Function(MessageModel row);
 
+int _deliveryStatusRank(MessageDeliveryStatus status) {
+  switch (status) {
+    case MessageDeliveryStatus.sending:
+    case MessageDeliveryStatus.failed:
+      return 0;
+    case MessageDeliveryStatus.sent:
+      return 1;
+    case MessageDeliveryStatus.delivered:
+      return 2;
+    case MessageDeliveryStatus.read:
+      return 3;
+  }
+}
+
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
 /// forgets which seen marks this session wrote. A same-account reconnect, a
 /// disconnect and a dispose keep them.
@@ -65,6 +79,12 @@ abstract interface class ChatRows {
   /// [show], then its record, the copy a restart reads (E19d). Neither, for a
   /// message deleted here meanwhile.
   Future<void> update(MessageModel found, RowUpdate to);
+
+  /// The `rcpt` frame [plaintext] of the peer of [conversationId]. Always
+  /// finished: a `rcpt d` is honoured whatever the switch says (the arrival
+  /// tick is for everyone); with the switch off a `rcpt r` is ignored, and a
+  /// malformed one is dropped whole.
+  Future<bool> takeReceipt(int conversationId, String plaintext);
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -406,6 +426,68 @@ final class BoxChatRows implements ChatRows {
     if (_timeline.isDeleted(found.id)) return;
     final updated = _show(found, to);
     if (updated != null) await _records.persist(updated);
+  }
+
+  @override
+  Future<bool> takeReceipt(int conversationId, String plaintext) async {
+    void dropped(String why) => e2eFlowLog('BOX_SIGNAL_DROPPED', {
+      't': E2eEnvelope.typeReceipt,
+      'why': why,
+    });
+    final receipt = E2eEnvelope.parseReceipt(plaintext);
+    final own = _account.userId;
+    if (receipt == null || own == null) {
+      dropped('unreadable');
+      return true;
+    }
+    if (receipt.kind == E2eReceiptKind.read && !_signals.receiptsAndTyping()) {
+      dropped('switch_off');
+      return true;
+    }
+    await _moveForward(conversationId, own, receipt);
+    return true;
+  }
+
+  /// Moves each of OUR box messages [receipt] names in [conversationId]
+  /// forward only — sent, delivered, read — kept in its record so a restart
+  /// keeps it (E61f). One held only as a kept send that did not go out
+  /// (decision 104) went out after all: it is promoted
+  /// ([MessageOutbox.promoteConfirmed]). Anything else not held here is dropped,
+  /// never parked.
+  Future<void> _moveForward(
+    int conversationId,
+    int own,
+    E2eReceipt receipt,
+  ) async {
+    final to = switch (receipt.kind) {
+      E2eReceiptKind.delivered => MessageDeliveryStatus.delivered,
+      E2eReceiptKind.read => MessageDeliveryStatus.read,
+    };
+    Map<String, Map<String, dynamic>>? kept;
+    for (final wireId in receipt.wireIds) {
+      final target = await held((
+        senderId: own,
+        wireId: wireId,
+      ), conversationId);
+      if (target == null) {
+        kept ??= await _rows.boxUnsent(own, conversationId) ?? const {};
+        await _outbox.promoteConfirmed(
+          conversationId,
+          own,
+          wireId,
+          to,
+          kept: kept,
+        );
+        continue;
+      }
+      await update(
+        target,
+        (row) =>
+            _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
+            ? null
+            : row.copyWith(deliveryStatus: to),
+      );
+    }
   }
 
   @override
