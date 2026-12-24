@@ -12,7 +12,7 @@ extension MessagingEvents on MessagingProvider {
   /// This device's copy of [conversationId] is gone: its stored plaintext,
   /// its rows and its last-message preview.
   void _clearChatLocally(int conversationId) {
-    _purgeConversationsLocally([conversationId]);
+    _chatRows.purge([conversationId]);
     // The permanent accepted-key-change lines are part of this chat.
     final conversation = _conversationsProvider?.getConversationById(
       conversationId,
@@ -52,37 +52,12 @@ extension MessagingEvents on MessagingProvider {
   void onConversationsRemovedForUser(Iterable<int> conversationIds) {
     final targets = conversationIds.toSet();
     if (targets.isEmpty) return;
-    _purgeConversationsLocally(targets);
+    _chatRows.purge(targets);
     if (targets.contains(_timeline.openConversationId)) {
       _timeline.reset(TimelineReset.chatClosed);
     }
     _timeline.removeWhere((m) => targets.contains(m.conversationId));
     targets.forEach(_timeline.dropCache);
     notifyListeners();
-  }
-
-  /// Destroy every persisted plaintext record this device holds for
-  /// [conversationIds] — including messages this session never loaded.
-  ///
-  /// The ids come from a scan of the store, keyed on the `_cid` stamped into
-  /// each record, NOT from the open rows: up to 2000 records persist across
-  /// sessions, so purging only the loaded rows would strand the rest
-  /// permanently — a cleared or unfriended message has no expiry, so no later
-  /// sweep would find it either.
-  void _purgeConversationsLocally(Iterable<int> conversationIds) {
-    final targets = conversationIds.toSet();
-    if (targets.isEmpty) return;
-    // The sends kept for these chats are part of them (decision 104): a chat
-    // made again must not open on a message the person discarded. Not in
-    // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
-    firePurge(_outbox.dropKeptOfChats(targets));
-    final encryption = _encryptionProvider;
-    if (encryption == null) return;
-    // Safe to fire and forget: purgeConversations routes through
-    // purgeLocalPlaintext, which writes a durable backlog entry before it
-    // touches anything, so an interrupted purge is retried on the next launch.
-    final purge = encryption.purgeConversations(targets);
-    firePurge(purge);
-    _chatRows.clearing(targets, purge);
   }
 }

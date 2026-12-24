@@ -52,7 +52,7 @@ extension MessagingBox on MessagingProvider {
     }
     // A friendship made over the box keys its chat by its local id, which a
     // restored contact backup (no `legacy`) must still find.
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer?.boxChatId;
     // The chat list still hangs off server conversation ids (release N).
     // A contact this account blocked gets nothing read; a friend without a
     // conversation yet gets only its queue handoff and ack read (item 5: a
@@ -157,6 +157,13 @@ extension MessagingBox on MessagingProvider {
     // device keeps our old queue's sid for 30 d (E50e) and claims any device
     // id. A list naming it REVOKED is a verdict, finished at once; an absent
     // or undecided one waits only while the box could still redeliver it.
+    // Under a FOREIGN key it is held for the person instead, as one from a
+    // named device is below: somebody who lost every device and started the
+    // account over has a new key AND a new number, and the list that names it
+    // is signed by that key. Waiting for it would be waiting for ever.
+    final preKey = msg.encryptedContent!.startsWith(
+      '${BoxFrameKind.preKey.byte}:',
+    );
     switch (await _lists.judgeOrigin(msg)) {
       case OriginVerdict.live:
         break;
@@ -167,6 +174,24 @@ extension MessagingBox on MessagingProvider {
         });
         return true;
       case OriginVerdict.undecided:
+        // Not one below a number that list names: numbers only go up, so its
+        // key is from before the list, and nobody can confirm it any more.
+        final device = msg.originDeviceId ?? 1;
+        final named = enc.cachedDeviceList(msg.senderId)?.devices ?? const [];
+        if (preKey &&
+            named.every((d) => d.deviceId < device) &&
+            await enc.friendFrameIdentity(
+                  msg.senderId,
+                  msg.encryptedContent!,
+                ) ==
+                FriendFrameIdentity.foreign) {
+          return _holds.hold(
+            msg,
+            peer,
+            remint: false,
+            receivedAt: receivedAt,
+          );
+        }
         return DateTime.now().toUtc().difference(receivedAt) >
             kBoxRedeliveryWindow;
     }
@@ -178,9 +203,6 @@ extension MessagingBox on MessagingProvider {
     // by construction, so no revoked device of it exists to mint a key of
     // its own, and its identity changes only by that re-mint. An enrolled
     // account never re-mints on a login (it gates).
-    final preKey = msg.encryptedContent!.startsWith(
-      '${BoxFrameKind.preKey.byte}:',
-    );
     var newIdentity =
         preKey &&
         enc.cachedDeviceList(msg.senderId)?.enrolled == false &&
@@ -279,10 +301,10 @@ extension MessagingBox on MessagingProvider {
         if (preKey &&
             !newIdentity &&
             !link.awaitingFriendRekeyFrom(msg.senderId, device) &&
-            !MessagingFirstContact._boxPending(
-              link.contactOf(msg.senderId),
-              ContactState.pendingOut,
-            )) {
+            !(link
+                    .contactOf(msg.senderId)
+                    ?.isBoxRequest(ContactState.pendingOut) ??
+                false)) {
           e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
             'peer': msg.senderId,
             'device': device,
@@ -337,9 +359,9 @@ extension MessagingBox on MessagingProvider {
       // chat's timer (E15k). A friendship the server knows keeps the
       // server's events for both.
       case E2eEnvelope.typeGoodbye:
-        return _takeGoodbye(msg.senderId, block: false);
+        return _friendshipEnd.takeGoodbye(msg.senderId, block: false);
       case E2eEnvelope.typeTimer:
-        return _takeBoxTimer(msg.senderId, plaintext, receivedAt);
+        return _friendshipNews.takeTimer(msg.senderId, plaintext, receivedAt);
       // A friend's new photo (decision 138): its reference, taken only from
       // a friend and only when newer than the one held. Needs no chat.
       case E2eEnvelope.typeProfile:

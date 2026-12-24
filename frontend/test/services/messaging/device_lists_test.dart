@@ -22,7 +22,7 @@ import '../../support/device_module_fakes.dart';
 /// design §3): what a list says about a frame's origin, when a connect asks
 /// the server, and the lists devices carry to each other (slice (e)). Each
 /// test is red under a recorded mutant (`scripts/messaging-mutants.mjs`, ids
-/// DL01 to DL41, U08 to U10, E08 and S14).
+/// DL01 to DL41, U08 to U10, E08, S14, FE39 and FE40).
 ///
 /// This device is device 1 of account 1. Bob is account 2.
 void main() {
@@ -49,7 +49,14 @@ void main() {
       signal: signal,
       source: signal,
       box: BoxLinkHolder()
-        ..attach(BoxLinks(outbox: box, friends: link), alive: null),
+        ..attach(
+          BoxLinks(
+            outbox: box,
+            friends: link,
+            firstContact: DeviceFirstContactLink(link),
+          ),
+          alive: null,
+        ),
       chats: ConversationsChatDirectory()
         ..provider = (ConversationsProvider()..setCurrentUserId(own)),
     );
@@ -144,6 +151,22 @@ void main() {
       link.contacts[bob] = contactRecord(bob, 'bob', ContactState.friend);
       expect(await lists.friendDeviceIsLive(bob, 4), isTrue);
       expect(encryption.fetches, [bob]);
+    });
+
+    test('reading a frame starts no search of its own: one timed by a frame '
+        'would tell the server whose frame it was, and spend a key of each of '
+        "the friend's devices (E114e)", () async {
+      var searches = 0;
+      lists.lookupHandle = (_) async {
+        searches++;
+        return null;
+      };
+      encryption.byHandle.add(bob);
+
+      await lists.friendDeviceIsLive(bob, 4);
+      await lists.judgeOrigin(frameOf(4));
+
+      expect(searches, 0);
     });
 
     test('our own live devices are known only once the server confirmed this '

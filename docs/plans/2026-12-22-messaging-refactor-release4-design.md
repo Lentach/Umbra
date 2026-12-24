@@ -158,7 +158,7 @@ All the same class: a read started under one account finishes after another sign
 | Fixes reach users | after all four moves | after three |
 | Cost | one round of device drives | two |
 
-- **The order after 4a: DECIDED 2026-12-23, program §2.1 item 64.** (a) to (d) stand as proposed below, with three differences: rows 26 and 25 do not wait, they come now in a session of their own, with 32 and 34; row 22 is no part of (a) any more, it is no leak; #376's Android part comes between (b) and (c). The proposal of 2026-12-22:
+- **The order after 4a: DECIDED 2026-12-23, program §2.1 item 64; since 2026-12-24 (item 70) the two moves of (b) come first and the known bugs of each part right after its move.** (a) to (d) stand as proposed below, with three differences: rows 26 and 25 do not wait, they come now in a session of their own, with 32 and 34; row 22 is no part of (a) any more, it is no leak; #376's Android part comes between (b) and (c). The proposal of 2026-12-22:
 
 | Step | What | Release |
 |---|---|---|

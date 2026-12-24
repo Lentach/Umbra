@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import '../../utils/e2e_diag_log.dart';
 import '../../utils/e2e_envelope.dart';
 import '../../utils/e2e_persistent_diag.dart';
 import '../contacts/contact_record.dart';
 import '../contacts/contact_store.dart';
+import '../device_list/device_list_canonical.dart';
 import 'box_client.dart';
 import 'box_frame.dart';
 import 'box_friend_gate.dart';
@@ -610,6 +612,14 @@ class BoxFriendHandoff {
       }
       if (!await _handTo(plan.userId, plan.queue, plan.to)) return;
     }
+    // Only now, and in no order: a request queue names its account, a
+    // friend's own queue names nobody, and one right behind the other would
+    // say whose it is.
+    _toRing.shuffle(Random.secure());
+    while (_toRing.isNotEmpty) {
+      if (_disposed || !_accountReady) return;
+      await _toRing.removeLast()();
+    }
   }
 
   /// Which queue goes to which devices of which friend, every queue made that
@@ -907,6 +917,9 @@ class BoxFriendHandoff {
           'device': device,
           'viaRequest': target.viaRequest,
         });
+        if (target.viaRequest && !queue.handedAt.containsKey(device)) {
+          _toRing.add(() => _ring(userId, device, handoff));
+        }
         continue;
       }
       if (answer is BoxRefused<void> && answer.code == BoxCode.rateLimited) {
@@ -915,6 +928,52 @@ class BoxFriendHandoff {
       _failed('send', _codeOf(answer), userId: userId, device: device);
     }
     return true;
+  }
+
+  /// The words to friends' own queues ([_ring]) that wait for the last handoff.
+  final List<Future<void> Function()> _toRing = [];
+
+  /// Somebody who lost every device and started the account over has a key no
+  /// friend knows, and a friend's app finishes a frame under it unread on its
+  /// public request queue: anyone may write there in any name. So the first
+  /// [handoff] to friend [userId]'s [device] also goes to the queue that device
+  /// made for this account, which the contact backup gave back: there it is
+  /// held and the person is asked (decision 143) before the first message. Not
+  /// the daily repeats: each is one more card for a friend who leaves the
+  /// question alone.
+  ///
+  /// Only from a device its account's list names alone, under a number that is
+  /// not the first. A linked device and one restored with the words stand on a
+  /// list beside others and have the account's key; restored while the old list
+  /// was out of reach, one stands alone, and its word asks the friend nothing.
+  Future<void> _ring(int userId, int device, String handoff) async {
+    final held = _store
+        .byUserId(userId)
+        ?.outbound
+        .where((o) => o.peerDeviceId == device)
+        .firstOrNull;
+    final seal = encrypt;
+    if (held == null || seal == null || !await _startedOver()) return;
+    final permit = _permit(userId, held);
+    if (_gateClosed(permit)) return;
+    final frame = await seal(userId, device, handoff, permit: permit);
+    if (frame == null) return;
+    final answer = await send(
+      (to: held, viaRequest: false),
+      frame,
+      permit: permit,
+    );
+    E2eDiagLog.add('BOX_FRIEND_RUNG', {
+      'device': device,
+      'ok': answer is BoxOk,
+    });
+  }
+
+  Future<bool> _startedOver() async {
+    final list = (await ownDeviceList?.call())?['listCanonical'] as String?;
+    if (list == null) return false;
+    final devices = parseCanonicalDeviceList(base64Decode(list)).devices;
+    return devices.length == 1 && devices.single.deviceId > 1;
   }
 
   /// A refusal while handing off: a rate limit stops the pass and arms a

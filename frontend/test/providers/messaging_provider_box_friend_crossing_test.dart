@@ -68,6 +68,17 @@ class _Enc extends EncryptionProvider {
   /// not (its device is then 1).
   bool peerEnrolled = true;
 
+  /// The peer devices the held list names. A signed list of
+  /// [namedAfterDrop] takes its place once the app drops that list, as the
+  /// lookup after an acceptance does.
+  late List<int> _named = [_peerDevice];
+  List<int>? namedAfterDrop;
+
+  /// The list served once the held one is dropped does not fit the pinned
+  /// key: none is held then, and every lookup fails its check.
+  bool servedListFails = false;
+  bool _noneHeld = false;
+
   /// A send reads the device lists a connect verified: when set, both
   /// accounts' lists are local (the peer's per [peerEnrolled]) and a plain
   /// read asks nobody.
@@ -145,6 +156,13 @@ class _Enc extends EncryptionProvider {
   @override
   void invalidateDeviceList(int userId, {bool byPerson = false}) {
     lookupLog.add('invalidate ${byPerson ? 'by person' : 'by event'}');
+    if (userId == _peer) {
+      if (namedAfterDrop case final names?) {
+        _named = names;
+        peerEnrolled = true;
+      }
+      _noneHeld = servedListFails;
+    }
     super.invalidateDeviceList(userId, byPerson: byPerson);
   }
 
@@ -154,6 +172,9 @@ class _Enc extends EncryptionProvider {
     bool forceRefresh = false,
     Duration timeout = const Duration(seconds: 10),
   }) async {
+    if (userId == _peer && _noneHeld) {
+      throw DeviceListVerificationException(userId, 'not signed by that key');
+    }
     if (!forceRefresh) {
       if (localLists) return cachedDeviceList(userId)!;
       return super.getVerifiedDeviceList(userId, timeout: timeout);
@@ -179,16 +200,15 @@ class _Enc extends EncryptionProvider {
                 ],
               )
             : null)
+      : _noneHeld
+      ? null
       : peerEnrolled
       ? VerifiedDeviceList.enrolled(
           version: 1,
           listHash: 'H' * 44,
           devices: [
-            DeviceListEntry(
-              deviceId: _peerDevice,
-              platform: 'test',
-              addedAtMs: 0,
-            ),
+            for (final id in _named)
+              DeviceListEntry(deviceId: id, platform: 'test', addedAtMs: 0),
           ],
         )
       : const VerifiedDeviceList.notEnrolled();
@@ -324,11 +344,16 @@ class _Side {
 
   int get fetches => emits.where((e) => e == 'fetchPreKeyBundle').length;
 
+  /// The chat with the peer on this side; null: none is linked yet, so only
+  /// handoffs are read.
+  int? chat;
+
   ContactRecord get peerRecord => ContactRecord(
     userId: peerId,
     username: 'p$peerId',
     tag: '0000',
     state: ContactState.friend,
+    legacy: ContactLegacy(conversationId: chat),
   );
 
   /// Why this side's reader refused a friend frame, oldest first.
@@ -586,7 +611,7 @@ void main() {
           id: 'm${nextLocal - kFirstLocalMessageId}',
           localId: nextLocal++,
           peerUserId: m.to.peerId,
-          senderDeviceId: m.to.peerDevice,
+          senderDeviceId: m.to.other.device,
           signal: m.signal,
           receivedAt: DateTime.now().toUtc(),
           acked: true,
@@ -729,8 +754,9 @@ void main() {
     /// its own (`toBackupJson` drops `queues`), so it holds a new one for B,
     /// handed to nobody yet. Its storage is its own: [a] goes on holding the
     /// OLD identity, as a device that never lost it would.
-    Future<_Side> restoreA({String? sid}) async {
-      final restored = _Side(1, 1, 5, 3, sid ?? _sid('C'))..other = b;
+    /// [device]: another number is what a reset of the account gives it.
+    Future<_Side> restoreA({String? sid, int device = 1}) async {
+      final restored = _Side(1, device, 5, 3, sid ?? _sid('C'))..other = b;
       restored.enc.encryptionService.debugSetDualStorage(_MemoryStorage());
       b.other = restored;
       await wire(restored);
@@ -1562,6 +1588,139 @@ void main() {
           frame.signalCiphertext,
           deviceId: 3,
         );
+
+    test('S1: a friend who started the account over, so with a new key AND '
+        'a device number the held list does not name, gets the visible hold '
+        'too, by his handoff alone, and nobody is asked; accepted, what he '
+        'wrote is read, and the handoff moves no address', () async {
+      b.enc.peerEnrolled = true;
+      await b.enc.encryptionService.recordPeerDeviceList(1, {
+        'listVersion': 1,
+        'dakPub': 'x',
+      });
+      onTheBox();
+      b.chat = 10;
+      final restored = await restoreA(device: 2);
+      await boxForB();
+      await restored.link.restart();
+      await pump();
+      expectRed(b);
+
+      final frame = (await restored.reader.sealForFriend(
+        5,
+        3,
+        jsonEncode(E2eEnvelope.build('it is me, on a new phone')),
+      ))!;
+      mail.add((to: b, signal: frame.signalCiphertext, viaRequest: false));
+      await pump();
+
+      expectRed(b, held: 2);
+      expect(b.emits, isEmpty);
+      expect(b.reader.messages, isEmpty);
+
+      // The list the server serves now is signed by the key just accepted.
+      b.enc.namedAfterDrop = const [2];
+      await acceptAndReoffer(b);
+
+      expect(b.held, isEmpty);
+      expect(b.reader.messages.single.content, 'it is me, on a new phone');
+      expect(b.link.learned, a.sid, reason: 'a queue nobody asked for');
+    });
+
+    /// A frame under another key and from another number than 1 waits on B's
+    /// calm line, and a text of B's own behind it; B taps the line.
+    Future<(_Side, _LearnedOutbox)> lineOfAnotherNumber() async {
+      onTheBox();
+      b.chat = 10;
+      final other = await restoreA(device: 2);
+      final outbox = await boxForB();
+      await other.link.restart();
+      await pump();
+      expectCalm(b);
+      await writeFromB('while the line waits');
+      expect(outbox.delivered, isEmpty);
+      await tap(b);
+      expectRed(b);
+      expect(b.fetches, 0, reason: "the server's word is not asked for");
+      return (other, outbox);
+    }
+
+    test('S4: a friend held as NOT enrolled who started over waits calmly, but '
+        'a number other than 1 says his account has a signed list: the tap '
+        'takes no key, it leads to the bar with the numbers, and what waited '
+        'does not go to the phone that is gone; accepted there, he is read',
+        () async {
+      final before = await anchorOfA();
+      b.enc.namedAfterDrop = const [2];
+
+      final (other, outbox) = await lineOfAnotherNumber();
+
+      expect(await anchorOfA(), before);
+      expect(outbox.delivered, isEmpty);
+      final frame = (await other.reader.sealForFriend(
+        5,
+        3,
+        jsonEncode(E2eEnvelope.build('it is me, on a new phone')),
+      ))!;
+      mail.add((to: b, signal: frame.signalCiphertext, viaRequest: false));
+      await pump();
+      expectRed(b, held: 2);
+
+      await acceptAndReoffer(b);
+
+      expect(b.held, isEmpty);
+      expect(
+        b.reader.messages.where((m) => m.senderId == 1).single.content,
+        'it is me, on a new phone',
+      );
+    });
+
+    test('S2: the tap on a frame from a number the FRESH list does not name '
+        'either: the bar turns red, nothing of the frame is read, the pinned '
+        'key stands, what waited goes to the queue of that key; a new start '
+        'shows the bar at once and asks nobody', () async {
+      final before = await anchorOfA();
+
+      final (other, outbox) = await lineOfAnotherNumber();
+
+      expect(await anchorOfA(), before);
+      expect(b.link.learned, a.sid, reason: 'no handoff was read');
+      expect(onOld(outbox), hasLength(1), reason: 'the queue of that key');
+      expect(onNew(outbox, other), isEmpty);
+
+      b.reader.dispose();
+      b.reader = newReader(b);
+      await reoffer(b);
+
+      expectRed(b);
+      expect(b.enc.forcedLookups, isEmpty, reason: 'a frame alone asks nobody');
+      expect(b.fetches, 0);
+      b.other = a;
+      await expectTraffic(a, b);
+    });
+
+    test('S3: accepted on the red bar all the same, without a look at the '
+        'numbers: the list that is served does not fit that key, so the frame '
+        'is still not read and nothing is written to who sent it, not by a '
+        'new text and not by its Retry', () async {
+      final (other, outbox) = await lineOfAnotherNumber();
+      b.enc.servedListFails = true;
+
+      await acceptAndReoffer(b);
+      final row = await writeFromB('after that');
+      expect(
+        row.deliveryStatus,
+        MessageDeliveryStatus.failed,
+        reason: 'it stands there as not sent',
+      );
+      await b.reader.retryFailedMessage(row.tempId!);
+      await pumpEventQueue();
+
+      expect(b.held, hasLength(1));
+      expect(b.link.learned, a.sid, reason: 'no handoff was read');
+      expect(onNew(outbox, other), isEmpty);
+      expect(outbox.delivered, hasLength(1), reason: 'only the one before it');
+    });
 
     test('E1: a message written while the calm line waits is NOT sealed on '
         'the old session and asks nobody; the tap sends it once, on the new '

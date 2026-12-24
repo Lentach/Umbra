@@ -27,6 +27,7 @@ armed-gate, and `CONTENT_KEY_LOST` → retired-id rendering.
 | 16KB ELF alignment of every 64-bit `.so` | `scripts/verify-apk-16k.mjs` (falsified by `verify-apk-16k.selftest.mjs`), run by `build-android.ps1`, `release-apk.yml` and `sign-ci-apk.ps1` | webcrypto pub-cache patch silently dropped → crash on Android 15 16KB devices |
 | Backup lockdown | `AndroidManifest.xml` `allowBackup=false` + `res/xml/data_extraction_rules.xml` | plaintext SharedPreferences uploaded to Google Drive; secure-storage blob restored without its Keystore key (= permanently dead Signal identity) |
 | CI build carries no signature (apksigner must reject it with "Missing META-INF/MANIFEST.MF") | `.github/workflows/release-apk.yml`, `sign-ci-apk.ps1` | a signed or half-signed file leaving CI; a keystore creeping into CI |
+| The Kotlin tests (`app/src/test`, today the keyboard's height) | `release-apk.yml` | a message box that stays in the middle of the screen after the keyboard is gone (#414) |
 | Release tag equals the pubspec version and is a commit on master | `release-apk.yml`; `sign-ci-apk.ps1 -Tag` re-checks it on the PC and requires the release and its unsigned assets to be made by `github-actions[bot]` | signing a file built from a side branch or uploaded by hand |
 | Signed APK = CI build + signature, byte for byte | `scripts/verify-apk-signed-matches-unsigned.mjs` (falsified by its `.selftest.mjs`), run by `sign-ci-apk.ps1` | the shipped file differing from the file CI built |
 | versionCode monotonicity | `build-android.ps1` and `release-apk.yml` both derive `major*1_000_000 + minor*10_000 + patch` | Play rejecting non-incrementing uploads; `+N` never enters pubspec (root CLAUDE.md §5) |
@@ -299,6 +300,15 @@ versionCode `20137`. GitHub's unsigned file: 56,234,059 bytes, SHA256
 Tried: `messaging-refactor-archive/release-0.2.137/android.md`. **0.2.138 is taken** by the way-back file
 (`way-back.md` there), so the version after 0.2.137 is 0.2.139 (on the web since 2026-12-24, `af3c97fe`).
 
+**Build record — 0.2.140, 2026-12-24 (tag `v0.2.140` on `4ba7a4d7`, 14/14 green; Android only, the web stays 0.2.139; signed, tried, offered to the apps since 09:55 UTC).**
+versionCode `20140`. New for Android since 0.2.137: #415 (the message box after the keyboard is gone), and #410 and #411, which the web
+has had since 0.2.139. GitHub's unsigned file: 56,242,047 bytes, SHA256
+`37fabb667eb6e02983ed123c89ef64ae0f1136e77d2aaf24bbeb7aadb80b8a9c`. Signed on the PC with `sign-ci-apk.ps1 -Tag`:
+56,248,239 bytes, SHA256 `2b144c5e1481b1361edb4185b7109b2c4f7d23cda05092c2ce5b317314026d48`. Signer pinned, v2 only, 16KB 18/18,
+byte for byte the unsigned file plus the signature. Tried: `messaging-refactor-archive/release-0.2.140/android.md`.
+**0.2.141 is taken** by the way-back file (20141, the plain code of `v0.2.137`: 0.2.140 writes nothing on a phone that 0.2.137 does
+not know; `way-back.md` there), so the next version is 0.2.142.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
@@ -439,7 +449,7 @@ What decides is an update over a real history, not a fresh install. In this orde
 7. **The announcement is a step of its own, with its own yes from the owner:** the three `ANDROID_APK_*` values in the server's `.env`, then `./deploy-backend.sh`. That replaces the server's container (about 2 s without an answer) and builds the NEWEST commit of master, not the tag: read "Before EITHER half" in the rule `production-vm-deploy` first.
    - Look at the base image too (`docker buildx imagetools inspect node:22-alpine` beside `docker buildx du --verbose`): a newer one gives the server another Node by this very step.
    - Then the smoke check with the commit of the live WEB build (`/version.json`): `node post-deploy-smoke.mjs --commit <sha>`. Without `--commit` it looks for master's commit in the web files and says FAILED on a good server.
-   - The offer alone goes back by the copy of `.env` and `./deploy-backend.sh` only until the next merge; after it that script is a server release of its own.
+   - The offer alone goes back by the copy of `.env` and `./deploy-backend.sh` only while no server file on master (`backend/`, `docker-compose.prod.yml`, `infra/`, `deploy-backend.sh`) differs from the running commit; after that the script is a server release of its own. Before the copy goes back: did any other value in `.env` change since? Then only the three `ANDROID_APK_*` lines go back.
 8. **Right after it, once as somebody who is offered it.** The oldest version that many may still have, on an emulator, signed in, with a small history: two throwaway accounts on the live server, on the owner's yes, not during the nightly backup (04:00 UTC). A cold start, the line, "Pobierz", the browser, the install, all by taps; the rows before, after and at a second start. Nothing earlier shows the line itself: the app takes only an `https` link on its own server's host (`apk_update_service.dart`), so the test server never offers one. For 0.2.137 this took 26 minutes, from 0.2.120.
 
 Between the tag and the phone's yes nothing under `frontend/` is merged: a repair must fit on top of exactly this version.

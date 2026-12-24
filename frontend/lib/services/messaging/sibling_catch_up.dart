@@ -1,4 +1,35 @@
-part of '../messaging_provider.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:clock/clock.dart';
+
+import '../../models/message_model.dart';
+import '../../utils/e2e_envelope.dart';
+import '../../utils/e2e_persistent_diag.dart';
+import '../../utils/message_expiry.dart';
+import '../../utils/message_ids.dart';
+import '../box/box_catch_up.dart';
+import '../box/box_media_frame.dart';
+import '../box/box_outbox.dart';
+import '../box/box_wire.dart';
+import '../contacts/contact_record.dart';
+import '../encryption/content_kv.dart';
+import '../encryption_service.dart' show WireKey;
+import '../plaintext_record_codec.dart';
+import 'account_scope.dart';
+import 'box_link_slot.dart';
+import 'chat_directory.dart';
+import 'chat_rows.dart';
+import 'device_lists.dart';
+import 'device_seals.dart';
+import 'flow_log.dart';
+import 'frame_sender.dart';
+import 'read_chains.dart';
+import 'sibling_alive.dart';
+import 'signal_port.dart';
+import 'stored_records.dart';
+import 'timeline.dart';
 
 /// Decision 102: catch-up sync between this account's own devices. No
 /// queue is where history waits (the cap stays 128): a device that comes
@@ -6,7 +37,12 @@ part of '../messaging_provider.dart';
 /// sibling's self-queue, for the box messages since it was last on the box;
 /// the sibling answers with one encrypted box media blob of its records,
 /// imported here deduped by `(sender, wire id)`.
-extension MessagingBoxSync on MessagingProvider {
+abstract interface class SiblingCatchUp {
+  /// This device's catch-up state (presence stamp, heartbeat, the blob's
+  /// crypto); replaced in tests.
+  BoxCatchUp get state;
+  set state(BoxCatchUp state);
+
   /// One presence tick: while this device is on the box it stamps that it
   /// is ([BoxCatchUp.load]/[BoxCatchUp.save]), and the first tick after a
   /// gap longer than [kCatchUpAbsence] owes a catch-up from the last stamp
@@ -14,28 +50,114 @@ extension MessagingBoxSync on MessagingProvider {
   /// restart keeps it — until one sibling's box took the request, or this
   /// device has no live sibling to ask. Run at box ready, at every list
   /// refresh and by the heartbeat; never more than one at a time, and at
-  /// most one request per absence.
-  Future<void> catchUpTick() async {
+  /// most one request per absence. A tick whose content store does not open
+  /// or does not take the stamp ends there and asks nobody: a stamp that
+  /// did not stick would have every later tick find the same absence and
+  /// ask again.
+  Future<void> tick();
+
+  /// Sibling [device]'s `sync_req`, read from our self-queue (the reader
+  /// checked the device live): answered off the reader's chain — reading
+  /// every record and uploading the blob would stall every chat — once per
+  /// sibling per [kCatchUpAbsence]. Always finished: the requester asks
+  /// again after its next absence.
+  bool takeRequest(int device, String plaintext);
+
+  /// Sibling [device]'s `sync_resp`, read from our self-queue: the blob is
+  /// downloaded, opened and imported ON the reader's chain (at most
+  /// [kCatchUpMaxBytes]), so no box message stored meanwhile can race the
+  /// wire-id dedup. Kept for the next offer only when it may still work
+  /// (no answer from the box, the store could not say what it holds or
+  /// hand out ids); a blob that is gone, damaged or not ours is finished.
+  Future<bool> takeResponse(int device, String plaintext);
+
+  /// Logout or teardown ([BoxCatchUp.reset]).
+  void reset();
+}
+
+/// [SiblingCatchUp] through the siblings' self-queues ([BoxLinkSource]): the
+/// own list ([DeviceLists]) and who was heard last ([SiblingAlive]) say whom
+/// to ask, a [DeviceSeals] seals, the [FrameSender] knows who is paused, and
+/// what is imported is stored and shown as a box message is ([StoredRecords],
+/// [ChatRows], [ChatDirectory]). The stamp is a row of the content store
+/// `stamps` opens. Building it starts nothing.
+final class BoxSiblingCatchUp implements SiblingCatchUp {
+  BoxSiblingCatchUp({
+    required AccountView account,
+    required SignalPort signal,
+    required MessageRows rows,
+    required BoxLinkSource box,
+    required DeviceLists lists,
+    required SiblingAlive alive,
+    required FrameSender frames,
+    required DeviceSeals seals,
+    required ReadChains chains,
+    required StoredRecords records,
+    required ChatRows chatRows,
+    required ChatDirectory chats,
+    required TimelineRead timeline,
+    required Future<ContentKv> Function() stamps,
+  }) : _account = account,
+       _signal = signal,
+       _rows = rows,
+       _box = box,
+       _lists = lists,
+       _alive = alive,
+       _frames = frames,
+       _seals = seals,
+       _chains = chains,
+       _records = records,
+       _chatRows = chatRows,
+       _chats = chats,
+       _timeline = timeline,
+       _stamps = stamps;
+
+  final AccountView _account;
+  final SignalPort _signal;
+  final MessageRows _rows;
+  final BoxLinkSource _box;
+  final DeviceLists _lists;
+  final SiblingAlive _alive;
+  final FrameSender _frames;
+  final DeviceSeals _seals;
+  final ReadChains _chains;
+  final StoredRecords _records;
+  final ChatRows _chatRows;
+  final ChatDirectory _chats;
+  final TimelineRead _timeline;
+  final Future<ContentKv> Function() _stamps;
+
+  @override
+  BoxCatchUp state = BoxCatchUp();
+
+  @override
+  void reset() => state.reset();
+
+  @override
+  Future<void> tick() async {
     final user = _account.userId;
     if (user == null || _account.disposed) return;
-    if (!(_boxLinks.friends?.onBox ?? false)) return;
-    final catchUp = boxCatchUp;
+    if (!(_box.friends?.onBox ?? false)) return;
+    final catchUp = state;
     if (!catchUp.claimTick()) return;
     try {
-      catchUp.keepBeating(() => unawaited(catchUpTick()));
+      catchUp.keepBeating(() => unawaited(tick()));
       final now = clock.now().toUtc();
-      final mark = await catchUp.load(user);
+      final mark = await catchUp.load(_stamps, user);
       final since = catchUpSince(lastOnline: mark.at, now: now);
       final owed = switch ((mark.owed, since)) {
         (final held?, final fresh?) => fresh.isBefore(held) ? fresh : held,
         (final held, final fresh) => held ?? fresh,
       };
       if (user != _account.userId) return;
-      await catchUp.save(user, (at: now, owed: owed));
+      if (!await catchUp.save(_stamps, user, (at: now, owed: owed))) {
+        e2eFlowLog('BOX_SYNC_STAMP_REFUSED', const {});
+        return;
+      }
       if (owed == null) return;
       if (await _askSiblingToCatchUp(user, catchUpFloor(owed, now)) &&
           user == _account.userId) {
-        await catchUp.save(user, (at: now, owed: null));
+        await catchUp.save(_stamps, user, (at: now, owed: null));
       }
     } on Object catch (e) {
       e2eFlowLog('BOX_SYNC_TICK_FAILED', {'error': e.runtimeType.toString()});
@@ -53,9 +175,8 @@ extension MessagingBoxSync on MessagingProvider {
   /// has not read it for a while: the next one is asked, and a paused one
   /// (E93a) is not sealed to until it reads its queue again.
   Future<bool> _askSiblingToCatchUp(int user, DateTime since) async {
-    final outbox = _boxLinks.outbox;
-    final enc = _encryptionProvider;
-    if (outbox == null || enc == null || !enc.isE2EReady) return false;
+    final outbox = _box.outbox;
+    if (outbox == null || !_signal.isE2EReady) return false;
     // This connect's own lookup, when the refresh runs one: never a second.
     try {
       await _lists.readyFor(user);
@@ -122,7 +243,7 @@ extension MessagingBoxSync on MessagingProvider {
     ContactOutbound to,
     String json,
   ) async {
-    final outbox = _boxLinks.outbox;
+    final outbox = _box.outbox;
     if (outbox == null) return BoxSendOutcome.failed;
     try {
       final frame = await _seals.own(device, json);
@@ -141,12 +262,8 @@ extension MessagingBoxSync on MessagingProvider {
     }
   }
 
-  /// Sibling [device]'s `sync_req`, read from our self-queue (the reader
-  /// checked the device live): answered off the reader's chain — reading
-  /// every record and uploading the blob would stall every chat — once per
-  /// sibling per [kCatchUpAbsence]. Always finished: the requester asks
-  /// again after its next absence.
-  bool _takeSyncRequest(int device, String plaintext) {
+  @override
+  bool takeRequest(int device, String plaintext) {
     final since = BoxCatchUpEnvelope.parseRequest(plaintext);
     if (since == null) {
       e2eFlowLog('BOX_SIBLING_UNREADABLE', {
@@ -156,7 +273,7 @@ extension MessagingBoxSync on MessagingProvider {
       return true;
     }
     final now = clock.now().toUtc();
-    if (!boxCatchUp.mayAnswer(device, now)) {
+    if (!state.mayAnswer(device, now)) {
       e2eFlowLog('BOX_SYNC_REQUEST_REPEATED', {'device': device});
       return true;
     }
@@ -176,13 +293,12 @@ extension MessagingBoxSync on MessagingProvider {
   /// pointer the box answered queue-full is NOT un-recorded: a repeat would
   /// re-seal and re-upload a blob into a queue just reported full.
   Future<void> _answerCatchUp(int device, DateTime since) async {
-    final outbox = _boxLinks.outbox;
-    final enc = _encryptionProvider;
+    final outbox = _box.outbox;
     final user = _account.userId;
     final to = outbox?.siblingAddresses()[device];
-    if (outbox == null || enc == null || user == null || to == null) {
+    if (outbox == null || !_rows.isWired || user == null || to == null) {
       e2eFlowLog('BOX_SYNC_NO_ROUTE', {'device': device});
-      boxCatchUp.forgetAnswer(device);
+      state.forgetAnswer(device);
       return;
     }
     try {
@@ -190,23 +306,24 @@ extension MessagingBoxSync on MessagingProvider {
       // before the upload, which would otherwise be paid for nothing.
       if (!await _frames.sessionUsable(user, device)) {
         e2eFlowLog('BOX_SYNC_NO_SESSION', {'device': device});
-        boxCatchUp.forgetAnswer(device);
+        state.forgetAnswer(device);
         return;
       }
       final now = clock.now().toUtc();
       final records = catchUpRecords(
         userId: user,
-        records: await enc.allLocalMessageRecords(),
+        // Wired, as checked above: the port answers null only while not.
+        records: (await _rows.allLocalMessageRecords())!,
         since: since,
         now: now,
-        tombstoned: await enc.boxTombstoneSnapshot(),
+        tombstoned: (await _rows.boxTombstoneSnapshot())!,
         usable: (id, record) => _catchUpRow(id, record, now) != null,
       );
       if (records.isEmpty || user != _account.userId) {
         e2eFlowLog('BOX_SYNC_NOTHING', {'device': device});
         return;
       }
-      final sealed = await boxCatchUp.seal(
+      final sealed = await state.seal(
         encodeCatchUpPayload(user, records),
       );
       final Uint8List id;
@@ -221,14 +338,14 @@ extension MessagingBoxSync on MessagingProvider {
             'device': device,
             'code': code.wire,
           });
-          boxCatchUp.forgetAnswer(device);
+          state.forgetAnswer(device);
           return;
         case BoxUnknown(:final reason):
           e2eFlowLog('BOX_SYNC_UPLOAD_UNKNOWN', {
             'device': device,
             'reason': reason.name,
           });
-          boxCatchUp.forgetAnswer(device);
+          state.forgetAnswer(device);
           return;
       }
       final json = jsonEncode(
@@ -243,7 +360,7 @@ extension MessagingBoxSync on MessagingProvider {
       final outcome = await _sendCatchUpFrame(device, to, json);
       _frames.noteAnswer(user, device, outcome);
       // `full` keeps the record: the queue would answer a repeat the same.
-      if (!outcome.takenOrFull) boxCatchUp.forgetAnswer(device);
+      if (!outcome.takenOrFull) state.forgetAnswer(device);
       e2eFlowLog('BOX_SYNC_ANSWERED', {
         'device': device,
         'count': records.length,
@@ -254,17 +371,12 @@ extension MessagingBoxSync on MessagingProvider {
         'device': device,
         'error': e.runtimeType.toString(),
       });
-      boxCatchUp.forgetAnswer(device);
+      state.forgetAnswer(device);
     }
   }
 
-  /// Sibling [device]'s `sync_resp`, read from our self-queue: the blob is
-  /// downloaded, opened and imported ON the reader's chain (at most
-  /// [kCatchUpMaxBytes]), so no box message stored meanwhile can race the
-  /// wire-id dedup. Kept for the next offer only when it may still work
-  /// (no answer from the box, the store could not say what it holds or
-  /// hand out ids); a blob that is gone, damaged or not ours is finished.
-  Future<bool> _takeSyncResponse(int device, String plaintext) async {
+  @override
+  Future<bool> takeResponse(int device, String plaintext) async {
     final response = BoxCatchUpEnvelope.parseResponse(plaintext);
     final id = response == null
         ? null
@@ -276,10 +388,10 @@ extension MessagingBoxSync on MessagingProvider {
       });
       return true;
     }
-    final outbox = _boxLinks.outbox;
+    final outbox = _box.outbox;
     final user = _account.userId;
     if (outbox == null || user == null) return false;
-    if (boxCatchUp.imported(response.media)) {
+    if (state.imported(response.media)) {
       e2eFlowLog('BOX_SYNC_REPEATED', {'device': device});
       return true;
     }
@@ -300,7 +412,7 @@ extension MessagingBoxSync on MessagingProvider {
           ? null
           : decodeCatchUpPayload(
               user,
-              await boxCatchUp.crypto.decrypt(
+              await state.crypto.decrypt(
                 Uint8List.fromList(body),
                 response.key,
                 response.iv,
@@ -316,7 +428,7 @@ extension MessagingBoxSync on MessagingProvider {
     }
     final stored = await _importCatchUp(user, records);
     if (stored == null) return false;
-    boxCatchUp.markImported(response.media);
+    state.markImported(response.media);
     e2eFlowLog('BOX_SYNC_IMPORTED', {
       'device': device,
       'offered': records.length,
@@ -337,11 +449,10 @@ extension MessagingBoxSync on MessagingProvider {
   /// Null when it cannot tell what it holds or get ids: nothing written. Null
   /// too when its session ended meanwhile: the rest waits for the next offer.
   Future<int?> _importCatchUp(int user, List<BoxCatchUpRecord> records) async {
-    final enc = _encryptionProvider;
-    final convs = _conversationsProvider;
-    if (enc == null || convs == null) return null;
+    if (!_rows.isWired || !_chats.isWired) return null;
     final now = clock.now().toUtc();
-    final tombstoned = await enc.boxTombstoneSnapshot();
+    final tombstoned = await _rows.boxTombstoneSnapshot();
+    if (tombstoned == null) return null;
     final fresh = <BoxCatchUpRecord>[];
     final seen = <WireKey>{};
     for (final entry in records) {
@@ -355,12 +466,12 @@ extension MessagingBoxSync on MessagingProvider {
         continue;
       }
       // Id 0 names no record: any holder at all is one.
-      final held = await enc.wireHeldByOther(wire, 0);
+      final held = await _rows.wireHeldByOther(wire, 0);
       if (held == null) return null;
       if (!held) fresh.add(entry);
     }
     if (fresh.isEmpty) return 0;
-    final first = await convs.contactStore?.allocateLocalIds(fresh.length);
+    final first = await _chats.allocateLocalIds(fresh.length);
     if (first == null || user != _account.userId) {
       e2eFlowLog('BOX_SYNC_NO_IDS', {'count': fresh.length});
       return null;
@@ -379,9 +490,9 @@ extension MessagingBoxSync on MessagingProvider {
       // The store may be another account's by now, and the ids are ours: a
       // record there under one of them would be lost (program §10 row 27).
       if (_chains.stale) return null;
-      enc.cacheDecryption(id, row);
+      _rows.cacheDecryption(id, row);
       await _records.persist(row);
-      if (await enc.recordExists(id) != true) {
+      if (await _rows.recordExists(id) != true) {
         E2ePersistentDiag.record('BOX_SYNC_STORE_UNPROVEN', {'msgId': id});
         continue;
       }
@@ -394,10 +505,8 @@ extension MessagingBoxSync on MessagingProvider {
       }
     }
     if (_chains.stale) return null;
-    if (stored.isNotEmpty &&
-        !_account.disposed &&
-        convs == _conversationsProvider) {
-      await _showCatchUp(user, convs, stored);
+    if (stored.isNotEmpty && !_account.disposed && _chats.isWired) {
+      await _showCatchUp(user, stored);
     }
     return stored.length;
   }
@@ -406,17 +515,13 @@ extension MessagingBoxSync on MessagingProvider {
   /// message when newer, the peer's rows this device has not seen add to
   /// its badge (decision 73's rule), and the chat on screen merges its
   /// stored rows (countdowns, seen mark and read receipt as on entry).
-  Future<void> _showCatchUp(
-    int user,
-    ConversationsProvider convs,
-    List<MessageModel> stored,
-  ) async {
-    final marks = await _encryptionProvider?.boxSeenMarks();
+  Future<void> _showCatchUp(int user, List<MessageModel> stored) async {
+    final marks = await _rows.boxSeenMarks();
     final newest = <int, MessageModel>{};
     final unread = <MessageModel>[];
     for (final row in stored) {
       final chat = row.conversationId;
-      if (convs.getConversationById(chat) == null) continue;
+      if (_chats.chat(chat) == null) continue;
       final held = newest[chat];
       if (held == null || row.createdAt.isAfter(held.createdAt)) {
         newest[chat] = row;
@@ -428,11 +533,10 @@ extension MessagingBoxSync on MessagingProvider {
         unread.add(row);
       }
     }
-    convs
+    _chats
       ..applyNewerLastMessages(newest)
       ..seedUnread(unread);
-    final viewing =
-        _effectiveActiveConversationId ?? _timeline.openConversationId;
+    final viewing = _chats.activeConversationId ?? _timeline.openConversationId;
     if (newest.containsKey(viewing)) await _chatRows.mergeStored(viewing);
   }
 
@@ -449,7 +553,7 @@ extension MessagingBoxSync on MessagingProvider {
     final wireId = quote.wireId;
     final senderId = quote.senderId;
     if (id == null && wireId != null && senderId != null) {
-      id = await _encryptionProvider?.wireHolder((
+      id = await _rows.wireHolder((
         senderId: senderId,
         wireId: wireId,
       ));
@@ -478,7 +582,7 @@ extension MessagingBoxSync on MessagingProvider {
       id,
       chat,
       record,
-      _conversationsProvider?.getConversationById(chat),
+      _chats.chat(chat),
     );
     return row == null || isMessageExpired(row, now) ? null : row;
   }

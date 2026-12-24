@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_fakes.dart';
+import '../support/stamp_aside.dart';
 
 /// The account socket, driven by hand: records handlers so the test can
 /// deliver `socketReady` / `requestQueueSet` / a drop.
@@ -945,13 +946,16 @@ void main() {
       await pumpEventQueue();
       expect(store.requestQueue, isNotNull);
       connection.disconnect(isLogout: true);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('e2e_1_boxsync_v1', '{"at":1}');
 
       // Signed in again on the link gate: no box was started.
       encryption.clearAll();
       await connection.connect(1, 'token', 'http://api.test', immediate: true);
       expect(sockets.sockets, hasLength(1));
+      // The first life's catch-up mark, in a row only the encryption layer's
+      // store holds.
+      final rows = StampAside(await encryption.encryptionService.contentKv)
+        ..stamp = '{"v":2,"at":1}';
+      encryption.encryptionService.debugSetContentKv(rows);
 
       final starting = encryption.onFreshDeviceLife!();
       await pumpEventQueue();
@@ -964,7 +968,7 @@ void main() {
       expect(_deletedOn(box), contains(address['rid']));
       expect(framesOn(box, 'subscribe'), 0);
       expect(store.isOpen, isFalse);
-      expect(prefs.containsKey('e2e_1_boxsync_v1'), isFalse);
+      expect(rows.stamp, isNull);
     });
 
     // Issue #208. Mutation: drop `onPreviousDeviceLife`'s retire.

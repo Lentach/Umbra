@@ -452,6 +452,42 @@ void main() {
     },
   );
 
+  test(
+    'the public request queue puts no line into a chat: a frame there under a '
+    "key that is not the friend's is finished without a word, whether the "
+    'list names its device number or not (anyone signed in may write there, '
+    'in any name)',
+    () async {
+      await s.sealForFriend(_friend, 3, '{"t":"x"}');
+      final x = EncryptionService();
+      await x.initialize(
+        77,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+      await x.buildSession(
+        1,
+        bundleOf(enc.encryptionService, 0),
+        deviceId: 2,
+        expectedIdentityBase64: null,
+      );
+
+      for (final device in [3, 4]) {
+        final forged = await x.encrypt(
+          1,
+          jsonEncode(handoff(_sid('X'))),
+          deviceId: 2,
+        );
+        expect(await deliver(forged, device: device), isTrue);
+      }
+
+      expect(enc.peersWithHeldMessages, isEmpty);
+      expect(enc.peersWithChangedIdentity, isEmpty);
+      expect(s.calmHoldState(_friend), isNull);
+      expect(link.learned, isEmpty);
+    },
+  );
+
   test('nothing but a handoff is read from the request queue', () async {
     await s.sealForFriend(_friend, 3, '{"t":"x"}');
     final message = await fromFreshF({

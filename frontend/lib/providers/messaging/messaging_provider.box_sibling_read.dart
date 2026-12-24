@@ -177,17 +177,17 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         }
         final to = parsed.sentTo;
         return switch (parsed.type) {
-          E2eEnvelope.typeGoodbye when to != null => _takeGoodbye(
+          E2eEnvelope.typeGoodbye when to != null => _friendshipEnd.takeGoodbye(
             to,
             block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false,
           ),
           E2eEnvelope.typeTimer when to != null => Future.value(
-            _takeBoxTimer(to, plaintext, msg.createdAt),
+            _friendshipNews.takeTimer(to, plaintext, msg.createdAt),
           ),
           E2eEnvelope.typeGoodbye || E2eEnvelope.typeTimer => Future.value(
             true,
           ),
-          _ => _takeFirstContactCopy(parsed.type, plaintext),
+          _ => _friendshipStart.takeCopy(parsed.type, plaintext),
         };
       // A sibling's daily `alive` (decision 103): heard above, and nothing
       // more. Only through our self-queue, like every copy.
@@ -207,9 +207,9 @@ extension MessagingBoxSiblingRead on MessagingProvider {
         }
         _alive.readsRelays(device);
         if (parsed.type == E2eEnvelope.typeSyncRequest) {
-          return _takeSyncRequest(device, plaintext);
+          return _catchUp.takeRequest(device, plaintext);
         }
-        return _takeSyncResponse(device, plaintext);
+        return _catchUp.takeResponse(device, plaintext);
       // A friend's message or action one of our devices read, relayed to
       // this one because the friend could not address it (decision 101 A).
       // Only through our self-queue: anyone can fill the request queue.
@@ -260,7 +260,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       return done;
     }
     final peer = link.contactOf(to);
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer?.boxChatId;
     if (peer?.state == ContactState.blocked) {
       e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'blocked'});
       return done;

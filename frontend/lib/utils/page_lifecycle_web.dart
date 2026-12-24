@@ -5,7 +5,7 @@ import 'package:web/web.dart' as web;
 
 import 'frozen_page_reload_decision.dart';
 
-/// Web page-lifecycle hooks for the PWA (field bugs, Aug 2026, users 48/90).
+/// Web page-lifecycle hooks for the PWA (field bugs, Aug 2026, users A/B).
 ///
 /// Two distinct revival paths, two distinct treatments:
 ///

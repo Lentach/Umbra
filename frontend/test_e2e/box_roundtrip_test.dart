@@ -934,7 +934,7 @@ void main() {
               sealPub: offered.sealPub,
               profile: b.profile,
               // The identity the accept checked the kept frame against and
-              // pinned (`first_contact_accept.dart`).
+              // pinned (`FriendshipStart.accept`).
               learnedUnder: aliceServed.identityKey,
             ),
             FriendWrite.stored,

@@ -8,6 +8,8 @@ paths:
   - "frontend/lib/utils/web_file_input.dart"
   - "frontend/lib/widgets/message/**"
   - "frontend/lib/services/media*"
+  - "frontend/lib/widgets/input/chat_composer_viewport.dart"
+  - "frontend/android/app/src/main/kotlin/**"
 ---
 # Composer, media, platform gotchas
 

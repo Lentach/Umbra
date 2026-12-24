@@ -28,7 +28,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   ) async {
     // A first contact's request carries its claim outside Signal (E15c).
     if (entry.carriedClaim != null) {
-      return _readFirstContact(entry, signal, peer);
+      return _friendshipStart.readRequest(entry, signal, peer);
     }
     final enc = _encryptionProvider;
     final link = _boxLinks.friends;
@@ -43,7 +43,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // An account we asked over the box hands its queues to our other
     // devices here: that is the accept of our request (E15d/E15e).
     if (peer?.state != ContactState.friend &&
-        !MessagingFirstContact._boxPending(peer, ContactState.pendingOut)) {
+        !(peer?.isBoxRequest(ContactState.pendingOut) ?? false)) {
       refused('not_friend');
       return true;
     }
@@ -105,10 +105,8 @@ extension MessagingBoxFriendRead on MessagingProvider {
     // account asked over the box counts as asked: our request built the
     // session its accept may replace (slice (f), E15f).
     if (!link.awaitingFriendRekeyFrom(user, device) &&
-        !MessagingFirstContact._boxPending(
-          link.contactOf(user),
-          ContactState.pendingOut,
-        ) &&
+        !(link.contactOf(user)?.isBoxRequest(ContactState.pendingOut) ??
+            false) &&
         await enc.preKeyWouldReplaceSession(user, device, signal)) {
       refused('would_replace');
       await link.rekeyFriend(user, device);
@@ -179,7 +177,9 @@ extension MessagingBoxFriendRead on MessagingProvider {
       });
       return true;
     }
-    if (!await _befriendOnHandoff(userId, plaintext)) return false;
+    if (!await _friendshipStart.takeFirstHandoff(userId, plaintext)) {
+      return false;
+    }
     switch (await link.takeFriendHandoff(
       userId,
       device,
@@ -228,21 +228,6 @@ extension MessagingBoxFriendRead on MessagingProvider {
   @visibleForTesting
   FriendPermit? friendPermitForTest(int userId) => _frames.permitFor(userId);
 
-  /// [BoxOutbox.deliver] for a friend's queue, under [permit] when the outbox
-  /// is the box session (a stand-in outbox has no gate).
-  Future<BoxSendOutcome> _deliverFriend(
-    BoxOutbox outbox,
-    ContactOutbound to,
-    Uint8List body, {
-    BoxSendMode? mode,
-    FriendPermit? permit,
-  }) {
-    if (outbox case final BoxFriendGateOutbox gate) {
-      return gate.deliverFriend(to, body, mode: mode, permit: permit);
-    }
-    return outbox.deliver(to, body, mode: mode);
-  }
-
   /// [DeviceLists.friendLive], as the box's friend handoff asks it.
   Future<Set<int>?> friendLiveDevices(int userId) => _lists.friendLive(userId);
 
@@ -271,7 +256,7 @@ extension MessagingBoxFriendRead on MessagingProvider {
   void onBoxReady() {
     notifyListeners();
     kickSendPumps();
-    unawaited(catchUpTick());
+    unawaited(_catchUp.tick());
     // Decision 138: the migration and the weekly upload need a box that
     // takes an upload.
     unawaited(syncOwnPhoto());

@@ -96,6 +96,19 @@ abstract interface class ChatDirectory {
   /// Chat [conversationId] as this device holds it; null when it holds none.
   ConversationModel? chat(int conversationId);
 
+  /// [count] local message ids in one block from the box's allocator (E64f):
+  /// the first of them. Null while no chat list or contact store is there, or
+  /// when the store could not hand them out.
+  Future<int?>? allocateLocalIds(int count);
+
+  /// Each of [rows] (chat id → a message) becomes its chat's last message
+  /// unless the one held is as new or newer.
+  void applyNewerLastMessages(Map<int, MessageModel> rows);
+
+  /// The stored peer messages [rows] were not shown here yet (decision 73):
+  /// each one not counted yet adds to its chat's badge.
+  void seedUnread(Iterable<MessageModel> rows);
+
   /// The id of the chat between [own] and [peer] on this device; null when
   /// there is none.
   int? conversationWith(int peer, {required int own});
@@ -103,6 +116,14 @@ abstract interface class ChatDirectory {
   /// The other party of chat [conversationId] of account [own]; null when
   /// this device holds no such chat.
   int? peerOf(int conversationId, {required int own});
+
+  /// The chat with [peer] has the timer [seconds] (null = off), set at [at]:
+  /// kept unless the one held is as new or newer. Null while no chat list is
+  /// wired.
+  Future<void>? applyTimer(int peer, int? seconds, DateTime at);
+
+  /// A friendship began: the chat list takes the store's chats again.
+  void refreshChats();
 }
 
 /// [ChatDirectory] over the app's [ConversationsProvider], once the shell is
@@ -191,6 +212,17 @@ final class ConversationsChatDirectory implements ChatDirectory {
       provider?.conversations.where((c) => c.id == conversationId).firstOrNull;
 
   @override
+  Future<int?>? allocateLocalIds(int count) =>
+      provider?.contactStore?.allocateLocalIds(count);
+
+  @override
+  void applyNewerLastMessages(Map<int, MessageModel> rows) =>
+      provider?.applyNewerLastMessages(rows);
+
+  @override
+  void seedUnread(Iterable<MessageModel> rows) => provider?.seedUnread(rows);
+
+  @override
   int? conversationWith(int peer, {required int own}) => provider?.conversations
       .where((c) => conv_helpers.getOtherUserId(c, own) == peer)
       .firstOrNull
@@ -201,4 +233,11 @@ final class ConversationsChatDirectory implements ChatDirectory {
     final c = provider?.getConversationById(conversationId);
     return c == null ? null : conv_helpers.getOtherUserId(c, own);
   }
+
+  @override
+  Future<void>? applyTimer(int peer, int? seconds, DateTime at) =>
+      provider?.applyLocalChatTimer(peer, seconds, at);
+
+  @override
+  void refreshChats() => provider?.refreshChats();
 }

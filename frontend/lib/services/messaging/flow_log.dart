@@ -9,3 +9,7 @@ void e2eFlowLog(String step, [Map<String, dynamic>? data]) {
   E2eDiagLog.add(step, data ?? {});
   if (kDebugMode) debugPrint('[E2E-FLOW] $step | ${data ?? {}}');
 }
+
+/// [e2eFlowLog] of a step in a friendship with [peer].
+void friendFlowLog(String step, int peer, [Map<String, Object?>? more]) =>
+    e2eFlowLog(step, {'peer': peer, ...?more});

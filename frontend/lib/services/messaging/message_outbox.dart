@@ -137,8 +137,14 @@ abstract interface class MessageOutbox {
   /// waiting is kicked.
   void kickAll();
 
+  /// Our chat with [peer] got the timer [seconds] (null = off) at [at]: the
+  /// friend's devices and our own are told. A device whose gate is closed is
+  /// owed the timer as it stands once that opens.
+  Future<void> sendTimer(int peer, int? seconds, DateTime at);
+
   /// The chat timer to [friend] of account [own] was refused by the closed
   /// gate: the current one goes once the gate opens.
+  @visibleForTesting
   void oweTimer(int own, int friend);
 
   /// The friendship with [friend] ended: what waited for it becomes an
@@ -236,11 +242,14 @@ abstract interface class MessageOutbox {
 /// reading yet, or the next real message to it is refused (E93a).
 const int kBoxResendCap = 64;
 
-/// Sends the chat timer [seconds] (null = off), set at [at], to [peer]'s
-/// devices and our siblings: the shell's `sendBoxChatTimer`, which the
-/// first-contact code still owns.
+/// `FriendshipNews.sendTimer`, as the outbox is handed it.
 typedef ChatTimerSend =
-    Future<void> Function(int peer, int? seconds, DateTime at);
+    Future<void> Function(
+      int peer,
+      int? seconds,
+      DateTime at, {
+      required void Function() refused,
+    });
 
 /// One message waiting to be sent: its record (null for an attachment whose
 /// bytes live only in RAM) and its place in the friend's order.
@@ -661,6 +670,17 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   void kickAll() => unawaited(_kickAllPumps());
+
+  @override
+  Future<void> sendTimer(int peer, int? seconds, DateTime at) => _sendTimer(
+    peer,
+    seconds,
+    at,
+    refused: () {
+      final own = _account.userId;
+      if (own != null) oweTimer(own, peer);
+    },
+  );
 
   @override
   void oweTimer(int own, int friend) => _timerOwed.add((own, friend));
@@ -2120,7 +2140,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         .where((c) => conv_helpers.getOtherUserId(c, own) == friend)
         .firstOrNull;
     if (conv == null) return;
-    await _sendTimer(friend, conv.disappearingTimer, DateTime.now());
+    await sendTimer(friend, conv.disappearingTimer, DateTime.now());
   }
 
   /// The friend's waiting messages, oldest first: the record's `at` (or the
