@@ -174,7 +174,12 @@ extension MessagingBox on MessagingProvider {
         });
         return true;
       case OriginVerdict.undecided:
+        // Not one below a number that list names: numbers only go up, so its
+        // key is from before the list, and nobody can confirm it any more.
+        final device = msg.originDeviceId ?? 1;
+        final named = enc.cachedDeviceList(msg.senderId)?.devices ?? const [];
         if (preKey &&
+            named.every((d) => d.deviceId < device) &&
             await enc.friendFrameIdentity(
                   msg.senderId,
                   msg.encryptedContent!,

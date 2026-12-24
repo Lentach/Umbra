@@ -617,6 +617,7 @@ class BoxFriendHandoff {
     // say whose it is.
     _toRing.shuffle(Random.secure());
     while (_toRing.isNotEmpty) {
+      if (_disposed || !_accountReady) return;
       await _toRing.removeLast()();
     }
   }
@@ -942,8 +943,9 @@ class BoxFriendHandoff {
   /// question alone.
   ///
   /// Only from a device its account's list names alone, under a number that is
-  /// not the first: a linked device and one restored with the words have the
-  /// account's key, and stand on a list beside others.
+  /// not the first. A linked device and one restored with the words stand on a
+  /// list beside others and have the account's key; restored while the old list
+  /// was out of reach, one stands alone, and its word asks the friend nothing.
   Future<void> _ring(int userId, int device, String handoff) async {
     final held = _store
         .byUserId(userId)

@@ -624,28 +624,44 @@ void main() {
       expect(encryption.decryptedIds, isEmpty);
     });
 
-    test("under the friend's OWN key waits in silence for the list that names "
-        'it, and is finished when the box could push it no more', () async {
-      final frame = await pinFriendAndForge(device: 2, underPinnedKey: true);
-      encryption.heldList = list([1]);
-      const window = kBoxRedeliveryWindow;
-      const hour = Duration(hours: 1);
-
-      for (final (age, finished) in [
-        (window - hour, false),
-        (window + hour, true),
-      ]) {
-        expect(
-          await deliver(receivedAgo(frame, age), _peer(2, conversationId: 10)),
-          finished,
+    for (final (what, ownKey, named) in [
+      ("under the friend's OWN key", true, 1),
+      (
+        'under a foreign key, but BELOW a number the list names (numbers only '
+            'go up: that key is from before the list)',
+        false,
+        3,
+      ),
+    ]) {
+      test('$what waits in silence, and is finished when the box could push it '
+          'no more', () async {
+        final frame = await pinFriendAndForge(
+          device: 2,
+          underPinnedKey: ownKey,
         );
-      }
+        encryption.heldList = list([named]);
+        const window = kBoxRedeliveryWindow;
+        const hour = Duration(hours: 1);
 
-      expect(encryption.peersWithHeldMessages, isEmpty);
-      expect(encryption.peersWithChangedIdentity, isEmpty);
-      expect(provider.calmHoldState(2), isNull);
-      expect(encryption.decryptedIds, isEmpty);
-    });
+        for (final (age, finished) in [
+          (window - hour, false),
+          (window + hour, true),
+        ]) {
+          expect(
+            await deliver(
+              receivedAgo(frame, age),
+              _peer(2, conversationId: 10),
+            ),
+            finished,
+          );
+        }
+
+        expect(encryption.peersWithHeldMessages, isEmpty);
+        expect(encryption.peersWithChangedIdentity, isEmpty);
+        expect(provider.calmHoldState(2), isNull);
+        expect(encryption.decryptedIds, isEmpty);
+      });
+    }
   });
 
   test('decision 152: clearing the chat removes its permanent key-change '
