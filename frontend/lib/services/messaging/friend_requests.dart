@@ -1,30 +1,58 @@
-part of '../messaging_provider.dart';
+import 'dart:async';
+import 'dart:convert';
 
-/// First contact over the request queues (metadata-privacy PR3.1 slice (f),
-/// owner decisions 52–55, engineering calls E15a–E15k in
-/// `docs/plans/2026-09-25-metadata-pr31-remainder.md` § Item 7): the Signal
-/// half. The records live in `BoxFirstContact`, the box half in `BoxSession`.
-///
-/// * A request goes over the box only when every device on both sides is on
-///   it (E15a), never split — else it fails. It is one
-///   claim-bearing PreKey frame per target device (E15b), and our siblings
-///   are told over the self-queues (E15e).
-/// * A stranger's request is KEPT undecrypted (E15c): a PreKey decrypt pins
-///   whatever identity key the frame brings. The accept looks the handle up
-///   once (decision 53), checks the kept frame's key against the one the
-///   server serves, and only then decrypts it (E15d).
-/// * Both asking at once is an accept (E15f); a decline tells nobody but our
-///   siblings (decision 54); the request and the accept carry each side's
-///   profile (decision 55).
-/// * A friendship made this way ends with a `goodbye` and deleted queues
-///   (E15j), and its chat's timer setting travels between the devices
-///   (E15k).
-extension MessagingFirstContact on MessagingProvider {
-  /// [ContactRecord.isBoxRequest]; false without a record.
-  static bool _boxPending(ContactRecord? record, ContactState state) =>
-      record?.isBoxRequest(state) ?? false;
+import '../../utils/e2e_envelope.dart';
+import '../box/box_first_contact.dart';
+import '../box/box_frame.dart';
+import '../box/box_friends.dart';
+import '../contacts/contact_record.dart';
+import '../device_list/device_list_cache.dart';
+import 'account_scope.dart';
+import 'box_link_slot.dart';
+import 'device_lists.dart';
+import 'flow_log.dart';
+import 'friendship_news.dart';
+import 'friendship_start.dart';
+import 'profile_sync.dart';
+import 'shell_notice.dart';
+import 'signal_port.dart';
 
-  // ---------- Send (E15a, E15b, E15e) ----------
+/// Our own request to somebody we found by handle (slice (f), E15a, E15b): it
+/// goes over the box only when every device on both sides is on it, never
+/// split, else it fails. It is one claim-bearing PreKey frame per target
+/// device, and our siblings are told over the self-queues (E15e). What the
+/// other side answers is [FriendshipStart]'s. Holds no state.
+final class FriendRequests {
+  FriendRequests({
+    required FirstContactPort keys,
+    required SignalPort signal,
+    required AccountView account,
+    required BoxLinkSource box,
+    required DeviceLists lists,
+    required ProfileSync profile,
+    required FriendshipNews news,
+    required FriendshipStart start,
+  }) : _keys = keys,
+       _signal = signal,
+       _account = account,
+       _box = box,
+       _lists = lists,
+       _profile = profile,
+       _news = news,
+       _start = start;
+
+  final FirstContactPort _keys;
+  final SignalPort _signal;
+  final AccountView _account;
+  final BoxLinkSource _box;
+  final DeviceLists _lists;
+  final ProfileSync _profile;
+  final FriendshipNews _news;
+  final FriendshipStart _start;
+
+  /// The record of a request of ours changed: the friends lists re-read the
+  /// store.
+  final ShellNotice contactsChanged = ShellNotice();
 
   /// Sends a friend request to the account [entry] names — one raw
   /// `searchUsersResult` entry — over the box, the only way a request goes.
@@ -33,17 +61,13 @@ extension MessagingFirstContact on MessagingProvider {
   /// at least one target device took its frame: the others learn of the
   /// friendship from the accepting device's siblings copy (E15e) and the
   /// handoff pass.
-  Future<FirstContactSend> sendBoxFriendRequest(
-    Map<String, dynamic> entry,
-  ) async {
-    final enc = _encryptionProvider;
-    final link = _boxLinks.firstContact;
-    final friends = _boxLinks.friends;
-    final outbox = _boxLinks.outbox;
+  Future<FirstContactSend> send(Map<String, dynamic> entry) async {
+    final link = _box.firstContact;
+    final friends = _box.friends;
+    final outbox = _box.outbox;
     final own = _account.userId;
     final peer = FirstContactPeer.fromSearchEntry(entry);
-    if (enc == null ||
-        link == null ||
+    if (link == null ||
         friends == null ||
         outbox == null ||
         own == null ||
@@ -52,19 +76,19 @@ extension MessagingFirstContact on MessagingProvider {
       return FirstContactSend.failed;
     }
     if (!friends.onBox || !peer.allOnBox) return FirstContactSend.failed;
-    if (!enc.isE2EReady) return FirstContactSend.failed;
+    if (!_signal.isE2EReady) return FirstContactSend.failed;
     final userId = peer.userId;
     final record = friends.contactOf(userId);
-    if (_boxPending(record, ContactState.pendingIn)) {
+    if (record != null && record.isBoxRequest(ContactState.pendingIn)) {
       // They asked us over the box first: this is an accept, with the
       // answer in hand as the check (E15f from our side).
-      return switch (await _acceptBoxRequest(userId, served: peer)) {
+      return switch (await _start.accept(userId, served: peer)) {
         FirstContactAccept.accepted => FirstContactSend.sent,
         _ => FirstContactSend.failed,
       };
     }
     final fresh = record == null || record.state == ContactState.former;
-    if (!fresh && !_boxPending(record, ContactState.pendingOut)) {
+    if (!fresh && !record.isBoxRequest(ContactState.pendingOut)) {
       // A friend, a blocked account: not a first contact.
       return FirstContactSend.failed;
     }
@@ -85,7 +109,7 @@ extension MessagingFirstContact on MessagingProvider {
     }
     final VerifiedDeviceList list;
     try {
-      list = await enc.adoptServedAccount(
+      list = await _keys.adoptServedAccount(
         userId,
         identityKey: identity,
         authorization: peer.authorization,
@@ -124,7 +148,7 @@ extension MessagingFirstContact on MessagingProvider {
     // that never learns of the request never hands the account a queue,
     // and then the account can never write to us over the box. Nothing has
     // reached the peer yet, so a copy that did not go undoes the request.
-    final relayed = await _friendshipNews.toSiblings(
+    final relayed = await _news.toSiblings(
       siblings,
       siblingAddresses,
       jsonEncode(
@@ -137,7 +161,7 @@ extension MessagingFirstContact on MessagingProvider {
     );
     if (!relayed) {
       if (fresh) await _retireUnansweredRequest(link, friends, userId);
-      onBoxContactsChanged?.call();
+      contactsChanged.raise();
       return FirstContactSend.failed;
     }
     final queue = await link.firstContactQueue(userId);
@@ -159,7 +183,7 @@ extension MessagingFirstContact on MessagingProvider {
     var delivered = 0;
     var busy = false;
     for (final d in targets) {
-      switch (await _sendRequestFrame(enc, link, own, userId, served[d]!, (
+      switch (await _sendRequestFrame(link, own, userId, served[d]!, (
         request: request,
         claim: claim,
       ))) {
@@ -178,7 +202,7 @@ extension MessagingFirstContact on MessagingProvider {
       // Nothing reached the peer: the request did not happen. Our
       // siblings' copies lapse with the request (decision 54).
       if (fresh) await _retireUnansweredRequest(link, friends, userId);
-      onBoxContactsChanged?.call();
+      contactsChanged.raise();
       // The box is full (plan D2): the sender is told to try later.
       return busy ? FirstContactSend.busy : FirstContactSend.failed;
     }
@@ -186,7 +210,7 @@ extension MessagingFirstContact on MessagingProvider {
       'devices': targets.length,
       'delivered': delivered,
     });
-    onBoxContactsChanged?.call();
+    contactsChanged.raise();
     return FirstContactSend.sent;
   }
 
@@ -198,8 +222,9 @@ extension MessagingFirstContact on MessagingProvider {
     BoxFriendLink friends,
     int userId,
   ) async {
-    await _crossingsInFlight[userId];
-    if (!_boxPending(friends.contactOf(userId), ContactState.pendingOut)) {
+    await _start.crossing(userId);
+    final record = friends.contactOf(userId);
+    if (record == null || !record.isBoxRequest(ContactState.pendingOut)) {
       return;
     }
     await link.retireFirstContact(userId);
@@ -209,7 +234,6 @@ extension MessagingFirstContact on MessagingProvider {
   /// from the bundle this very answer served, the envelope inside Signal,
   /// the claim outside it. [BoxRequestSend.taken] only when the box took it.
   Future<BoxRequestSend> _sendRequestFrame(
-    EncryptionProvider enc,
     BoxFirstContactLink link,
     int own,
     int userId,
@@ -219,14 +243,18 @@ extension MessagingFirstContact on MessagingProvider {
     final to = device.request;
     if (to == null) return BoxRequestSend.failed;
     try {
-      await enc.buildSessionFromServedBundle(
+      await _keys.buildSessionFromServedBundle(
         userId,
         device.deviceId,
         device.bundle,
       );
       final frame = BoxFrame.fromSignalCiphertext(
-        await enc.encrypt(userId, payload.request, deviceId: device.deviceId),
-        senderDeviceId: enc.ownDeviceId,
+        await _signal.encrypt(
+          userId,
+          payload.request,
+          deviceId: device.deviceId,
+        ),
+        senderDeviceId: _signal.ownDeviceId,
       );
       if (frame == null || frame.kind != BoxFrameKind.preKey) {
         return BoxRequestSend.failed;

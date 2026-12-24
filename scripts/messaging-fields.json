@@ -28,13 +28,14 @@
       "_alive",
       "_catchUp",
       "_friendshipNews",
-      "_friendshipEnd"
+      "_friendshipEnd",
+      "_friendshipStart",
+      "_friendRequests"
     ],
     "wiring": [
       "_api",
       "_emit",
       "onBoxContactsChanged",
-      "onBoxFriendshipMade",
       "_composerFocusRequest"
     ],
     "state": [
@@ -44,7 +45,6 @@
       "_replyingToMessage",
       "_editingMessage",
       "_pendingEdits",
-      "_crossingsInFlight",
       "countdownTickNotifier",
       "isRecordingVoice"
     ]

@@ -13,7 +13,6 @@ import '../utils/file_utils_stub.dart'
 import '../config/app_config.dart';
 import '../models/message_labels.dart';
 import '../models/message_model.dart';
-import '../models/profile_photo.dart';
 import '../services/api_service.dart';
 import '../services/box/box_catch_up.dart';
 import '../services/box/box_first_contact.dart';
@@ -26,7 +25,6 @@ import '../services/box/box_wire.dart';
 import '../services/box_hidden_notifier.dart';
 import '../services/contacts/contact_record.dart';
 import '../services/contacts/contact_store.dart';
-import '../services/device_list/device_list_cache.dart';
 import '../services/incoming_message_sound_service.dart';
 import '../services/media_crypto_service.dart';
 import '../services/messaging/account_scope.dart';
@@ -43,8 +41,10 @@ import '../services/messaging/device_seals.dart';
 import '../services/messaging/flow_log.dart';
 import '../services/messaging/foreign_holds.dart';
 import '../services/messaging/frame_sender.dart';
+import '../services/messaging/friend_requests.dart';
 import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
+import '../services/messaging/friendship_start.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/message_type_wire.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -60,7 +60,7 @@ import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
 import '../services/messaging/timeline.dart';
 import '../services/encryption/prekey_identity.dart'
-    show FriendFrameIdentity, friendFrameIdentity, preKeyIdentityOf;
+    show FriendFrameIdentity, preKeyIdentityOf;
 import '../services/encryption_service.dart';
 import '../services/link_preview_thumb.dart';
 import '../services/plaintext_record_codec.dart';
@@ -90,9 +90,6 @@ part 'messaging/messaging_provider.events.dart';
 part 'messaging/messaging_provider.send.dart';
 part 'messaging/messaging_provider.decrypt.dart';
 part 'messaging/messaging_provider.actions.dart';
-part 'messaging/messaging_provider.first_contact.dart';
-part 'messaging/messaging_provider.first_contact_accept.dart';
-part 'messaging/messaging_provider.first_contact_receive.dart';
 part 'messaging/messaging_provider.profile.dart';
 
 // ---------- Library-private top-level helpers ----------
@@ -504,12 +501,49 @@ class MessagingProvider extends ChangeNotifier {
   Future<void> sendBoxChatTimer(int peerUserId, int? seconds, DateTime at) =>
       _outbox.sendTimer(peerUserId, seconds, at);
 
-  /// Peers whose crossing request is being taken as an accept right now
-  /// (`_takeCrossedRequest`), until it finished.
-  final Map<int, Future<void>> _crossingsInFlight = {};
+  /// A friendship over the box begins here: a stranger's request, our accept or
+  /// decline, the word of our own devices, the handoff that accepts our request.
+  late final FriendshipStart _friendshipStart =
+      FriendshipStart(
+          keys: _signal,
+          signal: _signal,
+          account: _account,
+          box: _boxLinks,
+          lists: _lists,
+          chains: _chains,
+          profile: _profile,
+          news: _friendshipNews,
+          outbox: _outbox,
+          chats: _chats,
+        )
+        ..contactsChanged.listen(() => onBoxContactsChanged?.call())
+        ..changed.listen(notifyListeners);
 
-  /// [DeviceLists.lookupHandle], for the wiring layer; the accept-time check of
-  /// decision 53 asks it too.
+  /// Our own request to somebody we found by handle.
+  late final FriendRequests _friendRequests = FriendRequests(
+    keys: _signal,
+    signal: _signal,
+    account: _account,
+    box: _boxLinks,
+    lists: _lists,
+    profile: _profile,
+    news: _friendshipNews,
+    start: _friendshipStart,
+  )..contactsChanged.listen(() => onBoxContactsChanged?.call());
+
+  /// [FriendRequests.send], for the wiring layer.
+  Future<FirstContactSend> sendBoxFriendRequest(Map<String, dynamic> entry) =>
+      _friendRequests.send(entry);
+
+  /// [FriendshipStart.accept], for the wiring layer.
+  Future<FirstContactAccept> acceptBoxFriendRequest(int userId) =>
+      _friendshipStart.accept(userId);
+
+  /// [FriendshipStart.decline], for the wiring layer.
+  Future<void> declineBoxFriendRequest(int userId) =>
+      _friendshipStart.decline(userId);
+
+  /// [DeviceLists.lookupHandle], for the wiring layer.
   Future<List<Object?>?> Function(String handle)? get lookupHandle =>
       _lists.lookupHandle;
   set lookupHandle(Future<List<Object?>?> Function(String handle)? lookup) =>
@@ -527,8 +561,12 @@ class MessagingProvider extends ChangeNotifier {
   /// accepted): the friends lists re-read the store.
   void Function()? onBoxContactsChanged;
 
-  /// A friendship over the box began — `outgoing` when this account asked.
-  void Function(int userId, {required bool outgoing})? onBoxFriendshipMade;
+  /// [FriendshipStart.onMade], for the wiring layer.
+  void Function(int userId, {required bool outgoing})?
+  get onBoxFriendshipMade => _friendshipStart.onMade;
+  set onBoxFriendshipMade(
+    void Function(int userId, {required bool outgoing})? callback,
+  ) => _friendshipStart.onMade = callback;
 
   /// [FriendshipEnd.onEnded], for the wiring layer.
   void Function(int userId)? get onBoxFriendshipEnded => _friendshipEnd.onEnded;

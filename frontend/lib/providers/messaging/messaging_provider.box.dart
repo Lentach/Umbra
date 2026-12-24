@@ -279,10 +279,10 @@ extension MessagingBox on MessagingProvider {
         if (preKey &&
             !newIdentity &&
             !link.awaitingFriendRekeyFrom(msg.senderId, device) &&
-            !MessagingFirstContact._boxPending(
-              link.contactOf(msg.senderId),
-              ContactState.pendingOut,
-            )) {
+            !(link
+                    .contactOf(msg.senderId)
+                    ?.isBoxRequest(ContactState.pendingOut) ??
+                false)) {
           e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
             'peer': msg.senderId,
             'device': device,
