@@ -359,6 +359,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **On the web, letting go of the microphone does not send a voice note** — the recording runs on; tap "Wyślij wiadomość głosową", or it goes by itself after 120 s (`2026-12-24-web-0139-live.md`).
 - **The topmost row of a chat has the day in its name ("Dziś …") and its middle under the header** — a counter that starts below the header loses exactly that row, and over an update it looks like a lost message (`2026-12-24-web-0139-live.md`).
 - **A control that comes out wrong means that the drive looks at the wrong thing** — a sign-in opens the browser's database five times, and only the fourth call wrote the record one drive was about; it had looked at the first. Write down what each call did (`2026-12-23-erase-signs-out-first.md`).
+- **A new test file can fail the lint ratchet while `flutter analyze` of `lib` is clean** — the ratchet counts the whole project: run `node scripts/dart-lint-ratchet.mjs` before the push, and `--update` when it says IMPROVED (`2026-12-24-reader-leaves-the-shell.md`).
+- **A fault ledger of hours on the PC is six minutes at GitHub** — a throwaway branch `try/ledger-*` with `messaging-refactor-archive/tools/try-ledger.yml` and a list of ids, twelve machines side by side; 24 ids first, compared with a run here (`2026-12-24-reader-leaves-the-shell.md`).
 
 ## E2E / multi-device / recovery
 - **A second login to an account without device linking takes the account over** — the first device shows "new encryption keys on your account"; in a drive turn linking on at the first device first (`enableLinking` of the kit), then the second login shows the code to link (`2026-12-24-catch-up-module-and-row-1.md`).
@@ -964,6 +966,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **PowerShell has ONE variable for `$Code` and `$code`**, and a list of one entry that comes out of an `if` is a plain word: wrap it in `@( )` (`2026-12-24-android-0137-rehearsed-signed.md`).
 - **Never end `java` by its age** — another session's Maestro helper is a java too; match Gradle and Kotlin by their command line. Both stay behind after an APK build, about 6 GB together; `gradlew --stop` would end those of other sessions too (`2026-12-24-android-0137-rehearsed-signed.md`, `2026-12-24-friend-word-waits-for-box.md`).
 - **OMP's bash runs `bash script` with its own `o2ctl`: a stand-in on PATH is not used** — play the service instead, one with that very name (`2026-12-24-iphone-runbook-and-renewal.md`).
+- **Joining lines with CRLF and then replacing every LF by CRLF leaves lone CRs** — git stops reading the file as text and shows every line as changed (`git ls-files --eol` says `w/-text`): replace `\r\r\n` by `\r\n` and look at `git diff --stat` before a commit (`2026-12-24-reader-leaves-the-shell.md`).
 
 ## Handoff / LATEST budget history
 - **2026-08-14, owner decision: per-entry WORD budgets (≤3900 total / ≤700 per entry) were REMOVED** — the shared banner counted as an "entry", so adding a genuinely new binding fact to it got the commit BLOCKED, and the cheapest escape was deleting evidence from a summary written minutes earlier; three sessions in a row burned time on the arithmetic instead of the handoff.
