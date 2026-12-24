@@ -52,7 +52,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
     }
     final looked = asked;
     Future<FirstContactAccept> unverified(String why) async {
-      _firstContactLog('BOX_REQUEST_UNVERIFIED', userId, {'why': why});
+      friendFlowLog('BOX_REQUEST_UNVERIFIED', userId, {'why': why});
       E2ePersistentDiag.record('BOX_REQUEST_UNVERIFIED', {
         'peer': userId,
         'why': why,
@@ -159,7 +159,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
       if (!list.isLiveDevice(kept.deviceId) ||
           await enc.friendFrameIdentity(userId, kept.signal) !=
               FriendFrameIdentity.matches) {
-        _firstContactLog('BOX_REQUEST_FRAME_SKIPPED', userId, {
+        friendFlowLog('BOX_REQUEST_FRAME_SKIPPED', userId, {
           'device': kept.deviceId,
         });
         continue;
@@ -182,7 +182,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
         if (request != null) offered[kept.deviceId] = request;
       } on Object catch (e) {
         failed = true;
-        _firstContactLog('BOX_REQUEST_FRAME_SKIPPED', userId, {
+        friendFlowLog('BOX_REQUEST_FRAME_SKIPPED', userId, {
           'device': kept.deviceId,
           'error': e.runtimeType.toString(),
         });
@@ -270,7 +270,7 @@ extension MessagingFirstContactAccept on MessagingProvider {
   /// A friendship over the box began here: the lists, the chat list and the
   /// box lists re-read, and the screen is told.
   void _afterBoxFriendship(int userId, {required bool outgoing}) {
-    _firstContactLog('BOX_FRIENDSHIP_MADE', userId, {'outgoing': outgoing});
+    friendFlowLog('BOX_FRIENDSHIP_MADE', userId, {'outgoing': outgoing});
     onBoxContactsChanged?.call();
     onBoxFriendshipMade?.call(userId, outgoing: outgoing);
     _conversationsProvider?.refreshChats();

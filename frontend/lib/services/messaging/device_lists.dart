@@ -6,6 +6,7 @@ import '../../providers/encryption_provider.dart' show CarriedListOutcome;
 import '../../utils/e2e_persistent_diag.dart';
 import '../../utils/message_ids.dart';
 import '../box/box_device_list_refresh.dart';
+import '../box/box_first_contact.dart';
 import '../contacts/contact_record.dart';
 import '../device_list/device_list_cache.dart';
 import '../device_list/sender_list_info.dart';
@@ -154,6 +155,34 @@ abstract interface class DeviceLists implements ListReadiness {
   /// request-queue handoff carries (decision 50). Null when not enrolled or
   /// not verifiable now. The own list names only the caller.
   Future<Map<String, dynamic>?> ownList();
+
+  /// One search of a handle and its raw answer; null: none came
+  /// (`FriendsProvider.lookupHandle`). Unset until the shell is wired.
+  Future<List<Object?>?> Function(String handle)? get lookupHandle;
+  set lookupHandle(Future<List<Object?>?> Function(String handle)? lookup);
+
+  /// The `authorization` record of friend [user], made over the box or before it
+  /// (decision 114), from one search of their handle: the server is never asked
+  /// for a friend's list by id, which would name the pair. Asked ONLY by the
+  /// encryption layer's own list fetch, which bounds it: every search spends a
+  /// one-time pre-key of each of their devices. Anybody else asks
+  /// [relookupFriend].
+  ///
+  /// Their request queues are kept for this process (`takeServedAddresses`,
+  /// where the handoff goes until that device hands us its own queue); on a
+  /// friendship made over the box the fresh bundles are kept too. The answer's
+  /// identity becomes the account anchor when none is held: a friend restored
+  /// from the contact backup, which carries no keys (E38d). Throws when no
+  /// answer names that account.
+  Future<Map<String, dynamic>?> listByHandle(int user);
+
+  /// Looks friend [user] up for the request queues of their devices
+  /// (`BoxFriendHandoff.addressLookup`, E114b): [listByHandle] keeps them, and
+  /// the list it serves is adopted like any other. False, with nothing asked,
+  /// while E2E is not ready (the caller asks again later). Throws when the
+  /// lookup is spent (the first of a process, then one per event that owes it,
+  /// E114m) or answers nothing: the caller then adds no address.
+  Future<bool> relookupFriend(int user);
 
   /// The shell's reset of [kind].
   void reset(ListReset kind);
@@ -618,6 +647,55 @@ final class BoxDeviceLists implements DeviceLists {
     } on Object {
       return null;
     }
+  }
+
+  @override
+  Future<List<Object?>?> Function(String handle)? lookupHandle;
+
+  @override
+  Future<Map<String, dynamic>?> listByHandle(int user) async {
+    final link = _box.firstContact;
+    final lookup = lookupHandle;
+    final record = link?.firstContact.contactOf(user);
+    if (link == null || lookup == null || record == null) {
+      throw StateError('box peer $user: no lookup');
+    }
+    final answer = await lookup('${record.username}#${record.tag}');
+    final peer = answer == null || answer.isEmpty
+        ? null
+        : FirstContactPeer.fromSearchEntry(answer.first);
+    if (peer == null || peer.userId != user) {
+      throw StateError('box peer $user: no search answer');
+    }
+    await link.firstContact.refreshServed(peer);
+    link.takeServedAddresses(user, peer.addresses);
+    final identity = peer.identityKey;
+    if (_signal.isWired && identity != null) {
+      try {
+        // Pins only when no anchor is held; a pinned key that differs is a
+        // key change, which stays a human's call ((xlvi)), and the caller's
+        // check under the held anchor decides as before.
+        await _source.adoptServedAccount(
+          user,
+          identityKey: identity,
+          authorization: peer.authorization,
+        );
+      } on DeviceListVerificationException catch (e) {
+        // Judged again by the caller under whatever anchor is held.
+        e2eFlowLog('BOX_LIST_LOOKUP_NOT_ADOPTED', {
+          'userId': user,
+          'reason': e.reason,
+        });
+      }
+    }
+    return peer.authorization;
+  }
+
+  @override
+  Future<bool> relookupFriend(int user) async {
+    if (!_signal.isE2EReady) return false;
+    await _source.getVerifiedDeviceList(user, forceRefresh: true);
+    return true;
   }
 
   /// RAM only. The announcement's flag is released only by its own run.

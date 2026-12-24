@@ -59,7 +59,7 @@ extension MessagingBoxRelay on MessagingProvider {
       refused('type_${parsed.type}', user);
       return true;
     }
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer.boxChatId;
     if (conversationId == null) {
       if (DateTime.now().toUtc().difference(msg.createdAt) >
           kBoxRedeliveryWindow) {

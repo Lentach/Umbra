@@ -388,6 +388,23 @@ final class FrameSender {
     return outbox.deliver(frame.$1, frame.$2, mode: mode);
   }
 
+  /// [BoxOutbox.deliver] of [body] to one device, through the friend gate when
+  /// the outbox is the box session (a stand-in outbox has none). Unlike
+  /// [deliverOne] it hands the gate a null [permit] too, which passes for a
+  /// frame to our own devices and is refused for a friend's.
+  Future<BoxSendOutcome> deliverUnder(
+    BoxOutbox outbox,
+    ContactOutbound to,
+    Uint8List body, {
+    BoxSendMode? mode,
+    FriendPermit? permit,
+  }) {
+    if (outbox case final BoxFriendGateOutbox gate) {
+      return gate.deliverFriend(to, body, mode: mode, permit: permit);
+    }
+    return outbox.deliver(to, body, mode: mode);
+  }
+
   /// What the box answered each of [frames] — the first [peerFrames] to
   /// [peer]'s devices, the rest our own siblings', as [seal] builds them —
   /// applied to the pause (E93a): a full queue pauses its device, a frame

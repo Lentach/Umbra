@@ -1,11 +1,14 @@
-import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
-import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/chat_rows.dart';
+import 'package:fireplace/services/messaging/foreign_holds.dart';
 import 'package:fireplace/services/messaging/friendship_end.dart';
+import 'package:fireplace/services/messaging/friendship_news.dart';
+import 'package:fireplace/services/messaging/read_chains.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,20 +33,22 @@ class _Box extends DeviceBox {
   }
 }
 
-/// The store, as far as the end of a friendship writes to it.
-class _Encryption extends DeviceEncryption {
-  _Encryption(super.store, this.steps);
+class _Rows extends Fake implements ChatRows {
+  _Rows(this.steps);
 
   final List<String> steps;
 
   @override
-  Future<PlaintextPurgeResult> purgeConversations(Iterable<int> chats) {
-    steps.add('history of ${chats.single}');
-    return super.purgeConversations(chats);
-  }
+  void purge(Iterable<int> chats) => steps.add('history of ${chats.single}');
+}
+
+class _Holds extends Fake implements ForeignHolds {
+  _Holds(this.steps);
+
+  final List<String> steps;
 
   @override
-  void releaseCalm(int userId) => steps.add('held frame');
+  void end(int peer) => steps.add('held frame');
 }
 
 /// The end of a friendship (PR 2.5-2 of the messaging refactor): what goes
@@ -59,6 +64,7 @@ void main() {
   const bob = 2;
 
   late List<String> steps;
+  late ReadChains chains;
   late FriendshipEnd end;
 
   setUp(() {
@@ -74,26 +80,39 @@ void main() {
     final box = _Box(steps)
       ..siblings[3] = boxAddress(3)
       ..addresses[bob] = {4: boxAddress(4), 5: boxAddress(5)};
-    final link = DeviceFirstContactLink(friends);
-    final provider = MessagingProvider()
-      ..setEncryptionProvider(
-        _Encryption(EncryptionService(), steps)
-          ..lists[own] = deviceList(1, [1, 3])
-          ..lists[bob] = deviceList(1, [4, 5]),
-      )
-      ..setCurrentUserId(own)
-      ..onBoxContactsChanged = (() => steps.add('lists'));
-    addTearDown(provider.dispose);
-    provider.boxLinks.attach(
-      BoxLinks(outbox: box, friends: friends, firstContact: link),
-      alive: null,
+    final ground = DeviceGround(
+      own: own,
+      encryption: DeviceEncryption(EncryptionService())
+        ..lists[own] = deviceList(1, [1, 3])
+        ..lists[bob] = deviceList(1, [4, 5]),
+      links: BoxLinks(
+        outbox: box,
+        friends: friends,
+        firstContact: DeviceFirstContactLink(friends)
+          ..onEnd = () => steps.add('queues'),
+      ),
     );
-    link.onEnd = () {
-      steps.add('queues');
-      // What the held-frame step below has to end.
-      provider.seedCalmHoldForTest(bob, CalmHoldState.waiting);
-    };
-    end = provider.friendshipEndForTest..onEnded = ((_) => steps.add('chat'));
+    chains = ZonedReadChains();
+    end =
+        FriendshipEnd(
+            box: ground.box,
+            seals: ground.seals,
+            frames: ground.frames,
+            chains: chains,
+            news: FriendshipNews(
+              signal: ground.signal,
+              box: ground.box,
+              lists: ground.lists,
+              seals: ground.seals,
+              frames: ground.frames,
+              chains: chains,
+              chats: ConversationsChatDirectory(),
+            ),
+            rows: _Rows(steps),
+            holds: _Holds(steps),
+          )
+          ..onEnded = ((_) => steps.add('chat'))
+          ..changed.listen(() => steps.add('lists'));
   });
 
   test('our own end: our other device hears of it before the friend does, the '
@@ -115,5 +134,14 @@ void main() {
     expect(await end.takeGoodbye(bob, block: false), isTrue);
 
     expect(steps, ['history of 10', 'queues', 'chat', 'held frame', 'lists']);
+  });
+
+  test('a goodbye read for an account that signed out meanwhile ends '
+      'nothing', () async {
+    final read = chains.run(bob, () => end.takeGoodbye(bob, block: false));
+    chains.reset(ReadReset.signOut);
+
+    expect(await read, isFalse);
+    expect(steps, isEmpty);
   });
 }

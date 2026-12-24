@@ -260,7 +260,7 @@ extension MessagingBoxSiblingRead on MessagingProvider {
       return done;
     }
     final peer = link.contactOf(to);
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer?.boxChatId;
     if (peer?.state == ContactState.blocked) {
       e2eFlowLog('BOX_SIBLING_COPY_REFUSED', {'why': 'blocked'});
       return done;

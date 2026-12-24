@@ -2055,7 +2055,7 @@ void main() {
       );
     }
 
-    // Mutation: `_takeGoodbye` ends a friendship for any user id that has a
+    // Mutation: `takeGoodbye` ends a friendship for any user id that has a
     // record (the route check reduced to a null check).
     test('for a user this device holds no record of changes nothing', () async {
       expect(await goodbyeCopy(9), isTrue);

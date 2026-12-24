@@ -88,6 +88,15 @@ abstract interface class DeviceListSource {
     Object? authorization,
   );
 
+  /// Takes [user]'s account as a search answer named it: [identityKey] becomes
+  /// the account anchor when none is held, and the list it signed is adopted.
+  /// Throws when another key is held or the list does not verify.
+  Future<void> adoptServedAccount(
+    int user, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+  });
+
   /// The own list last recorded by [recordAnnouncedOwnList] (E50d); null
   /// before the first.
   ({int version, List<int> live})? get announcedOwnList;
@@ -218,6 +227,10 @@ abstract interface class MessageRows {
   /// Destroys the records of [messageIds], once the order to do so is stored:
   /// an interrupted purge is taken up again on the next `socketReady`.
   Future<void>? purgeLocalPlaintext(Iterable<int> messageIds);
+
+  /// [purgeLocalPlaintext] for every record of [conversationIds], those this
+  /// session never loaded included.
+  Future<void>? purgeConversations(Iterable<int> conversationIds);
 
   /// [wire] was deleted for everyone: a copy that comes later is dropped.
   Future<void>? addBoxTombstone(WireKey wire);
@@ -367,6 +380,17 @@ final class EncryptionSignalPort
   ) => provider!.adoptCarriedDeviceList(user, authorization);
 
   @override
+  Future<void> adoptServedAccount(
+    int user, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+  }) => provider!.adoptServedAccount(
+    user,
+    identityKey: identityKey,
+    authorization: authorization,
+  );
+
+  @override
   ({int version, List<int> live})? get announcedOwnList =>
       provider!.announcedOwnList;
 
@@ -477,6 +501,10 @@ final class EncryptionSignalPort
   @override
   Future<void>? purgeLocalPlaintext(Iterable<int> messageIds) =>
       provider?.purgeLocalPlaintext(messageIds);
+
+  @override
+  Future<void>? purgeConversations(Iterable<int> conversationIds) =>
+      provider?.purgeConversations(conversationIds);
 
   @override
   Future<void>? addBoxTombstone(WireKey wire) =>

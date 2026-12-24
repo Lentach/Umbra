@@ -49,7 +49,14 @@ void main() {
       signal: signal,
       source: signal,
       box: BoxLinkHolder()
-        ..attach(BoxLinks(outbox: box, friends: link), alive: null),
+        ..attach(
+          BoxLinks(
+            outbox: box,
+            friends: link,
+            firstContact: DeviceFirstContactLink(link),
+          ),
+          alive: null,
+        ),
       chats: ConversationsChatDirectory()
         ..provider = (ConversationsProvider()..setCurrentUserId(own)),
     );
@@ -144,6 +151,22 @@ void main() {
       link.contacts[bob] = contactRecord(bob, 'bob', ContactState.friend);
       expect(await lists.friendDeviceIsLive(bob, 4), isTrue);
       expect(encryption.fetches, [bob]);
+    });
+
+    test('reading a frame starts no search of its own, which would spend a key '
+        "of each of the friend's devices: a list not held is left to the "
+        "encryption layer's one lookup (E114e)", () async {
+      var searches = 0;
+      lists.lookupHandle = (_) async {
+        searches++;
+        return null;
+      };
+      encryption.byHandle.add(bob);
+
+      await lists.friendDeviceIsLive(bob, 4);
+      await lists.judgeOrigin(frameOf(4));
+
+      expect(searches, 0);
     });
 
     test('our own live devices are known only once the server confirmed this '

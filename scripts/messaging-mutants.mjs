@@ -1247,7 +1247,7 @@ const LAST_LINE = [
   ll('LL25', 'a chat being cleared never gets a last line again',
     '          unawaited(over.then((_) => _answerFromStore({chat: question})));\n', '', LL_START),
   ll('LL21', 'nobody tells the lookup that a chat is being cleared',
-    '    _chatRows.clearing(targets, purge);\n', '', LL_START, `${PART}events.dart`),
+    '    clearing(targets, purge);\n', '', LL_START, ROWS_FILE),
   ll('LL22', 'a disappearing message runs out in the chat and stays in the list for a day',
     '    if (last != null) _chats.updateLastMessage(conversationId, last);\n', ''),
   ll('LL23', 'of two messages of one time the list shows the one before',
@@ -1634,8 +1634,8 @@ const BOX_OWED = [
 // Row 54 (program §10): the box wakes with the account socket ([BoxClient.wake]), and the word to our
 // other devices that somebody is a friend now waits for the box (`FriendshipNews.friendMade`).
 const CPB_TESTS = ['test/providers/connection_provider_box_test.dart'];
-const TELL = `${PART}first_contact_relay.dart`;
-const WAITS = '      // A box that is there and did not take it is not asked again.\n      while (!link.boxReady) {\n        if (!await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriendship(userId, served)) return;\n      }\n';
+const TELL = 'frontend/lib/services/messaging/friendship_news.dart';
+const WAITS = '      // A box that is there and did not take it is not asked again.\n      while (!link.boxReady) {\n        if (!await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriend(user, served)) return;\n      }\n';
 const dv = (id, what, find, replace, tests = BXC_TESTS, file = BXC) => ({ id, pr: 'row 54', file, what, find, replace, tests });
 const SECOND_DEVICE = [
   dv('SD01', 'the box is not woken with the account socket',
@@ -1655,21 +1655,21 @@ const SECOND_DEVICE = [
   dv('SD07', 'a wake opens a box nobody wants, or one that was closed',
     '    if (!_wanted || _socket != null) return;\n    if (asked', '    if (_socket != null) return;\n    if (asked'),
   dv('SD08', 'the word is told at once, the box there or not',
-    '    if (link.boxReady && await _tellFriendship(userId, served)) return;\n',
-    '    if (await _tellFriendship(userId, served) || true) return;\n', FIRST_CONTACT, TELL),
+    '    if (link.boxReady && await _tellFriend(user, served)) return;\n',
+    '    if (await _tellFriend(user, served) || true) return;\n', FIRST_CONTACT, TELL),
   dv('SD09', 'the accept waits for the box',
-    `    _chains.run(userId, () async {\n${WAITS}    }).ignore();\n`,
-    `    await _chains.run(userId, () async {\n${WAITS}    });\n`, FIRST_CONTACT, TELL),
+    `    _chains.run(user, () async {\n${WAITS}    }).ignore();\n`,
+    `    await _chains.run(user, () async {\n${WAITS}    });\n`, FIRST_CONTACT, TELL),
   dv('SD10', 'it waits beside his read chain, so what he writes can be passed on first',
-    `    _chains.run(userId, () async {\n${WAITS}    }).ignore();\n`,
+    `    _chains.run(user, () async {\n${WAITS}    }).ignore();\n`,
     `    (() async {\n${WAITS}    })().ignore();\n`, FIRST_CONTACT, TELL),
   dv('SD11', 'a sign-out does not end it: the next account tells it',
     'if (!await link.whenBoxReady() || _chains.stale) return;', 'if (!await link.whenBoxReady()) return;', FIRST_CONTACT, TELL),
   dv('SD12', 'it is lost when the box goes before it answered',
-    '        if (await _tellFriendship(userId, served)) return;\n      }\n',
-    '        await _tellFriendship(userId, served);\n        return;\n      }\n', FIRST_CONTACT, TELL),
+    '        if (await _tellFriend(user, served)) return;\n      }\n',
+    '        await _tellFriend(user, served);\n        return;\n      }\n', FIRST_CONTACT, TELL),
   dv('SD13', 'a box that refuses it is asked again and again',
-    WAITS, `      while (true) {\n        if (!link.boxReady && !await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriendship(userId, served)) return;\n        await Future<void>.delayed(const Duration(milliseconds: 1));\n      }\n`, FIRST_CONTACT, TELL),
+    WAITS, `      while (true) {\n        if (!link.boxReady && !await link.whenBoxReady() || _chains.stale) return;\n        if (await _tellFriend(user, served)) return;\n        await Future<void>.delayed(const Duration(milliseconds: 1));\n      }\n`, FIRST_CONTACT, TELL),
   dv('SD14', 'it is told of somebody blocked since',
     'if (record == null || record.state != ContactState.friend) return true;', 'if (record == null) return true;', FIRST_CONTACT, TELL),
   dv('SD15', 'our accept tells it before the friendship is stored',
@@ -1683,8 +1683,8 @@ const SECOND_DEVICE = [
     '    await _friendshipNews.friendMade(user);\n    if (!await link.firstContact.befriend(\n      user,\n      avatar: theirs,\n    )) {\n      return false;\n    }\n    if (theirs != null) _boxLinks.profilePhotos?.fetch(theirs);\n    await link.acceptFirstContact(\n      user,\n      device,\n      sid: offered.sid,\n      sealPub: offered.sealPub,\n      profile: me,\n      learnedUnder: _frameIdentity(signal, sessionIdentity),\n    );\n    link.firstContactFriend(user);\n', FIRST_CONTACT, `${PART}first_contact_receive.dart`),
   // SD18 and SD19: holes a reviewer found.
   dv('SD18', 'a box that was there at the accept and went before it answered: not told again',
-    '    if (link.boxReady && await _tellFriendship(userId, served)) return;\n',
-    '    if (link.boxReady) {\n      await _tellFriendship(userId, served);\n      return;\n    }\n', FIRST_CONTACT, TELL),
+    '    if (link.boxReady && await _tellFriend(user, served)) return;\n',
+    '    if (link.boxReady) {\n      await _tellFriend(user, served);\n      return;\n    }\n', FIRST_CONTACT, TELL),
   dv('SD19', 'a wake whose connection fails starts the waits from anew',
     'difference(asked) < kBoxAskAgain) return;\n    _open();', 'difference(asked) < kBoxAskAgain) return;\n    connect();'),
   // SD20: a hole the overseer's own faults found.
@@ -1695,20 +1695,19 @@ const SECOND_DEVICE = [
 // PR 2.5-2, its tests before its move: what a friendship tells the friend's devices and our own
 // (its end, the chat's timer, the word of a new friend) and one lookup of a friend.
 const FRIENDSHIP = [`${T}messaging_shell_friendship_test.dart`];
-const FRIEND_END = `${PART}first_contact_end.dart`;
-const FRIEND_KEPT = `${PART}first_contact_friend.dart`;
+const FRIEND_END = 'frontend/lib/services/messaging/friendship_end.dart';
 const SIBLING_READ = `${PART}box_sibling_read.dart`;
 const fe = (id, what, file, find, replace, tests = FRIENDSHIP) => ({ id, pr: '2.5-2', file, what, find, replace, tests });
 // The order of an end, from one step to the next: a fault swaps two neighbours.
 const FRIENDSHIP_END = ['test/services/messaging/friendship_end_test.dart'];
 const swap = (id, what, first, second, tests = FRIENDSHIP_END) => fe(id, what, FRIEND_END, first + second, second + first, tests);
-const END_OURS = '    if (!await _relayToAllSiblings(\n      jsonEncode(E2eEnvelope.buildGoodbye(sentTo: userId, block: block)),\n      peer: userId,\n    )) {\n      throw StateError(\'box end of $userId: a sibling was not told\');\n    }\n';
-const END_THEIRS = '    if (record!.state == ContactState.friend && outbox != null) {\n      final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());\n      for (final MapEntry(key: device, value: to)\n          in outbox.addressesFor(userId).entries) {\n        final sealed = await _seals.friendAt(userId, device, to, goodbye);\n        // No message in a goodbye: quiet, no wake (decision 91). A closed\n        // gate drops it: the old queue is dead, the record still ends here.\n        final sent =\n            sealed.frame != null &&\n            await _deliverFriend(\n                  outbox,\n                  to,\n                  sealed.frame!.encode(),\n                  mode: BoxSendMode.quiet,\n                  permit: sealed.permit,\n                ) ==\n                BoxSendOutcome.taken;\n        if (!sent) {\n          _firstContactLog(\'BOX_GOODBYE_NOT_SENT\', userId, {\'device\': device});\n        }\n      }\n    }\n';
-const END_QUEUES = '    await link.endBoxFriendship(userId, block: block);\n';
-const END_TOLD = '    _afterBoxFriendshipEnded(userId);\n';
-const READ_HISTORY = '    if (chat != null) _purgeConversationsLocally([chat]);\n';
+const END_OURS = '    if (!await _news.toAllSiblings(\n      jsonEncode(E2eEnvelope.buildGoodbye(sentTo: user, block: block)),\n      peer: user,\n    )) {\n      throw StateError(\'box end of $user: a sibling was not told\');\n    }\n';
+const END_THEIRS = '    if (record!.state == ContactState.friend && outbox != null) {\n      final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());\n      for (final MapEntry(key: device, value: to)\n          in outbox.addressesFor(user).entries) {\n        final sealed = await _seals.friendAt(user, device, to, goodbye);\n        // No message in a goodbye: quiet, no wake (decision 91). A closed\n        // gate drops it: the old queue is dead, the record still ends here.\n        final sent =\n            sealed.frame != null &&\n            await _frames.deliverUnder(\n                  outbox,\n                  to,\n                  sealed.frame!.encode(),\n                  mode: BoxSendMode.quiet,\n                  permit: sealed.permit,\n                ) ==\n                BoxSendOutcome.taken;\n        if (!sent) {\n          friendFlowLog(\'BOX_GOODBYE_NOT_SENT\', user, {\'device\': device});\n        }\n      }\n    }\n';
+const END_QUEUES = '    await link.endBoxFriendship(user, block: block);\n';
+const END_TOLD = '    _ended(user);\n';
+const READ_HISTORY = '    if (chat != null) _rows.purge([chat]);\n';
 const READ_STALE = '    if (_chains.stale) return false;\n';
-const READ_CHAT = '    // The chat goes, and its history with it, while its row still names the\n    // peer: a list refresh first would drop the row and leave the history\n    // on disk for a later friendship to show again (review).\n    onBoxFriendshipEnded?.call(userId);\n';
+const READ_CHAT = '    // The chat goes, and its history with it, while its row still names the\n    // peer: a list refresh first would drop the row and leave the history\n    // on disk for a later friendship to show again (review).\n    onEnded?.call(user);\n';
 const FRIENDSHIPS = [
   swap('FE26', 'the friend hears that we ended it before our own devices do', END_OURS, END_THEIRS),
   swap('FE27', "our end: the friend's queues go before the goodbye", END_THEIRS, END_QUEUES),
@@ -1716,39 +1715,44 @@ const FRIENDSHIPS = [
   swap('FE29', 'a goodbye read: the queues go, over the network, before the history', READ_HISTORY, END_QUEUES),
   swap('FE30', 'a goodbye read: the chat goes before anybody asks whose account it is now', READ_STALE, READ_CHAT, FIRST_CONTACT),
   swap('FE31', 'a goodbye read: the lists are told while the chat is still there', READ_CHAT, END_TOLD),
-  swap('FE32', 'the lists are told while the held frame is still there', '    _holds.end(userId);\n', '    _friendshipEnd.changed.raise();\n'),
-  fe('FE33', 'a frame that waits for the person outlives the friendship', FRIEND_END, '    _holds.end(userId);\n', '', FRIENDSHIP_END),
-  fe('FE34', 'the lists do not hear that a friendship ended', FRIEND_END, '    _friendshipEnd.changed.raise();\n', '', FRIENDSHIP_END),
+  swap('FE32', 'the lists are told while the held frame is still there', '    _holds.end(user);\n', '    changed.raise();\n'),
+  fe('FE33', 'a frame that waits for the person outlives the friendship', FRIEND_END, '    _holds.end(user);\n', '', FRIENDSHIP_END),
+  fe('FE34', 'the lists do not hear that a friendship ended', FRIEND_END, '    changed.raise();\n', '', FRIENDSHIP_END),
   fe('FE35', 'the timer an account owed comes back after it signed out', OBX,
     '  Future<void> sendTimer(int peer, int? seconds, DateTime at) => _sendTimer(\n    peer,\n    seconds,\n    at,\n    refused: () {\n      final own = _account.userId;\n      if (own != null) oweTimer(own, peer);\n    },\n  );\n',
     '  Future<void> sendTimer(int peer, int? seconds, DateTime at) {\n    final own = _account.userId;\n    return _sendTimer(\n      peer,\n      seconds,\n      at,\n      refused: () {\n        if (own != null) oweTimer(own, peer);\n      },\n    );\n  }\n', MO),
+  // A frame that is read may cost no search: it names the pair and spends one-time pre-keys (E114e).
+  fe('FE39', 'a frame from a friend whom only a search finds starts one', DEVL,
+    '(_source.listIsByHandle(user) || isBoxOnly(user))) {\n        return false;\n', '(_source.listIsByHandle(user) || isBoxOnly(user))) {\n        await listByHandle(user);\n', DL_TESTS),
+  fe('FE40', "the check of a frame's origin starts a search", DEVL,
+    '      return judge(await _source.getVerifiedDeviceList(m.senderId));\n', '      await listByHandle(m.senderId);\n      return judge(await _source.getVerifiedDeviceList(m.senderId));\n', DL_TESTS),
   // FE36-FE38: rules of FriendshipNews that older tests watch ("an unfriend whose sibling copy cannot go throws before
   // any goodbye…", "a chat timer refused while the gate was closed is sent as it stands when the gate opens…").
   fe('FE36', 'a device of ours whose queue we do not hold counts as told', TELL,
     '      final to = addresses[device];\n      var taken = false;\n', '      final to = addresses[device];\n      if (to == null) continue;\n      var taken = false;\n', FIRST_CONTACT),
-  fe('FE37', "a timer the friend's gate refused is not owed", FRIEND_KEPT, '      if (sealed.permit == null) refused();\n', '', FIRST_CONTACT),
-  fe('FE38', 'a gate closed to one device of the friend stops the rest', FRIEND_KEPT,
+  fe('FE37', "a timer the friend's gate refused is not owed", TELL, '      if (sealed.permit == null) refused();\n', '', FIRST_CONTACT),
+  fe('FE38', 'a gate closed to one device of the friend stops the rest', TELL,
     '      if (sealed.permit == null) refused();\n', '      if (sealed.permit == null) break;\n', FIRST_CONTACT),
   fe('FE01', "only the first device of the friend hears that it ended", FRIEND_END,
-    'in outbox.addressesFor(userId).entries) {', 'in outbox.addressesFor(userId).entries.take(1)) {'),
+    'in outbox.addressesFor(user).entries) {', 'in outbox.addressesFor(user).entries.take(1)) {'),
   fe('FE02', "an account that is deleted says goodbye to each friend's first device only", FRIEND_END,
     'in addresses.entries) {', 'in addresses.entries.take(1)) {'),
   fe('FE03', 'our other devices hear of a removal where it was a block', FRIEND_END,
-    'E2eEnvelope.buildGoodbye(sentTo: userId, block: block)', 'E2eEnvelope.buildGoodbye(sentTo: userId)'),
+    'E2eEnvelope.buildGoodbye(sentTo: user, block: block)', 'E2eEnvelope.buildGoodbye(sentTo: user)'),
   fe('FE04', 'our other devices are not told whom', FRIEND_END,
-    'E2eEnvelope.buildGoodbye(sentTo: userId, block: block)', 'E2eEnvelope.buildGoodbye(block: block)'),
+    'E2eEnvelope.buildGoodbye(sentTo: user, block: block)', 'E2eEnvelope.buildGoodbye(block: block)'),
   fe('FE05', "a goodbye wakes the friend's closed device", FRIEND_END,
     '                  mode: BoxSendMode.quiet,\n                  permit: sealed.permit,\n', '                  permit: sealed.permit,\n'),
   fe('FE06', "the goodbye of a deleted account wakes the friend's closed device", FRIEND_END,
     '                      mode: BoxSendMode.quiet,\n                      permit: goodbye.permit,\n', '                      permit: goodbye.permit,\n'),
   fe('FE07', 'a goodbye the box does not take stops the end half-way', FRIEND_END,
-    "          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});\n        }\n      }\n    }\n    await link",
-    "          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});\n          return;\n        }\n      }\n    }\n    await link"),
+    "          friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'device': device});\n        }\n      }\n    }\n    await link",
+    "          friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'device': device});\n          return;\n        }\n      }\n    }\n    await link"),
   fe('FE08', 'an account deleted right after the app was opened tells nobody', FRIEND_END,
     '            exemptJournal: true,\n', ''),
   fe('FE09', 'a block taken on our other device only removes the person here', FRIEND_END,
-    '    await link.endBoxFriendship(userId, block: block);\n    if (_chains.stale) return false;\n',
-    '    await link.endBoxFriendship(userId, block: false);\n    if (_chains.stale) return false;\n', FIRST_CONTACT),
+    '    await link.endBoxFriendship(user, block: block);\n    if (_chains.stale) return false;\n',
+    '    await link.endBoxFriendship(user, block: false);\n    if (_chains.stale) return false;\n', FIRST_CONTACT),
   fe('FE10', "the block in our other device's copy is not read", SIBLING_READ,
     'block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false', 'block: false', FIRST_CONTACT),
   fe('FE11', "a timer set on our other device is not read", SIBLING_READ,
@@ -1756,34 +1760,34 @@ const FRIENDSHIPS = [
   fe('FE12', 'a copy wakes our own closed device', TELL,
     '                    mode: BoxSendMode.quiet,\n', ''),
   fe('FE13', 'our devices count as told while our own list is unknown', TELL,
-    'if (siblings == null) return false;', 'if (siblings == null) return true;'),
+    'if (outbox == null || mine == null) return false;', 'if (outbox == null || mine == null) return true;'),
   fe('FE14', 'only the first of our other devices is told', TELL,
     '    for (final device in devices) {\n', '    for (final device in devices.take(1)) {\n'),
   fe('FE15', "the word of a new friend comes without their signed device list", TELL,
-    "                'authorization': _encryptionProvider\n                    ?.cachedDeviceList(userId)\n                    ?.authorization,\n",
+    "                'authorization': _signal.isWired\n                    ? _signal.cachedDeviceList(user)?.authorization\n                    : null,\n",
     "                'authorization': null,\n"),
   fe('FE16', 'the word of a new friend comes without their request queues', TELL,
     "                      'requestSid': origin.addresses\n                          .where((a) => a.peerDeviceId == device)\n                          .firstOrNull\n                          ?.sid,\n",
     "                      'requestSid': null,\n"),
-  fe('FE17', "a chat's timer goes to the friend's first device only", FRIEND_KEPT,
-    'in outbox.addressesFor(peerUserId).entries) {', 'in outbox.addressesFor(peerUserId).entries.take(1)) {'),
-  fe('FE18', "a chat's timer wakes the friend's closed device", FRIEND_KEPT,
-    '                mode: BoxSendMode.quiet,\n', ''),
-  fe('FE19', "our other devices do not hear of a chat's timer", FRIEND_KEPT,
-    '    await _relayToAllSiblings(\n      jsonEncode(\n        E2eEnvelope.buildTimer(ttl: seconds, sentAt: at, sentTo: peerUserId),\n      ),\n      peer: peerUserId,\n    );\n', ''),
-  fe('FE20', "the timer of a friend whose clock runs ahead beats our own later one", FRIEND_KEPT,
+  fe('FE17', "a chat's timer goes to the friend's first device only", TELL,
+    'in outbox.addressesFor(peer).entries) {', 'in outbox.addressesFor(peer).entries.take(1)) {'),
+  fe('FE18', "a chat's timer wakes the friend's closed device", TELL,
+    '                mode: BoxSendMode.quiet,\n                permit: sealed.permit,\n', '                permit: sealed.permit,\n'),
+  fe('FE19', "our other devices do not hear of a chat's timer", TELL,
+    '    await toAllSiblings(\n      jsonEncode(\n        E2eEnvelope.buildTimer(ttl: seconds, sentAt: at, sentTo: peer),\n      ),\n      peer: peer,\n    );\n', ''),
+  fe('FE20', "the timer of a friend whose clock runs ahead beats our own later one", TELL,
     'final at = timer.sentAt.isAfter(receivedAt) ? receivedAt : timer.sentAt;', 'final at = timer.sentAt;', FIRST_CONTACT),
-  fe('FE21', 'a search answer that names another account counts as the friend', FRIEND_KEPT,
-    'if (peer == null || peer.userId != userId) {', 'if (peer == null) {', FIRST_CONTACT),
-  fe('FE22', "another account's answer is refused only once its addresses are kept", FRIEND_KEPT,
-    "    if (peer == null || peer.userId != userId) {\n      throw StateError('box peer $userId: no search answer');\n    }\n    await link.firstContact.refreshServed(peer);\n    link.takeServedAddresses(userId, peer.addresses);\n",
-    "    if (peer == null) throw StateError('box peer $userId: no search answer');\n    await link.firstContact.refreshServed(peer);\n    link.takeServedAddresses(userId, peer.addresses);\n    if (peer.userId != userId) {\n      throw StateError('box peer $userId: no search answer');\n    }\n", FIRST_CONTACT),
-  fe('FE23', 'the keys a lookup of a friend served are not kept: the tap on a new key is always refused', FRIEND_KEPT,
+  fe('FE21', 'a search answer that names another account counts as the friend', DEVL,
+    'if (peer == null || peer.userId != user) {', 'if (peer == null) {', FIRST_CONTACT),
+  fe('FE22', "another account's answer is refused only once its addresses are kept", DEVL,
+    "    if (peer == null || peer.userId != user) {\n      throw StateError('box peer $user: no search answer');\n    }\n    await link.firstContact.refreshServed(peer);\n    link.takeServedAddresses(user, peer.addresses);\n",
+    "    if (peer == null) throw StateError('box peer $user: no search answer');\n    await link.firstContact.refreshServed(peer);\n    link.takeServedAddresses(user, peer.addresses);\n    if (peer.userId != user) {\n      throw StateError('box peer $user: no search answer');\n    }\n", FIRST_CONTACT),
+  fe('FE23', 'the keys a lookup of a friend served are not kept: the tap on a new key is always refused', DEVL,
     '    await link.firstContact.refreshServed(peer);\n', '', FIRST_CONTACT),
-  fe('FE24', 'a friend who started over makes the lookup fail', FRIEND_KEPT,
+  fe('FE24', 'a friend who started over makes the lookup fail', DEVL,
     '        // Judged again by the caller under whatever anchor is held.\n', '        rethrow;\n', FIRST_CONTACT),
-  fe('FE25', 'a lookup while the app is locked counts as made', FRIEND_KEPT,
-    'if (enc == null || !enc.isE2EReady) return false;', 'if (enc == null || !enc.isE2EReady) return true;', FIRST_CONTACT),
+  fe('FE25', 'a lookup while the app is locked counts as made', DEVL,
+    '    if (!_signal.isE2EReady) return false;\n    await _source.getVerifiedDeviceList(user, forceRefresh: true);\n', '    if (!_signal.isE2EReady) return true;\n    await _source.getVerifiedDeviceList(user, forceRefresh: true);\n', FIRST_CONTACT),
 ];
 
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
@@ -1891,24 +1895,23 @@ const MUTANTS = [
     tests: FIRST_CONTACT,
   },
   {
-    id: 'Z15', pr: 'row 17', file: `${PART}first_contact_end.dart`,
+    id: 'Z15', pr: 'row 17', file: FRIEND_END,
     what: "a goodbye read across an account switch ends the new account's friendship",
-    find: "  Future<bool> _takeGoodbye(int userId, {required bool block}) async {\n    if (_chains.stale) return false;\n",
-    replace: "  Future<bool> _takeGoodbye(int userId, {required bool block}) async {\n",
-    tests: FIRST_CONTACT,
-    survives: 'nothing awaits between the decrypt, which answers first since row 27 (RO04, RO06), and this check; PR 2.4-4 puts an await there and must turn this into a kill (its design, §3)',
+    find: "  Future<bool> takeGoodbye(int user, {required bool block}) async {\n    if (_chains.stale) return false;\n",
+    replace: "  Future<bool> takeGoodbye(int user, {required bool block}) async {\n",
+    tests: FRIENDSHIP_END,
   },
   {
-    id: 'Z16', pr: 'row 17', file: `${PART}first_contact_end.dart`,
+    id: 'Z16', pr: 'row 17', file: FRIEND_END,
     what: "a goodbye removes the new account's chat after a switch during the queue delete",
-    find: "    await link.endBoxFriendship(userId, block: block);\n    if (_chains.stale) return false;\n",
-    replace: "    await link.endBoxFriendship(userId, block: block);\n",
+    find: "    await link.endBoxFriendship(user, block: block);\n    if (_chains.stale) return false;\n",
+    replace: "    await link.endBoxFriendship(user, block: block);\n",
     tests: FIRST_CONTACT,
   },
   {
-    id: 'Z17', pr: 'row 17', file: `${PART}first_contact_end.dart`,
+    id: 'Z17', pr: 'row 17', file: FRIEND_END,
     what: "a goodbye cut off by a switch leaves its own account's history",
-    find: "    if (chat != null) _purgeConversationsLocally([chat]);\n",
+    find: "    if (chat != null) _rows.purge([chat]);\n",
     replace: "",
     tests: FIRST_CONTACT,
   },
@@ -3418,7 +3421,7 @@ const MUTANTS = [
   // The kept copies of a purged chat (#380): they go with clear chat, unfriend,
   // block and goodbye.
   {
-    id: 'Y01', pr: '380', file: `${PART}events.dart`, what: 'the chat purge leaves the chat\'s kept sends',
+    id: 'Y01', pr: '380', file: ROWS_FILE, what: 'the chat purge leaves the chat\'s kept sends',
     find: '    firePurge(_outbox.dropKeptOfChats(targets));\n', replace: '',
     tests: KEPT_PURGE,
   },

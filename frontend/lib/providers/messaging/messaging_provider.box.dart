@@ -52,7 +52,7 @@ extension MessagingBox on MessagingProvider {
     }
     // A friendship made over the box keys its chat by its local id, which a
     // restored contact backup (no `legacy`) must still find.
-    final conversationId = MessagingFirstContact._boxChatOf(peer);
+    final conversationId = peer?.boxChatId;
     // The chat list still hangs off server conversation ids (release N).
     // A contact this account blocked gets nothing read; a friend without a
     // conversation yet gets only its queue handoff and ack read (item 5: a
