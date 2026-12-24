@@ -32,12 +32,22 @@ The page server of the kit puts its small server's address into the bundle. For 
 | `second-device` (linked, an invitation, an edit, long away) | 19 of 19, 151 s | none of the four; 5 handoffs, all to request queues |
 | `removed` (removed open and closed, linked again) | 12 of 12, 72 s | none; 4 handoffs, the linked phone's 2 to request queues |
 | `new-phone` (the twelve words, thirty friends) | 10 of 10, 235 s | none, in 1,647 lines of 32 devices; 32 handoffs, the restored phone's 30 all to request queues |
-| `passcode` | 7 of 11, 95 s. The four WRONG lines are the mistake #419 mends and this branch does not have: in the log of each such start the code opens the vault just before the server has answered, and the chat list stays shut | none; no handoff |
+| `passcode` | 7 of 11, 95 s; with #419 in it 11 of 11: "Not as planned" | none; no handoff |
 
 ## Two ways to the friend, both seen
 
-- **Open when the waiting time ends:** the phone asks for its own list at once, the server does not answer because it still owes the new one, the phone gives up after ten seconds, and the handoff goes straight to the address the backup gave back (`BOX_FRIEND_HANDOFF_SENT {viaRequest: false}`). The reader's rule alone asks the friend.
+- **Open when the waiting time ends, its contacts given back before that** (every run but three, below): the phone asks for its own list at once, the server does not answer because it still owes the new one, the phone gives up after ten seconds, and the handoff goes straight to the address the backup gave back (`BOX_FRIEND_HANDOFF_SENT {viaRequest: false}`). The reader's rule alone asks the friend.
 - **Closed within those ten seconds:** at the next start the list is known, the handoff goes to the request queue (`viaRequest: true`), and the second copy to the friend's own queue asks (`BOX_FRIEND_RUNG {ok: true}`, heard from both new phones of the last drive). On the friend's side in the same second: the handoff on the request queue refused (`foreign_identity`), the copy held (`BOX_FOREIGN_IDENTITY_CALM`).
+
+## Not as planned
+
+- **The first run of "two new starts, the friend knew two phones" ended after 215 s, 1 of 2 right.** Its new phone STAYED OPEN on the waiting page until the time was over; every other run closes it there and opens it again, the kit's `reset` too. The chat list said "Brak czatów" until a tap on "Czaty", and no handoff went out in that session. The script then waited for a newer copy of the contacts on the server; none could come, nothing had changed. That step is gone.
+- **So the phone that stays open was played to the end three times, never closed** (the waiting time ended by the clock in the database, as in every run):
+  - Its contacts given back at the sign-in (once, 146 s): 7 of 7. The friend is in the list without a touch, the handoff goes out after ten seconds, and the friend is asked before anybody writes.
+  - Its contacts NOT given back at the sign-in (twice, 195 s and 232 s; program row 70, older than this branch): "Brak czatów" until a tap, and no handoff in that session, so the friend is asked by the first text and not before. That text arrives, everything else arrives with the answer, both write on, also after a new start. 6 of 7 each: the seventh line asks that nothing waits on the server, and one frame does (looked up in the second run: it lies in the queue of the phone that is gone, and that phone, opened once more, takes it).
+- **`passcode`, 7 of 11.** Three starts ended with "Brak czatów", the fourth line follows from the third. It is the mistake that #419 mends and this branch does not have: the code typed before the server has answered. Shown twice:
+  - The same bundle with #419's change in it (one byte: `s=1` becomes `s=4`): 11 of 11, 69 s, two of its starts with the code first.
+  - The padlock, the code typed at once, on a line so slow (1.5 s there and back) that the code came first in all eight tries: without the change "Brak czatów" in 3 of 4, with it in none of 4.
 
 ## Driven that morning, on the finished 0.2.139 (and #419) with the first half of the cure (the reader's rule) put into it
 
