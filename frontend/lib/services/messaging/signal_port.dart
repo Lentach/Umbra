@@ -2,6 +2,7 @@ import '../../models/message_model.dart';
 import '../../providers/encryption_provider.dart';
 import '../../utils/reply_preview_helper.dart';
 import '../device_list/device_list_cache.dart';
+import '../encryption/prekey_identity.dart' show FriendFrameIdentity;
 import '../encryption_service.dart' show BoxSeenMarks, WireKey;
 
 /// The Signal layer as a messaging module reads it (plan §2 rule 6): the
@@ -156,6 +157,51 @@ abstract interface class ForeignKeyPort {
   Future<void> drainReleasedFrames(int user);
 }
 
+/// What whoever reads a frame may ask of the encryption layer: under whose key
+/// it is, its plaintext, and the end of the copy kept for reading it again. It
+/// fails while the encryption layer is not wired ([SignalPort.isWired]).
+abstract interface class FrameReadPort {
+  /// Whose key [user]'s frame [ciphertext] carries, against the one pinned here,
+  /// told without a decrypt: a decrypt takes a changed key and only says so.
+  Future<FriendFrameIdentity> friendFrameIdentity(int user, String ciphertext);
+
+  /// [ciphertext] of [deviceId] of [user] in the clear. Under [messageId] the
+  /// plaintext is kept, so the same frame can be read again;
+  /// [onIdentity] hears the remote identity of the session that opened it.
+  Future<String> decrypt(
+    int user,
+    String ciphertext, {
+    required int deviceId,
+    int? messageId,
+    void Function(String? remoteIdentity)? onIdentity,
+  });
+
+  /// The plaintext [decrypt] kept under [messageId] goes: its reader is done.
+  Future<void> removeRawReplay(int messageId);
+}
+
+/// What only the beginning of a friendship (`FriendshipStart`,
+/// `FriendRequests`) may ask of the encryption layer beside [FrameReadPort].
+abstract interface class FirstContactPort implements FrameReadPort {
+  /// [DeviceListSource.adoptServedAccount], handing the list back. With
+  /// [replaceStaleAnchor] the served key takes the place of a pinned one: only
+  /// for somebody who is no contact now (decision 112).
+  Future<VerifiedDeviceList> adoptServedAccount(
+    int user, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+    bool replaceStaleAnchor = false,
+  });
+
+  /// A new session with [deviceId] of [user] from [bundle], which a search
+  /// answer served: no fetch. Throws when it cannot be built.
+  Future<void> buildSessionFromServedBundle(
+    int user,
+    int deviceId,
+    Map<String, dynamic> bundle,
+  );
+}
+
 /// The account's owed arrival confirmations (`boxowed_v1`, honest ticks), as
 /// the signal sender reads and writes them.
 abstract interface class OwedReceiptStore {
@@ -308,16 +354,16 @@ abstract interface class MessageRows {
   Future<void>? dropBoxOwedOfPeer(int own, int peer);
 }
 
-/// [SignalPort], [DeviceListSource], [ForeignKeyPort], [OwedReceiptStore] and
-/// [MessageRows] over the app's [EncryptionProvider], once the shell is handed
-/// one ([provider]); the shell holds the provider here and nowhere else. Every
-/// member is a plain call that returns the provider's own answer: no
-/// `async`, no extra turn of the event loop.
+/// Every port of this file over the app's [EncryptionProvider], once the shell
+/// is handed one ([provider]); the shell holds the provider here and nowhere
+/// else. Every member is a plain call that returns the provider's own answer:
+/// no `async`, no extra turn of the event loop.
 final class EncryptionSignalPort
     implements
         SignalPort,
         DeviceListSource,
         ForeignKeyPort,
+        FirstContactPort,
         OwedReceiptStore,
         MessageRows {
   /// The encryption layer; null until the shell is wired.
@@ -385,15 +431,49 @@ final class EncryptionSignalPort
   ) => provider!.adoptCarriedDeviceList(user, authorization);
 
   @override
-  Future<void> adoptServedAccount(
+  Future<VerifiedDeviceList> adoptServedAccount(
     int user, {
     required String identityKey,
     required Map<String, dynamic>? authorization,
+    bool replaceStaleAnchor = false,
   }) => provider!.adoptServedAccount(
     user,
     identityKey: identityKey,
     authorization: authorization,
+    replaceStaleAnchor: replaceStaleAnchor,
   );
+
+  @override
+  Future<void> buildSessionFromServedBundle(
+    int user,
+    int deviceId,
+    Map<String, dynamic> bundle,
+  ) => provider!.buildSessionFromServedBundle(user, deviceId, bundle);
+
+  @override
+  Future<FriendFrameIdentity> friendFrameIdentity(
+    int user,
+    String ciphertext,
+  ) => provider!.friendFrameIdentity(user, ciphertext);
+
+  @override
+  Future<String> decrypt(
+    int user,
+    String ciphertext, {
+    required int deviceId,
+    int? messageId,
+    void Function(String? remoteIdentity)? onIdentity,
+  }) => provider!.decrypt(
+    user,
+    ciphertext,
+    messageId: messageId,
+    deviceId: deviceId,
+    onIdentity: onIdentity,
+  );
+
+  @override
+  Future<void> removeRawReplay(int messageId) =>
+      provider!.removeRawReplay(messageId);
 
   @override
   ({int version, List<int> live})? get announcedOwnList =>
