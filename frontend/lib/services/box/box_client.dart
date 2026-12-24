@@ -262,6 +262,9 @@ class BoxClient {
   /// How long the next [_askTimer] runs when the box names no time.
   Duration _nextWait = kBoxAskAgain;
 
+  /// When the last `subscribe` went out, on any connection ([wake]).
+  DateTime? _askedAt;
+
   /// The questions without an ok since the last ok have their line in the
   /// durable log.
   bool _missLogged = false;
@@ -317,6 +320,19 @@ class BoxClient {
       ..resetAttempts()
       ..cancel();
     if (_socket == null) _open();
+  }
+
+  /// The line is good again: a connection that waits for its next try is
+  /// opened now, not after up to 30 s in which nothing is sent and nothing
+  /// arrives (messaging program §10 row 54). Not within [kBoxAskAgain] of the
+  /// last `subscribe`: on a line that keeps breaking every wake costs one, and
+  /// the box takes 60 per address in 15 minutes, then none for the rest of
+  /// them. The backoff still runs there.
+  void wake() {
+    final asked = _askedAt;
+    if (!_wanted || _socket != null) return;
+    if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;
+    connect();
   }
 
   /// The app came back from the background (`ConnectionProvider
@@ -762,7 +778,9 @@ class BoxClient {
             for (final (:rid, :sig) in sigs)
               if (_set.containsKey(rid)) {'rid': rid, 'sig': sig},
           ];
-          return subs.isEmpty ? null : {'v': 1, 'subs': subs};
+          if (subs.isEmpty) return null;
+          _askedAt = clock.now();
+          return {'v': 1, 'subs': subs};
         },
       );
       // That connection is gone, and what it knew went with it ([_drop]).

@@ -1401,6 +1401,49 @@ const BOX_OWED = [
     survives: 'the hold must begin and end within the few microtasks between the check after signing and the answer; no caller does, and no test can place it there' },
 ];
 
+// Row 54 (program §10): the box wakes with the account socket ([BoxClient.wake]), and the word to our
+// other devices that somebody is a friend now waits for the box (`_relayFriendship`).
+const CPB_TESTS = ['test/providers/connection_provider_box_test.dart'];
+const TELL = `${PART}first_contact_relay.dart`;
+const dv = (id, what, find, replace, tests = BXC_TESTS, file = BXC) => ({ id, pr: 'row 54', file, what, find, replace, tests });
+const SECOND_DEVICE = [
+  dv('SD01', 'the box is not woken with the account socket',
+    '      ..releaseSubscribes()\n      ..wake();\n', '      ..releaseSubscribes();\n', CPB_TESTS, `${BOX}box_session_connection.dart`),
+  dv('SD02', 'the wake opens nothing',
+    'if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;\n    connect();\n',
+    'if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;\n'),
+  dv('SD03', 'every break of a bad line costs a subscribe',
+    '    if (asked != null && clock.now().difference(asked) < kBoxAskAgain) return;\n    connect();\n', '    connect();\n'),
+  dv('SD04', 'the last subscribe is not noted, so the floor never holds',
+    '          _askedAt = clock.now();\n', ''),
+  dv('SD05', 'the floor holds a moment too long',
+    'difference(asked) < kBoxAskAgain) return;\n    connect();', 'difference(asked) <= kBoxAskAgain) return;\n    connect();'),
+  dv('SD06', 'a wake replaces a connection that is up or being made',
+    '    if (!_wanted || _socket != null) return;\n    if (asked',
+    '    if (!_wanted) return;\n    if (_socket != null) _drop();\n    if (asked'),
+  dv('SD07', 'a wake opens a box nobody wants, or one that was closed',
+    '    if (!_wanted || _socket != null) return;\n    if (asked', '    if (_socket != null) return;\n    if (asked'),
+  dv('SD08', 'the word is told at once, the box there or not',
+    '    if (link.whenReached() == null && await _tellFriendship(userId, served)) {\n',
+    '    if (await _tellFriendship(userId, served) || true) {\n', FIRST_CONTACT, TELL),
+  dv('SD09', 'the accept waits for the box',
+    '    _chains.run(userId, () async {\n      // Null: the box is there, and it refused.\n      while (await (link.whenReached() ?? Future.value(false))) {\n        if (_chains.stale || await _tellFriendship(userId, served)) return;\n      }\n    }).ignore();\n',
+    '    await _chains.run(userId, () async {\n      while (await (link.whenReached() ?? Future.value(false))) {\n        if (_chains.stale || await _tellFriendship(userId, served)) return;\n      }\n    });\n', FIRST_CONTACT, TELL),
+  dv('SD10', 'it waits beside his read chain, so what he writes can be passed on first',
+    '    _chains.run(userId, () async {\n      // Null: the box is there, and it refused.\n      while (await (link.whenReached() ?? Future.value(false))) {\n        if (_chains.stale || await _tellFriendship(userId, served)) return;\n      }\n    }).ignore();\n',
+    '    (() async {\n      while (await (link.whenReached() ?? Future.value(false))) {\n        if (_chains.stale || await _tellFriendship(userId, served)) return;\n      }\n    })().ignore();\n', FIRST_CONTACT, TELL),
+  dv('SD11', 'a sign-out does not end it: the next account tells it',
+    '        if (_chains.stale || await _tellFriendship(userId, served)) return;\n',
+    '        if (await _tellFriendship(userId, served)) return;\n', FIRST_CONTACT, TELL),
+  dv('SD12', 'it is lost when the box goes before it answered',
+    '        if (_chains.stale || await _tellFriendship(userId, served)) return;\n',
+    '        if (!_chains.stale) await _tellFriendship(userId, served);\n        return;\n', FIRST_CONTACT, TELL),
+  dv('SD13', 'a box that refuses it is asked again and again',
+    'link.whenReached() ?? Future.value(false)', 'link.whenReached() ?? Future.delayed(const Duration(milliseconds: 1), () => true)', FIRST_CONTACT, TELL),
+  dv('SD14', 'it is told of somebody removed or blocked since',
+    '    if (record?.state != ContactState.friend) return true;\n', '', FIRST_CONTACT, TELL),
+];
+
 /** `{ id, pr, file, what, find, replace, tests, owed?, survives? }`. M01–M18: the Phase 0 sample. */
 const MUTANTS = [
   {
@@ -3166,6 +3209,7 @@ const MUTANTS = [
   ...SEND_OUTLIVED,
   ...LAST_LINE, ...REMOVED, ...UNREAD,
   ...BOX_OWED,
+  ...SECOND_DEVICE,
 ];
 
 function git(...args) {

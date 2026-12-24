@@ -20,6 +20,10 @@ abstract interface class BoxFirstContactLink {
   /// tells the box's "full" refusal apart ([BoxRequestSend.busy]).
   Future<BoxRequestSend> deliverRequest(ContactOutbound to, Uint8List body);
 
+  /// Null while the box takes a frame now. Else answers once: true when it
+  /// next does, false when this session ended first.
+  Future<bool>? whenReached();
+
   /// This device's inbound queue for [userId] (a `pendingOut` record, E15b),
   /// created, stored and subscribed now — the address our request offers.
   /// Null when the box or the store refused.

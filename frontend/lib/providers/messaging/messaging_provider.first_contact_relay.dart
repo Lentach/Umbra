@@ -85,10 +85,32 @@ extension MessagingFirstContactRelay on MessagingProvider {
   /// account's handoff), so one that missed an earlier copy still befriends
   /// and hands the account its queue — decision 16 keeps the account from
   /// writing to us until every one of our devices has. A sibling already a
-  /// friend ignores it. Built from what this device holds: the record's
-  /// addresses, bundles and profile, and the account's kept list.
+  /// friend ignores it.
+  ///
+  /// With the box away the copy would be lost, and nobody tells it again
+  /// (messaging program §10 row 54). It then waits, without the caller, for the
+  /// box to be there and to answer. On his read chain: nothing he writes is
+  /// passed on before it, and a sign-out ends it.
   Future<void> _relayFriendship(int userId, {FirstContactPeer? served}) async {
+    final link = _boxLinks.firstContact;
+    if (link == null) return;
+    if (link.whenReached() == null && await _tellFriendship(userId, served)) {
+      return;
+    }
+    _chains.run(userId, () async {
+      // Null: the box is there, and it refused.
+      while (await (link.whenReached() ?? Future.value(false))) {
+        if (_chains.stale || await _tellFriendship(userId, served)) return;
+      }
+    }).ignore();
+  }
+
+  /// One telling of it, while [userId] is a friend, built from what this device
+  /// holds now: the record's addresses, bundles and profile, and the account's
+  /// kept list. False when the box did not take every copy.
+  Future<bool> _tellFriendship(int userId, FirstContactPeer? served) async {
     final record = _boxLinks.firstContact?.firstContact.contactOf(userId);
+    if (record?.state != ContactState.friend) return true;
     final origin = record?.boxOrigin;
     final peer =
         served ??
@@ -118,8 +140,8 @@ extension MessagingFirstContactRelay on MessagingProvider {
                     },
                 ],
               }));
-    if (peer == null) return;
-    await _relayToAllSiblings(
+    if (peer == null) return true;
+    return _relayToAllSiblings(
       jsonEncode(
         E2eEnvelope.buildFriendRelay(
           E2eEnvelope.typeFriendAccepted,
