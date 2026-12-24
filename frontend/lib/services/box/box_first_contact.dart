@@ -336,9 +336,7 @@ class BoxFirstContact {
       jsonEncode({'u': claim.username, 'g': claim.tag});
 
   static bool _boxRequest(ContactRecord record) =>
-      record.state == ContactState.pendingIn &&
-      record.boxOrigin != null &&
-      record.legacy.requestId == null;
+      record.isBoxRequest(ContactState.pendingIn);
 
   /// The most frames kept per requesting device: a re-sent request joins
   /// the earlier one, and a forged frame naming the account never REPLACES
@@ -608,10 +606,8 @@ class BoxFirstContact {
       record.queues.isNotEmpty;
 
   static bool _pendingOverBox(ContactRecord record) =>
-      (record.state == ContactState.pendingIn ||
-          record.state == ContactState.pendingOut) &&
-      record.boxOrigin != null &&
-      record.legacy.requestId == null;
+      record.isBoxRequest(ContactState.pendingIn) ||
+      record.isBoxRequest(ContactState.pendingOut);
 
   /// This account asked [userId] over the box (E15b) — or a sibling did and
   /// said so (E15e): a `pendingOut` record under [profile], holding the

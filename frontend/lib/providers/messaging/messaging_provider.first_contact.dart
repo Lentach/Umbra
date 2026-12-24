@@ -20,13 +20,9 @@ part of '../messaging_provider.dart';
 ///   (E15j), and its chat's timer setting travels between the devices
 ///   (E15k).
 extension MessagingFirstContact on MessagingProvider {
-  /// Whether [record] is a request pending over the box in [state]
-  /// (`pendingIn` or `pendingOut`): no request the server carries.
+  /// [ContactRecord.isBoxRequest]; false without a record.
   static bool _boxPending(ContactRecord? record, ContactState state) =>
-      record != null &&
-      record.state == state &&
-      record.boxOrigin != null &&
-      record.legacy.requestId == null;
+      record?.isBoxRequest(state) ?? false;
 
   // ---------- Send (E15a, E15b, E15e) ----------
 

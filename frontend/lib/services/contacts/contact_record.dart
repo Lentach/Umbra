@@ -765,6 +765,11 @@ class ContactRecord {
   bool get onBoxRoute =>
       boxOrigin != null || queues.isNotEmpty || outbound.isNotEmpty;
 
+  /// Whether this is a request pending over the box in [state] (`pendingIn` or
+  /// `pendingOut`): no request the server carries.
+  bool isBoxRequest(ContactState state) =>
+      this.state == state && boxOrigin != null && legacy.requestId == null;
+
   Map<String, dynamic> toJson() => {
     'v': currentVersion,
     'userId': userId,
