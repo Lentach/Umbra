@@ -767,6 +767,10 @@ class ContactBackupService {
       // The server ANSWERED: this account has no row. That is knowledge, and
       // `rowStatusUnknown` must not read it as ignorance.
       _rowAbsent = true;
+      // A door that lost the profile asks again, and can overtake the first
+      // copy on its way out. The key that copy is under stays: a second one
+      // would replace it on this device, and the row would open for nobody.
+      if (_state == ContactBackupState.ready && _blob == null) return;
       // No row. Only a session that can also make a wrap may mint one — a
       // content key nobody can unwrap is worse than no backup at all.
       if (password == null) {

@@ -1394,6 +1394,14 @@ const REMOVED = [
     '        final record = _records[peerUserId];\n        if (record != null) await _markEnded', '        final record = _decode(kv.getString(recordKey(userId, peerUserId)), peerUserId).record;\n        if (record != null) await _markEnded', CS_TESTS, CS),
 ];
 
+// Row 72: the shell connects as soon as the tokens are stored, and its connect looks once whether the copy of the contacts is being asked for.
+const COPY_ASKED = [
+  { id: 'NC01', pr: 'row 72', file: 'frontend/lib/providers/auth/auth_provider.session.dart', what: 'the copy is asked for only when the profile has answered, long after the connect',
+    find: '    if (userId != null) askForCopy?.call(userId);\n', replace: '    if (userId != null && askForCopy != null) {\n      _api.fetchMe(access).then((_) => askForCopy(userId)).ignore();\n    }\n', tests: CBS_TESTS },
+  { id: 'NC02', pr: 'row 72', file: CBS, what: 'a door that asks again makes a second key while the copy under the first is on its way',
+    find: '      if (_state == ContactBackupState.ready && _blob == null) return;\n', replace: '', tests: CBS_TESTS },
+];
+
 // Rows 32 and 34: the ids of the unread messages are the badge, and one rule takes them out again.
 const JOURNAL = 'frontend/lib/services/contacts/contact_store_inbox.dart';
 const JOURNAL_TESTS = ['test/services/contacts/contact_store_inbox_test.dart'];
@@ -3860,6 +3868,7 @@ const MUTANTS = [
   ...OUTLIVED,
   ...SEND_OUTLIVED,
   ...LAST_LINE, ...REMOVED, ...UNREAD,
+  ...COPY_ASKED,
   ...BOX_OWED,
   ...STARTED_OVER,
   ...CATCH_UP,

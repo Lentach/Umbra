@@ -69,7 +69,22 @@ extension AuthCredentialDoors on AuthProvider {
     String? phrase,
   }) async {
     if (ended != _endedSessions) return;
-    await _persistTokens(body);
+    // PR2.4: the ONLY moment the account password exists in this process.
+    // Deliberately not awaited — PBKDF2-600k is 1-2 s on a phone and the
+    // shell must not wait for it; `ConnectionProvider.connect()` awaits
+    // `ContactBackupService.ready` inside its own budget before the socket.
+    // Not behind the profile below: the shell connects without waiting for it.
+    await _persistTokens(
+      body,
+      askForCopy: (userId) => unawaited(
+        _resolveContactBackup(
+          userId: userId,
+          token: _token!,
+          password: password,
+          phrase: phrase,
+        ),
+      ),
+    );
     // A sign-out during that write left no token: the door's catch asks.
     final userData = await _api.fetchMe(_token!);
     if (ended != _endedSessions) return;
@@ -80,18 +95,6 @@ extension AuthCredentialDoors on AuthProvider {
     _recoverableUsername = null;
     _isError = false;
     _startSessionRefreshTimer();
-    // PR2.4: the ONLY moment the account password exists in this process.
-    // Deliberately not awaited — PBKDF2-600k is 1-2 s on a phone and the
-    // shell must not wait for it; `ConnectionProvider.connect()` awaits
-    // `ContactBackupService.ready` inside its own budget before the socket.
-    unawaited(
-      _resolveContactBackup(
-        userId: _currentUser!.id,
-        token: _token!,
-        password: password,
-        phrase: phrase,
-      ),
-    );
     notifyListeners();
   }
 
