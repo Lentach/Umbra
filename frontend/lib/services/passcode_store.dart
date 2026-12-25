@@ -317,7 +317,10 @@ class DevicePasscodeStore implements PasscodeStore {
   Future<void> saveLastActiveAt(int? epochMs) async {
     final prefs = await SharedPreferences.getInstance();
     if (epochMs == null) {
-      await prefs.remove(lastActiveKey);
+      // A stamp that stays opens the next start, so a refusal is an error.
+      if (!await prefs.remove(lastActiveKey)) {
+        throw StateError('the stamp was not removed');
+      }
       return;
     }
     await prefs.setInt(lastActiveKey, epochMs);

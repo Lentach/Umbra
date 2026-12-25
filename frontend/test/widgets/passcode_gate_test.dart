@@ -33,6 +33,21 @@ Widget _host(PasscodeProvider passcode) => ChangeNotifierProvider.value(
   ),
 );
 
+/// What Android sends when the app is left, and when it comes back.
+const List<AppLifecycleState> _away = [
+  AppLifecycleState.inactive,
+  AppLifecycleState.hidden,
+  AppLifecycleState.paused,
+];
+const List<AppLifecycleState> _back = [
+  AppLifecycleState.hidden,
+  AppLifecycleState.inactive,
+  AppLifecycleState.resumed,
+];
+
+void _signals(WidgetTester tester, List<AppLifecycleState> states) =>
+    states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
 void main() {
   late MemoryPasscodeStore store;
   late FakePasscodeKdf kdf;
@@ -53,6 +68,59 @@ void main() {
 
     expect(find.byKey(_guarded), findsOneWidget);
     expect(find.text('SECRET CHATS'), findsOneWidget);
+  });
+
+  // The signed-in shell stands only once the sign-in is restored, which waits
+  // for the server. The gate stands from the first frame.
+  testWidgets('the gate itself hears that the app is left and comes back, so '
+      'a leaving before the shell stands is judged too', (tester) async {
+    await passcode.initialize();
+    await passcode.enable(passcode: '1234', mode: PasscodeMode.digits4);
+    await tester.pumpWidget(_host(passcode));
+    await tester.pumpAndSettle();
+
+    _signals(tester, _away);
+    await tester.pump();
+    now += const Duration(seconds: 30).inMilliseconds;
+    _signals(tester, _back);
+    await tester.pumpAndSettle();
+    expect(passcode.state, PasscodeLockState.unlocked);
+    expect(find.text('SECRET CHATS').hitTestable(), findsOneWidget);
+
+    _signals(tester, _away);
+    await tester.pump();
+    now += const Duration(hours: 1).inMilliseconds;
+    _signals(tester, _back);
+    await tester.pumpAndSettle();
+    expect(passcode.state, PasscodeLockState.locked);
+    expect(find.text('SECRET CHATS'), findsNothing);
+  });
+
+  testWidgets('a gate that is born while the app is already left counts it as '
+      'left', (tester) async {
+    await passcode.initialize();
+    await passcode.enable(passcode: '1234', mode: PasscodeMode.digits4);
+    await passcode.noteBackgrounded();
+    now += const Duration(seconds: 5).inMilliseconds;
+    _signals(tester, _away);
+
+    // The next start: left again before the first frame.
+    final next = PasscodeProvider(store: store, kdf: kdf, nowMs: () => now);
+    final starting = next.initialize();
+    // `runApp` builds its first frame in the background too.
+    tester.binding.scheduleForcedFrame();
+    await tester.pumpWidget(_host(next));
+    expect(find.byType(PasscodeGate), findsOneWidget);
+    await starting;
+    expect(next.state, PasscodeLockState.unlocked);
+
+    now += const Duration(hours: 1).inMilliseconds;
+    _signals(tester, _back);
+    await tester.pumpAndSettle();
+
+    expect(next.state, PasscodeLockState.locked);
+    expect(find.text('SECRET CHATS'), findsNothing);
+    next.dispose();
   });
 
   testWidgets('before initialize resolves, the app is NOT painted',

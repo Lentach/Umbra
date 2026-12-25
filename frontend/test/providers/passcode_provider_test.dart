@@ -14,6 +14,60 @@ import 'package:fireplace/widgets/input/composer_keyboard_signals.dart';
 
 import '../support/passcode_fakes.dart';
 
+/// Saves a stamp but cannot remove one.
+class _CannotClearStampStore extends MemoryPasscodeStore {
+  int refused = 0;
+
+  @override
+  Future<void> saveLastActiveAt(int? epochMs) async {
+    if (epochMs == null) {
+      refused++;
+      throw StateError('the store is unwritable');
+    }
+    await super.saveLastActiveAt(epochMs);
+  }
+}
+
+/// Answers [load] only when the test lets it, like a slow Keystore.
+class _SlowLoadStore extends MemoryPasscodeStore {
+  Completer<void>? _reading;
+
+  int loads = 0;
+
+  Completer<void> hold() => _reading = Completer<void>();
+
+  @override
+  Future<PasscodeRecord> load() async {
+    loads++;
+    await _reading?.future;
+    return super.load();
+  }
+}
+
+/// Derives only when the test lets it: the real one takes its time, and the
+/// app can be left meanwhile.
+class _SlowKdf extends FakePasscodeKdf {
+  Completer<void>? _deriving;
+
+  Completer<void> hold() => _deriving = Completer<void>();
+
+  @override
+  Future<Uint8List> derive({
+    required String passcode,
+    required Uint8List salt,
+    required int iterations,
+    int lengthBytes = 32,
+  }) async {
+    await _deriving?.future;
+    return super.derive(
+      passcode: passcode,
+      salt: salt,
+      iterations: iterations,
+      lengthBytes: lengthBytes,
+    );
+  }
+}
+
 void main() {
   const t0 = 1757000000000;
 
@@ -894,7 +948,7 @@ void main() {
       await passcode.setAutoLockSeconds(0);
       pickerActive = true;
       await passcode.noteBackgrounded();
-      final departedAt = store.record.lastActiveAtMs;
+      expect(store.record.lastActiveAtMs, t0);
       expect(passcode.state, PasscodeLockState.unlocked);
 
       // The span self-caps (3 min) without the page ever reporting visible;
@@ -903,8 +957,8 @@ void main() {
       pickerActive = false;
       await passcode.noteBackgrounded();
       expect(passcode.state, PasscodeLockState.locked);
-      expect(store.record.lastActiveAtMs, departedAt,
-          reason: 'the second signal locks but does not move the departure');
+      expect(store.record.lastActiveAtMs, isNull,
+          reason: 'the second signal locks, and a lock ends the window');
     });
 
     test('the curtain drops synchronously on a departure and lifts only after '
@@ -962,6 +1016,324 @@ void main() {
       await passcode.evaluateOnForeground();
 
       expect(passcode.state, PasscodeLockState.disabled);
+    });
+  });
+
+  group('a lock outlives the process: only the code opens it', () {
+    setUp(() async {
+      await passcode.initialize();
+      await passcode.enable(passcode: '1234', mode: PasscodeMode.digits4);
+      await passcode.setAutoLockSeconds(60);
+    });
+
+    /// The app closed and started again: a new provider over the same store.
+    Future<PasscodeProvider> restarted() async {
+      final next = build();
+      await next.initialize();
+      return next;
+    }
+
+    /// What Android delivers when the app comes back (`hidden`, `inactive`,
+    /// `resumed`): MainShell hands the first two on as leaving signals.
+    Future<void> comeBack(PasscodeProvider provider) async {
+      await provider.noteBackgrounded();
+      await provider.noteBackgrounded();
+      await provider.evaluateOnForeground();
+    }
+
+    test('leaving a locked app does not open the auto-lock window again',
+        () async {
+      await passcode.noteBackgrounded();
+      now += const Duration(seconds: 61).inMilliseconds;
+      await passcode.evaluateOnForeground();
+      expect(passcode.state, PasscodeLockState.locked);
+
+      now += const Duration(seconds: 5).inMilliseconds;
+      await passcode.noteBackgrounded();
+      now += const Duration(seconds: 5).inMilliseconds;
+
+      expect((await restarted()).state, PasscodeLockState.locked);
+    });
+
+    test('the padlock holds although an earlier departure is still inside the '
+        'window', () async {
+      await passcode.setAutoLockSeconds(3600);
+      await passcode.noteBackgrounded();
+      now += const Duration(seconds: 5).inMilliseconds;
+      await passcode.evaluateOnForeground();
+      expect(passcode.state, PasscodeLockState.unlocked);
+
+      await passcode.lockNow();
+      now += const Duration(seconds: 5).inMilliseconds;
+
+      expect((await restarted()).state, PasscodeLockState.locked);
+    });
+
+    test('a start that came up locked stays locked when the clock is set back '
+        'into the window', () async {
+      await passcode.noteBackgrounded();
+      now += const Duration(minutes: 5).inMilliseconds;
+      expect((await restarted()).state, PasscodeLockState.locked);
+
+      now = t0 + const Duration(seconds: 30).inMilliseconds;
+
+      expect((await restarted()).state, PasscodeLockState.locked);
+    });
+
+    test('leaving again before the return is judged does not move the moment '
+        'being judged', () async {
+      final slow = _SlowLoadStore()..record = store.record;
+      store = slow;
+      final provider = await restarted();
+      expect(await provider.unlock('1234'), PasscodeUnlockResult.ok);
+      await provider.noteBackgrounded();
+      now += const Duration(minutes: 5).inMilliseconds;
+
+      final reading = slow.hold();
+      final verdict = provider.evaluateOnForeground();
+      final leftAgain = provider.noteBackgrounded();
+      await pumpEventQueue();
+      reading.complete();
+      await verdict;
+      await leftAgain;
+
+      expect(provider.state, PasscodeLockState.locked);
+      now += const Duration(seconds: 5).inMilliseconds;
+      expect((await restarted()).state, PasscodeLockState.locked);
+    });
+
+    test('leaving again while a short absence is judged still counts as '
+        'leaving', () async {
+      final slow = _SlowLoadStore()..record = store.record;
+      store = slow;
+      final provider = await restarted();
+      expect(await provider.unlock('1234'), PasscodeUnlockResult.ok);
+      await provider.noteBackgrounded();
+      now += const Duration(seconds: 5).inMilliseconds;
+
+      final reading = slow.hold();
+      final verdict = provider.evaluateOnForeground();
+      final leftAgain = provider.noteBackgrounded();
+      await pumpEventQueue();
+      reading.complete();
+      await verdict;
+      await leftAgain;
+      expect(provider.state, PasscodeLockState.unlocked);
+      expect(provider.curtained, isTrue, reason: 'nobody is looking at it');
+
+      now += const Duration(hours: 1).inMilliseconds;
+      await comeBack(provider);
+
+      expect(provider.state, PasscodeLockState.locked);
+    });
+
+    test('an unlock that finishes after the app was left counts the absence '
+        'from the leaving', () async {
+      final slow = _SlowKdf();
+      kdf = slow;
+      final provider = await restarted();
+      await provider.lockNow();
+
+      final deriving = slow.hold();
+      final unlocking = provider.unlock('1234');
+      await provider.noteBackgrounded();
+      now += const Duration(seconds: 2).inMilliseconds;
+      deriving.complete();
+      expect(await unlocking, PasscodeUnlockResult.ok);
+      expect(store.record.lastActiveAtMs, t0, reason: 'the leaving, not later');
+
+      now += const Duration(hours: 1).inMilliseconds;
+      await comeBack(provider);
+      expect(provider.state, PasscodeLockState.locked);
+    });
+
+    test('a lock that falls while the code is being changed holds', () async {
+      final slow = _SlowKdf();
+      kdf = slow;
+      final provider = await restarted();
+      expect(await provider.unlock('1234'), PasscodeUnlockResult.ok);
+      await provider.setAutoLockSeconds(0);
+
+      final deriving = slow.hold();
+      final changing = provider.change(
+        current: '1234',
+        next: '5678',
+        mode: PasscodeMode.digits4,
+      );
+      await provider.noteBackgrounded();
+      expect(provider.state, PasscodeLockState.locked);
+      deriving.complete();
+      expect(await changing, isTrue);
+
+      expect(provider.state, PasscodeLockState.locked);
+      expect(await provider.unlock('5678'), PasscodeUnlockResult.ok);
+    });
+
+    test('a glance at the notifications during the unlock does not ask for the '
+        'code again', () async {
+      final slow = _SlowKdf();
+      kdf = slow;
+      final provider = await restarted();
+      await provider.lockNow();
+
+      final deriving = slow.hold();
+      final unlocking = provider.unlock('1234');
+      await provider.noteBackgrounded();
+      deriving.complete();
+      expect(await unlocking, PasscodeUnlockResult.ok);
+      now += const Duration(seconds: 2).inMilliseconds;
+      await provider.evaluateOnForeground();
+
+      expect(provider.state, PasscodeLockState.unlocked);
+    });
+
+    test('an app left before its start was judged is left all the same',
+        () async {
+      await passcode.noteBackgrounded();
+      now += const Duration(seconds: 5).inMilliseconds;
+      final slow = _SlowLoadStore()..record = store.record;
+      store = slow;
+      final provider = build();
+
+      final reading = slow.hold();
+      final starting = provider.initialize();
+      await provider.noteBackgrounded();
+      reading.complete();
+      now += const Duration(seconds: 3).inMilliseconds;
+      await starting;
+      expect(provider.state, PasscodeLockState.unlocked);
+      expect(
+        store.record.lastActiveAtMs,
+        t0 + const Duration(seconds: 5).inMilliseconds,
+        reason: 'the leaving, not the end of the start',
+      );
+
+      now += const Duration(hours: 1).inMilliseconds;
+      await comeBack(provider);
+
+      expect(provider.state, PasscodeLockState.locked);
+    });
+
+    test('an app left while the passcode is being set up is left all the same',
+        () async {
+      final slow = _SlowKdf();
+      kdf = slow;
+      store = MemoryPasscodeStore();
+      final provider = await restarted();
+
+      final deriving = slow.hold();
+      final enabling = provider.enable(
+        passcode: '1234',
+        mode: PasscodeMode.digits4,
+      );
+      await provider.noteBackgrounded();
+      now += const Duration(seconds: 2).inMilliseconds;
+      deriving.complete();
+      expect(await enabling, isTrue);
+      expect(store.record.lastActiveAtMs, t0, reason: 'the leaving, not later');
+
+      now += const Duration(hours: 1).inMilliseconds;
+      await comeBack(provider);
+
+      expect(provider.state, PasscodeLockState.locked);
+    });
+
+    test('a start that is locked because the credential does not answer stays '
+        'locked for the next one', () async {
+      await passcode.noteBackgrounded();
+      final readable = store.record;
+      store.record = PasscodeRecord(
+        enabled: false,
+        credentialUnavailable: true,
+        mode: readable.mode,
+        salt: null,
+        verifier: null,
+        iterations: readable.iterations,
+        autoLockSeconds: readable.autoLockSeconds,
+        lastActiveAtMs: readable.lastActiveAtMs,
+        failedAttempts: 0,
+        lockoutUntilMs: null,
+      );
+      final unanswered = await restarted();
+      expect(unanswered.state, PasscodeLockState.locked);
+      unanswered.dispose();
+
+      final stamp = store.record.lastActiveAtMs;
+      store.record = readable;
+      await store.saveLastActiveAt(stamp);
+
+      expect((await restarted()).state, PasscodeLockState.locked);
+    });
+
+    test('two questions for one return get one answer', () async {
+      final slow = _SlowLoadStore()..record = store.record;
+      store = slow;
+      final provider = await restarted();
+      expect(await provider.unlock('1234'), PasscodeUnlockResult.ok);
+      await provider.noteBackgrounded();
+      now += const Duration(hours: 1).inMilliseconds;
+      final before = slow.loads;
+
+      // The gate and the shell both ask.
+      await Future.wait([
+        provider.evaluateOnForeground(),
+        provider.evaluateOnForeground(),
+      ]);
+
+      expect(provider.state, PasscodeLockState.locked);
+      expect(slow.loads - before, 1,
+          reason: 'a second read could answer after the code was entered, '
+              'find no stamp, and lock again');
+    });
+
+    test('a store that cannot forget the stamp still leaves the app locked',
+        () async {
+      final failing = _CannotClearStampStore()..record = store.record;
+      store = failing;
+      final provider = build();
+      await provider.initialize();
+      expect(await provider.unlock('1234'), PasscodeUnlockResult.ok);
+      failing.refused = 0;
+
+      await provider.lockNow();
+
+      expect(failing.refused, 1);
+      expect(provider.state, PasscodeLockState.locked);
+      expect(await provider.unlock('1234'), PasscodeUnlockResult.ok);
+    });
+
+    test('the code ends it: after the unlock a short absence needs no code, '
+        'also across a restart', () async {
+      await passcode.lockNow();
+      expect(await passcode.unlock('1234'), PasscodeUnlockResult.ok);
+
+      now += const Duration(seconds: 5).inMilliseconds;
+      await passcode.noteBackgrounded();
+      now += const Duration(seconds: 30).inMilliseconds;
+
+      expect((await restarted()).state, PasscodeLockState.unlocked);
+    });
+
+    test('with key wrapping a second tab that starts locked leaves the shared '
+        'stamp alone', () async {
+      final first = build(wrapKeys: true);
+      await first.initialize();
+      await first.enable(passcode: '123456', mode: PasscodeMode.digits6);
+      await first.noteBackgrounded();
+      final stamp = store.record.lastActiveAtMs;
+      expect(stamp, isNotNull);
+
+      // Its own RAM: the vault of a fresh process holds no key.
+      vault = ContentKeyWrap(sealer: FakeContentSealer(), meta: vaultStore);
+      final second = build(wrapKeys: true);
+      await second.initialize();
+
+      expect(second.state, PasscodeLockState.locked);
+      expect(store.record.lastActiveAtMs, stamp);
+
+      expect(await second.unlock('123456'), PasscodeUnlockResult.ok);
+      await second.lockNow();
+      expect(store.record.lastActiveAtMs, stamp);
     });
   });
 
