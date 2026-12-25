@@ -6,6 +6,7 @@ import '../../utils/e2e_envelope.dart';
 import '../../utils/e2e_persistent_diag.dart';
 import '../box/box_first_contact.dart';
 import '../box/box_frame.dart';
+import '../box/box_wire.dart' show boxQueueName;
 import '../contacts/contact_record.dart';
 import '../contacts/contact_store.dart';
 import '../device_list/device_list_cache.dart';
@@ -360,10 +361,41 @@ final class FriendshipStart {
   /// Whether the `queue_handoff` [plaintext], from our public request queue,
   /// names the queue another device of ours offered [userId] in its request:
   /// who knows that one has opened the request, by accepting.
-  bool acceptsSiblings(int userId, String plaintext) {
+  bool acceptsSiblings(int userId, String plaintext) =>
+      _siblingsOffer(userId, plaintext) != null;
+
+  /// The queue our other device offered [userId], when [plaintext] names it.
+  String? _siblingsOffer(int userId, String plaintext) {
     final offered = _box.friends?.contactOf(userId)?.boxOrigin?.offered;
-    return offered != null &&
-        E2eEnvelope.tookQueues(plaintext).contains(offered);
+    return E2eEnvelope.tookQueues(plaintext).contains(offered) ? offered : null;
+  }
+
+  /// The queue this device offers in its own request to [userId], by name.
+  String? _ownOffer(int userId) {
+    final queue = _box.friends?.contactOf(userId)?.queues.firstOrNull;
+    return queue == null ? null : boxQueueName(queue.sid);
+  }
+
+  /// Whether a sibling's `friend_accepted` answers, by the name [offered], a
+  /// request to [userId] that a removal here has gone past since (#381): the
+  /// sibling was off for a while and read that yes late. Only a request of ours
+  /// that stands here and has this name is answered by it then.
+  ///
+  /// Of somebody not taken out here every word counts: they accepted something
+  /// of ours, a request this device never heard of or one of two. No [offered]
+  /// says nothing: the sibling accepted THEIR request, or it is a build that
+  /// names none; nor does a request here whose name nobody told.
+  bool _answersAnother(int userId, String? offered) {
+    final contacts = _box.firstContact?.firstContact;
+    if (offered == null || contacts == null || !contacts.tookOut(userId)) {
+      return false;
+    }
+    final record = contacts.contactOf(userId);
+    if (record == null || !record.isBoxRequest(ContactState.pendingOut)) {
+      return true;
+    }
+    final standing = {?record.boxOrigin?.offered, ?_ownOffer(userId)};
+    return standing.isNotEmpty && !standing.contains(offered);
   }
 
   /// Our request to [userId] is accepted: the `queue_handoff` [plaintext] came
@@ -378,6 +410,7 @@ final class FriendshipStart {
     final link = _box.firstContact;
     if (link == null) return false;
     final theirs = E2eEnvelope.profileOf(plaintext);
+    final offered = _siblingsOffer(userId, plaintext) ?? _ownOffer(userId);
     if (!await link.firstContact.befriend(
       userId,
       avatar: theirs?.avatar,
@@ -387,7 +420,7 @@ final class FriendshipStart {
     final photo = theirs?.avatar;
     if (photo != null) _box.profilePhotos?.fetch(photo);
     link.firstContactFriend(userId);
-    await _news.friendMade(userId);
+    await _news.friendMade(userId, offered: offered);
     _afterBoxFriendship(userId, outgoing: true);
     return true;
   }
@@ -599,6 +632,7 @@ final class FriendshipStart {
       return true;
     }
     final theirs = offered.profile?.avatar;
+    final asked = _ownOffer(user);
     if (!await link.firstContact.befriend(
       user,
       avatar: theirs,
@@ -615,7 +649,7 @@ final class FriendshipStart {
       learnedUnder: preKeyIdentityOf(signal) ?? sessionIdentity,
     );
     link.firstContactFriend(user);
-    await _news.friendMade(user);
+    await _news.friendMade(user, offered: asked);
     _afterBoxFriendship(user, outgoing: true);
     return true;
   }
@@ -653,6 +687,14 @@ final class FriendshipStart {
     final userId = peer.userId;
     final record = link.firstContact.contactOf(userId);
     if (record?.state == ContactState.friend) return true;
+    // Before anything it carries is taken, their key and sessions too.
+    if (type == E2eEnvelope.typeFriendAccepted &&
+        _answersAnother(userId, E2eEnvelope.offeredQueue(plaintext))) {
+      friendFlowLog('BOX_SIBLING_COPY_REFUSED', userId, {
+        'why': 'answers_another',
+      });
+      return true;
+    }
     final VerifiedDeviceList list;
     try {
       // An own device relays the server's answer: the anchor is staged

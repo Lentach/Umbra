@@ -115,21 +115,27 @@ final class FriendshipNews {
   /// handoff), so one that missed an earlier copy still befriends and hands
   /// the account its queue: decision 16 keeps the account from writing to us
   /// until every one of our devices has. A sibling already a friend ignores
-  /// it. [served]: them, as our own accept's lookup answered.
+  /// it. [served]: them, as our own accept's lookup answered. [offered]: the
+  /// queue of the request of ours they accepted, by name; a word that comes
+  /// late is then known for an answer to an older one (#381).
   ///
   /// With the box away the copy would be lost, and nobody tells it again
   /// (messaging program §10 row 54). It then waits, without the caller, for the
   /// box to be there and to answer. On their read chain: what they send waits
   /// behind it, so nothing of it is passed on first, and a sign-out ends it.
-  Future<void> friendMade(int user, {FirstContactPeer? served}) async {
+  Future<void> friendMade(
+    int user, {
+    FirstContactPeer? served,
+    String? offered,
+  }) async {
     final link = _box.firstContact;
     if (link == null) return;
-    if (link.boxReady && await _tellFriend(user, served)) return;
+    if (link.boxReady && await _tellFriend(user, served, offered)) return;
     _chains.run(user, () async {
       // A box that is there and did not take it is not asked again.
       while (!link.boxReady) {
         if (!await link.whenBoxReady() || _chains.stale) return;
-        if (await _tellFriend(user, served)) return;
+        if (await _tellFriend(user, served, offered)) return;
       }
     }).ignore();
   }
@@ -137,7 +143,11 @@ final class FriendshipNews {
   /// One telling of it, if [user] is a friend now: as [served], else built from
   /// what this device holds, the record's addresses, bundles and profile and
   /// the account's kept list. False when the box did not take every copy.
-  Future<bool> _tellFriend(int user, FirstContactPeer? served) async {
+  Future<bool> _tellFriend(
+    int user,
+    FirstContactPeer? served,
+    String? offered,
+  ) async {
     final record = _box.firstContact?.firstContact.contactOf(user);
     if (record == null || record.state != ContactState.friend) return true;
     final origin = record.boxOrigin;
@@ -175,6 +185,7 @@ final class FriendshipNews {
         E2eEnvelope.buildFriendRelay(
           E2eEnvelope.typeFriendAccepted,
           peer.toSiblingJson(),
+          offered: offered,
         ),
       ),
       peer: user,

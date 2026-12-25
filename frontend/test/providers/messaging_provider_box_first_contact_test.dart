@@ -2855,32 +2855,78 @@ void main() {
     const word = (E2eEnvelope.typeFriendAccepted, 1);
     const passedOn = (E2eEnvelope.typeRelay, 1);
 
+    /// The requests of ours those words say were accepted, by name; null: they
+    /// name none.
+    Future<List<String?>> answered() async => [
+      for (final frame in await other.frames(box))
+        if (utf8.decode(frame.signal) case final json
+            when (jsonDecode(json) as Map)['t'] ==
+                E2eEnvelope.typeFriendAccepted)
+          E2eEnvelope.offeredQueue(json),
+    ];
+
     test('goes out before our accept ends', () async {
       await alice.reader.sendBoxFriendRequest(bob.searchEntry);
       await settle();
       bob.answer = (_) => [alice.searchEntry];
       await bob.reader.acceptBoxFriendRequest(1);
       expect(await told(), [word]);
+      expect(await answered(), [null], reason: 'the request was theirs');
     });
 
-    test('goes out when the one we asked accepts', () async {
+    test('goes out when the one we asked accepts, and names the request '
+        'they accepted', () async {
       await bob.reader.sendBoxFriendRequest(alice.searchEntry);
       await settle();
+      final ours = boxQueueName(bob.recordOf(1)!.queues.single.sid);
       alice.answer = (_) => [bob.searchEntry];
       await alice.reader.acceptBoxFriendRequest(5);
       await settle();
       expect(bob.recordOf(1)?.state, ContactState.friend);
       expect(await told(), [word]);
+      expect(await answered(), [ours]);
+    });
+
+    test('told again when the box went before it answered, it names the '
+        'request still', () async {
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      final ours = boxQueueName(bob.recordOf(1)!.queues.single.sid);
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (socket, f) {
+        if (f.event != 'send' || f.frame['sid'] != second) {
+          return inner(socket, f);
+        }
+        box.sockets.respond = inner;
+        return null;
+      };
+      alice.answer = (_) => [bob.searchEntry];
+      await alice.reader.acceptBoxFriendRequest(5);
+      await settleUntil(() => bob.recordOf(1)?.state == ContactState.friend);
+      bob.boxGoes();
+      await bob.boxComes();
+      await settle();
+
+      expect(await answered(), isNotEmpty);
+      expect((await answered()).toSet(), {ours});
     });
 
     test('goes out when both asked at once', () async {
       final toBob = bob.searchEntry;
       final toAlice = alice.searchEntry;
       await alice.reader.sendBoxFriendRequest(toBob);
-      await bob.reader.sendBoxFriendRequest(toAlice);
+      final asked = bob.reader.sendBoxFriendRequest(toAlice);
+      String? ours;
+      await settleUntil(() {
+        final queue = bob.recordOf(1)?.queues.firstOrNull;
+        if (queue != null) ours ??= boxQueueName(queue.sid);
+        return bob.recordOf(1)?.state == ContactState.friend;
+      });
+      await asked;
       await settle();
-      expect(bob.recordOf(1)?.state, ContactState.friend);
       expect(await told(), [word]);
+      expect(ours, isNotNull);
+      expect(await answered(), [ours]);
     });
 
     /// Program §10 row 54: Bob accepts while his box connection is down (the
@@ -3788,6 +3834,107 @@ void main() {
     expect(alice.recordOf(5)?.state, ContactState.pendingOut);
   });
 
+  group('another device of ours, opened late, says that somebody accepted '
+      '(#381),', () {
+    /// The queues our requests offered, the first and the one after the end.
+    final (first, second) = (_PlayedQueue(7), _PlayedQueue(8));
+
+    Future<void> accepted(_PlayedQueue of) => read(
+      relayed(
+        E2eEnvelope.typeFriendAccepted,
+        offered: boxQueueName(of.sid),
+      ),
+    );
+
+    Future<void> asked(_PlayedQueue with_) => read(
+      relayed(
+        E2eEnvelope.typeFriendRequestSent,
+        offered: boxQueueName(with_.sid),
+      ),
+    );
+
+    setUp(() async {
+      await alice.alsoOn(3, _PlayedQueue(9));
+      await asked(first);
+    });
+
+    test('and names the request that stands here: a friend', () async {
+      await accepted(first);
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    test('and we have removed them since: no friend', () async {
+      await accepted(first);
+      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+
+      await accepted(first);
+
+      expect(alice.recordOf(5), isNull);
+    });
+
+    test('and we have removed them and asked them again since: that one still '
+        'waits for its answer', () async {
+      await accepted(first);
+      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+      await asked(second);
+
+      await accepted(first);
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+
+      await accepted(second);
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    test('and we have removed them since and they asked us again: their '
+        'invitation still waits for our answer', () async {
+      await accepted(first);
+      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+      alice.enc.plaintextOf = null;
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+
+      await accepted(first);
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+    });
+
+    /// The word for an accept of THEIR invitation, and an older build's.
+    test('and names none: a friend, also when we had removed them', () async {
+      await accepted(first);
+      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+      alice.enc.plaintextOf = null;
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    test('and names the first of two that nobody took back: a friend',
+        () async {
+      await asked(second);
+
+      await accepted(first);
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+  });
+
+  test('another device of ours says that somebody accepted a request this one '
+      'never heard of: a friend (#381)', () async {
+    await alice.alsoOn(3, _PlayedQueue(9));
+
+    await read(
+      relayed(
+        E2eEnvelope.typeFriendAccepted,
+        offered: boxQueueName(_PlayedQueue(7).sid),
+      ),
+    );
+
+    expect(alice.recordOf(5)?.state, ContactState.friend);
+  });
+
   test('they ask while another device of ours asked them: this one waits for '
       'its word (#381)', () async {
     await alice.alsoOn(3, _PlayedQueue(9));
@@ -3849,11 +3996,12 @@ void main() {
       '(#381),', () {
     /// The queue that device offered; Bob has its address once he accepted.
     final offered = _PlayedQueue(8);
+    final third = _PlayedQueue(9);
 
     /// Bob is asked there and says yes to it: he holds that queue, and hands
     /// this device his own over its public one. [between]: after we asked.
     Future<void> askedAndAccepted({Future<void> Function()? between}) async {
-      await alice.alsoOn(3, _PlayedQueue(9));
+      await alice.alsoOn(3, third);
       alice.enc.plaintextOf = jsonEncode(
         E2eEnvelope.buildFriendRelay(
           E2eEnvelope.typeFriendRequestSent,
@@ -3916,6 +4064,14 @@ void main() {
 
       expect(alice.recordOf(5)?.state, ContactState.friend);
       expect(alice.recordOf(5)?.boxOrigin?.offered, isNull);
+      expect(
+        [
+          for (final frame in await third.frames(box))
+            ?E2eEnvelope.offeredQueue(utf8.decode(frame.signal)),
+        ],
+        [boxQueueName(offered.sid)],
+        reason: 'a third device hears which request they accepted',
+      );
     });
 
     test('and had asked us as well: the end shows no invitation nobody sent, '

@@ -320,7 +320,8 @@ void main() {
         expect(offered(asked, name), name);
         expect(offered(asked, null), isNull);
         expect(offered(asked, 'x'), isNull);
-        expect(offered(E2eEnvelope.typeFriendAccepted, name), isNull);
+        expect(offered(E2eEnvelope.typeFriendAccepted, name), name);
+        expect(offered(E2eEnvelope.typeFriendAccepted, null), isNull);
       });
 
       test('an ack round-trips the sid it acknowledges', () {

@@ -670,19 +670,21 @@ class E2eEnvelope {
   /// A sibling copy of a first contact (E15e): [type] is
   /// [typeFriendRequestSent] or [typeFriendAccepted], [peer] the search
   /// answer for the other account. [offered]: the queue our request offers,
-  /// by name (`boxQueueName`), with [typeFriendRequestSent] only.
+  /// by name (`boxQueueName`); with [typeFriendAccepted] that of the request
+  /// they accepted, and none when it was theirs and we accepted.
   static Map<String, dynamic> buildFriendRelay(
     String type,
     Map<String, dynamic> peer, {
     String? offered,
   }) => {_keyType: type, _keyPeer: peer, _keyOffered: ?offered};
 
-  /// The queue a [typeFriendRequestSent] copy says our request offers; null
-  /// from a build that does not say it.
+  /// The queue a [buildFriendRelay] copy says our request offers, or offered;
+  /// null from a build that does not say it.
   static String? offeredQueue(String jsonStr) {
     final envelope = _object(jsonStr);
+    final type = envelope?[_keyType];
     final offered = envelope?[_keyOffered];
-    return envelope?[_keyType] == typeFriendRequestSent &&
+    return (type == typeFriendRequestSent || type == typeFriendAccepted) &&
             offered is String &&
             _boxId32.hasMatch(offered)
         ? offered
