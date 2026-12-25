@@ -89,12 +89,19 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
   }
 
   @override
+  bool isOver(int userId, String name) => false;
+
+  @override
+  bool cameBefore(BoxInboxEntry entry) => false;
+
+  @override
   Future<bool> befriend(
     int userId, {
     FirstContactClaim? profile,
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
   }) async {
     steps.add('kept as a friend');
     _put(userId, ContactState.friend);

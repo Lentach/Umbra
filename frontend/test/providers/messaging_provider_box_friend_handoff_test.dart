@@ -95,6 +95,7 @@ class _FirstContact extends Fake implements BoxFirstContactLink, BoxFirstContact
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
   }) async {
     _link.record = _friendRecord;
     return true;

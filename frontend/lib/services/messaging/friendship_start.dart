@@ -272,8 +272,9 @@ final class FriendshipStart {
   Future<bool> _befriendServed(
     BoxFirstContactLink link,
     FirstContactPeer peer,
-    Map<int, _OfferedQueue> offered,
-  ) async {
+    Map<int, _OfferedQueue> offered, {
+    String? accepted,
+  }) async {
     await _profile.refreshIfStale();
     if (_chains.stale) return false;
     final me = link.firstContact.ownProfile;
@@ -285,6 +286,7 @@ final class FriendshipStart {
       avatar: theirs,
       addresses: peer.addresses,
       bundles: peer.servedBundles,
+      offered: accepted,
     )) {
       return false;
     }
@@ -376,28 +378,6 @@ final class FriendshipStart {
     return queue == null ? null : boxQueueName(queue.sid);
   }
 
-  /// Whether a sibling's `friend_accepted` answers, by the name [offered], a
-  /// request to [userId] that a removal here has gone past since (#381): the
-  /// sibling was off for a while and read that yes late. Only a request of ours
-  /// that stands here and has this name is answered by it then.
-  ///
-  /// Of somebody not taken out here every word counts: they accepted something
-  /// of ours, a request this device never heard of or one of two. No [offered]
-  /// says nothing: the sibling accepted THEIR request, or it is a build that
-  /// names none; nor does a request here whose name nobody told.
-  bool _answersAnother(int userId, String? offered) {
-    final contacts = _box.firstContact?.firstContact;
-    if (offered == null || contacts == null || !contacts.tookOut(userId)) {
-      return false;
-    }
-    final record = contacts.contactOf(userId);
-    if (record == null || !record.isBoxRequest(ContactState.pendingOut)) {
-      return true;
-    }
-    final standing = {?record.boxOrigin?.offered, ?_ownOffer(userId)};
-    return standing.isNotEmpty && !standing.contains(offered);
-  }
-
   /// Our request to [userId] is accepted: the `queue_handoff` [plaintext] came
   /// on the queue it offered (E15d), and only who opened it, by accepting,
   /// knows that queue, or it names the one our other device offered
@@ -414,6 +394,7 @@ final class FriendshipStart {
     if (!await link.firstContact.befriend(
       userId,
       avatar: theirs?.avatar,
+      offered: offered,
     )) {
       return false;
     }
@@ -496,8 +477,8 @@ final class FriendshipStart {
 
   /// The friendship with [user] is about to end, and requests of theirs wait
   /// ([BoxFirstContact.waits]), for both had asked at once. One that came before
-  /// the friendship began here, or that offers the queue it has, was answered
-  /// by it long ago and goes. Left there it would show an invitation nobody
+  /// the friendship began here, or that offers the queue it has, counts as
+  /// answered by it and goes. Left there it would show an invitation nobody
   /// sent once the friendship is over, or pass for their yes to one of ours.
   ///
   /// So one that came later is opened, under the key pinned for them alone. What
@@ -636,6 +617,7 @@ final class FriendshipStart {
     if (!await link.firstContact.befriend(
       user,
       avatar: theirs,
+      offered: asked,
     )) {
       return false;
     }
@@ -687,12 +669,15 @@ final class FriendshipStart {
     final userId = peer.userId;
     final record = link.firstContact.contactOf(userId);
     if (record?.state == ContactState.friend) return true;
-    // Before anything it carries is taken, their key and sessions too.
+    final offered = E2eEnvelope.offeredQueue(plaintext);
+    // The sibling was off for a while and read a yes we have gone past since,
+    // by removing them (#381). Nothing it carries is taken, their key neither.
+    // Any other name counts, one never heard of here too, and so does none: we
+    // accepted THEIR request there, or it is a build that names none.
     if (type == E2eEnvelope.typeFriendAccepted &&
-        _answersAnother(userId, E2eEnvelope.offeredQueue(plaintext))) {
-      friendFlowLog('BOX_SIBLING_COPY_REFUSED', userId, {
-        'why': 'answers_another',
-      });
+        offered != null &&
+        link.firstContact.isOver(userId, offered)) {
+      friendFlowLog('BOX_SIBLING_COPY_REFUSED', userId, {'why': 'over'});
       return true;
     }
     final VerifiedDeviceList list;
@@ -729,7 +714,7 @@ final class FriendshipStart {
         profile: peer.profile,
         addresses: peer.addresses,
         bundles: peer.servedBundles,
-        offered: E2eEnvelope.offeredQueue(plaintext),
+        offered: offered,
       )) {
         contactsChanged.raise();
       }
@@ -739,7 +724,7 @@ final class FriendshipStart {
     // opened as there; with none, the pass covers the account's devices.
     final asksUs =
         record != null && record.isBoxRequest(ContactState.pendingIn);
-    final offered = asksUs
+    final theirs = asksUs
         ? (await _openKept(record, list)).offered
         : const <int, _OfferedQueue>{};
     if (!asksUs &&
@@ -752,7 +737,9 @@ final class FriendshipStart {
       // A request the server carries, a blocked account: not ours to make.
       return true;
     }
-    if (!await _befriendServed(link, peer, offered)) return false;
+    if (!await _befriendServed(link, peer, theirs, accepted: offered)) {
+      return false;
+    }
     if (record != null) await _dropKeptReplays(record);
     if (_chains.stale) return false;
     _afterBoxFriendship(userId, outgoing: false);

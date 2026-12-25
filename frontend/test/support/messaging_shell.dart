@@ -684,6 +684,12 @@ class _ShellFirstContact implements BoxFirstContact {
   List<BoxInboxEntry> waiting([int? userId]) => const [];
 
   @override
+  bool cameBefore(BoxInboxEntry entry) => false;
+
+  @override
+  bool isOver(int userId, String name) => false;
+
+  @override
   E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
 
   @override
@@ -696,6 +702,7 @@ class _ShellFirstContact implements BoxFirstContact {
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
   }) async {
     _contacts[userId] = _contacts[userId]!.copyWith(state: ContactState.friend);
     return true;

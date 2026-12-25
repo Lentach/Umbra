@@ -542,6 +542,10 @@ class BoxFirstContact {
   /// box keeps a message ([ContactStoreEnded.tookOut]).
   bool tookOut(int userId) => _store.tookOut(userId);
 
+  /// Whether our request that offered the queue [name] is over: a friendship
+  /// with [userId] began with it and ended here ([ContactStoreEnded.isOver]).
+  bool isOver(int userId, String name) => _store.isOver(userId, name);
+
   /// Whether [entry] came before the friendship with its sender, a friend now,
   /// began here.
   bool cameBefore(BoxInboxEntry entry) {
@@ -811,14 +815,16 @@ class BoxFirstContact {
   /// (E15d, E15e, E15f): `friend` under its local chat id (decision 52),
   /// with the VERIFIED [profile] when the accept looked it
   /// up, and the peer's request [addresses] and served [bundles] when
-  /// known; the kept frames go. False for anything that is not a pending
-  /// box request.
+  /// known; the kept frames go. [offered]: the request of ours they accepted,
+  /// by name; it stays with the friendship. False for anything that is not a
+  /// pending box request.
   Future<bool> befriend(
     int userId, {
     FirstContactClaim? profile,
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
   }) async {
     var befriended = false;
     final ok = await _store.update(userId, (current) {
@@ -840,6 +846,7 @@ class BoxFirstContact {
           at: origin.at,
           addresses: addresses ?? origin.addresses,
           bundles: bundles ?? origin.bundles,
+          offered: offered ?? origin.offered,
         ),
       );
     });

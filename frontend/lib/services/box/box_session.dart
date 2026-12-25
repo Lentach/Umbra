@@ -965,7 +965,10 @@ class BoxSession
         avatar: current.avatar,
         state: block ? ContactState.blocked : ContactState.former,
         queues: current.queues,
-        boxOrigin: origin == null ? null : ContactBoxOrigin(at: origin.at),
+        // The name is for the mark, which a block gets only once it is lifted.
+        boxOrigin: origin == null
+            ? null
+            : ContactBoxOrigin(at: origin.at, offered: origin.offered),
       );
     });
     await firstContact.letQueuesGo(userId);

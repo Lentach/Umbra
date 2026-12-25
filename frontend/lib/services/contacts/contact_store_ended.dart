@@ -20,6 +20,14 @@ extension ContactStoreEnded on ContactStore {
   /// least ([forgetEnded]), also once they are a contact again.
   bool tookOut(int userId) => _lookupRow.book.ended.containsKey(userId);
 
+  /// Whether a friendship with [userId] that ended here had begun with the
+  /// request of ours that offered the queue [name]
+  /// ([ContactBoxOrigin.offered]). A yes to that one, heard late from another
+  /// device of ours, is a yes we have gone past (#381). Known as long as the
+  /// mark, and only of a request whose name was known here.
+  bool isOver(int userId, String name) =>
+      _lookupRow.book.over[userId]?.contains(name) ?? false;
+
   /// Whether [copied], a contact as the server's copy names it, is missing
   /// here because this device lost it. A record held here wins over a mark, in
   /// this question and the next: friends again, or a removal a kill stopped.
@@ -86,7 +94,8 @@ extension ContactStoreEnded on ContactStore {
 
   /// Notes that [gone] is taken out, inside the account lock and BEFORE its
   /// record goes, so a kill between the two leaves a contact. The moment is
-  /// never before the begin the record names, whatever the clock says.
+  /// never before the begin the record names, whatever the clock says. The name
+  /// of our request it began with goes into the same write ([isOver]).
   ///
   /// It never stops a removal: a newer build's row is off limits, and a full
   /// disk takes no mark while the record can still go. The person then goes
@@ -105,10 +114,12 @@ extension ContactStoreEnded on ContactStore {
         (await ContactStore._readWhere(kv, (k) => k == key))[key],
       );
       if (book == null) return;
-      final next = book.withEnded({
+      final marked = book.withEnded({
         ...book.ended,
         gone.userId: began != null && began.isAfter(now) ? began : now,
       });
+      final name = gone.boxOrigin?.offered;
+      final next = name == null ? marked : marked.withOver(gone.userId, name);
       if (!await kv.setString(key, next.encode())) return;
       if (_generation == generation) _lookupRow.book = next;
     } on Object {
