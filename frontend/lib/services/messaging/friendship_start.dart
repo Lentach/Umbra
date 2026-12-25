@@ -350,6 +350,9 @@ final class FriendshipStart {
     onMade?.call(userId, outgoing: outgoing);
     _chats.refreshChats();
     _lists.refresh();
+    // A device of theirs may have handed us its queue before the yes was known
+    // here; the way to it is read now (`InboundReader`).
+    _box.firstContact?.offerAgain(userId);
     _outbox.kick(userId);
     changed.raise();
   }

@@ -466,7 +466,6 @@ final class InboundReader {
           msg.senderId,
           device,
           plaintext,
-          accepts: true,
           learnedUnder: _frameIdentity(msg.encryptedContent!, sessionIdentity),
         );
       case E2eEnvelope.typeQueueHandoffAck when link != null:
@@ -736,15 +735,59 @@ final class InboundReader {
     }
     link.friendRekeyAnswered(user, device);
     _relay.noteFriendIn(user, device, plaintext);
+    if (_asked(user) && !_friendshipStart.acceptsSiblings(user, plaintext)) {
+      if (_waitsForYes(entry)) return false;
+      refused('no_accept');
+      return true;
+    }
+    if (_overtaken(entry)) {
+      refused('overtaken');
+      return true;
+    }
     return _takeHandoff(
       link,
       user,
       device,
       plaintext,
-      accepts: _friendshipStart.acceptsSiblings(user, plaintext),
       learnedUnder: _frameIdentity(signal, sessionIdentity),
     );
   }
+
+  /// Whether [entry], a handoff on our request queue of somebody we asked,
+  /// waits in the journal. It is no yes: one of their devices hands us a queue
+  /// because another just accepted, or because it still lists us from before.
+  /// But that queue may be the only way to write to them once their yes is
+  /// known here, so it is offered again then (`FriendshipStart`), the newest of
+  /// a device alone, as long as the box could have brought that yes.
+  bool _waitsForYes(BoxInboxEntry entry) =>
+      _isNewestHandoff(entry) &&
+      DateTime.now().toUtc().difference(entry.receivedAt) <=
+          kBoxRedeliveryWindow;
+
+  /// Whether [entry], a friend's handoff on our request queue, came before the
+  /// friendship began here ([_waitsForYes]) and is of no use any more: that
+  /// device handed over again, or messages reach them already. It may name a
+  /// queue of a friendship before this one.
+  bool _overtaken(BoxInboxEntry entry) {
+    final friend = _box.friends?.contactOf(entry.peerUserId);
+    final since = friend?.legacy.conversationCreatedAt;
+    if (friend?.state != ContactState.friend ||
+        since == null ||
+        !entry.receivedAt.isBefore(since)) {
+      return false;
+    }
+    final addresses = {for (final o in friend!.outbound) o.peerDeviceId: o};
+    final live = _signal.cachedDeviceList(entry.peerUserId)?.liveDeviceIds;
+    return addresses.containsKey(entry.senderDeviceId) ||
+        !_isNewestHandoff(entry) ||
+        boxCoversLive(live ?? const [], addresses);
+  }
+
+  bool _isNewestHandoff(BoxInboxEntry entry) =>
+      _box.firstContact?.firstContact
+          .newestHandoff(entry.peerUserId, entry.senderDeviceId)
+          ?.localId ==
+      entry.localId;
 
   /// Stores friend [userId]'s [device] address from its handoff
   /// ([BoxFriendLink.takeFriendHandoff]: store, ack, hand ours back). Once
@@ -752,16 +795,13 @@ final class InboundReader {
   /// list runs (traps: a peer covered mid-session fails every box send until
   /// the next connect otherwise), and the composer notice is re-read.
   ///
-  /// [accepts]: it came on a queue only the accept of our request could name,
-  /// or it names that queue. From an account we asked, any other is no answer
-  /// and no goodbye's cause:
-  /// one of its devices may hand us a queue because another just accepted.
+  /// From an account we asked it is the accept: it came on a queue only that
+  /// could name, or it names the queue another device of ours offered.
   Future<bool> _takeHandoff(
     BoxFriendLink link,
     int userId,
     int device,
     String plaintext, {
-    required bool accepts,
     required String? learnedUnder,
   }) async {
     final address = E2eEnvelope.parseQueueHandoff(plaintext);
@@ -774,9 +814,9 @@ final class InboundReader {
       return true;
     }
     // The accept of our request: the record becomes a friend before the handoff
-    // is taken (E15d/E15e). A handoff learned under a foreign identity is refused BEFORE it can
-    // befriend a pendingOut request (the store refuses it again, with the
-    // same rule, once the record is a friend).
+    // is taken (E15d/E15e). One learned under a foreign identity is refused
+    // BEFORE it can befriend a pendingOut request (the store refuses it again,
+    // with the same rule, once the record is a friend).
     final anchor = _signal.accountAnchorSync(userId);
     if (learnedUnder != null && anchor != null && learnedUnder != anchor) {
       e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
@@ -786,16 +826,9 @@ final class InboundReader {
       });
       return true;
     }
-    if (_asked(userId)) {
-      if (!accepts) {
-        e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
-          'peer': userId,
-          'device': device,
-          'why': 'no_accept',
-        });
-        return true;
-      }
-      if (!await _friendshipStart.takeAccept(userId, plaintext)) return false;
+    if (_asked(userId) &&
+        !await _friendshipStart.takeAccept(userId, plaintext)) {
+      return false;
     }
     switch (await link.takeFriendHandoff(
       userId,

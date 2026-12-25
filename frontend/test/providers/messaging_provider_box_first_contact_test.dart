@@ -13,6 +13,7 @@ import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_session.dart';
+import 'package:fireplace/services/box/box_sibling_alive.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/box/queue_seal.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -3920,6 +3921,145 @@ void main() {
 
       await read(relayed(E2eEnvelope.typeFriendAccepted));
       expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
+
+    /// Bob hands this device his queue the way an older build does: it names
+    /// nothing he holds.
+    Future<void> handsOverAsOlder() async {
+      await bob.store.update(1, (r) => r!.copyWith(outbound: const []));
+      bob.session.handOffTo(1);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    }
+
+    test('by an older build, which names nothing: once the other device says '
+        'so, this one can write to them, their app closed', () async {
+      await askedAndAccepted();
+      await handsOverAsOlder();
+      bob.boxGoes();
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+      await settle();
+      await alice.sendText(5, 'at once');
+      await bob.boxComes();
+
+      expect(await bob.textsFrom(1), ['at once']);
+      expect(
+        alice.store.pendingInbox.where((e) => e.peerUserId == 5),
+        isEmpty,
+      );
+    });
+
+    test('and handed over twice before that: the newer queue counts', () async {
+      await askedAndAccepted();
+      await handsOverAsOlder();
+      await bob.store.update(1, (r) => r!.copyWith(queues: const []));
+      await handsOverAsOlder();
+      bob.boxGoes();
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+      await settle();
+
+      expect(
+        alice.recordOf(5)!.outbound.single.sid,
+        bob.recordOf(1)!.queues.single.sid,
+      );
+    });
+
+    test('and a queue they handed over before the yes does not take the place '
+        'of the one that came with it', () async {
+      await askedAndAccepted();
+      final yes = bob.recordOf(1)!.outbound;
+      await handsOverAsOlder();
+      await bob.store.update(
+        1,
+        (r) => r!.copyWith(queues: const [], outbound: yes),
+      );
+      bob.session.handOffTo(1);
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(
+        alice.recordOf(5)!.outbound.single.sid,
+        bob.recordOf(1)!.queues.single.sid,
+      );
+    });
+  });
+
+  group('their second device hands over before the first one accepts, and is '
+      'closed then (#381):', () {
+    final queue = _PlayedQueue(6);
+
+    Future<void> askedHandedOverAccepted() async {
+      await alice.reader.sendBoxFriendRequest(
+        await bob.searchEntryWith(2, _PlayedQueue(7)),
+      );
+      await settle();
+      bob.answer = (_) => [alice.searchEntry];
+      final her = FirstContactPeer.fromSearchEntry(alice.searchEntry)!;
+      await bob.enc.adoptServedAccount(
+        1,
+        identityKey: her.identityKey!,
+        authorization: null,
+      );
+      await bob.enc.buildSessionFromServedBundle(
+        1,
+        1,
+        her.devices.single.bundle,
+      );
+      final sealed = await bob.enc.encrypt(
+        1,
+        jsonEncode(
+          E2eEnvelope.buildQueueHandoff(sid: queue.sid, sealPub: queue.sealPub),
+        ),
+      );
+      await alice.store.journalDelivery(
+        rid: alice.store.requestQueue!.rid,
+        id: 'from their second device',
+        peerUserId: 5,
+        senderDeviceId: 2,
+        signal: sealed,
+        receivedAt: DateTime.now().toUtc(),
+        viaRequestQueue: true,
+      );
+      await alice.session.drainInboxSettled();
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+
+      expect(
+        await bob.reader.acceptBoxFriendRequest(1),
+        FirstContactAccept.accepted,
+      );
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    }
+
+    /// Whom a message of Alice goes to now, by its box address.
+    Future<Set<int>> reached() async {
+      final before = (await queue.frames(box)).length;
+      final chat = localConversationIdFor(5);
+      alice.chats.openConversation(chat);
+      alice.reader
+        ..setActiveConversationIdForTest(chat)
+        ..sendMessage('at once');
+      await settle();
+      return {
+        if ((await bob.textsFrom(1)).contains('at once')) 1,
+        if ((await queue.frames(box)).length > before) 2,
+      };
+    }
+
+    test('the first one passes our messages on', () async {
+      bob.reader.boxLinks.wire(alive: BoxSiblingAlive(store: bob.store));
+      await askedHandedOverAccepted();
+
+      expect(await reached(), {1});
+    });
+
+    test('the first one does not pass them on: both get them from us', () async {
+      await bob.alsoOn(2, _PlayedQueue(5));
+      await askedHandedOverAccepted();
+
+      expect(await reached(), {1, 2});
     });
   });
 

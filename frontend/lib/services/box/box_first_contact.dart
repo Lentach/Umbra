@@ -538,6 +538,18 @@ class BoxFirstContact {
         e,
   ];
 
+  /// The last handoff that [deviceId] of [userId] put on our request queue and
+  /// that is not finished.
+  BoxInboxEntry? newestHandoff(int userId, int deviceId) => _store.pendingInbox
+      .where(
+        (e) =>
+            e.viaRequestQueue &&
+            e.carriedClaim == null &&
+            e.peerUserId == userId &&
+            e.senderDeviceId == deviceId,
+      )
+      .lastOrNull;
+
   /// Finishes [entry], a request that waited, unread.
   Future<void> dismiss(BoxInboxEntry entry) => _store.markInboxConsumed(entry);
 

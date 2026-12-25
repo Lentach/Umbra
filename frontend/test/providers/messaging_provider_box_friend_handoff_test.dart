@@ -102,6 +102,13 @@ class _FirstContact extends Fake implements BoxFirstContactLink, BoxFirstContact
 
   @override
   void firstContactFriend(int userId) {}
+
+  @override
+  void offerAgain(int userId, {bool requests = false}) {}
+
+  /// Another one came after the one a test reads.
+  @override
+  BoxInboxEntry? newestHandoff(int userId, int deviceId) => null;
 }
 
 class _Link implements BoxFriendLink {
