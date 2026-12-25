@@ -15,17 +15,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// [box] gives it a box origin (a request or friendship made over the box):
 /// only those requests are listed. [chatId] is the legacy chat id a friend
 /// from before the box keeps its history under.
-/// This device's queue for a contact, as far as a reader asks for it: by its
-/// [rid], the one the contact's frames come on.
-ContactQueue contactQueue(String rid) => ContactQueue(
-  rid: rid,
-  sid: 'sid of $rid',
-  nid: 'nid',
-  authPriv: 'auth',
-  sealPriv: 'seal',
-  sealPub: 'pub',
-);
-
 ContactRecord contactRecord(
   int id,
   String name,
@@ -50,6 +39,17 @@ ContactRecord contactRecord(
           at: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
         )
       : null,
+);
+
+/// This device's queue for a contact, as far as a reader asks for it: by its
+/// [rid], the one the contact's frames come on.
+ContactQueue contactQueue(String rid) => ContactQueue(
+  rid: rid,
+  sid: 'sid of $rid',
+  nid: 'nid',
+  authPriv: 'auth',
+  sealPriv: 'seal',
+  sealPub: 'pub',
 );
 
 /// A real open contact store for account [selfId] (named [selfName]) holding
