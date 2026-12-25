@@ -11,8 +11,7 @@ import '../utils/message_ids.dart';
 import 'conversation_helpers.dart' as conv_helpers;
 import '../models/user_model.dart';
 import '../services/notification_cleaner_stub.dart'
-    if (dart.library.html) '../services/notification_cleaner_web.dart'
-    if (dart.library.io) '../services/notification_cleaner_io.dart';
+    if (dart.library.html) '../services/notification_cleaner_web.dart';
 import '../services/push_sw_channel_stub.dart'
     if (dart.library.html) '../services/push_sw_channel_web.dart';
 import '../services/wake_up_mute.dart';
@@ -42,6 +41,10 @@ class ConversationsProvider extends ChangeNotifier {
   /// has started: it rebuilds state only a fresh connect or [clearAll] drops,
   /// and a reconnect keeps (live messages maintain it).
   bool _storedBoxPassClaimed = false;
+
+  /// That pass has counted ([unreadIsCounted]): until then an empty [_unread]
+  /// does not mean that everything is read.
+  bool _storedUnreadCounted = false;
   final Map<int, MessageModel> _lastMessages = {};
 
   /// The open question per chat whose last message is being looked up in the
@@ -281,7 +284,14 @@ class ConversationsProvider extends ChangeNotifier {
   @override
   void notifyListeners() {
     _syncWakeUpMute();
+    _takeCardIfAllRead();
     super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _cardTimer?.cancel();
+    super.dispose();
   }
 
   /// Tells [_wakeUpMute] until when every chat is muted, when that changed.
@@ -357,6 +367,9 @@ class ConversationsProvider extends ChangeNotifier {
   /// Called from [MainShell] lifecycle / tab visibility. Gates on-device read
   /// receipts, countdowns and the hidden-page card; the server is not told.
   void setClientVisible(bool visible) {
+    // Also when it changes nothing here: an app that was left before its first
+    // connect reads as visible (see [isClientVisible]) and got a card since.
+    if (visible) _cardMayStand = true;
     if (_clientVisible == visible && !(visible && _shownUnderLock)) return;
     _clientVisible = visible;
     final underLock = _lockIsUp;
@@ -365,6 +378,7 @@ class ConversationsProvider extends ChangeNotifier {
     _postActiveConversationToSw();
     if (visible) {
       if (!underLock) onClientVisible?.call();
+      _takeCardIfAllRead();
     } else {
       // The wake-up handler only matters once the app is out of sight, and a
       // request sent since the last notify changed the answer without one.
@@ -418,6 +432,60 @@ class ConversationsProvider extends ChangeNotifier {
   /// Told when the app becomes visible again (`MessagingProvider`: the chat
   /// on screen is read then).
   void Function()? onClientVisible;
+
+  /// The phone's one message card names no chat, so it goes when NOTHING is
+  /// unread any more, as this list counts it, and not before the box has
+  /// brought all it held: until then the message it told of may still be on
+  /// its way (`BoxSession.caughtUp`, null while there is no line). Not set
+  /// where no card is ever posted.
+  bool? Function()? boxCaughtUp;
+
+  /// Takes that card away (`MessagingProvider`). Told once after each start
+  /// and each return to the app: while it is looked at, no card is posted.
+  void Function()? onAllRead;
+
+  /// Since the last start or return [onAllRead] was not told.
+  bool _cardMayStand = true;
+
+  /// Asks the box again, second by second: it does not say when it has
+  /// brought everything. Also once the app is left: who reads and goes at once
+  /// has read all the same. It ends without a line and after [_kCardAsks];
+  /// the next change of the list, return or connection begins anew.
+  Timer? _cardTimer;
+  static const int _kCardAsks = 30;
+
+  /// This session's stored unread messages are counted.
+  void unreadIsCounted() {
+    _storedUnreadCounted = true;
+    _takeCardIfAllRead();
+  }
+
+  /// The box is connected (again): what it held comes now.
+  void boxConnected() => _takeCardIfAllRead();
+
+  void _takeCardIfAllRead([int asks = _kCardAsks]) {
+    _cardTimer?.cancel();
+    _cardTimer = null;
+    if (!_cardMayStand ||
+        !_storedUnreadCounted ||
+        // What came for the chat on screen while nobody looked is not counted
+        // in [_unread].
+        _hiddenArrivals.isNotEmpty ||
+        _unread.values.any((ids) => ids.isNotEmpty)) {
+      return;
+    }
+    final caughtUp = boxCaughtUp?.call();
+    if (caughtUp == null) return;
+    if (caughtUp) {
+      _cardMayStand = false;
+      onAllRead?.call();
+    } else if (asks > 1) {
+      _cardTimer = Timer(
+        const Duration(seconds: 1),
+        () => _takeCardIfAllRead(asks - 1),
+      );
+    }
+  }
 
   /// Re-posts the open chat to the push SW without changing state: a worker
   /// the browser restarted holds none, so a resume or a reconnect says it
@@ -1134,6 +1202,8 @@ class ConversationsProvider extends ChangeNotifier {
       _unread.clear();
       _hiddenArrivals.clear();
       _storedBoxPassClaimed = false;
+      _storedUnreadCounted = false;
+      _cardMayStand = true;
       _boxPins.clear();
       _boxPinShown.clear();
       _prePinState.clear();
@@ -1160,6 +1230,8 @@ class ConversationsProvider extends ChangeNotifier {
     _unread.clear();
     _hiddenArrivals.clear();
     _storedBoxPassClaimed = false;
+    _storedUnreadCounted = false;
+    _cardMayStand = true;
     _boxPins.clear();
     _boxPinShown.clear();
     _prePinState.clear();

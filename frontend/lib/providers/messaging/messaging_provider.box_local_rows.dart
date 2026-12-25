@@ -52,6 +52,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
                   (seen.chats[row.conversationId] ?? seen.base))
             row,
       ])
-      ..seedHeldUnread();
+      ..seedHeldUnread()
+      ..unreadIsCounted();
   }
 }

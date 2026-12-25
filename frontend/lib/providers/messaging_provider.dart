@@ -862,7 +862,9 @@ class MessagingProvider extends ChangeNotifier {
   /// Wire the ConversationsProvider for lastMessage/unread updates.
   void setConversationsProvider(ConversationsProvider cp) {
     _chats.provider = cp;
-    cp.onClientVisible = _chatRows.shownAgain;
+    cp
+      ..onClientVisible = _chatRows.shownAgain
+      ..onAllRead = _alerts.closeNativeCard;
   }
 
   /// Wire the socket emit callback so MessagingProvider can send events

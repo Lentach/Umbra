@@ -998,6 +998,10 @@ void main() {
         return done;
       }
 
+      /// How often the app took the phone's message card away since [restart]:
+      /// it goes with the last unread message.
+      var cardsTaken = 0;
+
       /// The app starts again on the same disk, the chat list on screen.
       Future<void> restart({
         Completer<void>? readingFor,
@@ -1013,6 +1017,10 @@ void main() {
         ]);
         encryption.recordsHeld = readingFor;
         provider = newProvider();
+        cardsTaken = 0;
+        conversations
+          ..boxCaughtUp = (() => true)
+          ..onAllRead = (() => cardsTaken++);
         viewing(nowhere);
         final started = provider.applyStoredBoxLastMessages();
         await pump();
@@ -1042,6 +1050,7 @@ void main() {
 
           await restart();
           expect(conversations.getUnreadCount(10), 1);
+          expect(cardsTaken, 0);
           await openAndLeave(11);
           await restart();
           expect(conversations.getUnreadCount(10), 1, reason: 'not his chat');
@@ -1050,6 +1059,7 @@ void main() {
           expect(conversations.getUnreadCount(10), 0);
           await restart();
           expect(conversations.getUnreadCount(10), 0);
+          expect(cardsTaken, 1);
           expect(await offer(store.pendingInbox.single), isFalse);
           expect(conversations.getUnreadCount(10), 0);
         });
