@@ -15,6 +15,10 @@ import 'queue_seal.dart';
 /// offered again by the next [BoxInbox.drain].
 typedef BoxInboxConsumer = Future<bool> Function(BoxInboxEntry entry);
 
+/// How long the box must have brought nothing before all it held is taken to
+/// be here ([BoxInbox.quietFor]): longer than one round trip on a slow line.
+const Duration kBoxQuiet = Duration(seconds: 3);
+
 /// Takes every [BoxDelivery] off the box (metadata-privacy PR3.1 slice (b),
 /// design §4.3): finds the queue, opens the seal, reads the [BoxFrame],
 /// journals it, acks it, and offers it to [consumer].
@@ -86,6 +90,34 @@ class BoxInbox {
   Future<void> _reads = Future<void>.value();
   final Set<String> _readQueued = <String>{};
 
+  /// Steps of [_chain] that wait or run, and whether a read runs.
+  int _steps = 0;
+  bool _reading = false;
+
+  /// When the last of them ended.
+  DateTime? _doneAt;
+
+  /// Whether all that came is read, or was offered to a reader that could
+  /// read it, and nothing came for [quiet]. The box never says that it has
+  /// handed over everything: after a `subscribe` it pushes at once as much as
+  /// the socket window holds, then one with each ack, so a pause is the only
+  /// sign.
+  bool quietFor(Duration quiet) {
+    final doneAt = _doneAt;
+    return doneAt != null &&
+        _steps == 0 &&
+        !_reading &&
+        _held.isEmpty &&
+        // An ack without an answer holds back what comes after it.
+        _ackTimer == null &&
+        _store.isOpen &&
+        (judgeable?.call() ?? false) &&
+        _now().difference(doneAt) >= quiet;
+  }
+
+  /// The box answered a `subscribe`: what those queues held comes now.
+  void expectMore() => _doneAt = _now();
+
   Timer? _ackTimer;
 
   /// Deliveries the journal could not take yet, keyed `rid.id`, in arrival
@@ -151,13 +183,18 @@ class BoxInbox {
   }
 
   Future<void> _chain(Future<void> Function() step) {
-    final run = _intakes.then((_) => _disposed ? null : step()).catchError((
-      Object e,
-    ) {
-      E2ePersistentDiag.record('BOX_INBOX_FAILED', {
-        'error': e.runtimeType.toString(),
-      });
-    });
+    _steps++;
+    final run = _intakes
+        .then((_) => _disposed ? null : step())
+        .catchError((Object e) {
+          E2ePersistentDiag.record('BOX_INBOX_FAILED', {
+            'error': e.runtimeType.toString(),
+          });
+        })
+        .then((_) {
+          _steps--;
+          _doneAt = _now();
+        });
     _intakes = run;
     return run;
   }
@@ -367,7 +404,13 @@ class BoxInbox {
     _reads = _reads
         .then((_) async {
           _readQueued.remove(slot);
-          await _read(entry);
+          _reading = true;
+          try {
+            await _read(entry);
+          } finally {
+            _reading = false;
+            _doneAt = _now();
+          }
           if (_readQueued.isEmpty && !_disposed) onReadsIdle?.call();
         })
         .catchError((Object e) {

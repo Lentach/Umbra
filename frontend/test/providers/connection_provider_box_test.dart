@@ -167,6 +167,17 @@ class _CountingMessaging extends MessagingProvider {
   void resendOwedFrames() => resends++;
 }
 
+/// Counts how often the chat list hears that the box is connected.
+class _CountingChats extends ConversationsProvider {
+  int boxConnections = 0;
+
+  @override
+  void boxConnected() {
+    boxConnections++;
+    super.boxConnected();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -176,6 +187,7 @@ void main() {
   late _RecordingConnection connection;
   late _QuietEncryption encryption;
   late _CountingMessaging counting;
+  late _CountingChats chats;
   late FakeBoxSockets sockets;
   late List<String> boxUrls;
   // The device id the install's stored session names (every tab shares it).
@@ -205,7 +217,7 @@ void main() {
       ..setProviders(
         encryption: encryption,
         friends: FriendsProvider(),
-        conversations: ConversationsProvider(),
+        conversations: chats = _CountingChats(),
         messaging: counting = _CountingMessaging(),
         contactStore: store = ContactStore(
           open: () async => kv,
@@ -1267,12 +1279,14 @@ void main() {
 
     test('a box connection that came back on its own, once the server '
         'confirmed the session, sends again what a device is still owed '
-        '(E19n)', () async {
+        '(E19n), and the chat list hears that its messages come now', () async {
       final first = await firstSession();
       final before = counting.resends;
+      final heard = chats.boxConnections;
 
       final back = await boxCameBack(first);
       expect(counting.resends, before, reason: 'not confirmed yet');
+      expect(chats.boxCaughtUp!(), isNull, reason: 'no line yet');
 
       account.serve('serverTime', {
         'serverTime': DateTime.now().toUtc().toIso8601String(),
@@ -1280,6 +1294,8 @@ void main() {
       await pumpEventQueue();
       expect(_ridsSubscribedOn([back]), isNotEmpty);
       expect(counting.resends, before + 1);
+      expect(chats.boxConnections, heard + 1);
+      expect(chats.boxCaughtUp!(), isFalse, reason: 'they may be on their way');
     });
 
     test('a device revoked while its box connection was down and its account '

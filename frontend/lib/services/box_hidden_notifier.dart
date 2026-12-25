@@ -24,19 +24,24 @@ import 'android_fcm_local_notifications.dart';
 /// One alert per [alertWindow]: a backlog drained after a reconnect stores
 /// many messages in a burst, and the card carries no content, so a second one
 /// inside the window would only buzz again.
+///
+/// The card goes when nothing is unread any more ([closeCard]).
 class BoxHiddenNotifier {
   BoxHiddenNotifier({
     bool Function()? isHidden,
     Future<void> Function()? post,
+    Future<void> Function()? close,
     DateTime Function()? now,
   }) : _isHidden = isHidden ?? _platformHidden,
        _post = post ?? showBoxMessageLocalNotification,
+       _close = close ?? closeMessageCard,
        _now = now ?? DateTime.now;
 
   static const Duration alertWindow = Duration(seconds: 10);
 
   final bool Function() _isHidden;
   final Future<void> Function() _post;
+  final Future<void> Function() _close;
   final DateTime Function() _now;
   DateTime? _lastAlertAt;
 
@@ -53,6 +58,18 @@ class BoxHiddenNotifier {
       await _post();
     } on Object {
       // Best effort: the message itself is already stored and shown.
+    }
+  }
+
+  /// Everything is read: the card goes, one of a wake-up too (they are ONE
+  /// card). The next message is told at once, [alertWindow] or not: no card
+  /// stands for it. Never throws.
+  Future<void> closeCard() async {
+    _lastAlertAt = null;
+    try {
+      await _close();
+    } on Object {
+      // Best effort: a card that stays is no lost message.
     }
   }
 

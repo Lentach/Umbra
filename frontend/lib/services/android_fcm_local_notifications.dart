@@ -18,6 +18,9 @@ const String _androidChannelId = 'fireplace_messages';
 const String _androidChannelName = 'Messages';
 const String _androidChannelDescription = 'Alerts for new encrypted chat messages';
 
+const int _messageCardId = 0;
+const String _messageCardTag = 'fireplace-message';
+
 final FlutterLocalNotificationsPlugin _mainIsolateNotificationsPlugin =
     FlutterLocalNotificationsPlugin();
 
@@ -176,12 +179,12 @@ Future<void> initAndroidFcmLocalNotificationsOnMainIsolate() async {
   _mainIsolatePluginReady = true;
 }
 
-/// The one message card: content-free and naming no chat (id 0, tag
-/// `fireplace-message`), so every wake-up replaces the last. Tapping it just
-/// opens the app; nothing is routed.
+/// The one message card: content-free and naming no chat, so every wake-up
+/// replaces the last. Tapping it just opens the app; nothing is routed. It
+/// goes when everything is read ([closeMessageCard]).
 Future<void> _showWakeUpCard(FlutterLocalNotificationsPlugin plugin) {
   return plugin.show(
-    id: 0,
+    id: _messageCardId,
     title: 'Umbra',
     body: 'You have a new message',
     notificationDetails: const NotificationDetails(
@@ -195,7 +198,7 @@ Future<void> _showWakeUpCard(FlutterLocalNotificationsPlugin plugin) {
         // (res/drawable-*/ic_stat_umbra.png). A full-colour icon here renders
         // as a white square in the status bar.
         icon: '@drawable/ic_stat_umbra',
-        tag: 'fireplace-message',
+        tag: _messageCardTag,
       ),
     ),
   );
@@ -209,4 +212,13 @@ Future<void> _showWakeUpCard(FlutterLocalNotificationsPlugin plugin) {
 Future<void> showBoxMessageLocalNotification() async {
   if (!_isAndroid || !_mainIsolatePluginReady) return;
   await _showWakeUpCard(_mainIsolateNotificationsPlugin);
+}
+
+/// Takes the message card out of the shade, whichever isolate posted it.
+Future<void> closeMessageCard() async {
+  if (!_isAndroid) return;
+  await _mainIsolateNotificationsPlugin.cancel(
+    id: _messageCardId,
+    tag: _messageCardTag,
+  );
 }

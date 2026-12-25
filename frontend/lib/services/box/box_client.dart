@@ -185,6 +185,12 @@ const Duration kBoxPingInterval = Duration(seconds: 25);
 /// missed a ping: its transport is dead whatever socket.io reports.
 const Duration kBoxSilenceLimit = Duration(seconds: 30);
 
+/// While a socket heard the server this lately, the box has not given it up:
+/// it does so once a ping went unanswered for this long (the socket.io
+/// default; the backend sets no `pingTimeout`), and sends a push for what
+/// comes only then.
+const Duration kBoxHeardLately = Duration(seconds: 20);
+
 /// How long [BoxClient.checkAlive] lets a resumed page process the frames
 /// its suspension held back before judging the silence: a live socket's
 /// queued ping lands within it.
@@ -308,6 +314,19 @@ class BoxClient {
   BoxState get state => _state;
   Stream<BoxDelivery> get deliveries => _deliveries.stream;
   Stream<BoxRefusal> get lostQueues => _lost.stream;
+
+  /// Whether the box pushes all it holds for this device to this end now: the
+  /// connection was heard within [kBoxHeardLately], and no queue waits for an
+  /// answer or is owed a question.
+  bool get followsAll {
+    final heard = _socket?.lastHeardAt;
+    return heard != null &&
+        clock.now().difference(heard) < kBoxHeardLately &&
+        _set.keys.every((rid) {
+          final asked = _asked[rid];
+          return asked == _Asked.followed || asked == _Asked.capped;
+        });
+  }
 
   /// The rids a reconnect re-subscribes.
   Iterable<Uint8List> get subscribed => _set.values.map((q) => q.rid);
