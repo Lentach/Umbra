@@ -368,11 +368,6 @@ class MessagingProvider extends ChangeNotifier {
   /// Message being replied to (set when user taps Reply in bubble bottom sheet).
   MessageModel? _replyingToMessage;
 
-  /// Pre-edit row kept per messageId so a box edit no device took can
-  /// restore the optimistic in-place update verbatim (copyWith can't reset
-  /// editedAt to null, so we keep the whole row).
-  final Map<int, MessageModel> _pendingEdits = {};
-
   /// Friends whose new-key PreKey frame waits CALMLY for a tap (decision 152,
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
   /// Written by [_holds] alone; [_frames] reads it.
@@ -890,18 +885,27 @@ class MessagingProvider extends ChangeNotifier {
 
   // ---------- Reply-To ----------
 
-  VoidCallback? _composerFocusRequest;
+  /// How each composer that is mounted takes the focus. There can be several:
+  /// a chat lies over another one, or over the pane beside the chat list.
+  final List<VoidCallback> _composers = [];
 
   /// Registered by [ChatInputBar] so reply gestures can focus the composer in the
-  /// same user-gesture turn (required for iOS Safari PWA keyboard).
-  void setComposerFocusRequest(VoidCallback? request) {
-    _composerFocusRequest = request;
+  /// same user-gesture turn (required for iOS Safari PWA keyboard). Every one is
+  /// asked; the one on the uppermost screen takes it.
+  void addComposer(VoidCallback focus) => _composers.add(focus);
+
+  void removeComposer(VoidCallback focus) => _composers.remove(focus);
+
+  void _focusComposer() {
+    for (final focus in _composers) {
+      focus();
+    }
   }
 
   void setReplyingTo(MessageModel? msg) {
     _replyingToMessage = msg;
     if (msg != null) {
-      _composerFocusRequest?.call();
+      _focusComposer();
     }
     notifyListeners();
   }
@@ -918,7 +922,7 @@ class MessagingProvider extends ChangeNotifier {
   void beginEditMessage(MessageModel msg) {
     _replyingToMessage = null;
     _conversationsProvider?.beginEdit(msg);
-    _composerFocusRequest?.call();
+    _focusComposer();
     notifyListeners();
   }
 
@@ -943,7 +947,6 @@ class MessagingProvider extends ChangeNotifier {
       _timeline.reset(TimelineReset.freshConnect);
       _signalSender.reset(SignalReset.freshConnect);
       _replyingToMessage = null;
-      _pendingEdits.clear();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
       _lists.reset(ListReset.freshConnect);
@@ -986,7 +989,6 @@ class MessagingProvider extends ChangeNotifier {
     _timeline.reset(TimelineReset.signOut);
     _signalSender.reset(SignalReset.signOut);
     _replyingToMessage = null;
-    _pendingEdits.clear();
     _failed.reset();
     _alerts.reset(AlertReset.signOut);
     _chains.reset(ReadReset.signOut);
@@ -1019,7 +1021,6 @@ class MessagingProvider extends ChangeNotifier {
   void onLocalHistoryWiped() {
     _timeline.reset(TimelineReset.historyWiped);
     _replyingToMessage = null;
-    _pendingEdits.clear();
     _conversationsProvider?.onLocalHistoryWiped();
     notifyListeners();
   }

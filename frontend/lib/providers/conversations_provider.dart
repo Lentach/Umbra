@@ -451,10 +451,10 @@ class ConversationsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The edit of [row] went out, or nobody took it: then it stands in its
-  /// message box again, unless something was typed there since.
-  void editSettled(MessageModel row, {required bool saved}) {
-    if (_typed.editSettled(row, saved: saved)) notifyListeners();
+  /// The edit of [row] is over. One nobody took, to [tryAgain], stands in its
+  /// message box again, unless something new stands there.
+  void editSettled(MessageModel row, {required bool tryAgain}) {
+    if (_typed.editSettled(row, tryAgain: tryAgain)) notifyListeners();
   }
 
   /// A box message for [conversationId] reached this page while it is

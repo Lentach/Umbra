@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
+import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
@@ -410,6 +411,108 @@ void main() {
     await giveUp(tester);
     expect(field(tester), 'half a thought');
   });
+
+  testWidgets('an edit nobody took comes back also when the half-written text '
+      'behind it was sent meanwhile', (tester) async {
+    await pumpApp(tester, line: true);
+    await open(tester, bobs);
+    await type(tester, 'half a thought');
+    await edit(tester);
+    await type(tester, 'words of the edit');
+    final slow = Completer<void>();
+    box!.beforeDeliver = (call) => call == 0 ? slow.future : Future.value();
+    await send(tester);
+    expect(field(tester), 'half a thought');
+    await send(tester);
+    expect(field(tester), isEmpty);
+
+    box!.refuse.add(1);
+    slow.complete();
+    await settle(tester);
+    expect(editOf(tester), 'words of the edit');
+  });
+
+  testWidgets(
+    'an edit and a reply take the focus in the very gesture, also in a chat '
+    'that lies over another one or over the pane of a widened window',
+    (tester) async {
+      await pumpApp(tester);
+      final nav = GlobalKey<NavigatorState>();
+      final pane = ValueNotifier<int?>(null);
+      Route<void> chat(int id) => MaterialPageRoute(
+        builder: (_) => Material(child: ChatInputBar(conversationId: id)),
+      );
+      shown.dispose();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: conversations),
+            ChangeNotifierProvider.value(value: messaging),
+            ChangeNotifierProvider(create: (_) => EncryptionProvider()),
+            ChangeNotifierProvider(
+              create: (_) => SettingsProvider(initialThemePreference: 'light'),
+            ),
+          ],
+          child: MaterialApp(
+            navigatorKey: nav,
+            theme: RpgTheme.themeDataLight,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            // The pane beside the chat list, there when the window is wide.
+            home: ValueListenableBuilder<int?>(
+              valueListenable: pane,
+              builder: (_, id, _) => id == null
+                  ? const SizedBox()
+                  : Material(child: ChatInputBar(conversationId: id)),
+            ),
+          ),
+        ),
+      );
+      Future<void> expectFocus(int id) async {
+        conversations.openConversation(id);
+        for (final begin in [
+          messaging.beginEditMessage,
+          messaging.setReplyingTo,
+        ]) {
+          begin(ours(chat: id));
+          // No frame yet: iOS Safari opens the keyboard only inside the gesture.
+          await tester.idle();
+          final field = tester
+              .widgetList<TextField>(find.byType(TextField))
+              .last
+              .focusNode!;
+          expect(field.hasFocus, isTrue);
+          await tester.pumpAndSettle();
+          expect(field.hasFocus, isTrue, reason: 'nobody beneath takes it');
+          conversations.endEdit(id);
+          messaging.clearReplyingTo();
+          field.unfocus();
+          await tester.pumpAndSettle();
+        }
+      }
+
+      nav.currentState!.push(chat(bobs)).ignore();
+      await tester.pumpAndSettle();
+      await expectFocus(bobs);
+      // A notification: the last chat goes when the new one is there.
+      nav.currentState!
+          .pushAndRemoveUntil(chat(carols), (route) => route.isFirst)
+          .ignore();
+      await tester.pumpAndSettle();
+      await expectFocus(carols);
+      nav.currentState!.push(chat(bobs)).ignore();
+      await tester.pumpAndSettle();
+      await expectFocus(bobs);
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      await expectFocus(carols);
+      // The phone is turned: the pane is mounted later, and lies beneath.
+      pane.value = carols;
+      await tester.pumpAndSettle();
+      await expectFocus(carols);
+    },
+  );
 
   testWidgets('an edit nobody took does not take the field from somebody who '
       'types there since', (tester) async {

@@ -168,10 +168,12 @@ class ChatInputBarState extends State<ChatInputBar>
     _ownUserId ??= convs.currentUserId;
     final messaging = context.read<MessagingProvider>();
     if (_messagingProvider != messaging) {
-      _messagingProvider?.removeListener(_onMessagingProviderChanged);
-      _messagingProvider = messaging;
-      messaging.addListener(_onMessagingProviderChanged);
-      messaging.setComposerFocusRequest(_onTargetPicked);
+      _messagingProvider
+        ?..removeListener(_onMessagingProviderChanged)
+        ..removeComposer(_onTargetPicked);
+      _messagingProvider = messaging
+        ..addListener(_onMessagingProviderChanged)
+        ..addComposer(_onTargetPicked);
       _onReplyTargetChanged(messaging.replyingToMessage);
     }
   }
@@ -202,8 +204,9 @@ class ChatInputBarState extends State<ChatInputBar>
     }
     _collapseGuardTimer?.cancel();
     composerKeyboardCollapseGuard.value = false;
-    _messagingProvider?.setComposerFocusRequest(null);
-    _messagingProvider?.removeListener(_onMessagingProviderChanged);
+    _messagingProvider
+      ?..removeComposer(_onTargetPicked)
+      ..removeListener(_onMessagingProviderChanged);
     _conversationsProvider?.removeListener(_onConversationsChanged);
     _attachment.removeListener(_onAttachmentChanged);
     _attachment.dispose();

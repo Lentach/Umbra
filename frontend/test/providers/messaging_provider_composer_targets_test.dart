@@ -60,6 +60,7 @@ void main() {
     conversations.openConversation(id);
     provider
       ..setActiveConversationIdForTest(id)
+      ..loadCachedMessages(id)
       ..getMessages(id);
     await h.pump();
   }
@@ -176,6 +177,14 @@ void main() {
             ..onConnect(true)
             ..refreshBoxDeviceLists()
             ..deleteMessage(theirs.id, forEveryone: false);
+        },
+      ),
+      (
+        'in a chat that was removed and is there again',
+        (theirs) {
+          provider
+            ..onConversationsRemovedForUser([10])
+            ..getMessages(10);
         },
       ),
       (
@@ -352,6 +361,15 @@ void main() {
       expect(failures, isEmpty);
     });
 
+    test('an edit that begins takes the place of a reply', () async {
+      final mine = await send('typo');
+      provider
+        ..setReplyingTo(fromBob())
+        ..beginEditMessage(mine);
+      expect(provider.replyingToMessage, isNull);
+      expect(edited(10), 'typo');
+    });
+
     test('opening its chat again, or another one, leaves an edit where it is, '
         'and so does a line that comes back', () async {
       await editing();
@@ -395,25 +413,47 @@ void main() {
       expect(outbox.delivered, isEmpty);
     });
 
-    test('an edit that changes nothing is over, however late', () async {
-      final old = MessageModel(
+    /// Our own message, sent [age] ago, in the open chat.
+    MessageModel aged(Duration age, {DateTime? expiresAt}) {
+      final mine = MessageModel(
         id: kFirstLocalMessageId + 900,
-        content: 'as it was',
+        content: 'typo',
         senderId: 1,
         senderUsername: 'alice',
         conversationId: 10,
-        createdAt: DateTime.now().subtract(kMessageEditWindow),
+        createdAt: DateTime.now().subtract(age),
         wireId: 'wire-00000900',
+        expiresAt: expiresAt,
       );
+      provider.seedMessagesForTest(10, [mine]);
+      return mine;
+    }
+
+    test('an edit that changes nothing is over, however late', () async {
+      final old = aged(kMessageEditWindow);
       provider
-        ..seedMessagesForTest(10, [old])
         ..beginEditMessage(old)
-        ..editMessage(old.id, 'as it was ');
+        ..editMessage(old.id, 'typo ');
       await h.pump();
 
       expect(edited(10), isNull);
       expect(failures, isEmpty);
     });
+
+    test(
+      'a late edit says so also before the messages of its chat are read',
+      () async {
+        final old = aged(kMessageEditWindow);
+        edit(old, 'fixed');
+        provider
+          ..clearMessages()
+          ..editMessage(old.id, 'fixed');
+        await h.pump();
+
+        expect(edited(10), 'fixed');
+        expect(failures, [BoxActionFailure.editTooLate]);
+      },
+    );
 
     group('sent and refused', () {
       late Completer<void> slow;
@@ -439,48 +479,66 @@ void main() {
           ..delivered.clear();
       }
 
-      test('with another chat open and the line back meanwhile: it waits in '
-          'its own chat, the message has its old words, and the second try goes '
-          'out', () async {
-        final mine = await editing();
-        await sendSlowly(mine);
-        await open(11);
-        provider
-          ..onDisconnect()
-          ..onConnect(true)
-          ..refreshBoxDeviceLists();
-        await refuse();
+      for (final warm in [false, true]) {
+        test('with another chat open and the line back meanwhile: it waits in '
+            'its own chat${warm ? ', which is kept warm' : ''}, the message has '
+            'its old words, and the second try goes out', () async {
+          final mine = await editing();
+          // Shown again once it holds something, as at a resume.
+          if (warm) await open(10);
+          await sendSlowly(mine);
+          await open(11);
+          provider
+            ..onDisconnect()
+            ..onConnect(true)
+            ..refreshBoxDeviceLists();
+          await refuse();
 
-        expect(failures, [BoxActionFailure.edit]);
-        expect(edited(11), isNull);
-        expect(conversations.typedText(11), isEmpty);
-        expect(edited(10), 'fixed');
-        expect(conversations.lastMessages[10]?.content, 'typo');
+          expect(failures, [BoxActionFailure.edit]);
+          expect(edited(11), isNull);
+          expect(conversations.typedText(11), isEmpty);
+          expect(edited(10), 'fixed');
+          expect(conversations.lastMessages[10]?.content, 'typo');
 
-        await open(10);
-        expect(contentOf(mine), 'typo');
-        provider.editMessage(mine.id, 'fixed');
-        await h.pump();
-        expect(sentEnvelopes().single['t'], 'edit');
-        expect(edited(10), isNull);
-        expect(contentOf(mine), 'fixed');
-      });
+          await open(10);
+          expect(contentOf(mine), 'typo');
+          provider.editMessage(mine.id, 'fixed');
+          await h.pump();
+          expect(sentEnvelopes().single['t'], 'edit');
+          expect(edited(10), isNull);
+          expect(contentOf(mine), 'fixed');
+        });
+      }
 
-      // The record of a message that ran out goes with the next sweep, and a
-      // sign-out keeps the account's messages for its next sign-in.
+      test(
+        'a reaction that came meanwhile stays, here and after a restart',
+        () async {
+          final mine = await editing();
+          await sendSlowly(mine);
+          outbox.beforeDeliver = null;
+          expect(await provider.addReaction(mine.id, '👍'), isTrue);
+          await refuse();
+
+          final row = provider.messages.singleWhere((m) => m.id == mine.id);
+          expect(row.content, 'typo');
+          expect(row.editedAt, isNull);
+          expect(row.reactions, {
+            '👍': [1],
+          });
+          final record = await h.encryption.store.getDecryptedContent(mine.id);
+          expect(record, containsPair('content', 'typo'));
+          expect(record, isNot(contains('editedAt')));
+          expect(record?['reactions'], isNotEmpty);
+        },
+      );
+
+      // A sign-out keeps the account's messages for its next sign-in.
       for (final (what, destroyed, gone)
           in <(String, bool, FutureOr<void> Function(MessageModel))>[
             (
               'the message was deleted',
               true,
               (mine) => provider.deleteMessage(mine.id, forEveryone: false),
-            ),
-            (
-              'the message ran out',
-              false,
-              (mine) => conversations.messagesRanOut(
-                mine.expiresAt!.add(const Duration(seconds: 1)),
-              ),
             ),
             (
               'the chat was cleared',
@@ -513,7 +571,6 @@ void main() {
             ),
           ]) {
         test('nothing comes back when $what in the meantime', () async {
-          seedConversations(conversations, [boxSendConversation(timer: 60)]);
           final mine = await editing();
           await sendSlowly(mine);
           await gone(mine);
@@ -522,12 +579,100 @@ void main() {
 
           expect(edited(10), isNull);
           expect(conversations.typedText(10), isEmpty);
+          expect(failures, isEmpty, reason: 'nothing is left to try again');
           if (destroyed) {
             final store = h.encryption.store;
             expect(await store.getDecryptedContent(mine.id), isNull);
           }
         });
       }
+
+      for (final ticked in [true, false]) {
+        test('nothing comes back when the message ran out in the meantime, '
+            '${ticked ? 'and is off the screen' : 'a moment ago'}', () async {
+          const left = Duration(milliseconds: 200);
+          final mine = aged(
+            Duration.zero,
+            expiresAt: DateTime.now().add(left),
+          );
+          edit(mine, 'fixed');
+          await sendSlowly(mine);
+          await Future<void>.delayed(left);
+          if (ticked) provider.removeExpiredMessages();
+          await refuse();
+
+          expect(edited(10), isNull);
+          expect(conversations.typedText(10), isEmpty);
+          expect(failures, isEmpty);
+        });
+      }
+
+      test(
+        'the same message was edited again and that given up: the words sent '
+        'first stand',
+        () async {
+          final mine = await editing();
+          await sendSlowly(mine);
+          provider.beginEditMessage(provider.messages.last);
+          conversations.endEdit(10);
+          await refuse();
+
+          expect(edited(10), 'fixed');
+        },
+      );
+
+      test(
+        'two edits of one message, both refused, the later one first: it has '
+        'its old words',
+        () async {
+          final mine = await editing();
+          await sendSlowly(mine);
+          final first = slow;
+          edit(provider.messages.last, 'fixed twice');
+          final second = Completer<void>();
+          outbox.beforeDeliver = (_) => second.future;
+          provider.editMessage(mine.id, 'fixed twice');
+          await h.pump();
+
+          outbox.refuse.add(1);
+          second.complete();
+          await h.pump();
+          first.complete();
+          await h.pump();
+          expect(contentOf(mine), 'typo');
+          expect(conversations.lastMessages[10]?.content, 'typo');
+          expect(edited(10), 'fixed twice');
+        },
+      );
+
+      test('a caption that comes back meanwhile is nothing new: the edit '
+          'stands before it', () async {
+        final mine = await editing();
+        await sendSlowly(mine);
+        conversations.giveBackTypedText(10, 'caption');
+        await refuse();
+
+        expect(edited(10), 'fixed');
+        conversations.endEdit(10);
+        expect(conversations.typedText(10), 'caption');
+      });
+
+      test('a letter typed and taken away again is nothing new', () async {
+        final mine = await editing();
+        conversations
+          ..endEdit(10)
+          ..keepTypedText(10, 'half a thought');
+        edit(mine, 'fixed');
+        await sendSlowly(mine);
+        conversations
+          ..keepTypedText(10, 'half a thought x')
+          ..keepTypedText(10, 'half a thought');
+        await refuse();
+
+        expect(edited(10), 'fixed');
+        conversations.endEdit(10);
+        expect(conversations.typedText(10), 'half a thought');
+      });
 
       test('the edit of another message was begun: that one stands', () async {
         final other = await send('another one');
@@ -586,16 +731,7 @@ void main() {
       test('its 15 minutes are over by then: it says so, and so does another '
           'try, which is not sent', () async {
         const left = Duration(milliseconds: 200);
-        final mine = MessageModel(
-          id: kFirstLocalMessageId + 900,
-          content: 'typo',
-          senderId: 1,
-          senderUsername: 'alice',
-          conversationId: 10,
-          createdAt: DateTime.now().subtract(kMessageEditWindow - left),
-          wireId: 'wire-00000900',
-        );
-        provider.seedMessagesForTest(10, [mine]);
+        final mine = aged(kMessageEditWindow - left);
         edit(mine, 'fixed');
         await sendSlowly(mine);
         await Future<void>.delayed(left);

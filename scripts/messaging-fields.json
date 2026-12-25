@@ -40,12 +40,11 @@
       "_api",
       "_emit",
       "onBoxContactsChanged",
-      "_composerFocusRequest"
+      "_composers"
     ],
     "state": [
       "_tempIdMint",
       "_replyingToMessage",
-      "_pendingEdits",
       "countdownTickNotifier",
       "isRecordingVoice"
     ]

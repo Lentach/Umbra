@@ -26,8 +26,6 @@ extension MessagingEvents on MessagingProvider {
     }
 
     _timeline.removeWhere((m) => m.conversationId == conversationId);
-    // An edit on its way would write its message back if no device took it.
-    _pendingEdits.removeWhere((_, row) => row.conversationId == conversationId);
     // An open reply target of this chat quotes a row that is gone now.
     if (_replyingToMessage?.conversationId == conversationId) {
       _replyingToMessage = null;
@@ -57,10 +55,9 @@ extension MessagingEvents on MessagingProvider {
       _timeline.reset(TimelineReset.chatClosed);
     }
     _timeline.removeWhere((m) => targets.contains(m.conversationId));
-    // As in [_clearChatLocally].
-    _pendingEdits.removeWhere(
-      (_, row) => targets.contains(row.conversationId),
-    );
+    if (targets.contains(_replyingToMessage?.conversationId)) {
+      _replyingToMessage = null;
+    }
     targets.forEach(_timeline.dropCache);
     notifyListeners();
   }

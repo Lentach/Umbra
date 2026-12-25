@@ -1316,10 +1316,10 @@ void main() {
       'text back or the caret moves', (tester) async {
     final h = await pumpComposer(tester);
     tester
-            .element(find.byType(ChatInputBar))
-            .read<MessagingProvider>()
-            .receiptsAndTyping =
-        () => true;
+        .element(find.byType(ChatInputBar))
+        .read<MessagingProvider>()
+        .receiptsAndTyping = () =>
+        true;
 
     /// The typing signals of the next six seconds (one goes out every five).
     Future<int> signals() async {
@@ -1340,10 +1340,8 @@ void main() {
     expect(_fieldText(tester), 'half a thought');
     expect(await signals(), 0);
 
-    tester
-        .widget<TextField>(find.byType(TextField))
-        .controller!
-        .selection = const TextSelection.collapsed(offset: 4);
+    tester.widget<TextField>(find.byType(TextField)).controller!.selection =
+        const TextSelection.collapsed(offset: 4);
     expect(await signals(), 0);
 
     final messaging = tester
@@ -1549,57 +1547,60 @@ void main() {
 
   // A3-CMP-06: the staged path ignored the edit, so the corrected text went
   // out as a NEW message and the original stayed wrong under its banner.
-  testWidgets('send while editing with a pasted picture: the edit is saved '
-      'as an edit and the picture goes out on its own', (tester) async {
-    final h = await pumpComposer(tester);
-    final state = h.key.currentState!;
-    final messaging = tester
-        .element(find.byType(ChatInputBar))
-        .read<MessagingProvider>();
-    final original = MessageModel(
-      id: kFirstLocalMessageId + 1,
-      content: 'typo',
-      senderId: 1,
-      senderUsername: 'alice',
-      conversationId: 10,
-      createdAt: DateTime.now(),
-      wireId: 'wire-00000001',
-    );
-    await tester.enterText(find.byType(TextField), 'half a thought');
-    messaging
-      ..seedMessagesForTest(10, [original])
-      ..beginEditMessage(original);
-    await tester.pump();
-    state.attachmentControllerForTest.stage(
-      bytes: kTinyPng,
-      mimeType: 'image/png',
-      filename: 'pasted.png',
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'fixed');
+  for (final words in ['fixed', '']) {
+    testWidgets('send while editing with a pasted picture: the edit is '
+        '${words.isEmpty ? 'over, its field being empty,' : 'saved as an edit'} '
+        'and the picture goes out on its own', (tester) async {
+      final h = await pumpComposer(tester);
+      final state = h.key.currentState!;
+      final messaging = tester
+          .element(find.byType(ChatInputBar))
+          .read<MessagingProvider>();
+      final original = MessageModel(
+        id: kFirstLocalMessageId + 1,
+        content: 'typo',
+        senderId: 1,
+        senderUsername: 'alice',
+        conversationId: 10,
+        createdAt: DateTime.now(),
+        wireId: 'wire-00000001',
+      );
+      await tester.enterText(find.byType(TextField), 'half a thought');
+      messaging
+        ..seedMessagesForTest(10, [original])
+        ..beginEditMessage(original);
+      await tester.pump();
+      state.attachmentControllerForTest.stage(
+        bytes: kTinyPng,
+        mimeType: 'image/png',
+        filename: 'pasted.png',
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), words);
 
-    await tester.runAsync(state.sendForTest);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 200));
-    await _textSettled(tester);
+      await tester.runAsync(state.sendForTest);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+      await _textSettled(tester);
 
-    expect(h.convs.editedIn(10), isNull);
-    final texts = messaging.loadedMessagesForTest
-        .where((m) => m.messageType == MessageType.text)
-        .toList();
-    expect(texts, hasLength(1)); // no second message carrying the correction
-    expect(texts.single.id, original.id);
-    expect(texts.single.content, 'fixed');
-    expect(
-      messaging.loadedMessagesForTest.where(
-        (m) => m.messageType == MessageType.image,
-      ),
-      hasLength(1),
-    );
-    expect(h.emitted.where((kind) => kind == 'IMAGE'), hasLength(1));
-    expect(state.attachmentControllerForTest.staged, isNull);
-    expect(_fieldText(tester), 'half a thought', reason: 'typed before it');
-  });
+      expect(h.convs.editedIn(10), isNull);
+      final texts = messaging.loadedMessagesForTest
+          .where((m) => m.messageType == MessageType.text)
+          .toList();
+      expect(texts, hasLength(1)); // no second message carrying the correction
+      expect(texts.single.id, original.id);
+      expect(texts.single.content, words.isEmpty ? 'typo' : words);
+      expect(
+        messaging.loadedMessagesForTest.where(
+          (m) => m.messageType == MessageType.image,
+        ),
+        hasLength(1),
+      );
+      expect(h.emitted.where((kind) => kind == 'IMAGE'), hasLength(1));
+      expect(state.attachmentControllerForTest.staged, isNull);
+      expect(_fieldText(tester), 'half a thought', reason: 'typed before it');
+    });
+  }
 
   // A3-CMP-07: with the action panel open the user started a voice note and
   // the paperclip was still there; its picks were dropped without a word.

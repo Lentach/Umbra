@@ -317,11 +317,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       _lastReplyingTo = replyingTo;
       // Fallback when reply was set without a user gesture (e.g. tests).
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_focusNode.canRequestFocus) return;
-        if (!_focusNode.hasFocus) {
-          _focusNode.requestFocus();
-        }
-        showSoftKeyboardIfHidden(context: context, hasFocus: true);
+        if (mounted && _onTop) _requestComposerFocus();
       });
     } else if (replyingTo == null) {
       _lastReplyingTo = null;

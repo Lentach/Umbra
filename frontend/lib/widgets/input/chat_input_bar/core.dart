@@ -4,7 +4,8 @@ part of '../chat_input_bar.dart';
 /// attachment, the recording and sending flags, the cached providers and the
 /// keyboard collapse guard.
 mixin _ComposerCore on State<ChatInputBar> {
-  /// Another one whenever the app puts a text in (`_showTypedText`).
+  /// Another one for the text of another chat and for what comes after an edit
+  /// (`_showTypedText`).
   var _controller = TextEditingController();
   final _focusNode = FocusNode();
 
@@ -46,10 +47,15 @@ mixin _ComposerCore on State<ChatInputBar> {
     showSoftKeyboardIfHidden(context: context, hasFocus: true);
   }
 
+  /// No other screen lies over this one. Several composers can be mounted, for
+  /// the same chat too: only the one on top is what the person looks at.
+  bool get _onTop => ModalRoute.of(context)?.isCurrent ?? true;
+
   /// A reply or an edit begins: focus in this very gesture (iOS Safari opens
   /// the keyboard in no other) and again after the frame, when the message menu
   /// is gone.
   void _onTargetPicked() {
+    if (!_onTop) return;
     _requestComposerFocus();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _requestComposerFocus(),

@@ -52,17 +52,16 @@ extension MessagingBoxActions on MessagingProvider {
     return sent;
   }
 
-  /// Sends the edit of our box message [original] to [content], applied
+  /// Sends the edit of our box message [original] to [content], shown
   /// optimistically at [at] by `editMessage` (E19c): kept in the record once
-  /// ANY device took it (the rest are retried, E19l), reverted and reported
-  /// when none did. [original] is the very snapshot `editMessage` parked in
-  /// `_pendingEdits`: a later edit of the same row parks its own, and this
-  /// one must never settle or revert that one.
+  /// ANY device took it (the rest are retried, E19l), undone and reported when
+  /// none did.
   Future<void> _editOverBox(
     MessageModel original,
     String content,
     DateTime at,
   ) async {
+    final own = _account.userId;
     final wire = _records.wireKeyOf(original.senderId, original.wireId)!;
     final sent = (await _actions.send(
       original.conversationId,
@@ -71,30 +70,42 @@ extension MessagingBoxActions on MessagingProvider {
       sentAt: at,
       content: content,
     )).stands;
-    // Else a newer edit of this row owns it, or the account is another one.
-    final ours = identical(_pendingEdits[original.id], original);
-    if (!sent && ours) _revertPendingEdit(original.id);
-    _conversationsProvider?.editSettled(original, saved: sent);
-    if (!sent) {
-      _actions.reportFailure(
-        editWindowOver(original)
-            ? BoxActionFailure.editTooLate
-            : BoxActionFailure.edit,
-      );
-      return;
+    final found = own == _account.userId
+        ? await _chatRows.held(wire, original.conversationId)
+        : null;
+    // Not deleted or run out meanwhile, its chat not gone, nor the account.
+    // The composer forgot the words of such an edit by itself, but for a
+    // message that ran out this very second.
+    final there = found != null && !isMessageExpired(found);
+    if (there) {
+      await _chatRows.update(found, (row) {
+        // Last writer wins here too (E19b): an older edit whose frames settled
+        // after a newer one must not overwrite it, as it cannot on the peers,
+        // nor undo it. Equal is THIS edit: `editMessage` already showed it at
+        // [at].
+        final lastEdit = row.editedAt;
+        if (lastEdit != null && at.isBefore(lastEdit)) return null;
+        if (sent) return row.copyWith(content: content, editedAt: at);
+        // Read from its record, the row never held this edit: it is right as
+        // it is, and the chat list, which showed the edit, takes it.
+        if (lastEdit != at) return row;
+        return row.copyWith(
+          content: original.content,
+          editedAt: original.editedAt,
+          clearEditedAt: original.editedAt == null,
+        );
+      });
     }
-    if (ours) _pendingEdits.remove(original.id);
-    final found = await _chatRows.held(wire, original.conversationId);
-    if (found == null) return;
-    await _chatRows.update(found, (row) {
-      // Last writer wins here too (E19b): an older edit whose frames settled
-      // after a newer one must not overwrite it, as it cannot on the peers.
-      // Equal is THIS edit: `editMessage` already showed it at [at].
-      final lastEdit = row.editedAt;
-      return lastEdit != null && at.isBefore(lastEdit)
-          ? null
-          : row.copyWith(content: content, editedAt: at);
-    });
+    _conversationsProvider?.editSettled(
+      original,
+      tryAgain: !sent && !isMessageExpired(original),
+    );
+    if (sent || !there) return;
+    _actions.reportFailure(
+      editWindowOver(original)
+          ? BoxActionFailure.editTooLate
+          : BoxActionFailure.edit,
+    );
   }
 
   /// Delete-for-everyone of our box message [messageId] (E19c): nothing is

@@ -221,7 +221,7 @@ void main() {
     test('setReplyingTo invokes registered composer focus request', () {
       final provider = MessagingProvider();
       var focusCalls = 0;
-      provider.setComposerFocusRequest(() => focusCalls++);
+      provider.addComposer(() => focusCalls++);
 
       provider.setReplyingTo(
         MessageModel(

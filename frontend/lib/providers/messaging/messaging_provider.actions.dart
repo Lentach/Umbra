@@ -51,7 +51,17 @@ extension MessagingActions on MessagingProvider {
     if (activeConversationId == null) return;
 
     final original = _timeline.rowById(messageId);
-    // Not there: the rows of the chat are not read yet.
+    if (original != null && original.content == trimmed) {
+      _conversationsProvider?.endEdit(activeConversationId);
+      return;
+    }
+    // No row: those of the chat are not read yet.
+    final message =
+        original ?? _conversationsProvider?.editedIn(activeConversationId);
+    if (message != null && editWindowOver(message)) {
+      _actions.reportFailure(BoxActionFailure.editTooLate);
+      return;
+    }
     if (original == null ||
         original.conversationId != activeConversationId ||
         original.senderId != _account.userId ||
@@ -61,16 +71,7 @@ extension MessagingActions on MessagingProvider {
       _actions.reportFailure(BoxActionFailure.edit);
       return;
     }
-    if (original.content == trimmed) {
-      _conversationsProvider?.endEdit(activeConversationId);
-      return;
-    }
-    if (editWindowOver(original)) {
-      _actions.reportFailure(BoxActionFailure.editTooLate);
-      return;
-    }
 
-    _pendingEdits[messageId] = original;
     // A box edit's time is its envelope's `ts`, in whole ms: every device
     // keeps the same `editedAt` for last-writer-wins (E19b).
     final editedAt = wholeMsNow();
@@ -87,33 +88,6 @@ extension MessagingActions on MessagingProvider {
     notifyListeners();
 
     _editOverBox(original, trimmed, editedAt).ignore();
-  }
-
-  /// Restore the pre-edit row after a failure: in-memory row, the persisted
-  /// plaintext record, and the conversation-list preview. Without all three a
-  /// failed edit would resurrect on reopen and diverge from the peer.
-  void _revertPendingEdit(int messageId) {
-    final original = _pendingEdits.remove(messageId);
-    if (original == null) return;
-    if (_timeline.replaceFirst((m) => m.id == messageId, (_) => original)) {
-      _chatRows.reEnrichQuotes();
-      _updateCacheIfWarm(original.conversationId);
-    }
-    // Roll back the persisted plaintext written with the optimistic edit —
-    // unless the message was deleted meanwhile: [original] is a whole record
-    // and its purge already ran (as in [ChatRows.update]).
-    if (!_timeline.isDeleted(messageId)) {
-      _records.persist(original).ignore();
-    }
-    final lastMessages = _conversationsProvider?.lastMessages;
-    if (lastMessages != null &&
-        lastMessages[original.conversationId]?.id == messageId) {
-      _conversationsProvider?.updateLastMessage(
-        original.conversationId,
-        original,
-      );
-    }
-    notifyListeners();
   }
 
   void pinMessage(int conversationId, int messageId) {
