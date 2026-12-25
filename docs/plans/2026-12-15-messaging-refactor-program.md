@@ -271,6 +271,7 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
     - Phases 3 to 6 are dropped (§4), and with them the one-page check of item 56 and the storage move of items 55 and 60. So is what was left of step 2.5: the chat timer, history and stored rows, the wrappers that send an action. Neither the connection code nor the encryption file is split.
     - The lock (§5) is gone; what stays is in root `CLAUDE.md` §1. The encryption layer stays closed without the owner's own yes (§3.7): nobody asked them to open it. `2026-12-14-box-connection-split.md` stays on hold until the owner lifts that.
     - Issues #329, #358, #368, #371 and #383 waited for a later phase, #381 for a repair in step 2.5 that was not built. None of them waits any more. #368, #371, #381 and #383 are ordinary repairs. **#329, #358 and the rows 11, 18, 31 and 69 of §10 lie in the encryption layer: they need the owner's own yes first (§3.7).**
+    - The lock went out of the rule files (`CLAUDE.md`, `AGENTS.md`, the skill `improve`) on the owner's own word in the window that changed them: "yes lift it" (2026-12-25, 02:34).
 
 ## 3. Hard rules
 
@@ -310,7 +311,7 @@ If a phase spends its PR budget and its target metric has not moved, stop and re
 ### 3.5 Compatibility
 
 - A change to a persisted format must be readable by release N-1. If it cannot be, the owner decides before the merge and the release is marked non-rollbackable.
-- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (the newest Android row of §8: 0.2.140 since 2026-12-24) and the ones before it that phones still run (0.2.137, 0.2.132, 0.2.131, 0.2.120), the oldest web bundle still cached, and a linked sibling device on N-1.
+- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (the newest Android row of §8: 0.2.140 since 2026-12-24) and the older ones (0.2.137, 0.2.132, 0.2.131, 0.2.120) as long as a phone may still run them, the oldest web bundle still cached, and a linked sibling device on N-1.
 
 ### 3.6 Devices, upgrades, rollback
 

@@ -63,7 +63,7 @@ OMP's own `task`/`hub` fan-out, or stubs from a pipeline we don't run), and `pla
 **Local modifications, both in `SKILL.md` — re-apply after a re-pull** (`references/` are byte-identical to upstream
 apart from line endings): the section "House rules for Umbra" above "Hard Rules" (upstream writes its plans into a
 tracked `plans/` folder, which would publish open weaknesses of this app; hands `execute` to `sonnet` by default;
-knows nothing of the feature lock), and the last sentence of the description, which keeps it apart from
+knows nothing of the closed encryption layer), and the last sentence of the description, which keeps it apart from
 `code-review` and `diagnosing-bugs`.
 
 ## Repo-authored
