@@ -13,6 +13,16 @@ Issues and PRDs for this repo live as GitHub issues (`Lentach/Umbra`). Use the `
 
 Infer the repo from `git remote -v` — `gh` does this automatically when run inside a clone.
 
+## Every bug goes straight into an issue (owner, 2026-12-25)
+
+Whoever finds a bug, by reading, in a test, on a device or from a user, makes the issue the same day. A plan, a review, a summary or `traps.md` may point at the issue; none of them replaces it. Why: 52 open faults stood in section 10 of the messaging refactor plan, and the owner did not know of them.
+
+- **Search first** (`gh issue list --state all --search`): a known bug gets a comment, not a second issue. Very small or rare ones of one kind may share an issue as a checklist.
+- **A weakness** (somebody could read, break or take over something) goes to the private `Lentach/umbra-notes`, never here. Names of users go nowhere.
+- **In it:** what a person sees, how they get there, seen on a device or only read, file and line, the commit. The title in plain words.
+- **Labels:** `bug`, and one for the order (`triage-labels.md`).
+- **An issue is no yes to repair it.** The owner says when.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

@@ -37,6 +37,7 @@ Exact template (the four `##` headings are checked by the hook on NEW files):
 - Next action — decided HERE; the baton (step 6) copies it — plus any blocker in front of it (CI not run, conflict, stack state).
 - Owner-owed decisions.
 - NOT-verified surfaces.
+- Bugs found on the way: the number of the issue each one HAS by now (`docs/agents/issue-tracker.md`); a bug only told here is lost.
 - Recipes a later session must repeat (a drive scaffold's key names and encoding, a data seed, a CDP trick) — or a pointer to where `.planning/<task>/findings.md` records them. Record them BEFORE deleting the throwaway code.
 - Research worth keeping (evidence, options weighed, dead ends, a review's full report) goes into a COMMITTED doc next to its program's other research (e.g. `docs/plans/messaging-refactor-archive/`), linked here. `.planning/` is gitignored and dies with the disk. No PINs, passwords or keys: name the env var instead.
 - The full transcript. OMP: `omp session <id>` (`read session://<id>`; the id is in `session://`'s list). Claude Code: `claude --resume <session id>` (the file is `~/.claude/projects/<checkout path with dashes>/<session id>.jsonl`). It lives on this PC only and may hold PINs: point to it, never paste from it.
