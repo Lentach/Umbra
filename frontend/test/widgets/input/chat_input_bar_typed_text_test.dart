@@ -208,7 +208,15 @@ void main() {
     }
 
     await pumpApp(tester, wide: true);
+    // Also when both fields are empty: it was sent to the other one.
+    await open(tester, carols);
+    await type(tester, 'sent to Carol');
+    await tester.pump(const Duration(seconds: 1));
+    await send(tester);
     await open(tester, bobs);
+    await undo();
+    expect(field(tester), isEmpty);
+
     await type(tester, 'for Bob');
     await tester.pump(const Duration(seconds: 1));
     await open(tester, carols);
