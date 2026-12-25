@@ -1702,6 +1702,18 @@ void main() {
     },
   );
 
+  /// What a search says of Bob's account under a key that is none of his. The
+  /// sides of a test share one key store, by account: this one has its own.
+  Future<Map<String, dynamic>> bobUnderAnotherKey() async {
+    final keys = FlutterSecureStoragePlatform.instance;
+    FlutterSecureStorage.setMockInitialValues({});
+    final other = _Side(5, 'bob', _RoutingBox());
+    await other.start();
+    addTearDown(other.session.dispose);
+    FlutterSecureStoragePlatform.instance = keys;
+    return other.searchEntry;
+  }
+
   /// The identity key a search answer serves for its one device.
   String servedKey(Map<String, dynamic> entry) =>
       (((entry['devices'] as List).first as Map)['bundle']
@@ -3950,6 +3962,24 @@ void main() {
       );
     });
 
+    test('by an older build: what waits goes when another key is pinned for '
+        'them by then', () async {
+      await askedAndAccepted();
+      await handsOverAsOlder();
+      expect(alice.store.pendingInbox, hasLength(1));
+
+      await alice.enc.adoptServedAccount(
+        5,
+        identityKey: servedKey(await bobUnderAnotherKey()),
+        authorization: null,
+        replaceStaleAnchor: true,
+      );
+      await alice.session.drainInboxSettled();
+
+      expect(alice.store.pendingInbox, isEmpty);
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    });
+
     test('and handed over twice before that: the newer queue counts', () async {
       await askedAndAccepted();
       await handsOverAsOlder();
@@ -3990,7 +4020,8 @@ void main() {
       'closed then (#381):', () {
     final queue = _PlayedQueue(6);
 
-    Future<void> askedHandedOverAccepted() async {
+    /// Alice asked them, and device 2 hands her its queue, [ago] by now.
+    Future<void> askedAndHandedOver({Duration ago = Duration.zero}) async {
       await alice.reader.sendBoxFriendRequest(
         await bob.searchEntryWith(2, _PlayedQueue(7)),
       );
@@ -4019,11 +4050,16 @@ void main() {
         peerUserId: 5,
         senderDeviceId: 2,
         signal: sealed,
-        receivedAt: DateTime.now().toUtc(),
+        receivedAt: DateTime.now().toUtc().subtract(ago),
         viaRequestQueue: true,
       );
       await alice.session.drainInboxSettled();
       expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    }
+
+    Future<void> askedHandedOverAccepted() async {
+      await askedAndHandedOver();
+      expect(alice.store.pendingInbox, hasLength(1));
 
       expect(
         await bob.reader.acceptBoxFriendRequest(1),
@@ -4060,6 +4096,24 @@ void main() {
       await askedHandedOverAccepted();
 
       expect(await reached(), {1, 2});
+      expect(alice.store.pendingInbox, isEmpty);
+    });
+
+    test('it waits for no yes that could not come any more', () async {
+      await askedAndHandedOver(ago: const Duration(days: 31));
+
+      expect(alice.store.pendingInbox, isEmpty);
+    });
+
+    test('it goes with our request', () async {
+      await askedAndHandedOver();
+      expect(alice.store.pendingInbox, hasLength(1));
+
+      await alice.session.retireFirstContact(5);
+      await alice.session.drainInboxSettled();
+
+      expect(alice.recordOf(5), isNull);
+      expect(alice.store.pendingInbox, isEmpty);
     });
   });
 
