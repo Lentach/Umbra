@@ -109,7 +109,7 @@ class PushService {
           // queued click message flushes on the same thaw, and this record is
           // then the ONLY carrier of the tapped conversation across the
           // reload — deleting it would cold-boot onto the conversations list
-          // (field bug, users 48/90, Aug 2026). A record left behind is
+          // (field bug, users A/B, Aug 2026). A record left behind is
           // bounded: consumed-and-deleted by the next drain, max age 5 min.
           if (!frozenPageReloadImminent()) {
             clearPendingNotificationDeepLink().ignore();

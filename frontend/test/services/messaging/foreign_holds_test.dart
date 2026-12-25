@@ -57,6 +57,10 @@ class _HoldsEncryption extends ScriptedSendEncryption {
   }
 
   @override
+  void invalidateDeviceList(int userId, {bool byPerson = false}) =>
+      log.add('list dropped${byPerson ? '' : ' by an event'}');
+
+  @override
   void holdCalm(int userId) => log.add('kept calm');
 
   @override
@@ -160,14 +164,14 @@ String _frameOf(int key, {int n = 0}) {
 /// takes with it. Each test is red under a recorded mutant
 /// (`scripts/messaging-mutants.mjs`, ids FH).
 ///
-/// This device is device 1 of account 5. Bob (2) has device 4 and chat 10; the
+/// This device is device 1 of account 5. Bob (2) has device 1 and chat 10; the
 /// chat on screen is another one, 11, unless a test says so.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const own = 5;
   const bob = 2;
-  const device = 4;
+  const device = 1;
   const chat = 10;
   const otherChat = 11;
   final arrived = DateTime.utc(2026, 12, 22, 12);
@@ -278,7 +282,7 @@ void main() {
           rows: signal,
           chats: directory,
         ),
-        sendTimer: (peer, seconds, at) async {},
+        sendTimer: (peer, seconds, at, {required refused}) async {},
         mediaCrypto: ReversingMediaCrypto(),
       ),
     );
@@ -294,12 +298,17 @@ void main() {
   });
 
   /// Bob's frame number [n] under [key], as the journal holds it.
-  Future<MessageModel> frame(int n, {int key = 1, int at = chat}) async {
+  Future<MessageModel> frame(
+    int n, {
+    int key = 1,
+    int at = chat,
+    int from = device,
+  }) async {
     final row = await store.journalDelivery(
       rid: 'rid-bob',
       id: 'm$n',
       peerUserId: bob,
-      senderDeviceId: device,
+      senderDeviceId: from,
       signal: _frameOf(key, n: n),
       receivedAt: arrived,
     );
@@ -311,7 +320,7 @@ void main() {
       conversationId: at,
       createdAt: arrived,
       encryptedContent: row.signal,
-      originDeviceId: device,
+      originDeviceId: from,
     );
   }
 
@@ -331,8 +340,8 @@ void main() {
   );
 
   /// Bob's frame waits calmly; the log starts again after it.
-  Future<MessageModel> waitingFrame() async {
-    final msg = await frame(1);
+  Future<MessageModel> waitingFrame({int from = device}) async {
+    final msg = await frame(1, from: from);
     expect(await hold(msg), isFalse);
     expect(holds.stateOf(bob), CalmHoldState.waiting);
     await settle();
@@ -592,6 +601,25 @@ void main() {
 
       expect(encryption.asked, isEmpty);
       expect(log, ['drawn: checking', 'red', 'pump', 'drawn: no line']);
+    });
+
+    test('asks the server for no key when the frame came from another number '
+        'than 1: the held list is dropped, so that what waited does not go to '
+        'the phone it names; the red bar, then the line goes', () async {
+      final msg = await waitingFrame(from: 2);
+
+      await holds.confirm(bob);
+      await settle();
+
+      expect(encryption.asked, isEmpty);
+      expect(encryption.red, [msg.encryptedContent]);
+      expect(log, [
+        'drawn: checking',
+        'list dropped',
+        'red',
+        'pump',
+        'drawn: no line',
+      ]);
     });
 
     test('refused is the red bar, then the line goes', () async {

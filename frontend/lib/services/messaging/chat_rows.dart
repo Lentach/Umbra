@@ -29,6 +29,20 @@ import 'timeline.dart';
 /// written; null leaves it.
 typedef RowUpdate = MessageModel? Function(MessageModel row);
 
+int _deliveryStatusRank(MessageDeliveryStatus status) {
+  switch (status) {
+    case MessageDeliveryStatus.sending:
+    case MessageDeliveryStatus.failed:
+      return 0;
+    case MessageDeliveryStatus.sent:
+      return 1;
+    case MessageDeliveryStatus.delivered:
+      return 2;
+    case MessageDeliveryStatus.read:
+      return 3;
+  }
+}
+
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
 /// forgets which seen marks this session wrote. A same-account reconnect, a
 /// disconnect and a dispose keep them.
@@ -65,6 +79,12 @@ abstract interface class ChatRows {
   /// [show], then its record, the copy a restart reads (E19d). Neither, for a
   /// message deleted here meanwhile.
   Future<void> update(MessageModel found, RowUpdate to);
+
+  /// The `rcpt` frame [plaintext] of the peer of [conversationId]. Always
+  /// finished: a `rcpt d` is honoured whatever the switch says (the arrival
+  /// tick is for everyone); with the switch off a `rcpt r` is ignored, and a
+  /// malformed one is dropped whole.
+  Future<bool> takeReceipt(int conversationId, String plaintext);
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -119,10 +139,18 @@ abstract interface class ChatRows {
     bool Function(WireKey wire) tombstoned,
   );
 
-  /// The stored messages of [chats] are being removed by [purge]:
-  /// [showLastLeft] does not read them before it is over. The one read of a
+  /// Destroys what this device holds of [chats] on disk: the sends kept for
+  /// them, then every stored message, those this session never loaded included.
+  ///
+  /// The records come from a scan of the store, keyed on the `_cid` stamped
+  /// into each, NOT from the open rows: up to 2000 persist across sessions, so
+  /// purging only the loaded rows would strand the rest permanently — a cleared
+  /// or unfriended message has no expiry, so no later sweep would find it
+  /// either.
+  ///
+  /// [showLastLeft] does not read them before that is over. The one read of a
   /// launch does not ask (program §10 row 45).
-  void clearing(Iterable<int> chats, Future<void> purge);
+  void purge(Iterable<int> chats);
 
   /// Queues [msg]'s box attachment for download, received at [receivedAt]
   /// (E17c); never awaited.
@@ -133,7 +161,7 @@ abstract interface class ChatRows {
   /// mark moves. Only for the chat on screen, and nothing while the app is
   /// hidden, whatever chat is open: a hidden PWA with a mounted chat route
   /// used to mark every arriving message READ while the person was away (field
-  /// bug, users 48/90, Aug 2026). With no chat list wired it counts as
+  /// bug, users A/B, Aug 2026). With no chat list wired it counts as
   /// visible.
   void markRead(int conversationId);
 
@@ -325,7 +353,7 @@ final class BoxChatRows implements ChatRows {
   /// show that moves nothing writes nothing.
   final Map<int, int> _seenMarked = {};
 
-  /// Per chat cleared this session, the end of its purge ([clearing]).
+  /// Per chat cleared this session, the end of its [purge].
   final Map<int, Future<void>> _cleared = {};
 
   /// The chat on screen: the one the chat list names, else the one last
@@ -398,6 +426,68 @@ final class BoxChatRows implements ChatRows {
     if (_timeline.isDeleted(found.id)) return;
     final updated = _show(found, to);
     if (updated != null) await _records.persist(updated);
+  }
+
+  @override
+  Future<bool> takeReceipt(int conversationId, String plaintext) async {
+    void dropped(String why) => e2eFlowLog('BOX_SIGNAL_DROPPED', {
+      't': E2eEnvelope.typeReceipt,
+      'why': why,
+    });
+    final receipt = E2eEnvelope.parseReceipt(plaintext);
+    final own = _account.userId;
+    if (receipt == null || own == null) {
+      dropped('unreadable');
+      return true;
+    }
+    if (receipt.kind == E2eReceiptKind.read && !_signals.receiptsAndTyping()) {
+      dropped('switch_off');
+      return true;
+    }
+    await _moveForward(conversationId, own, receipt);
+    return true;
+  }
+
+  /// Moves each of OUR box messages [receipt] names in [conversationId]
+  /// forward only — sent, delivered, read — kept in its record so a restart
+  /// keeps it (E61f). One held only as a kept send that did not go out
+  /// (decision 104) went out after all: it is promoted
+  /// ([MessageOutbox.promoteConfirmed]). Anything else not held here is dropped,
+  /// never parked.
+  Future<void> _moveForward(
+    int conversationId,
+    int own,
+    E2eReceipt receipt,
+  ) async {
+    final to = switch (receipt.kind) {
+      E2eReceiptKind.delivered => MessageDeliveryStatus.delivered,
+      E2eReceiptKind.read => MessageDeliveryStatus.read,
+    };
+    Map<String, Map<String, dynamic>>? kept;
+    for (final wireId in receipt.wireIds) {
+      final target = await held((
+        senderId: own,
+        wireId: wireId,
+      ), conversationId);
+      if (target == null) {
+        kept ??= await _rows.boxUnsent(own, conversationId) ?? const {};
+        await _outbox.promoteConfirmed(
+          conversationId,
+          own,
+          wireId,
+          to,
+          kept: kept,
+        );
+        continue;
+      }
+      await update(
+        target,
+        (row) =>
+            _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
+            ? null
+            : row.copyWith(deliveryStatus: to),
+      );
+    }
   }
 
   @override
@@ -783,11 +873,22 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  void clearing(Iterable<int> chats, Future<void> purge) {
+  void purge(Iterable<int> chats) {
+    final targets = chats.toSet();
+    if (targets.isEmpty) return;
+    // The sends kept for these chats are part of them (decision 104): a chat
+    // made again must not open on a message the person discarded. Not in
+    // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
+    firePurge(_outbox.dropKeptOfChats(targets));
+    // Safe to fire and forget: it writes a durable backlog entry before it
+    // touches anything, so an interrupted purge is retried on the next launch.
+    final removal = _rows.purgeConversations(targets);
+    if (removal == null) return;
+    firePurge(removal);
     // Its failure is [firePurge]'s to note: what it left behind a launch
     // finds too, until the backlog takes it.
-    final over = purge.then<void>((_) {}, onError: (Object _) {});
-    for (final chat in chats) {
+    final over = removal.then<void>((_) {}, onError: (Object _) {});
+    for (final chat in targets) {
       _cleared[chat] = over;
     }
   }

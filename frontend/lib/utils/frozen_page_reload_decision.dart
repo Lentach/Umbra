@@ -1,6 +1,6 @@
 /// Pure policy for what to do when a page RESUMES after a Chrome tab freeze.
 ///
-/// Field bug (users 48/90, Aug 2026, on 0.1.18): Android Chrome freezes a
+/// Field bug (users A/B, Aug 2026, on 0.1.18): Android Chrome freezes a
 /// backgrounded PWA after ~5 min; a notification-tap `focus()` revives the
 /// frozen window, and the thawed Flutter/CanvasKit engine is untrustworthy —
 /// stale viewport/keyboard-inset state (composer painted mid-screen), degraded

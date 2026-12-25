@@ -1,47 +1,94 @@
-part of '../messaging_provider.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
-// Extension methods on MessagingProvider's own state: notifyListeners() is legitimate here.
-// ignore_for_file: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+import '../../utils/e2e_envelope.dart';
+import '../../utils/e2e_persistent_diag.dart';
+import '../box/box_frame.dart';
+import '../box/box_friend_gate.dart';
+import '../box/box_outbox.dart';
+import '../box/box_wire.dart';
+import '../contacts/contact_record.dart';
+import 'box_link_slot.dart';
+import 'chat_rows.dart';
+import 'device_seals.dart';
+import 'flow_log.dart';
+import 'foreign_holds.dart';
+import 'frame_sender.dart';
+import 'friendship_news.dart';
+import 'read_chains.dart';
+import 'shell_notice.dart';
 
-/// The end of a friendship made over the box, out of
-/// [MessagingFirstContact] (E15j, decision 113): our own end of one, a
-/// `goodbye` read, and the goodbye to every friend when the account is
-/// deleted.
-extension MessagingFirstContactEnd on MessagingProvider {
-  // ---------- The end of a friendship (E15j) ----------
+/// The end of a friendship the box carries, whoever made it (E15j, decision
+/// 107): our own, a `goodbye` read, and the goodbye to every friend when the
+/// account is deleted (decision 113). Holds no state of its own.
+final class FriendshipEnd {
+  FriendshipEnd({
+    required BoxLinkSource box,
+    required DeviceSeals seals,
+    required FrameSender frames,
+    required ReadChains chains,
+    required FriendshipNews news,
+    required ChatRows rows,
+    required ForeignHolds holds,
+  }) : _box = box,
+       _seals = seals,
+       _frames = frames,
+       _chains = chains,
+       _news = news,
+       _rows = rows,
+       _holds = holds;
 
-  /// Ends the friendship made over the box with [userId] — or, for a
-  /// [block], any request pending over the box with it: our siblings are
-  /// told FIRST, then a `goodbye` goes to each of its devices this device
-  /// holds an address for (best effort), then our queues for it are deleted
-  /// and the record goes or stays `blocked`. Throws [StateError] — nothing
-  /// ended, nothing sent to the peer — when a sibling's copy did not go: a
-  /// sibling that never hears of it would keep writing into queues the
-  /// peer deletes (review). The chat and its history are the caller's
-  /// (`FriendsProvider` removes them right after, while the chat row still
-  /// names the peer).
-  Future<void> endBoxFriendship(int userId, {required bool block}) async {
-    final link = _boxLinks.firstContact;
-    final friends = _boxLinks.friends;
-    final outbox = _boxLinks.outbox;
-    final record = friends?.contactOf(userId);
+  final BoxLinkSource _box;
+  final DeviceSeals _seals;
+  final FrameSender _frames;
+  final ReadChains _chains;
+  final FriendshipNews _news;
+  final ChatRows _rows;
+  final ForeignHolds _holds;
+
+  /// A friendship ended: the friends lists re-read the store, and the shell
+  /// notifies. The chat list is left to the removal ([onEnded]'s, or the
+  /// caller's), never refreshed first.
+  final ShellNotice changed = ShellNotice();
+
+  /// A friendship ended from another device (a friend's `goodbye`, a sibling's
+  /// copy of ours): its chat and history go, and what waited for the person
+  /// becomes failed rows. For a goodbye read here this call alone brings that
+  /// about. `ConnectionProvider` wires `FriendsProvider.onBoxFriendshipEnded`.
+  void Function(int user)? onEnded;
+
+  /// Ends the friendship the box carries with [user] — or, for a [block], any
+  /// request pending over the box with it: our siblings are told FIRST, then a
+  /// `goodbye` goes to each of its devices this device holds an address for
+  /// (best effort), then our queues for it are deleted and the record goes or
+  /// stays `blocked`. Throws [StateError] — nothing ended, nothing sent to the
+  /// peer — when a sibling's copy did not go: a sibling that never hears of it
+  /// would keep writing into queues the peer deletes. The chat and its
+  /// history are the caller's (`FriendsProvider` removes them right after,
+  /// while the chat row still names the peer).
+  Future<void> end(int user, {required bool block}) async {
+    final link = _box.firstContact;
+    final friends = _box.friends;
+    final outbox = _box.outbox;
+    final record = friends?.contactOf(user);
     if (link == null || !(record?.onBoxRoute ?? false)) return;
-    if (!await _relayToAllSiblings(
-      jsonEncode(E2eEnvelope.buildGoodbye(sentTo: userId, block: block)),
-      peer: userId,
+    if (!await _news.toAllSiblings(
+      jsonEncode(E2eEnvelope.buildGoodbye(sentTo: user, block: block)),
+      peer: user,
     )) {
-      throw StateError('box end of $userId: a sibling was not told');
+      throw StateError('box end of $user: a sibling was not told');
     }
     if (record!.state == ContactState.friend && outbox != null) {
       final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());
       for (final MapEntry(key: device, value: to)
-          in outbox.addressesFor(userId).entries) {
-        final sealed = await _seals.friendAt(userId, device, to, goodbye);
+          in outbox.addressesFor(user).entries) {
+        final sealed = await _seals.friendAt(user, device, to, goodbye);
         // No message in a goodbye: quiet, no wake (decision 91). A closed
         // gate drops it: the old queue is dead, the record still ends here.
         final sent =
             sealed.frame != null &&
-            await _deliverFriend(
+            await _frames.deliverUnder(
                   outbox,
                   to,
                   sealed.frame!.encode(),
@@ -50,52 +97,49 @@ extension MessagingFirstContactEnd on MessagingProvider {
                 ) ==
                 BoxSendOutcome.taken;
         if (!sent) {
-          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});
+          friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'device': device});
         }
       }
     }
-    await link.endBoxFriendship(userId, block: block);
-    _afterBoxFriendshipEnded(userId);
+    await link.endBoxFriendship(user, block: block);
+    _ended(user);
   }
 
-  /// A `goodbye` read from [userId] — a friend the box carries, whoever made
-  /// the friendship (decision 107) — or a sibling's copy of ours: the same
-  /// local end, with no goodbye sent. A read that outlived its session
+  /// A `goodbye` read from [user] — a friend the box carries, whoever made the
+  /// friendship (decision 107) — or a sibling's copy of ours: the same local
+  /// end, with no goodbye sent. A read that outlived its session
   /// ([ReadChains.stale]) ends nothing: the friend below would be another
-  /// account's.
-  Future<bool> _takeGoodbye(int userId, {required bool block}) async {
+  /// account's. False: not finished, the frame is offered again.
+  Future<bool> takeGoodbye(int user, {required bool block}) async {
     if (_chains.stale) return false;
-    final link = _boxLinks.firstContact;
+    final link = _box.firstContact;
     if (link == null) return false;
-    final record = link.firstContact.contactOf(userId);
+    final record = link.firstContact.contactOf(user);
     if (!(record?.onBoxRoute ?? false)) {
       // This device holds no route for that account: a goodbye cannot reach
       // it without a queue, so one that did is not from a friend of ours.
-      _firstContactLog('BOX_GOODBYE_IGNORED', userId);
+      friendFlowLog('BOX_GOODBYE_IGNORED', user);
       return true;
     }
     // The history first, while this account is surely the one signed in: the
     // queues below are deleted over the network, and after an account switch
     // there the record may be gone and nothing would name this chat again.
-    final chat = MessagingFirstContact._boxChatOf(record);
-    if (chat != null) _purgeConversationsLocally([chat]);
-    await link.endBoxFriendship(userId, block: block);
+    final chat = record?.boxChatId;
+    if (chat != null) _rows.purge([chat]);
+    await link.endBoxFriendship(user, block: block);
     if (_chains.stale) return false;
     // The chat goes, and its history with it, while its row still names the
     // peer: a list refresh first would drop the row and leave the history
-    // on disk for a later friendship to show again (review).
-    onBoxFriendshipEnded?.call(userId);
-    _afterBoxFriendshipEnded(userId);
+    // on disk for a later friendship to show again.
+    onEnded?.call(user);
+    _ended(user);
     return true;
   }
 
-  /// The lists re-read the store; the chat list is left to the removal
-  /// above (or the caller's), never refreshed first.
-  void _afterBoxFriendshipEnded(int userId) {
-    _firstContactLog('BOX_FRIENDSHIP_ENDED', userId);
-    _holds.end(userId);
-    onBoxContactsChanged?.call();
-    notifyListeners();
+  void _ended(int user) {
+    friendFlowLog('BOX_FRIENDSHIP_ENDED', user);
+    _holds.end(user);
+    changed.raise();
   }
 
   // ---------- The end of an account (decisions 113 and 163, E114h, E114i) ----------
@@ -112,7 +156,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// delete. Friends are sealed at the same time, one friend's devices one
   /// after the other.
   ///
-  /// The goodbye is [endBoxFriendship]'s own: the friend's copy, no `sentTo`,
+  /// The goodbye is [end]'s own: the friend's copy, no `sentTo`,
   /// quiet so it wakes nobody (decision 91). None of its other steps apply —
   /// our siblings are NOT told (the account is ending, they lose their
   /// session at the delete), no record is removed (the app tears itself down
@@ -126,7 +170,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
   /// they were sealed with (the gate judges each again at the write, so a
   /// friend whose address or key moved meanwhile gets nothing) and THEN
   /// deletes every queue this device holds from the box
-  /// ([BoxFirstContactLink.retireAccountQueues]) — its side ends the
+  /// (`BoxFirstContactLink.retireAccountQueues`) — its side ends the
   /// friendship as for an unfriend, so nobody keeps writing into queues that
   /// died. It makes no call that needs the account: the box takes a `send`
   /// on the queue address and a delete on the queue's own key. Best effort
@@ -143,7 +187,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
     Duration sendBudget = const Duration(seconds: 10),
   }) async {
     final sealing = Stopwatch()..start();
-    final outbox = _boxLinks.outbox;
+    final outbox = _box.outbox;
     final friends = <int, Map<int, ContactOutbound>>{
       if (outbox != null)
         for (final userId in outbox.coveredPeers().toList())
@@ -173,7 +217,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
         }
         if (!open) return;
         if (frame == null) {
-          _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});
+          friendFlowLog('BOX_GOODBYE_NOT_SENT', userId, {'device': device});
         } else {
           (sealed[userId] ??= []).add((
             device: device,
@@ -209,7 +253,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
           try {
             taken =
                 outbox != null &&
-                await _deliverFriend(
+                await _frames.deliverUnder(
                       outbox,
                       goodbye.to,
                       goodbye.body,
@@ -223,7 +267,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
           if (taken) {
             told++;
           } else {
-            _firstContactLog('BOX_GOODBYE_NOT_SENT', userId, {
+            friendFlowLog('BOX_GOODBYE_NOT_SENT', userId, {
               'device': goodbye.device,
             });
           }
@@ -236,7 +280,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
             for (final MapEntry(key: userId, value: goodbyes) in frames.entries)
               tell(userId, goodbyes),
           ]);
-          await _boxLinks.firstContact?.retireAccountQueues();
+          await _box.firstContact?.retireAccountQueues();
         } on Object catch (e) {
           e2eFlowLog('BOX_ACCOUNT_GOODBYE_FAILED', {
             'error': e.runtimeType.toString(),
@@ -255,7 +299,7 @@ extension MessagingFirstContactEnd on MessagingProvider {
 }
 
 /// One friend device's goodbye, sealed before the account delete and
-/// delivered after it ([MessagingFirstContactEnd.sealAccountGoodbyes]).
+/// delivered after it ([FriendshipEnd.sealAccountGoodbyes]).
 typedef _SealedGoodbye = ({
   int device,
   ContactOutbound to,

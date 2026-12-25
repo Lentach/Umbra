@@ -111,7 +111,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       // bfcache restore: the snapshot is coherent, only the socket is dead —
       // soft recovery. `resume` after a TAB FREEZE is different: the thawed
       // Flutter engine is untrustworthy (mid-screen composer, lag, dead chat
-      // — field bug on 0.1.18, users 48/90), so a frozen page is REPLACED via
+      // — field bug on 0.1.18, users A/B), so a frozen page is REPLACED via
       // the freeze-reload guard below, mimicking the swipe-close + icon
       // relaunch users prove works. The pending deep-link survives in
       // IndexedDB; the loop guard degrades to this same soft recovery.

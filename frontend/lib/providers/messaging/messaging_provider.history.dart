@@ -88,30 +88,4 @@ extension MessagingHistory on MessagingProvider {
   @visibleForTesting
   void seedMessagesForTest(int conversationId, List<MessageModel> rows) =>
       _installChat(conversationId, rows);
-
-  void _addMessageToState(MessageModel msg) {
-    final activeConversationId = _effectiveActiveConversationId;
-
-    // Our own message shown by its send replaces the optimistic row of that
-    // tempId (a sibling's sent copy never matches one); in the open chat it
-    // is added or updated (the active id may lag the opened chat briefly).
-    _timeline.putRow(
-      msg,
-      viewing: activeConversationId ?? _timeline.openConversationId,
-      ownUserId: _account.userId,
-    );
-
-    _conversationsProvider?.updateLastMessage(msg.conversationId, msg);
-    if (msg.senderId != _account.userId) {
-      if (msg.conversationId != activeConversationId) {
-        _conversationsProvider?.countUnread(msg);
-      }
-      if (msg.conversationId == activeConversationId) {
-        markConversationRead(msg.conversationId);
-      }
-    }
-    // Clear typing and recording indicators when message arrives
-    _signalSender.messageShown(msg.conversationId);
-    notifyListeners();
-  }
 }

@@ -48,28 +48,26 @@ extension ConnectionContacts on ConnectionProvider {
     _refreshBoxDeviceLists();
     // The connect skipped 4c on the closed store: without this the backup's
     // pending restore stays latched and nothing uploads until a reconnect.
-    _settleContactBackup(_connectGeneration);
+    unawaited(_settleContactBackup());
   }
 
-  /// 4c's tail, once the store is open: apply the backup's pending restore
-  /// (upgrade-only), then publish what the store holds. Until the restore is
-  /// applied the backup refuses every upload, so a store opened after the
-  /// connect (a retry, a web unlock) must run this too.
-  void _settleContactBackup(int generation) {
+  /// Applies the backup's pending restore (upgrade-only), then publishes what
+  /// the store owes; until the restore is applied the backup refuses every
+  /// upload. It needs the server's answer, an open store and the keys of this
+  /// install. Each can come last, so each calls this when it has come
+  /// ([ContactBackupService.onAnswer], every way a store opens, `onE2EReady`),
+  /// and a call that is too early does nothing.
+  Future<void> _settleContactBackup() async {
     final backup = _contactBackup;
     if (backup == null) return;
-    unawaited(
-      backup.ready.then((_) async {
-        if (_connectGeneration != generation) return;
-        if (await backup.applyRestore() > 0) {
-          if (_connectGeneration != generation) return;
-          _friendsProvider?.onContactsChanged();
-          _conversationsProvider?.hydrateFromStore();
-        }
-        if (_connectGeneration != generation) return;
-        await backup.flushPending();
-      }),
-    );
+    final generation = _connectGeneration;
+    if (await backup.applyRestore() > 0) {
+      if (_connectGeneration != generation) return;
+      _friendsProvider?.onContactsChanged();
+      _conversationsProvider?.hydrateFromStore();
+    }
+    if (_connectGeneration != generation) return;
+    await backup.flushPending();
   }
 
   /// The contact store would not open this session for a reason other than

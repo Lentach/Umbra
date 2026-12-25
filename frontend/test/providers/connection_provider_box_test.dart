@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_fakes.dart';
+import '../support/stamp_aside.dart';
 
 /// The account socket, driven by hand: records handlers so the test can
 /// deliver `socketReady` / `requestQueueSet` / a drop.
@@ -213,7 +214,7 @@ void main() {
         ),
         boxClient: (baseUrl) {
           boxUrls.add(baseUrl);
-          return BoxClient(baseUrl: baseUrl, socketFactory: sockets.call);
+          return BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call);
         },
       );
   });
@@ -427,61 +428,75 @@ void main() {
     },
   );
 
-  // Mutations: drop `_box?.storeOpened()` or `_refreshBoxDeviceLists()` from
+  // The code can come on either side of `socketReady`, and each side leaves
+  // another half to do: before it the store opens first and E2E starts at the
+  // event; after it E2E is ready first and the store opens last. Mutations:
+  // drop `_box?.storeOpened()` or `_refreshBoxDeviceLists()` from
   // `_reopenContactStore`.
-  test(
-    'a web vault that booted locked publishes the request queue once the '
-    'unlock re-opens the store',
-    () async {
-      var locked = true;
-      final encryption = _QuietEncryption();
-      final lookups = _CountingMessaging();
-      final boxes = FakeBoxSockets()..respond = sockets.respond;
-      final lockedAccount = _AccountSocket();
-      final booted = _RecordingConnection(socketService: lockedAccount)
-        ..setProviders(
-          encryption: encryption,
-          friends: FriendsProvider(),
-          conversations: ConversationsProvider(),
-          messaging: lookups,
-          contactStore: ContactStore(
-            open: () async {
-              if (locked) {
-                throw const ContentStoreUnavailable('web-locked', locked: true);
-              }
-              return kv;
-            },
-            lock: <T>(_, action) => action(),
-            accepts: (_) => true,
-          ),
-          boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: boxes.call),
-        );
-      addTearDown(() => booted.disconnect(isLogout: true));
+  for (final early in [true, false]) {
+    test(
+      'a web vault that booted locked publishes the request queue once the '
+      'unlock re-opens the store: the code typed '
+      '${early ? 'before' : 'after'} the server was ready',
+      () async {
+        var locked = true;
+        final encryption = _QuietEncryption();
+        final lookups = _CountingMessaging();
+        final boxes = FakeBoxSockets()..respond = sockets.respond;
+        final lockedAccount = _AccountSocket();
+        final booted = _RecordingConnection(socketService: lockedAccount)
+          ..setProviders(
+            encryption: encryption,
+            friends: FriendsProvider(),
+            conversations: ConversationsProvider(),
+            messaging: lookups,
+            contactStore: ContactStore(
+              open: () async {
+                if (locked) {
+                  throw const ContentStoreUnavailable(
+                    'web-locked',
+                    locked: true,
+                  );
+                }
+                return kv;
+              },
+              lock: <T>(_, action) => action(),
+              accepts: (_) => true,
+            ),
+            boxClient: (baseUrl) =>
+                BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: boxes.call),
+          );
+        addTearDown(() => booted.disconnect(isLogout: true));
+        Future<void> unlock() async {
+          locked = false;
+          await encryption.restoreAfterPasscodeUnlock();
+          await pumpEventQueue();
+        }
 
-      await booted.connect(1, 'token', 'http://api.test');
-      lockedAccount.serve('socketReady', {'deviceId': 2});
-      await pumpEventQueue();
-      // A locked vault parks E2E init, so the box waits for the unlock.
-      expect(boxes.sockets, isEmpty);
+        await booted.connect(1, 'token', 'http://api.test');
+        if (early) await unlock();
+        lockedAccount.serve('socketReady', {'deviceId': 2});
+        await pumpEventQueue();
+        // A locked vault parks E2E init, so the box waits for the unlock.
+        expect(boxes.sockets, isEmpty);
 
-      // The app's order (`restoreAfterPasscodeUnlock`): E2E is ready first,
-      // the store opens after it.
-      locked = false;
-      encryption.onE2EReady!();
-      boxes.last.serverConnect('S1');
-      await pumpEventQueue();
-      expect(booted.published, isEmpty, reason: 'the store is still closed');
-      final before = lookups.refreshes;
+        encryption.onE2EReady!();
+        boxes.last.serverConnect('S1');
+        await pumpEventQueue();
+        if (!early) {
+          expect(booted.published, isEmpty, reason: 'the store is closed');
+          final before = lookups.refreshes;
+          await unlock();
+          expect(lookups.refreshes, before + 1);
+        }
 
-      await encryption.onPasscodeLockRestore!();
-      await pumpEventQueue();
-      expect(booted.published, [
-        {'sid': address['sid'], 'sealPub': isA<String>()},
-      ]);
-      expect(lookups.refreshes, before + 1);
-    },
-  );
+        expect(booted.published, [
+          {'sid': address['sid'], 'sealPub': isA<String>()},
+        ]);
+        expect(lookups.refreshes, greaterThan(0));
+      },
+    );
+  }
 
   // The other way a store opens too late: a slow phone needs more than
   // [ConnectionProvider.kContactStoreOpenBudget], and `connect()` went on
@@ -523,7 +538,7 @@ void main() {
             accepts: (_) => true,
           ),
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       addTearDown(() => late.disconnect(isLogout: true));
 
@@ -565,7 +580,7 @@ void main() {
             accepts: (_) => true,
           ),
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       addTearDown(() => wired.disconnect(isLogout: true));
       int asks() =>
@@ -734,7 +749,7 @@ void main() {
             lock: <T>(_, action) => action(),
             accepts: (_) => true,
           ),
-          box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
+          box: (url) => BoxClient(signer: hereSigner, baseUrl: url, socketFactory: sockets.call),
         ),
       );
       await pumpEventQueue();
@@ -775,7 +790,7 @@ void main() {
           lock: <T>(_, action) => action(),
           accepts: (_) => true,
         ),
-        box: (url) => BoxClient(baseUrl: url, socketFactory: sockets.call),
+        box: (url) => BoxClient(signer: hereSigner, baseUrl: url, socketFactory: sockets.call),
       );
       await pumpEventQueue();
 
@@ -931,13 +946,16 @@ void main() {
       await pumpEventQueue();
       expect(store.requestQueue, isNotNull);
       connection.disconnect(isLogout: true);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('e2e_1_boxsync_v1', '{"at":1}');
 
       // Signed in again on the link gate: no box was started.
       encryption.clearAll();
       await connection.connect(1, 'token', 'http://api.test', immediate: true);
       expect(sockets.sockets, hasLength(1));
+      // The first life's catch-up mark, in a row only the encryption layer's
+      // store holds.
+      final rows = StampAside(await encryption.encryptionService.contentKv)
+        ..stamp = '{"v":2,"at":1}';
+      encryption.encryptionService.debugSetContentKv(rows);
 
       final starting = encryption.onFreshDeviceLife!();
       await pumpEventQueue();
@@ -950,7 +968,7 @@ void main() {
       expect(_deletedOn(box), contains(address['rid']));
       expect(framesOn(box, 'subscribe'), 0);
       expect(store.isOpen, isFalse);
-      expect(prefs.containsKey('e2e_1_boxsync_v1'), isFalse);
+      expect(rows.stamp, isNull);
     });
 
     // Issue #208. Mutation: drop `onPreviousDeviceLife`'s retire.
@@ -1419,7 +1437,7 @@ void main() {
           messaging: messaging,
           contactStore: store,
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       await connection.connect(1, 'token', 'http://api.test');
       expect(conversations.getConversationById(bobChat), isNotNull);
@@ -1567,7 +1585,7 @@ void main() {
           messaging: MessagingProvider(),
           contactStore: store,
           boxClient: (baseUrl) =>
-              BoxClient(baseUrl: baseUrl, socketFactory: sockets.call),
+              BoxClient(signer: hereSigner, baseUrl: baseUrl, socketFactory: sockets.call),
         );
       addTearDown(() => conn.disconnect(isLogout: true));
       return conn;

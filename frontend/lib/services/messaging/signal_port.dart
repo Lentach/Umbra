@@ -2,15 +2,16 @@ import '../../models/message_model.dart';
 import '../../providers/encryption_provider.dart';
 import '../../utils/reply_preview_helper.dart';
 import '../device_list/device_list_cache.dart';
-import '../encryption_service.dart' show WireKey;
+import '../encryption/prekey_identity.dart' show FriendFrameIdentity;
+import '../encryption_service.dart' show BoxSeenMarks, BoxTombstone, WireKey;
 
 /// The Signal layer as a messaging module reads it (plan §2 rule 6): the
 /// verified device lists, the sessions and the encrypt of one message to one
 /// device. Nothing here builds a session or looks a list up.
 abstract interface class SignalPort {
   /// Whether the encryption layer is wired yet; until it is, nothing is
-  /// routed and every other member fails, except [isE2EReady] (false) and
-  /// [clearPendingPreKeyFetch] (nothing).
+  /// routed and every other member fails, except [isE2EReady] and
+  /// [hadIdentityReset] (false) and [clearPendingPreKeyFetch] (nothing).
   bool get isWired;
 
   /// This device's id in its account's list.
@@ -22,6 +23,11 @@ abstract interface class SignalPort {
   /// Whether the encryption layer can seal now: false while it is not
   /// wired, too.
   bool get isE2EReady;
+
+  /// Whether this device's identity was made anew and is not uploaded yet (a
+  /// reinstall, lost storage): what was sealed to the old one is never read.
+  /// False while the encryption layer is not wired, too.
+  bool get hadIdentityReset;
 
   /// [user]'s verified device list as held now; null when none is.
   VerifiedDeviceList? cachedDeviceList(int user);
@@ -88,6 +94,15 @@ abstract interface class DeviceListSource {
     Object? authorization,
   );
 
+  /// Takes [user]'s account as a search answer named it: [identityKey] becomes
+  /// the account anchor when none is held, and the list it signed is adopted.
+  /// Throws when another key is held or the list does not verify.
+  Future<void> adoptServedAccount(
+    int user, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+  });
+
   /// The own list last recorded by [recordAnnouncedOwnList] (E50d); null
   /// before the first.
   ({int version, List<int> live})? get announcedOwnList;
@@ -138,8 +153,93 @@ abstract interface class ForeignKeyPort {
     required int noteAtMs,
   });
 
+  /// The person's tap showed that friend [user]'s held device list is out of
+  /// date: it goes and is looked up anew, and until that is verified nothing is
+  /// sent to the devices it names.
+  void dropDeviceList(int user);
+
   /// The frames a confirmed key let go are read; completes once they are.
   Future<void> drainReleasedFrames(int user);
+}
+
+/// What whoever reads a frame may ask of the encryption layer: under whose key
+/// it is, its plaintext, and the end of the copy kept for reading it again. It
+/// fails while the encryption layer is not wired ([SignalPort.isWired]).
+abstract interface class FrameReadPort {
+  /// Whose key [user]'s frame [ciphertext] carries, against the one pinned here,
+  /// told without a decrypt: a decrypt takes a changed key and only says so.
+  Future<FriendFrameIdentity> friendFrameIdentity(int user, String ciphertext);
+
+  /// [ciphertext] of [deviceId] of [user] in the clear. Under [messageId] the
+  /// plaintext is kept, so the same frame can be read again;
+  /// [onIdentity] hears the remote identity of the session that opened it.
+  Future<String> decrypt(
+    int user,
+    String ciphertext, {
+    required int deviceId,
+    int? messageId,
+    void Function(String? remoteIdentity)? onIdentity,
+  });
+
+  /// The plaintext [decrypt] kept under [messageId] goes: its reader is done.
+  Future<void> removeRawReplay(int messageId);
+}
+
+/// What only the readers of the box inbox (`InboundReader`, `SiblingReader`)
+/// may ask of the encryption layer beside [FrameReadPort]: the checks a frame
+/// passes BEFORE it is decrypted, and who has a frame held unread.
+abstract interface class InboxReadPort implements FrameReadPort {
+  /// Whether [ciphertext] may come from one of this account's own devices: a
+  /// request queue is public, and a PreKey message under any other identity
+  /// is a stranger's.
+  Future<bool> carriesOwnIdentity(String ciphertext);
+
+  /// Whether [ciphertext] from [deviceId] of [user] would replace this
+  /// device's session with it (decision 37, item 5).
+  Future<bool> preKeyWouldReplaceSession(
+    int user,
+    int deviceId,
+    String ciphertext,
+  );
+
+  /// Whether [ciphertext] from [deviceId] of [user] is a PreKey message of a
+  /// device that made a new identity since the session with it was built: a
+  /// friend's device that lost its storage (decision 88).
+  Future<bool> preKeyFromNewIdentity(
+    int user,
+    int deviceId,
+    String ciphertext,
+  );
+
+  /// Friends with a frame held unread under an identity other than their
+  /// pinned one (plan B3).
+  Set<int> get peersWithHeldMessages;
+}
+
+/// What only the beginning of a friendship (`FriendshipStart`,
+/// `FriendRequests`) may ask of the encryption layer beside [FrameReadPort].
+abstract interface class FirstContactPort implements FrameReadPort {
+  /// [DeviceListSource.adoptServedAccount], handing the list back. With
+  /// [replaceStaleAnchor] the served key takes the place of a pinned one: only
+  /// for somebody who is no contact now (decision 112).
+  Future<VerifiedDeviceList> adoptServedAccount(
+    int user, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+    bool replaceStaleAnchor = false,
+  });
+
+  /// The key the session with [deviceId] of [user] stands under; null when
+  /// none is held, or it cannot be read now.
+  Future<String?> sessionIdentity(int user, int deviceId);
+
+  /// A new session with [deviceId] of [user] from [bundle], which a search
+  /// answer served: no fetch. Throws when it cannot be built.
+  Future<void> buildSessionFromServedBundle(
+    int user,
+    int deviceId,
+    Map<String, dynamic> bundle,
+  );
 }
 
 /// The account's owed arrival confirmations (`boxowed_v1`, honest ticks), as
@@ -204,9 +304,18 @@ abstract interface class MessageRows {
   /// changes; the rows alone answer while the encryption layer is not wired.
   MessageModel withQuoteAsHeld(MessageModel msg, Iterable<MessageModel> rows);
 
+  /// The words that stand for [held] in a reply that quotes it: its text as
+  /// [cacheDecryption] holds it, cut short, else the name of its type. The
+  /// row alone answers while the encryption layer is not wired.
+  String replyPreviewOf(MessageModel held);
+
   /// The one message whose record holds [wire]; null when none or more than
   /// one does, or that cannot be told. The record itself may be gone.
   Future<int?>? wireHolder(WireKey wire);
+
+  /// Whether a record other than [messageId]'s holds [wire] (the box dedup);
+  /// null when that cannot be told.
+  Future<bool?>? wireHeldByOther(WireKey wire, int messageId);
 
   /// Message [messageId]'s record; null when none is stored.
   Future<Map<String, dynamic>?>? getDecryptedContent(int messageId);
@@ -215,11 +324,19 @@ abstract interface class MessageRows {
   /// an interrupted purge is taken up again on the next `socketReady`.
   Future<void>? purgeLocalPlaintext(Iterable<int> messageIds);
 
+  /// [purgeLocalPlaintext] for every record of [conversationIds], those this
+  /// session never loaded included.
+  Future<void>? purgeConversations(Iterable<int> conversationIds);
+
   /// [wire] was deleted for everyone: a copy that comes later is dropped.
   Future<void>? addBoxTombstone(WireKey wire);
 
   /// Whether [wire] was destroyed here, for everyone or on this device alone.
   Future<bool>? boxTombstoned(WireKey wire);
+
+  /// Which of the two [boxTombstoned] means for [wire]; null when it was not
+  /// destroyed here.
+  Future<BoxTombstone?>? boxTombstoneOf(WireKey wire);
 
   /// [boxTombstoned] for many: the tombstones as they are now, read once.
   Future<bool Function(WireKey wire)>? boxTombstoneSnapshot();
@@ -245,6 +362,10 @@ abstract interface class MessageRows {
   /// [conversationId] was shown here with its newest box message sent at
   /// [upTo] (decision 73).
   Future<void>? markBoxChatSeen(int conversationId, DateTime upTo);
+
+  /// Every chat's seen mark and the mark of a chat never shown here (decision
+  /// 73, E73a); null when they cannot be read.
+  Future<BoxSeenMarks?>? boxSeenMarks();
 
   /// Keeps send [tempId] of account [own] that did not go out (decision
   /// 104) as [entry].
@@ -282,16 +403,17 @@ abstract interface class MessageRows {
   Future<void>? dropBoxOwedOfPeer(int own, int peer);
 }
 
-/// [SignalPort], [DeviceListSource], [ForeignKeyPort], [OwedReceiptStore] and
-/// [MessageRows] over the app's [EncryptionProvider], once the shell is handed
-/// one ([provider]); the shell holds the provider here and nowhere else. Every
-/// member is a plain call that returns the provider's own answer: no
-/// `async`, no extra turn of the event loop.
+/// Every port of this file over the app's [EncryptionProvider], once the shell
+/// is handed one ([provider]); the shell holds the provider here and nowhere
+/// else. Every member is a plain call that returns the provider's own answer:
+/// no `async`, no extra turn of the event loop.
 final class EncryptionSignalPort
     implements
         SignalPort,
         DeviceListSource,
         ForeignKeyPort,
+        FirstContactPort,
+        InboxReadPort,
         OwedReceiptStore,
         MessageRows {
   /// The encryption layer; null until the shell is wired.
@@ -308,6 +430,9 @@ final class EncryptionSignalPort
 
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
+
+  @override
+  bool get hadIdentityReset => provider?.hadIdentityReset == true;
 
   @override
   VerifiedDeviceList? cachedDeviceList(int user) =>
@@ -359,6 +484,76 @@ final class EncryptionSignalPort
   ) => provider!.adoptCarriedDeviceList(user, authorization);
 
   @override
+  Future<VerifiedDeviceList> adoptServedAccount(
+    int user, {
+    required String identityKey,
+    required Map<String, dynamic>? authorization,
+    bool replaceStaleAnchor = false,
+  }) => provider!.adoptServedAccount(
+    user,
+    identityKey: identityKey,
+    authorization: authorization,
+    replaceStaleAnchor: replaceStaleAnchor,
+  );
+
+  @override
+  Future<String?> sessionIdentity(int user, int deviceId) =>
+      provider!.sessionRemoteIdentity(user, deviceId: deviceId);
+
+  @override
+  Future<void> buildSessionFromServedBundle(
+    int user,
+    int deviceId,
+    Map<String, dynamic> bundle,
+  ) => provider!.buildSessionFromServedBundle(user, deviceId, bundle);
+
+  @override
+  Future<FriendFrameIdentity> friendFrameIdentity(
+    int user,
+    String ciphertext,
+  ) => provider!.friendFrameIdentity(user, ciphertext);
+
+  @override
+  Future<String> decrypt(
+    int user,
+    String ciphertext, {
+    required int deviceId,
+    int? messageId,
+    void Function(String? remoteIdentity)? onIdentity,
+  }) => provider!.decrypt(
+    user,
+    ciphertext,
+    messageId: messageId,
+    deviceId: deviceId,
+    onIdentity: onIdentity,
+  );
+
+  @override
+  Future<void> removeRawReplay(int messageId) =>
+      provider!.removeRawReplay(messageId);
+
+  @override
+  Future<bool> carriesOwnIdentity(String ciphertext) =>
+      provider!.carriesOwnIdentity(ciphertext);
+
+  @override
+  Future<bool> preKeyWouldReplaceSession(
+    int user,
+    int deviceId,
+    String ciphertext,
+  ) => provider!.preKeyWouldReplaceSession(user, deviceId, ciphertext);
+
+  @override
+  Future<bool> preKeyFromNewIdentity(
+    int user,
+    int deviceId,
+    String ciphertext,
+  ) => provider!.preKeyFromNewIdentity(user, deviceId, ciphertext);
+
+  @override
+  Set<int> get peersWithHeldMessages => provider!.peersWithHeldMessages;
+
+  @override
   ({int version, List<int> live})? get announcedOwnList =>
       provider!.announcedOwnList;
 
@@ -394,6 +589,10 @@ final class EncryptionSignalPort
     String identity, {
     required int noteAtMs,
   }) => provider!.confirmCalmKey(user, deviceId, identity, noteAtMs: noteAtMs);
+
+  @override
+  void dropDeviceList(int user) =>
+      provider!.invalidateDeviceList(user, byPerson: true);
 
   @override
   Future<void> drainReleasedFrames(int user) =>
@@ -456,7 +655,27 @@ final class EncryptionSignalPort
       );
 
   @override
+  String replyPreviewOf(MessageModel held) {
+    const labels = kReplyPreviewLabels;
+    return replyPreviewForMessageModel(
+      held,
+      encryption: provider,
+      encryptedMessageLabel: labels.encryptedMessageLabel,
+      voiceMessageLabel: labels.voiceMessageLabel,
+      imageLabel: labels.imageLabel,
+      gifLabel: labels.gifLabel,
+      documentLabel: labels.documentLabel,
+      pingLabel: labels.pingLabel,
+      videoLabel: labels.videoLabel,
+    );
+  }
+
+  @override
   Future<int?>? wireHolder(WireKey wire) => provider?.wireHolder(wire);
+
+  @override
+  Future<bool?>? wireHeldByOther(WireKey wire, int messageId) =>
+      provider?.wireHeldByOther(wire, messageId);
 
   @override
   Future<Map<String, dynamic>?>? getDecryptedContent(int messageId) =>
@@ -467,11 +686,19 @@ final class EncryptionSignalPort
       provider?.purgeLocalPlaintext(messageIds);
 
   @override
+  Future<void>? purgeConversations(Iterable<int> conversationIds) =>
+      provider?.purgeConversations(conversationIds);
+
+  @override
   Future<void>? addBoxTombstone(WireKey wire) =>
       provider?.addBoxTombstone(wire);
 
   @override
   Future<bool>? boxTombstoned(WireKey wire) => provider?.boxTombstoned(wire);
+
+  @override
+  Future<BoxTombstone?>? boxTombstoneOf(WireKey wire) =>
+      provider?.boxTombstoneOf(wire);
 
   @override
   Future<bool Function(WireKey wire)>? boxTombstoneSnapshot() =>
@@ -503,6 +730,9 @@ final class EncryptionSignalPort
   @override
   Future<void>? markBoxChatSeen(int conversationId, DateTime upTo) =>
       provider?.markBoxChatSeen(conversationId, upTo);
+
+  @override
+  Future<BoxSeenMarks?>? boxSeenMarks() => provider?.boxSeenMarks();
 
   @override
   Future<void>? saveBoxUnsent(

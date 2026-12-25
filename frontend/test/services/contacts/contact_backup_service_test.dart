@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
+import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/connection_provider.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
@@ -39,6 +40,18 @@ class _MuteSocket extends SocketService {
   void onConnect(void Function() callback) {}
   @override
   void onDisconnect(void Function(dynamic) callback) {}
+}
+
+/// This install's keys: in order when a test says so ([come]).
+class _Keys extends EncryptionProvider {
+  _Keys({this.ready = true});
+  bool ready;
+  @override
+  bool get isE2EReady => ready;
+  void come() {
+    ready = true;
+    onE2EReady?.call();
+  }
 }
 
 /// The server row, as a test drives it: one in-memory record with the same
@@ -998,7 +1011,7 @@ void main() {
       final svc = await service();
       final connection = ConnectionProvider(socketService: _MuteSocket())
         ..setProviders(
-          encryption: EncryptionProvider(),
+          encryption: _Keys(),
           friends: FriendsProvider(),
           conversations: ConversationsProvider(),
           messaging: MessagingProvider(),
@@ -1059,7 +1072,7 @@ void main() {
     final svc = await service();
     final connection = ConnectionProvider(socketService: _MuteSocket())
       ..setProviders(
-        encryption: EncryptionProvider(),
+        encryption: _Keys(),
         friends: FriendsProvider(),
         conversations: ConversationsProvider(),
         messaging: MessagingProvider(),
@@ -1121,7 +1134,7 @@ void main() {
     final resumed = await service();
     final connection = ConnectionProvider(socketService: _MuteSocket())
       ..setProviders(
-        encryption: EncryptionProvider(),
+        encryption: _Keys(),
         friends: FriendsProvider(),
         conversations: ConversationsProvider(),
         messaging: MessagingProvider(),
@@ -1171,7 +1184,7 @@ void main() {
     final svc = await service();
     final connection = ConnectionProvider(socketService: _MuteSocket())
       ..setProviders(
-        encryption: EncryptionProvider(),
+        encryption: _Keys(),
         friends: FriendsProvider(),
         conversations: ConversationsProvider(),
         messaging: MessagingProvider(),
@@ -1225,7 +1238,7 @@ void main() {
       final svc = await service();
       final connection = ConnectionProvider(socketService: _MuteSocket())
         ..setProviders(
-          encryption: EncryptionProvider(),
+          encryption: _Keys(),
           friends: FriendsProvider(),
           conversations: ConversationsProvider(),
           messaging: MessagingProvider(),
@@ -1461,7 +1474,7 @@ void main() {
       final friends = FriendsProvider();
       final connection = ConnectionProvider(socketService: _MuteSocket())
         ..setProviders(
-          encryption: EncryptionProvider(),
+          encryption: _Keys(),
           friends: friends,
           conversations: ConversationsProvider(),
           messaging: MessagingProvider(),
@@ -1814,6 +1827,145 @@ void main() {
         expect(c.store.undeterminedCount, 0);
       });
     });
+  });
+
+  // Program row 72: the app counts as signed in as soon as the tokens are
+  // stored, and the shell connects at once, before the server has named the
+  // profile. The copy needs its answer, an open store and the keys of this
+  // install, and each can come last.
+  group('a sign-in whose profile comes after the connect', () {
+    http.Response json(Object body) => http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'Content-Type': 'application/json'},
+    );
+
+    /// Signs in the way the app does: whoever hears that somebody is signed in
+    /// connects. [then] looks when the connect is through and the profile still
+    /// out. [lost]: profile and answer are lost together, the door tries again.
+    Future<_Keys> signIn({bool lost = false, void Function()? then}) async {
+      final jwt = [
+        {'alg': 'HS256', 'typ': 'JWT'},
+        {'sub': 7, 'username': 'me', 'tag': '0007', 'exp': 9999999999},
+      ].map((part) => base64Url.encode(utf8.encode(jsonEncode(part))));
+      final keys = _Keys(ready: false);
+      final svc = await service();
+      final connection = ConnectionProvider(socketService: _MuteSocket())
+        ..setProviders(
+          encryption: keys,
+          friends: FriendsProvider(),
+          conversations: ConversationsProvider(),
+          messaging: MessagingProvider(),
+          contactStore: store,
+          contactBackup: svc,
+        );
+      addTearDown(connection.disconnect);
+      Future<void>? connected;
+      var looked = false;
+      final auth = AuthProvider(
+        api: ApiService(
+          baseUrl: 'http://t',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/users/me') {
+              await connected;
+              await pumpEventQueue();
+              if (!looked) {
+                looked = true;
+                then?.call();
+                if (lost) throw http.ClientException('gone');
+              }
+              return json({'id': 7, 'username': 'me', 'tag': '0007'});
+            }
+            return json({
+              'access_token': '${jwt.join('.').replaceAll('=', '')}.sig',
+              'refresh_token': 'opaque',
+            });
+          }),
+        ),
+        tokenStore: tokens,
+        contactBackup: svc,
+      );
+      auth.addListener(() {
+        if (auth.isLoggedIn) {
+          connected ??= connection.connect(7, auth.token!, 'http://t');
+        }
+      });
+      if (lost) backend.nextGetStatus = 502;
+
+      expect(await auth.login('me#0007', 'pw'), isTrue);
+      expect(connected, isNotNull, reason: 'the tokens alone start the shell');
+      await pumpEventQueue();
+      return keys;
+    }
+
+    test('an empty phone shows its friends at the first picture', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+
+      ContactRecord? seen;
+      await signIn(then: () => seen = store.byUserId(41));
+
+      expect(seen?.username, 'peer41');
+    });
+
+    // The empty copy of an install that is not linked would stand under a key
+    // the first phone does not have: that one could never write its own.
+    test('nothing goes out before this install knows its keys', () async {
+      await signIn();
+
+      expect(backend.puts, isEmpty);
+    });
+
+    for (final lost in [false, true]) {
+      final door = lost ? 'the second try' : 'a new account';
+      test('$door has its copy on the server once the keys are in order, '
+          'without a change', () async {
+        (await signIn(lost: lost)).come();
+        await pumpEventQueue();
+
+        expect(backend.puts, hasLength(1));
+      });
+    }
+
+    test('the second try brings the friends of an empty phone', () async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+
+      await signIn(lost: true);
+
+      expect(store.byUserId(41)?.username, 'peer41');
+    });
+  });
+
+  // A second key would replace the first on this device, and the row that
+  // stands under the first would open for nobody here.
+  test('asked again, and told "no row" when the copy has just landed, the key '
+      'stays', () async {
+    final svc = await service();
+    svc.attach(store);
+    await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+    await svc.flushPending();
+    expect(backend.row, isNotNull);
+    backend.nextGetStatus = 404; // read before the copy, answered behind it
+
+    await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+
+    // The next start has no password, only the key this phone keeps.
+    final next = await service();
+    await next.onSession(userId: 7, token: 'jwt');
+    expect(next.state, ContactBackupState.ready);
+  });
+
+  test('signed out while a second question waits: no key is stored', () async {
+    final svc = await service();
+    final answer = backend.holdNextGet = Completer<void>();
+    final first = svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+    await backend.getHeld.future;
+    final second = svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+
+    await svc.clear();
+    answer.complete();
+    await Future.wait([first, second]);
+
+    expect(await tokens.readContactBackupKey(7), isNull);
   });
 }
 

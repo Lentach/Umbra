@@ -7,6 +7,7 @@ import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
 import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
@@ -15,8 +16,10 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
+import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/media_crypto_service.dart';
 import 'package:fireplace/services/messaging/box_action_failure.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
@@ -274,8 +277,14 @@ class ShellEncryption extends ScriptedSendEncryption {
     decryptDone.add(id);
     final answer = plaintexts[id];
     if (answer is Exception) throw answer;
+    if (sessionIdentity != null) onIdentity?.call(sessionIdentity);
     return answer! as String;
   }
+
+  // 2.4-4, the reader's rules
+  /// The identity the session a frame was decrypted on belongs to, when a
+  /// test names one: a decrypt hands it back for a whisper message.
+  String? sessionIdentity;
 
   @override
   Future<void> saveDecryptedContent(
@@ -414,9 +423,14 @@ class ShellEncryption extends ScriptedSendEncryption {
   Future<int?> wireHolder(WireKey wire) =>
       _answeredLate(super.wireHolder(wire));
 
+  // 2.4-4, the reader's rules
+  /// While true, the store cannot say which row holds a wire id: it is closed.
+  bool wireUnknown = false;
+
   @override
-  Future<bool?> wireHeldByOther(WireKey wire, int messageId) =>
-      _answeredLate(super.wireHeldByOther(wire, messageId));
+  Future<bool?> wireHeldByOther(WireKey wire, int messageId) => wireUnknown
+      ? Future<bool?>.value()
+      : _answeredLate(super.wireHeldByOther(wire, messageId));
 
   // row 27
   /// The key the account [user]'s raw replay row of [localId] is kept under:
@@ -507,18 +521,76 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   @override
   ContactRecord? contactOf(int userId) => _contacts[userId];
 
+  // 2.4-4, the reader's rules
+  /// Our own devices, and the friends' devices, this device asked to re-key
+  /// and still waits for.
+  final Set<int> askedSiblings = {};
+  final Set<(int, int)> askedFriends = {};
+
+  /// What the store answers a friend's handoff or ack, and a sibling's.
+  FriendWrite friendWrite = FriendWrite.stored;
+  SiblingWrite siblingWrite = SiblingWrite.stored;
+
+  /// The identity each friend handoff and ack was said to be learned under.
+  final List<String?> learnedUnder = [];
+
   @override
-  bool awaitingRekeyFrom(int deviceId) => false;
+  bool awaitingRekeyFrom(int deviceId) => askedSiblings.contains(deviceId);
 
   @override
   void rekeyAnswered(int deviceId) => acts.add('rekeyAnswered');
+
+  // 2.4-4, the reader's rules
+  @override
+  Future<SiblingWrite> takeSiblingHandoff(
+    int deviceId, {
+    required String sid,
+    required String sealPub,
+  }) async {
+    acts.add('takeSiblingHandoff');
+    return siblingWrite;
+  }
+
+  // 2.4-4, the reader's rules
+  @override
+  Future<SiblingWrite> siblingAcked(int deviceId, String sid) async {
+    acts.add('siblingAcked');
+    return siblingWrite;
+  }
+
+  // 2.4-4, the reader's rules
+  @override
+  Future<FriendWrite> friendAcked(
+    int userId,
+    int deviceId,
+    String sid, {
+    required String? learnedUnder,
+  }) async {
+    acts.add('friendAcked');
+    this.learnedUnder.add(learnedUnder);
+    return friendWrite;
+  }
+
+  // 2.4-4, the reader's rules
+  @override
+  Future<void> rekeyFriend(int userId, int deviceId) async =>
+      acts.add('rekeyFriend');
+
+  // 2.4-4, the reader's rules
+  @override
+  void handOffTo(int userId) => acts.add('handOffTo');
+
+  // 2.4-4, the reader's rules
+  @override
+  void friendDevicesChanged(int userId) => acts.add('friendDevicesChanged');
 
   // row 27
   @override
   Future<void> rekeySibling(int deviceId) async => acts.add('rekeySibling');
 
   @override
-  bool awaitingFriendRekeyFrom(int userId, int deviceId) => false;
+  bool awaitingFriendRekeyFrom(int userId, int deviceId) =>
+      askedFriends.contains((userId, deviceId));
 
   @override
   void friendRekeyAnswered(int userId, int deviceId) =>
@@ -554,7 +626,8 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   }) async {
     handoffsTaken.add((userId, deviceId));
     acts.add('takeFriendHandoff');
-    return FriendWrite.stored;
+    this.learnedUnder.add(learnedUnder);
+    return friendWrite;
   }
 
   @override
@@ -632,15 +705,24 @@ class MessagingShell {
       ..setEncryptionProvider(encryption)
       ..setIncomingMessageSoundEnabledForTest(false)
       ..setMediaCryptoForTest(mediaCrypto)
-      ..setEmitCallback((event, data) => emitted.add(event));
+      ..setEmitCallback((event, data) => emitted.add(event))
+      ..onBoxContactsChanged = () => contactsChanged++;
   }
 
-  /// A device on which account [user] has just signed in ([signIn]).
-  static Future<MessagingShell> start({int user = 1}) async {
+  // 2.4-4, the reader's rules
+  /// How often the friends lists were told to read the contact records again.
+  int contactsChanged = 0;
+
+  /// A device on which account [user] has just signed in ([signIn]), with
+  /// the chat list [conversations] when a test brings its own.
+  static Future<MessagingShell> start({
+    int user = 1,
+    ConversationsProvider? conversations,
+  }) async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     final shell = MessagingShell._(
-      ConversationsProvider(),
+      conversations ?? ConversationsProvider(),
       ShellEncryption(EncryptionService()),
       ShellBox(),
     );
@@ -908,8 +990,9 @@ class MessagingShell {
   late final ShellLinks links = ShellLinks(_contacts);
 
   /// This account has a second live device, [siblingDevice], and the box
-  /// session's other links are handed over with the outbox.
-  void linkSibling() {
+  /// session's other links are handed over with the outbox, with the
+  /// account's [photos] when given.
+  void linkSibling({ProfilePhotos? photos}) {
     encryption.lists[_user!] = VerifiedDeviceList.enrolled(
       version: 3,
       listHash: 'H' * 44,
@@ -925,8 +1008,40 @@ class MessagingShell {
         siblings: links,
         friends: links,
         firstContact: links,
+        profilePhotos: photos,
       ),
       alive: null,
+    );
+  }
+
+  // 2.4-4, the reader's rules
+  /// Friend [id], whose chat this device has not linked yet: the friendship
+  /// was made on another of our devices.
+  void friendWithoutChat(int id) {
+    encryption.lists[id] = enrolledList([1]);
+    _contacts[id] = ContactRecord(
+      userId: id,
+      username: 'user$id',
+      tag: '0002',
+      state: ContactState.friend,
+    );
+  }
+
+  // 2.4-4, the reader's rules
+  /// [envelope] as a device that names this account writes it into our PUBLIC
+  /// request queue, which anybody can fill.
+  BoxInboxEntry ownOnRequestQueue(Object envelope) {
+    final entry = inboundOf(envelope, from: _user!);
+    return BoxInboxEntry(
+      rid: 'rid-request',
+      id: entry.id,
+      localId: entry.localId,
+      peerUserId: entry.peerUserId,
+      senderDeviceId: entry.senderDeviceId,
+      signal: entry.signal,
+      receivedAt: entry.receivedAt,
+      acked: true,
+      viaRequestQueue: true,
     );
   }
 
@@ -1099,23 +1214,34 @@ class MessagingShell {
           as Map<String, dynamic>;
 
   /// Our sibling read friend [of]'s message [text] and relays it to us.
-  BoxInboxEntry relayed(String text, {required int of}) => inboundOf(
-    E2eEnvelope.buildRelay(
-      user: of,
-      device: 1,
-      envelope: jsonEncode(
-        E2eEnvelope.build(text, msgId: 'wire-relayed-0001', sentAt: receivedAt),
-      ),
-    ),
-    from: _user!,
-  );
+  /// [sentAt]: what the friend's clock said (the time it came, unless given).
+  BoxInboxEntry relayed(String text, {required int of, DateTime? sentAt}) =>
+      inboundOf(
+        E2eEnvelope.buildRelay(
+          user: of,
+          device: 1,
+          envelope: jsonEncode(
+            E2eEnvelope.build(
+              text,
+              msgId: 'wire-relayed-0001',
+              sentAt: sentAt ?? receivedAt,
+            ),
+          ),
+        ),
+        from: _user!,
+      );
 
   /// Our sibling's copy of the message [text] it sent to friend [to].
-  BoxInboxEntry siblingSent(String text, {required int to}) => inboundOf(
+  /// [sentAt]: what the sibling's clock said (the time it came, unless given).
+  BoxInboxEntry siblingSent(
+    String text, {
+    required int to,
+    DateTime? sentAt,
+  }) => inboundOf(
     E2eEnvelope.build(
       text,
       msgId: 'wire-sibling-0001',
-      sentAt: receivedAt,
+      sentAt: sentAt ?? receivedAt,
       sentTo: to,
     ),
     from: _user!,
@@ -1178,6 +1304,50 @@ class MessagingShell {
     localId: localId,
     preKey: true,
   );
+
+  // PR 2.5-1
+  /// [linkSibling], and this device can write to it: the server confirmed
+  /// which device this one is, the sibling handed over its queue, and a
+  /// session with it is held.
+  void siblingReachable() {
+    linkSibling();
+    encryption
+      ..setOwnDeviceId(1)
+      ..sessions.add((_user!, siblingDevice));
+    box.siblings[siblingDevice] = boxAddress(siblingDevice);
+  }
+
+  // PR 2.5-1
+  /// The box took this device's request queue: it is on the box now.
+  void boxReady() => _provider.onBoxReady();
+
+  // PR 2.5-1
+  /// The frames of catch-up type [type] written to [siblingDevice] so far.
+  int syncFrames(String type) => [
+    for (final (to, frame) in box.delivered)
+      if (to.peerDeviceId == siblingDevice &&
+          E2eEnvelope.parse(utf8.decode(frame.signal)).type == type)
+        frame,
+  ].length;
+
+  // PR 2.5-1
+  /// What a catch-up blob is sealed and opened with: the app's own needs a
+  /// native library.
+  void catchUpCrypto(MediaCryptoService crypto) =>
+      _provider.boxCatchUp = BoxCatchUp(crypto: crypto);
+
+  // row 1
+  /// Opens the content store the encryption layer keeps its rows in: where
+  /// this device's catch-up stamp is.
+  Future<ContentKv> stamps() => encryption.store.contentKv;
+
+  // PR 2.5-1
+  /// How often the arrival sound was asked for, heard or not.
+  int get soundsAsked => _provider.incomingSoundRequestsForTest;
+
+  // PR 2.5-1
+  /// A provider made and disposed at once, nothing handed to it.
+  static void madeAndGone() => MessagingProvider().dispose();
 
   /// Whether the ping animation shows now, and the end of its animation.
   bool get pingShown => _provider.showPingEffect;
@@ -1250,6 +1420,8 @@ class MessagingShell {
     signal: entry.signal,
     receivedAt: at,
     acked: entry.acked,
+    viaSelfQueue: entry.viaSelfQueue,
+    viaRequestQueue: entry.viaRequestQueue,
   );
 
   // PR 2.0-5

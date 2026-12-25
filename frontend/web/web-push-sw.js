@@ -900,7 +900,7 @@ self.addEventListener('notificationclick', function (event) {
           // Android field bug: focus() on a frozen/discarded WebAPK client can
           // reject, and the previously swallowed rejection made notification
           // taps do visibly nothing until the user swipe-closed the app
-          // (users 48/90, Aug 2026). Fall back to opening a fresh window; the
+          // (users A/B, Aug 2026). Fall back to opening a fresh window; the
           // inner catch keeps a blocked popup from rejecting waitUntil.
           return best.focus().catch(function () {
             return clients.openWindow(url).catch(function () {});

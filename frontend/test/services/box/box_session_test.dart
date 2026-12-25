@@ -42,7 +42,7 @@ void main() {
   late BoxSession session;
   late Map<String, String> address;
   late List<Map<String, Object?>> published;
-  final seal = QueueSeal(cipher: PointyGcmSealer());
+  final seal = QueueSeal(cipher: PointyGcmSealer(), away: hereAway);
 
   /// Answers the box like a server holding exactly the queues it created;
   /// [gone] rids are refused on subscribe, as a reaped queue is.
@@ -86,6 +86,7 @@ void main() {
     published = [];
     session = BoxSession(
       box: BoxClient(
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: sockets.call,
         httpClient: MockClient((req) {

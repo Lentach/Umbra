@@ -45,7 +45,15 @@ extension AuthSessionLifecycle on AuthProvider {
     } catch (_) {}
   }
 
-  Future<void> _persistTokens(Map<String, dynamic> body) async {
+  /// [askForCopy] gets the account the token names, before anybody hears that
+  /// it is signed in: the listeners start the shell, and its connect looks only
+  /// once whether the copy of the contacts is being asked for. A token that
+  /// names nobody asks nothing: the tokens are stored by then, and a door that
+  /// throws here would call a sign-in that worked a failure.
+  Future<void> _persistTokens(
+    Map<String, dynamic> body, {
+    void Function(int userId)? askForCopy,
+  }) async {
     final access = body['access_token'] as String?;
     final refresh = body['refresh_token'] as String?;
     if (access == null || refresh == null) {
@@ -63,6 +71,8 @@ extension AuthSessionLifecycle on AuthProvider {
     // parked. A new account arrives through `_adoptSession`, which resolves
     // the row from scratch.
     _contactBackup.onToken(access);
+    final userId = _accessUserId(access);
+    if (userId != null) askForCopy?.call(userId);
     notifyListeners();
   }
 
@@ -183,8 +193,8 @@ extension AuthSessionLifecycle on AuthProvider {
   /// `access_401_without_refresh`) are inferred from in-memory ABSENCE — if
   /// that absence was ever an artifact (a glitched read, a lost hydration),
   /// wiping storage here converts a transient fault into a permanent logout,
-  /// destroying a refresh token the server still honors (user 54's row was
-  /// valid to 2027 while he sat on a login screen). They clear the SESSION,
+  /// destroying a refresh token the server still honors (user C's row was
+  /// valid to 2027 while they sat on a login screen). They clear the SESSION,
   /// never the STORE; the next cold boot re-reads storage and recovers.
   ///
   /// True when the stored login is gone; always false without

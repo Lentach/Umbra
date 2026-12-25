@@ -15,6 +15,7 @@ import 'account_scope.dart';
 import 'box_link_slot.dart';
 import 'flow_log.dart';
 import 'frame_sender.dart';
+import 'shell_notice.dart';
 import 'signal_port.dart';
 
 /// Which reset of the profile sync's RAM state the shell asks for: a fresh
@@ -38,10 +39,11 @@ typedef FriendSeal =
       String json,
     );
 
-/// The SENDING half of the profile photo over the box (decision 138): the
-/// own photo's change, the weekly upload, and the `profile` frames still
-/// owed to friends and siblings. It never notifies: the READ half (a
-/// friend's or a sibling's frame) stays with the box reader.
+/// The profile photo over the box (decision 138). The SENDING half: the own
+/// photo's change, the weekly upload, and the `profile` frames still owed to
+/// friends and siblings. The READING half: a friend's frame replaces its
+/// photo only with a higher counter and only for a FRIEND (never a request:
+/// decision 53); a sibling's frame is the account's own newest photo.
 abstract interface class ProfileSync {
   /// Makes [picked] this account's photo and announces it;
   /// [ProfilePhotoOutcome.done] once the reference is committed.
@@ -61,6 +63,23 @@ abstract interface class ProfileSync {
   /// The scaler [setOwn] runs; a seam for tests only.
   ProfilePhotoScale get scale;
   set scale(ProfilePhotoScale scale);
+
+  /// Friend [senderId]'s `profile` frame. Always finished once the photos are
+  /// there: a frame that is not sound, or from an account that is no friend,
+  /// is dropped; one that does not supersede the held reference changes
+  /// nothing.
+  Future<bool> takeFriend(int senderId, String plaintext);
+
+  /// A sibling's `profile` frame: the account's own newest photo (only ever
+  /// read from our self-queue; the caller checks).
+  Future<bool> takeOwn(String plaintext);
+
+  /// A friend's photo moved: the lists and the chat rows read the record
+  /// again.
+  ShellNotice get friendPhotoChanged;
+
+  /// The account's own photo moved on another of its devices.
+  ShellNotice get ownPhotoChanged;
 
   /// The shell's reset of [kind].
   void reset(ProfileReset kind);
@@ -358,7 +377,7 @@ final class BoxProfileSync implements ProfileSync {
         skipped('seal');
         return false;
       }
-      final outcome = await _deliver(
+      final outcome = await _frames.deliverUnder(
         outbox,
         to,
         frame.encode(),
@@ -375,21 +394,51 @@ final class BoxProfileSync implements ProfileSync {
     }
   }
 
-  /// [BoxOutbox.deliver] for a device's queue, under [permit] when the
-  /// outbox is the box session (a stand-in outbox has no gate). The shell's
-  /// `_deliverFriend`, kept here as is: [FrameSender.deliverOne] hands a
-  /// null permit to `deliver`, not to the gate; one rule in release 5.
-  Future<BoxSendOutcome> _deliver(
-    BoxOutbox outbox,
-    ContactOutbound to,
-    Uint8List body, {
-    BoxSendMode? mode,
-    FriendPermit? permit,
-  }) {
-    if (outbox case final BoxFriendGateOutbox gate) {
-      return gate.deliverFriend(to, body, mode: mode, permit: permit);
+  // ---------- Read ----------
+
+  @override
+  final ShellNotice friendPhotoChanged = ShellNotice();
+
+  @override
+  final ShellNotice ownPhotoChanged = ShellNotice();
+
+  @override
+  Future<bool> takeFriend(int senderId, String plaintext) async {
+    final parsed = E2eEnvelope.parseProfile(plaintext);
+    if (parsed == null) {
+      e2eFlowLog('BOX_ENVELOPE_UNREADABLE', {'t': E2eEnvelope.typeProfile});
+      return true;
     }
-    return outbox.deliver(to, body, mode: mode);
+    final photos = _box.profilePhotos;
+    if (photos == null) return false;
+    if (_box.friends?.contactOf(senderId)?.state != ContactState.friend) {
+      e2eFlowLog('BOX_PROFILE_REFUSED', {'peer': senderId, 'why': 'no_friend'});
+      return true;
+    }
+    if (await photos.takeFriend(senderId, parsed.avatar)) {
+      e2eFlowLog('BOX_PROFILE_TAKEN', {
+        'peer': senderId,
+        'rev': parsed.avatar.rev,
+      });
+      friendPhotoChanged.raise();
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> takeOwn(String plaintext) async {
+    final parsed = E2eEnvelope.parseProfile(plaintext);
+    if (parsed == null) {
+      e2eFlowLog('BOX_SIBLING_UNREADABLE', {'t': E2eEnvelope.typeProfile});
+      return true;
+    }
+    final photos = _box.profilePhotos;
+    if (photos == null) return false;
+    if (await photos.takeSibling(parsed.avatar, madeAt: parsed.madeAt)) {
+      e2eFlowLog('BOX_PROFILE_OWN_TAKEN', {'rev': parsed.avatar.rev});
+      ownPhotoChanged.raise();
+    }
+    return true;
   }
 
   /// RAM only: a fresh connect and a sign-out forget which devices took the

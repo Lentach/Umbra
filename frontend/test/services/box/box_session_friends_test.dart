@@ -8,7 +8,7 @@ import 'package:fireplace/services/box/box_first_contact.dart'
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_friend_handoff.dart'
-    show kFriendLookupInterval;
+    show kFriendHandoffResend, kFriendLookupInterval;
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_session.dart';
@@ -17,6 +17,7 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/box/queue_seal.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
@@ -419,12 +420,13 @@ class _Device {
   Future<void> _connect(bool lookupAtStart) async {
     session = BoxSession(
       box: BoxClient(
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: box.sockets.call,
       ),
       store: store,
       emit: (event, _) => emitted.add(event),
-      seal: QueueSeal(cipher: sealer),
+      seal: QueueSeal(cipher: sealer, away: hereAway),
       now: () => clock,
       anchorOf: anchorOf,
     )..start();
@@ -1149,12 +1151,13 @@ void main() {
       }
       final session = BoxSession(
         box: BoxClient(
+          signer: hereSigner,
           baseUrl: 'http://box.test',
           socketFactory: box.sockets.call,
         ),
         store: store,
         emit: (_, _) {},
-        seal: QueueSeal(cipher: PointyGcmSealer()),
+        seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
       )..start();
       addTearDown(session.dispose);
       final socket = box.sockets.last;
@@ -1414,6 +1417,119 @@ void main() {
       expect(b.outboundOf(2)?.sid, a.friend.queues.single.sid);
     },
   );
+
+  group('a device whose restored address the friend device never answered', () {
+    /// The queue friend device [device] made for ANOTHER device of this
+    /// account, as the contact backup gives it back.
+    ContactOutbound heldOf(int device) => ContactOutbound(
+      peerDeviceId: device,
+      sid: boxB64(_bytes(32, 0xE0 + device)),
+      sealPub: boxB64(_bytes(32, 0xF0 + device)),
+      idk: null,
+    );
+    final held = heldOf(3);
+
+    /// This account's signed list, as a request-queue handoff carries it.
+    Map<String, dynamic> ownList(
+      List<int> live, {
+      List<int> revoked = const [],
+    }) => {
+      'listVersion': 7,
+      'listCanonical': base64Encode(
+        encodeCanonicalDeviceList(
+          DeviceList(
+            userId: 1,
+            version: 7,
+            devices: [
+              for (final id in [...live, ...revoked]..sort())
+                DeviceListEntry(
+                  deviceId: id,
+                  platform: 'web',
+                  addedAtMs: 1,
+                  revokedAtMs: revoked.contains(id) ? 2 : null,
+                ),
+            ],
+          ),
+        ),
+      ),
+    };
+
+    /// How often this device wrote to [held] in one pass under [list].
+    Future<int> ringsUnder(Map<String, dynamic> list) async {
+      // A friend's app reads no frame under a key it must ask about.
+      b.deaf = true;
+      await b.start();
+      await a.start();
+      await a.store.update(
+        5,
+        (c) => c!.copyWith(outbound: [for (final d in a.friendLive!) heldOf(d)]),
+      );
+      a.session
+        ..ownDeviceList = (() async => list)
+        ..friendAnswered = ((_, _) async => false)
+        ..runPass();
+      await settle();
+      return box.sent.where((sid) => sid == held.sid).length;
+    }
+
+    test('writes there too when it started the account over: its key is new, '
+        'a friend must refuse it unread on the public request queue, and only '
+        'the queue he made for this account holds it for him to decide '
+        '(decision 143); with the first handoff, not with its daily repeats: '
+        'each would be one more card for him', () async {
+      expect(await ringsUnder(ownList([2])), 1);
+      expect(
+        box.sent,
+        contains(b.store.requestQueue!.sid),
+        reason: 'and the handoff goes where it always goes',
+      );
+
+      a.clock = a.clock.add(kFriendHandoffResend);
+      await reconnect(a);
+      expect(
+        box.sent.where((sid) => sid == b.store.requestQueue!.sid),
+        hasLength(2),
+        reason: 'a day later it hands off again',
+      );
+      expect(box.sent.where((sid) => sid == held.sid), hasLength(1));
+    });
+
+    test('writes there only when its last handoff has gone: a request queue '
+        'names its account, the other queue names nobody, and one right '
+        'behind the other would say whose it is', () async {
+      final second = _Device(5, 4, 1, box)
+        ..friendLive = {2}
+        ..deaf = true;
+      await second.start();
+      addTearDown(() => second.session.dispose());
+      a
+        ..friendLive = {3, 4}
+        ..peers.add(second);
+
+      expect(await ringsUnder(ownList([2])), 1);
+
+      final requests = {
+        for (final d in [b, second]) d.store.requestQueue!.sid,
+      };
+      expect(box.sent.where(requests.contains), hasLength(2));
+      expect(
+        box.sent.skip(box.sent.lastIndexWhere(requests.contains) + 1),
+        unorderedEquals([heldOf(3).sid, heldOf(4).sid]),
+      );
+    });
+
+    for (final (who, list) in [
+      ('was linked beside another', ownList([1, 2])),
+      ('was restored with the words', ownList([2], revoked: [1])),
+      ('is the first the account ever had', ownList([1])),
+    ]) {
+      test('writes nothing there when it $who: its key is the one the friend '
+          'knows', () async {
+        expect(await ringsUnder(list), 0);
+        expect(box.sent, contains(b.store.requestQueue!.sid));
+      });
+    }
+  });
 
   // Mutation: `_handoffTargets` sends every held address to the request
   // queue (drops the answer check).
@@ -2482,12 +2598,13 @@ void main() {
     BoxSession gated(String? Function(int) anchor, {bool wired = true}) {
       final s = BoxSession(
         box: BoxClient(
+          signer: hereSigner,
           baseUrl: 'http://box.test',
           socketFactory: box.sockets.call,
         ),
         store: a.store,
         emit: (event, _) {},
-        seal: QueueSeal(cipher: PointyGcmSealer()),
+        seal: QueueSeal(cipher: PointyGcmSealer(), away: hereAway),
         now: () => a.clock,
         anchorOf: anchor,
       )..start();
@@ -3757,7 +3874,7 @@ void main() {
             if (queue == null) continue;
             final id = boxB64(_bytes(16, 0x70 + ++n));
             Timer.run(() async {
-              final blob = await QueueSeal(cipher: PointyGcmSealer()).seal(
+              final blob = await QueueSeal(cipher: PointyGcmSealer(), away: hereAway).seal(
                 boxB64Decode(queue.sealPub, 32)!,
                 BoxFrame(
                   kind: BoxFrameKind.whisper,

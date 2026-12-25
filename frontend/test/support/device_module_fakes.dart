@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fireplace/providers/encryption_provider.dart'
     show CarriedListOutcome;
+import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_sibling_alive.dart';
@@ -235,3 +236,30 @@ VerifiedDeviceList deviceList(
       ),
   ],
 );
+
+// PR 2.5-2
+/// The first-contact side of the box session, as far as the end of a friendship
+/// asks it, over the contacts of [DeviceFriendLink].
+class DeviceFirstContactLink extends Fake implements BoxFirstContactLink {
+  DeviceFirstContactLink(DeviceFriendLink friends)
+    : firstContact = _HeldContacts(friends);
+
+  @override
+  final BoxFirstContact firstContact;
+
+  /// Runs when our queues for a friend are to go.
+  void Function()? onEnd;
+
+  @override
+  Future<void> endBoxFriendship(int userId, {required bool block}) async =>
+      onEnd?.call();
+}
+
+class _HeldContacts extends Fake implements BoxFirstContact {
+  _HeldContacts(this._friends);
+
+  final DeviceFriendLink _friends;
+
+  @override
+  ContactRecord? contactOf(int userId) => _friends.contacts[userId];
+}

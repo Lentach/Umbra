@@ -1,7 +1,7 @@
 import 'package:fireplace/utils/frozen_page_reload_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Regression for the frozen-window revival bug (users 48/90, Aug 2026, on
+/// Regression for the frozen-window revival bug (users A/B, Aug 2026, on
 /// 0.1.18): a notification tap `focus()`ing a Chrome-frozen PWA revived an
 /// untrustworthy engine (mid-screen composer, lag, no live messages). Policy:
 /// a page that was frozen is REPLACED (reload), not repaired — but never while

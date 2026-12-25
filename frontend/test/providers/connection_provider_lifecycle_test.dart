@@ -283,7 +283,7 @@ void main() {
           2,
           baseUrl: _url,
           store: () => storeOpening(Future.value()),
-          box: (url) => BoxClient(baseUrl: url, socketFactory: boxes.call),
+          box: (url) => BoxClient(signer: hereSigner, baseUrl: url, socketFactory: boxes.call),
         ),
       );
       await pumpEventQueue();

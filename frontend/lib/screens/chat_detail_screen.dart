@@ -277,7 +277,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     // iOS PWA resume can dispose this widget and/or reconnect the socket while
     // the chat is still on screen, which clears the active/pagination conversation
     // ids (dispose → closeConversation + clearMessages) — incoming messages then
-    // get dropped by _addMessageToState's active-id gate (confirmed via E2eDiagLog
+    // get dropped by the arriving row's active-id gate (confirmed via E2eDiagLog
     // ADD_TO_STATE appendedToOpenChat:false). Re-assert + reload the open chat on
     // resume so live receive recovers deterministically (no manual reopen needed).
     if (state == AppLifecycleState.resumed && mounted) {

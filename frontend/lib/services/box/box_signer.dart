@@ -3,9 +3,11 @@ import 'dart:typed_data';
 
 import 'package:ed25519_edwards/ed25519_edwards.dart' as ed;
 
+import '../../utils/e2e_diag_log.dart';
 import 'box_signer_stub.dart'
     if (dart.library.js_interop) 'box_signer_web.dart'
     as platform;
+import 'crypto_away.dart';
 
 /// A queue's auth key (design §4.3: one Ed25519 key per queue, never the seal
 /// key). Stored as [bytes] = seed(32) ‖ publicKey(32), the libsodium/Go
@@ -46,7 +48,7 @@ abstract interface class BoxSigner {
 }
 
 /// This platform's signer: the browser's own Ed25519 on the web (pure Dart
-/// where the browser has none), pure Dart yielding per signature elsewhere.
+/// where the browser has none), pure Dart on another thread elsewhere.
 /// One per process, so the web one imports each key once.
 final BoxSigner boxSigner = platform.platformBoxSigner();
 
@@ -84,4 +86,71 @@ class Ed25519BoxSigner implements BoxSigner {
     ed.PrivateKey(Uint8List.fromList(key.bytes)),
     Uint8List.fromList(message),
   );
+}
+
+/// Pure Dart on another thread ([CryptoAway], issue #376: 10 to 16 ms for each
+/// signature on a phone). What is asked for while one run is under way is
+/// gathered, and the next run signs all of it in the order asked: the 256
+/// `subscribe` of a reconnect cost one or two runs.
+class AwayBoxSigner implements BoxSigner {
+  AwayBoxSigner({CryptoAway away = cryptoAway}) : _away = away;
+
+  final CryptoAway _away;
+  final List<
+    ({BoxAuthKey key, Uint8List message, Completer<Uint8List> signature})
+  >
+  _asked = [];
+  bool _running = false;
+
+  /// For a run that the other thread could not do: here, with a turn between
+  /// the signatures, so that a whole reconnect does not stop the screen.
+  static const BoxSigner _here = Ed25519BoxSigner(yields: true);
+
+  @override
+  BoxAuthKey mint() => _here.mint();
+
+  @override
+  Future<Uint8List> sign(BoxAuthKey key, List<int> message) {
+    final signature = Completer<Uint8List>();
+    _asked.add((
+      key: key,
+      message: Uint8List.fromList(message),
+      signature: signature,
+    ));
+    if (!_running) {
+      _running = true;
+      // After this turn: what is asked for together is signed together.
+      scheduleMicrotask(() => unawaited(_run()));
+    }
+    return signature.future;
+  }
+
+  Future<void> _run() async {
+    while (_asked.isNotEmpty) {
+      final run = [..._asked];
+      _asked.clear();
+      List<Uint8List>? signatures;
+      try {
+        signatures = await _away(_signAll, [
+          for (final a in run) (key: a.key.bytes, message: a.message),
+        ]);
+      } on Object catch (e) {
+        E2eDiagLog.add('BOX_CRYPTO_HERE', {'error': e.runtimeType.toString()});
+      }
+      for (final (i, a) in run.indexed) {
+        a.signature.complete(
+          signatures == null
+              ? _here.sign(a.key, a.message)
+              : Future.value(signatures[i]),
+        );
+      }
+    }
+    _running = false;
+  }
+
+  static List<Uint8List> _signAll(
+    List<({Uint8List key, Uint8List message})> asked,
+  ) => [
+    for (final a in asked) ed.sign(ed.PrivateKey(a.key), a.message),
+  ];
 }
