@@ -8,10 +8,12 @@ import '../../utils/gif_blob_url_stub.dart'
     if (dart.library.html) '../../utils/gif_blob_url_web.dart'
     as gif_blob;
 import 'media_gallery.dart';
+import 'media_load_retry.dart';
 import 'media_preview_frame.dart';
 
 /// GIF message: fetch, optional decrypt; web uses blob URL for animation. A
-/// tap opens the chat's swipeable photo/GIF gallery at this GIF.
+/// tap opens the chat's swipeable photo/GIF gallery at this GIF. One that did
+/// not load is loaded again ([MediaLoadRetry]).
 class GifMessageContent extends StatefulWidget {
   final MessageModel message;
 
@@ -21,14 +23,15 @@ class GifMessageContent extends StatefulWidget {
   State<GifMessageContent> createState() => _GifMessageContentState();
 }
 
-class _GifMessageContentState extends State<GifMessageContent> {
+class _GifMessageContentState extends State<GifMessageContent>
+    with MediaLoadRetry {
   late Future<_GifDisplay> _future;
   String? _objectUrl;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    startLoad();
   }
 
   @override
@@ -46,16 +49,23 @@ class _GifMessageContentState extends State<GifMessageContent> {
         oldWidget.message.mediaUrl != widget.message.mediaUrl ||
         oldWidget.message.mediaKey != widget.message.mediaKey ||
         oldWidget.message.mediaIv != widget.message.mediaIv) {
-      if (_objectUrl != null) {
-        gif_blob.revokeGifObjectUrl(_objectUrl);
-        _objectUrl = null;
-      }
-      _future = _load();
+      startLoad();
     }
   }
 
+  @override
+  void startLoad() {
+    stopAwaitingFile();
+    if (_objectUrl != null) {
+      gif_blob.revokeGifObjectUrl(_objectUrl);
+      _objectUrl = null;
+    }
+    _future = _load();
+  }
+
   Future<_GifDisplay> _load() async {
-    if (widget.message.mediaUrl?.isEmpty ?? true) {
+    final url = widget.message.mediaUrl;
+    if (url?.isEmpty ?? true) {
       return const _GifDisplay.error();
     }
 
@@ -63,6 +73,7 @@ class _GifMessageContentState extends State<GifMessageContent> {
     try {
       bytes = await loadMessageMediaBytes(context, widget.message);
     } on Object {
+      if (mounted && url == widget.message.mediaUrl) awaitFile(url!);
       return const _GifDisplay.error();
     }
 
@@ -105,7 +116,11 @@ class _GifMessageContentState extends State<GifMessageContent> {
           }
           final display = snap.data;
           if (display == null || display.isError) {
-            return const Center(child: Icon(Icons.broken_image, size: 48));
+            return MediaLoadFailed(
+              onRetry: widget.message.mediaUrl?.isEmpty ?? true
+                  ? null
+                  : loadAgain,
+            );
           }
 
           final Widget preview;
