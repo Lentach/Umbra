@@ -367,10 +367,6 @@ class MessagingProvider extends ChangeNotifier {
   /// Message being replied to (set when user taps Reply in bubble bottom sheet).
   MessageModel? _replyingToMessage;
 
-  /// Message currently being edited (set when the user taps Edit in the context
-  /// menu; cleared on send/cancel). Drives the composer "editing" banner.
-  MessageModel? _editingMessage;
-
   /// Pre-edit row kept per messageId so a box edit no device took can
   /// restore the optimistic in-place update verbatim (copyWith can't reset
   /// editedAt to null, so we keep the whole row).
@@ -668,7 +664,6 @@ class MessagingProvider extends ChangeNotifier {
   List<MessageModel> get messages => _timeline.rows;
 
   MessageModel? get replyingToMessage => _replyingToMessage;
-  MessageModel? get editingMessage => _editingMessage;
   bool get showPingEffect => _alerts.pingShowing;
   int? get currentUserId => _account.userId;
 
@@ -908,21 +903,13 @@ class MessagingProvider extends ChangeNotifier {
     }
   }
 
-  /// Enter edit mode for [msg]; the composer prefills its text and routes send
-  /// to [editMessage]. Focuses the composer like reply.
+  /// [msg] is edited in the composer of its chat, whose send goes to
+  /// [editMessage] then. Focuses the composer like reply.
   void beginEditMessage(MessageModel msg) {
-    _editingMessage = msg;
     _replyingToMessage = null;
+    _conversationsProvider?.beginEdit(msg);
     _composerFocusRequest?.call();
     notifyListeners();
-  }
-
-  /// Leave edit mode without sending.
-  void cancelEditMessage() {
-    if (_editingMessage != null) {
-      _editingMessage = null;
-      notifyListeners();
-    }
   }
 
   // ---------- Ping Effect ----------
@@ -946,7 +933,6 @@ class MessagingProvider extends ChangeNotifier {
       _timeline.reset(TimelineReset.freshConnect);
       _signalSender.reset(SignalReset.freshConnect);
       _replyingToMessage = null;
-      _editingMessage = null;
       _pendingEdits.clear();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
@@ -971,8 +957,6 @@ class MessagingProvider extends ChangeNotifier {
       // rebuild-request loop.
       _signalSender.reset(SignalReset.reconnect);
       _replyingToMessage = null;
-      _editingMessage = null;
-      _pendingEdits.clear();
       _lists.reset(ListReset.reconnect);
       _outbox.reset(OutboxReset.reconnect);
     }
@@ -992,7 +976,6 @@ class MessagingProvider extends ChangeNotifier {
     _timeline.reset(TimelineReset.signOut);
     _signalSender.reset(SignalReset.signOut);
     _replyingToMessage = null;
-    _editingMessage = null;
     _pendingEdits.clear();
     _failed.reset();
     _alerts.reset(AlertReset.signOut);
@@ -1026,7 +1009,6 @@ class MessagingProvider extends ChangeNotifier {
   void onLocalHistoryWiped() {
     _timeline.reset(TimelineReset.historyWiped);
     _replyingToMessage = null;
-    _editingMessage = null;
     _pendingEdits.clear();
     _conversationsProvider?.onLocalHistoryWiped();
     notifyListeners();

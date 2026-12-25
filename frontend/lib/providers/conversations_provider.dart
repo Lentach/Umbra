@@ -9,6 +9,7 @@ import '../services/contacts/contact_store.dart';
 import '../utils/message_expiry.dart';
 import '../utils/message_ids.dart';
 import 'conversation_helpers.dart' as conv_helpers;
+import 'conversations/composer_texts.dart';
 import '../models/user_model.dart';
 import '../services/notification_cleaner_stub.dart'
     if (dart.library.html) '../services/notification_cleaner_web.dart';
@@ -407,34 +408,53 @@ class ConversationsProvider extends ChangeNotifier {
     return until == null || until.isAfter(DateTime.now());
   }
 
-  /// What stands typed and not sent in the message box of each chat: it is
-  /// there again when the chat is. In memory only, and of this account only (a
-  /// chat has the same id in every account).
-  final Map<int, String> _typedTexts = {};
+  /// What stands typed and not sent in the message box of each chat.
+  final ComposerTexts _typed = ComposerTexts();
 
-  String typedText(int conversationId) => _typedTexts[conversationId] ?? '';
+  /// What the message box of [conversationId] shows: the words of the edit that
+  /// runs there ([editedIn]), else the chat's own text.
+  String typedText(int conversationId) => _typed.of(conversationId);
+
+  /// The message that is edited in the message box of [conversationId].
+  MessageModel? editedIn(int conversationId) => _typed.editedIn(conversationId);
 
   /// The message box of [conversationId] holds [text] now. Told to nobody:
   /// only that box shows it.
-  void keepTypedText(int conversationId, String text) {
-    if (text.isEmpty) {
-      _typedTexts.remove(conversationId);
-    } else {
-      _typedTexts[conversationId] = text;
-    }
-  }
+  void keepTypedText(int conversationId, String text) =>
+      _typed.keep(conversationId, text);
 
   /// [text] was taken out of the box of [conversationId] for a send that did
   /// not happen: it stands there again, before what was typed since.
   void giveBackTypedText(int conversationId, String text) {
-    final since = typedText(conversationId);
-    _typedTexts[conversationId] = since.isEmpty ? text : '$text\n$since';
+    _typed.giveBack(conversationId, text);
     notifyListeners();
   }
 
   /// The chat [conversationId] is cleared, what stood typed in it too.
   void dropTypedText(int conversationId) {
-    if (_typedTexts.remove(conversationId) != null) notifyListeners();
+    if (_typed.drop(conversationId)) notifyListeners();
+  }
+
+  /// [message] is edited in the message box of its chat until it is sent or
+  /// given up ([endEdit]), or gone ([messageGone], [messagesRanOut]).
+  void beginEdit(MessageModel message) {
+    if (_typed.beginEdit(message)) notifyListeners();
+  }
+
+  void endEdit(int conversationId) {
+    if (_typed.endEdit(conversationId)) notifyListeners();
+  }
+
+  /// The edit in the chat of [row] is on its way, until [editSettled].
+  void editSent(MessageModel row) {
+    _typed.editSent(row);
+    notifyListeners();
+  }
+
+  /// The edit of [row] went out, or nobody took it: then it stands in its
+  /// message box again, unless something was typed there since.
+  void editSettled(MessageModel row, {required bool saved}) {
+    if (_typed.editSettled(row, saved: saved)) notifyListeners();
   }
 
   /// A box message for [conversationId] reached this page while it is
@@ -1061,7 +1081,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastSought.clear();
     _boxPinShown.clear();
     _prePinState.clear();
-    _typedTexts.clear();
+    _typed.clear();
     _takeUnread((_, _, unread) => !unread.held);
     _conversations = [
       for (final c in _conversations)
@@ -1121,12 +1141,26 @@ class ConversationsProvider extends ChangeNotifier {
   void _frameFinished(int localId) =>
       _dropUnread((_, id, unread) => id == localId && unread.held);
 
-  /// Message [localId] is gone from this device.
-  void dropUnread(int localId) => _dropUnread((_, id, _) => id == localId);
+  /// Message [localId] is gone from this device: it counts no longer, and an
+  /// edit of it is over.
+  void messageGone(int localId) => _messagesGone(
+    unread: (_, id, _) => id == localId,
+    edited: (message) => message.id == localId,
+  );
 
-  /// The unread messages that ran out at [now] count no longer.
-  void dropExpiredUnread(DateTime now) =>
-      _dropUnread((_, _, unread) => unread.until?.isBefore(now) ?? false);
+  /// The same for all that ran out by [now].
+  void messagesRanOut(DateTime now) => _messagesGone(
+    unread: (_, _, unread) => unread.until?.isBefore(now) ?? false,
+    edited: (message) => isMessageExpired(message, now),
+  );
+
+  void _messagesGone({
+    required bool Function(int chat, int id, _Unread unread) unread,
+    required bool Function(MessageModel message) edited,
+  }) {
+    final counted = _takeUnread(unread);
+    if (_typed.messagesGone(edited) || counted) notifyListeners();
+  }
 
   /// The stored messages of [conversationId] are gone from this device; what
   /// waits for a key is not.
@@ -1232,7 +1266,7 @@ class ConversationsProvider extends ChangeNotifier {
       _heldArrivals.clear();
       _unread.clear();
       _hiddenArrivals.clear();
-      _typedTexts.clear();
+      _typed.clear();
       _storedBoxPassClaimed = false;
       _storedUnreadCounted = false;
       _cardMayStand = true;
@@ -1261,7 +1295,7 @@ class ConversationsProvider extends ChangeNotifier {
     _heldArrivals.clear();
     _unread.clear();
     _hiddenArrivals.clear();
-    _typedTexts.clear();
+    _typed.clear();
     _storedBoxPassClaimed = false;
     _storedUnreadCounted = false;
     _cardMayStand = true;
@@ -1293,7 +1327,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastSought.remove(convId);
     _heldArrivals.remove(convId);
     _unread.remove(convId);
-    _typedTexts.remove(convId);
+    _typed.drop(convId);
     _boxPinShown.remove(convId);
     _prePinState.remove(convId);
     if (_activeConversationId == convId) {

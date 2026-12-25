@@ -45,7 +45,6 @@
     "state": [
       "_tempIdMint",
       "_replyingToMessage",
-      "_editingMessage",
       "_pendingEdits",
       "countdownTickNotifier",
       "isRecordingVoice"

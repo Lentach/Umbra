@@ -171,9 +171,8 @@ class ChatInputBarState extends State<ChatInputBar>
       _messagingProvider?.removeListener(_onMessagingProviderChanged);
       _messagingProvider = messaging;
       messaging.addListener(_onMessagingProviderChanged);
-      messaging.setComposerFocusRequest(_requestComposerFocus);
+      messaging.setComposerFocusRequest(_onTargetPicked);
       _onReplyTargetChanged(messaging.replyingToMessage);
-      _onEditTargetChanged(_editTarget(messaging));
     }
   }
 
@@ -183,7 +182,6 @@ class ChatInputBarState extends State<ChatInputBar>
     if (oldWidget.conversationId == widget.conversationId) return;
     // The pane shows another chat: the field is that chat's from here on.
     _typingDebounceTimer?.cancel();
-    _lastEditingMessage = null;
     _showTypedText(otherChat: true);
   }
 
@@ -279,8 +277,8 @@ class ChatInputBarState extends State<ChatInputBar>
     final replyingTo = context.select<MessagingProvider, MessageModel?>(
       (m) => m.replyingToMessage,
     );
-    final editing = context.select<MessagingProvider, MessageModel?>(
-      _editTarget,
+    final editing = context.select<ConversationsProvider, bool>(
+      (c) => c.editedIn(widget.conversationId) != null,
     );
 
     final activeTimer = context.select<ConversationsProvider, int?>(
@@ -392,10 +390,11 @@ class ChatInputBarState extends State<ChatInputBar>
               ),
 
             // Editing banner
-            if (editing != null)
+            if (editing)
               EditPreviewBar(
-                onDismiss: () =>
-                    context.read<MessagingProvider>().cancelEditMessage(),
+                onDismiss: () => context
+                    .read<ConversationsProvider>()
+                    .endEdit(widget.conversationId),
               ),
 
             if (activeTimer != null)

@@ -1420,9 +1420,9 @@ const CACHE_TESTS = [`${T}messaging_provider_cache_test.dart`];
 const un = (id, what, find, replace, tests = HELD_TESTS, file = CONVS) => ({ id, pr: 'rows 32, 34', file, what, find, replace, tests });
 const UNREAD = [
   un('UN01', 'a text deleted for everyone before it was read counts on',
-    '    _chats.dropUnread(messageId);\n', '', LAST_TESTS, ROWS_FILE),
+    '    _chats.messageGone(messageId);\n', '', LAST_TESTS, ROWS_FILE),
   un('UN02', 'an unread message that ran out counts on',
-    '    _conversationsProvider?.dropExpiredUnread(now);\n', '', LAST_TESTS, `${PART}actions.dart`),
+    '    _conversationsProvider?.messagesRanOut(now);\n', '', LAST_TESTS, `${PART}actions.dart`),
   un('UN03', 'a held text that was read stops counting although nobody saw it',
     '      _dropUnread((_, id, unread) => id == localId && unread.held);\n', '      _dropUnread((_, id, _) => id == localId);\n'),
   un('UN04', 'the list never hears that a frame is finished: a held receipt counts for good',
@@ -2480,14 +2480,14 @@ const MUTANTS = [
   },
   {
     id: 'N09', pr: '2.0-4', file: `${PART}actions.dart`, what: 'an edit does not notify for its optimistic row',
-    find: '    cancelEditMessage();\n    notifyListeners();\n\n    _editOverBox(',
-    replace: '    cancelEditMessage();\n\n    _editOverBox(',
+    find: '    _conversationsProvider?.editSent(original);\n    notifyListeners();\n\n    _editOverBox(',
+    replace: '    _conversationsProvider?.editSent(original);\n\n    _editOverBox(',
     tests: NOTIFY,
   },
   {
     id: 'N10', pr: '2.0-4', file: `${PART}actions.dart`, what: 'an edit notifies BEFORE the cache takes the edited row',
-    find: '    _updateCacheIfWarm(activeConversationId);\n    cancelEditMessage();\n    notifyListeners();\n',
-    replace: '    cancelEditMessage();\n    notifyListeners();\n    _updateCacheIfWarm(activeConversationId);\n',
+    find: '    _updateCacheIfWarm(activeConversationId);\n    _conversationsProvider?.editSent(original);\n    notifyListeners();\n',
+    replace: '    _conversationsProvider?.editSent(original);\n    notifyListeners();\n    _updateCacheIfWarm(activeConversationId);\n',
     tests: NOTIFY,
   },
   {

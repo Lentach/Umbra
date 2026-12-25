@@ -1759,6 +1759,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get snackbarBoxEditFailed => 'Couldn\'t save the edit. Try again.';
 
   @override
+  String get snackbarBoxEditTooLate =>
+      'Not saved: a message can be edited for 15 minutes only.';
+
+  @override
   String get snackbarBoxDeleteFailed =>
       'Couldn\'t delete the message for everyone. Try again.';
 

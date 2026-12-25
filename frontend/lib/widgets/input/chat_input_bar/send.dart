@@ -1,8 +1,7 @@
 part of '../chat_input_bar.dart';
 
 /// Everything that sends: pasted and picked attachments, text, the staged
-/// image with its caption, voice, and the reply and edit targets that feed the
-/// text field.
+/// image with its caption, voice, and the reply target.
 mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
   MessageModel? _lastReplyingTo;
 
@@ -310,11 +309,8 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     );
   }
 
-  void _onMessagingProviderChanged() {
-    final messaging = _messagingProvider;
-    _onReplyTargetChanged(messaging?.replyingToMessage);
-    _onEditTargetChanged(messaging == null ? null : _editTarget(messaging));
-  }
+  void _onMessagingProviderChanged() =>
+      _onReplyTargetChanged(_messagingProvider?.replyingToMessage);
 
   void _onReplyTargetChanged(MessageModel? replyingTo) {
     if (replyingTo != null && _lastReplyingTo != replyingTo) {
@@ -329,25 +325,6 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       });
     } else if (replyingTo == null) {
       _lastReplyingTo = null;
-    }
-  }
-
-  void _onEditTargetChanged(MessageModel? editing) {
-    if (editing != null && _lastEditingMessage?.id != editing.id) {
-      _lastEditingMessage = editing;
-      _seenText = editing.content;
-      _controller.text = editing.content;
-      _controller.selection = TextSelection.collapsed(
-        offset: editing.content.length,
-      );
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_focusNode.canRequestFocus) return;
-        if (!_focusNode.hasFocus) _focusNode.requestFocus();
-        showSoftKeyboardIfHidden(context: context, hasFocus: true);
-      });
-    } else if (editing == null && _lastEditingMessage != null) {
-      _lastEditingMessage = null;
-      _showTypedText();
     }
   }
 
@@ -372,9 +349,11 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     _armComposerCollapseGuard();
 
     final messaging = context.read<MessagingProvider>();
-    final editing = _editTarget(messaging);
+    final convs = context.read<ConversationsProvider>();
+    final editing = convs.editedIn(widget.conversationId);
     if (editing != null) {
-      // Its end puts the chat's own text back into the field.
+      // Its end puts the chat's own text back into the field; one that cannot
+      // go out stays there, and the chat screen says why.
       messaging.editMessage(editing.id, text);
       if (!keepEmojiPanel) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -385,7 +364,6 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       }
       return;
     }
-    final convs = context.read<ConversationsProvider>();
     final expiresIn = convs.conversationDisappearingTimer;
     messaging.sendMessage(text, expiresIn: expiresIn);
 
@@ -419,7 +397,8 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     final staged = _attachment.staged;
     if (staged == null) return;
     final messaging = context.read<MessagingProvider>();
-    final editing = _editTarget(messaging);
+    final convs = context.read<ConversationsProvider>();
+    final editing = convs.editedIn(widget.conversationId);
     final fieldText = _controller.text.trim();
     if (editing != null &&
         fieldText.isNotEmpty &&
@@ -432,13 +411,12 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
 
     if (editing != null) {
       if (fieldText.isEmpty) {
-        messaging.cancelEditMessage();
+        convs.endEdit(widget.conversationId);
       } else {
         messaging.editMessage(editing.id, fieldText);
       }
     }
     final caption = editing != null ? '' : fieldText;
-    final convs = context.read<ConversationsProvider>();
     final expiresIn = convs.conversationDisappearingTimer;
     // Captured once: on the desktop split view `widget.conversationId`
     // follows the pane to the next chat while the image is still sending.
@@ -450,7 +428,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
 
     setState(() => _isSendingStagedMedia = true);
     _attachment.clear();
-    // After an edit the field holds the chat's own text again: no caption.
+    // During and after an edit nothing in the field is a caption.
     if (editing == null) _controller.clear();
     try {
       final sent = await AttachmentHandler.sendImage(

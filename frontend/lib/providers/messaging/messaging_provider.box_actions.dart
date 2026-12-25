@@ -71,25 +71,16 @@ extension MessagingBoxActions on MessagingProvider {
       sentAt: at,
       content: content,
     )).stands;
-    // `onConnect` clears `_pendingEdits` while the frames are in flight: the
-    // entry is then gone, but the row still shows THIS edit (same time and
-    // text), so it is still ours to settle. A newer edit of the row changes
-    // `editedAt`, and owns it.
-    final parked = _pendingEdits[original.id];
-    final shown = messageById(original.id);
-    final ours =
-        identical(parked, original) ||
-        (parked == null &&
-            shown != null &&
-            shown.editedAt == at &&
-            shown.content == content);
+    // Else a newer edit of this row owns it, or the account is another one.
+    final ours = identical(_pendingEdits[original.id], original);
+    if (!sent && ours) _revertPendingEdit(original.id);
+    _conversationsProvider?.editSettled(original, saved: sent);
     if (!sent) {
-      // A newer edit of this row is in flight: it owns the row now.
-      if (ours) {
-        _pendingEdits[original.id] = original;
-        _revertPendingEdit(original.id);
-      }
-      _actions.reportFailure(BoxActionFailure.edit);
+      _actions.reportFailure(
+        editWindowOver(original)
+            ? BoxActionFailure.editTooLate
+            : BoxActionFailure.edit,
+      );
       return;
     }
     if (ours) _pendingEdits.remove(original.id);

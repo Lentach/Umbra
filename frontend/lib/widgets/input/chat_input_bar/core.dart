@@ -46,6 +46,16 @@ mixin _ComposerCore on State<ChatInputBar> {
     showSoftKeyboardIfHidden(context: context, hasFocus: true);
   }
 
+  /// A reply or an edit begins: focus in this very gesture (iOS Safari opens
+  /// the keyboard in no other) and again after the frame, when the message menu
+  /// is gone.
+  void _onTargetPicked() {
+    _requestComposerFocus();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _requestComposerFocus(),
+    );
+  }
+
   /// Restores the composer after a transient surface such as User Card closes.
   void focusComposer() => _requestComposerFocus();
 

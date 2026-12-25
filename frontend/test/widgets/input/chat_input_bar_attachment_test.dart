@@ -1364,7 +1364,7 @@ void main() {
     await tester.pump();
     expect(_fieldText(tester), 'typo');
     expect(await signals(), 0);
-    messaging.cancelEditMessage();
+    h.convs.endEdit(10);
     await tester.pump();
     expect(await signals(), 0);
 
@@ -1583,7 +1583,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await _textSettled(tester);
 
-    expect(messaging.editingMessage, isNull);
+    expect(h.convs.editedIn(10), isNull);
     final texts = messaging.loadedMessagesForTest
         .where((m) => m.messageType == MessageType.text)
         .toList();
@@ -1689,7 +1689,7 @@ void main() {
       findsOneWidget,
     );
     expect(h.emitted, isEmpty);
-    expect(messaging.editingMessage, isNotNull);
+    expect(h.convs.editedIn(10), isNotNull);
     expect(messaging.loadedMessagesForTest.single.content, 'typo');
     expect(state.attachmentControllerForTest.staged, isNotNull);
     expect(
