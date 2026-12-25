@@ -214,6 +214,9 @@ final class FriendRequests {
       'delivered': delivered,
     });
     contactsChanged.raise();
+    // What the journal holds under the key this request took can be read now:
+    // a frame of the friendship that ended says that they still list us.
+    link.offerAgain(userId);
     return FirstContactSend.sent;
   }
 

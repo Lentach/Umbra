@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
+import '../support/contact_seed.dart';
 
 /// Metadata-privacy item 5 (decision 47, E20c) on REAL Signal: this device S
 /// is account 1's device 2 — the shipped reader (`consumeBoxEntry`) and the
@@ -160,11 +161,12 @@ const int _friend = 5;
 String _sid(String c) => '${c * 42}E';
 final String _sealPub = '${'b' * 42}w';
 
-const _friendRecord = ContactRecord(
+final _friendRecord = ContactRecord(
   userId: _friend,
   username: 'fred',
   tag: '0005',
   state: ContactState.friend,
+  queues: [contactQueue('friend-rid')],
 );
 
 void main() {
@@ -230,7 +232,7 @@ void main() {
     String signal, {
     int device = 3,
     bool viaRequest = true,
-    ContactRecord peer = _friendRecord,
+    ContactRecord? peer,
   }) => s.consumeBoxEntry(
     BoxInboxEntry(
       rid: viaRequest ? 'request-rid' : 'friend-rid',
@@ -243,7 +245,7 @@ void main() {
       acked: true,
       viaRequestQueue: viaRequest,
     ),
-    peer,
+    peer ?? _friendRecord,
   );
 
   Map<String, dynamic> handoff(String sid) =>
@@ -555,7 +557,7 @@ void main() {
   );
 
   test('a replacing PreKey handoff on the request queue from an account we '
-      'asked over the box is its accept (E15f)', () async {
+      'asked over the box is read, but is no accept (#381)', () async {
     await s.sealForFriend(_friend, 3, '{"t":"x"}');
     link.awaiting.clear();
     final asked = ContactRecord(
@@ -568,12 +570,12 @@ void main() {
     link.record = asked;
     final viaRequest = await fromFreshF(handoff(_sid('R')), 0);
     expect(await deliver(viaRequest, peer: asked), isTrue);
-    expect(link.learned, [_sid('R')]);
+    expect(link.learned, isEmpty);
     expect(link.rekeyed, isEmpty);
   });
 
   test(
-    'the same handoff over our own queue for it is taken too (E15f)',
+    'the same handoff over the queue our request offered is its accept (E15f)',
     () async {
     await s.sealForFriend(_friend, 3, '{"t":"x"}');
       link.awaiting.clear();
@@ -582,6 +584,7 @@ void main() {
         username: 'fred',
         tag: '0005',
         state: ContactState.pendingOut,
+        queues: [contactQueue('friend-rid')],
         boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
       );
       link.record = asked;

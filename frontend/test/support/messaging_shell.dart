@@ -35,6 +35,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'box_send_harness.dart';
 import 'chat_seed.dart';
+import 'contact_seed.dart';
 
 /// THE one place the shell safety tests of the messaging refactor (step 2.0,
 /// `docs/plans/2026-12-15-messaging-refactor-plan.md` §3) build and wire a
@@ -653,6 +654,10 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   Future<void> endBoxFriendship(int userId, {required bool block}) async =>
       ended.add((userId, block));
 
+  @override
+  void offerAgain(int userId, {bool requests = false}) =>
+      acts.add('offerAgain');
+
   // PR 2.5-2
   @override
   Future<void> retireAccountQueues() async => acts.add('retireAccountQueues');
@@ -830,6 +835,7 @@ class MessagingShell {
       username: 'user$id',
       tag: '0002',
       state: ContactState.friend,
+      queues: [contactQueue('rid-$id')],
       legacy: ContactLegacy(conversationId: chat),
     );
     encryption.lists[id] = enrolledList(devices);
@@ -1024,6 +1030,7 @@ class MessagingShell {
       username: 'user$id',
       tag: '0002',
       state: ContactState.friend,
+      queues: [contactQueue('rid-$id')],
     );
   }
 
@@ -1099,6 +1106,7 @@ class MessagingShell {
       username: 'user$id',
       tag: '0002',
       state: ContactState.pendingOut,
+      queues: [contactQueue('rid-$id')],
       boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
     );
   }

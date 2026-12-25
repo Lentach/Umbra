@@ -136,6 +136,18 @@ class BoxInbox {
     if (!_disposed) onJudged?.call();
   }
 
+  /// Queues another read of what the journal holds of [userId]
+  /// (`BoxFirstContactLink.offerAgain`), in arrival order.
+  void offerAgain(int userId, {required bool requests}) {
+    if (!_store.isOpen) return;
+    _store.pendingInbox
+        .where(
+          (e) =>
+              e.peerUserId == userId && (!requests || e.carriedClaim != null),
+        )
+        .forEach(_queueRead);
+  }
+
   /// Whether a drain that starts now may judge the journal (E2E ready).
   bool Function()? judgeable;
 
@@ -246,8 +258,9 @@ class BoxInbox {
   /// account-bearing frame from THIS account (a sibling's handoff), from a
   /// FRIEND or an account we asked (a `pendingOut` one: their queue handoff,
   /// item 5 and slice (f)'s accept, E15d/E15e), or a first contact's
-  /// claim-bearing PreKey request from an account that is not a friend and
-  /// not blocked (E15c). Anything else — a frame naming no account, one that
+  /// claim-bearing PreKey request from an account that is not blocked (E15c; a
+  /// friend's waits there, [BoxFirstContact.waits]). Anything else — a frame
+  /// naming no account, one that
   /// does not open, a stranger's frame that is no request — is acked and
   /// dropped.
   Future<void> _intakeRequest(
@@ -271,9 +284,7 @@ class BoxInbox {
     final state = _store.byUserId(sender)?.state;
     final taken = frame.carriedClaim == null
         ? state == ContactState.friend || state == ContactState.pendingOut
-        : frame.kind == BoxFrameKind.preKey &&
-              state != ContactState.friend &&
-              state != ContactState.blocked;
+        : frame.kind == BoxFrameKind.preKey && state != ContactState.blocked;
     if (!taken) {
       await _ackAndDrop(delivery, slot, auth);
       return;

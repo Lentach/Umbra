@@ -765,6 +765,11 @@ class ContactRecord {
   bool get onBoxRoute =>
       boxOrigin != null || queues.isNotEmpty || outbound.isNotEmpty;
 
+  /// Whether [rid] is one of this device's queues for this contact now. No
+  /// queue serves two friendships, so a frame that came on another one is of
+  /// a friendship that ended.
+  bool holdsQueue(String rid) => queues.any((q) => q.rid == rid);
+
   /// Whether this is a request pending over the box in [state] (`pendingIn` or
   /// `pendingOut`): no request the server carries.
   bool isBoxRequest(ContactState state) =>

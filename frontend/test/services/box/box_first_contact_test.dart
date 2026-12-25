@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
+import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
@@ -95,6 +96,67 @@ void main() {
       ]) {
         expect(BoxFirstContact.parseClaim(raw), isNull, reason: '$raw');
       }
+    });
+  });
+
+  group("a friend's request waits in the journal (#381)", () {
+    Future<void> friend(int user) => store.update(
+      user,
+      (_) => ContactRecord(
+        userId: user,
+        username: 'u$user',
+        tag: '0001',
+        state: ContactState.friend,
+      ),
+    );
+
+    var n = 0;
+    Future<BoxInboxEntry> request(int user, {int bytes = 30, DateTime? at}) async =>
+        (await store.journalDelivery(
+          rid: 'requests',
+          id: 'r${n++}',
+          peerUserId: user,
+          senderDeviceId: 1,
+          signal: '3:${base64Encode(List.filled(bytes, 1))}',
+          receivedAt: at ?? t0,
+          viaRequestQueue: true,
+          carriedClaim: BoxFirstContact.encodeClaim(ana),
+        ))!;
+
+    List<int> waiting() => [for (final e in store.pendingInbox) e.localId];
+
+    test('the newest six of a person, the oldest beyond is finished', () async {
+      await friend(342);
+      final all = <int>[];
+      for (var i = 0; i < 7; i++) {
+        final entry = await request(342);
+        all.add(entry.localId);
+        expect(await contact.waits(entry), isTrue);
+      }
+      expect(waiting(), all.skip(1));
+    });
+
+    test('the newest fifty of everybody', () async {
+      final all = <int>[];
+      for (var i = 0; i < 51; i++) {
+        await friend(300 + i ~/ 6);
+        final entry = await request(300 + i ~/ 6);
+        all.add(entry.localId);
+        expect(await contact.waits(entry), isTrue);
+      }
+      expect(waiting(), all.skip(1));
+    });
+
+    test('none larger than a request that is kept, none longer than the box '
+        'could still bring the goodbye', () async {
+      await friend(342);
+      expect(await contact.waits(await request(342, bytes: 5000)), isFalse);
+      expect(
+        await contact.waits(
+          await request(342, at: t0.subtract(const Duration(days: 31))),
+        ),
+        isFalse,
+      );
     });
   });
 
@@ -781,14 +843,14 @@ void main() {
       },
     );
 
-    test(
-      'a blocked box record still holding a queue is due for deletion',
-      () async {
-        const queue = ContactQueue(
-          rid: 'r',
+    for (final state in [ContactState.blocked, ContactState.former]) {
+      test('the queue still held on a ${state.name} record is owed a delete, '
+          'then the record lets it go', () async {
+        final queue = ContactQueue(
+          rid: boxB64(List.filled(kBoxRidBytes, 1)),
           sid: 's',
           nid: 'n',
-          authPriv: 'a',
+          authPriv: boxB64(List.filled(64, 2)),
           sealPriv: 'sp',
           sealPub: 'p',
         );
@@ -798,14 +860,46 @@ void main() {
             userId: 77,
             username: 'b',
             tag: '0077',
-            state: ContactState.blocked,
-            queues: const [queue],
-            boxOrigin: ContactBoxOrigin(at: t0),
+            state: state,
+            queues: [queue],
           ),
         );
-        expect(await contact.expired(), [77]);
-      },
-    );
+
+        expect(await contact.letQueuesGo(), isTrue);
+
+        expect(await store.owedQueueDeletes(), [
+          (rid: queue.rid, key: queue.authPriv),
+        ]);
+        final record = store.byUserId(77);
+        expect(record?.state, state == ContactState.blocked ? state : null);
+        expect(record?.queues ?? const [], isEmpty);
+      });
+    }
+
+    test("a friend's queue is never owed a delete", () async {
+      await store.update(
+        77,
+        (_) => ContactRecord(
+          userId: 77,
+          username: 'b',
+          tag: '0077',
+          state: ContactState.friend,
+          queues: [
+            ContactQueue(
+              rid: boxB64(List.filled(kBoxRidBytes, 1)),
+              sid: 's',
+              nid: 'n',
+              authPriv: boxB64(List.filled(64, 2)),
+              sealPriv: 'sp',
+              sealPub: 'p',
+            ),
+          ],
+        ),
+      );
+      await contact.letQueuesGo();
+      expect(await store.owedQueueDeletes(), isEmpty);
+      expect(store.byUserId(77)?.queues, hasLength(1));
+    });
 
     test(
       'a decline drops the request and tells nobody; a request the server '
@@ -897,8 +991,8 @@ void main() {
 
     test(
       "a decline of a request whose record holds our lapsed request's queue "
-      'hides it but keeps the queue, so it can still be deleted: the record '
-      'is due at once and goes only once forgotten',
+      'hides it but keeps the queue, so it can still be deleted: it goes only '
+      'with the queue',
       () async {
         const queue = ContactQueue(
           rid: 'r',
@@ -918,7 +1012,6 @@ void main() {
         expect(record.state, ContactState.former);
         expect(record.queues.single.rid, 'r');
         expect(record.boxOrigin?.kept, isEmpty);
-        expect(await contact.expired(), [343]);
         expect(
           await contact.keep(
             userId: 343,

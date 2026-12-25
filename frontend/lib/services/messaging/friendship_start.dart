@@ -32,8 +32,8 @@ import 'signal_port.dart';
 /// * A stranger's request is KEPT undecrypted (E15c): a PreKey decrypt pins
 ///   whatever identity key the frame brings. The accept looks the handle up
 ///   once (decision 53), checks the kept frame's key against the one the
-///   server serves, and only then decrypts it (E15d). A friend's, a blocked or
-///   a former contact's request is refused.
+///   server serves, and only then decrypts it (E15d). A friend's waits for the
+///   goodbye that explains it; a blocked or a former contact's is refused.
 /// * Both asking at once is an accept (E15f). It is noted ([crossing]) before
 ///   the first await: a request of ours that fails meanwhile waits for it. That
 ///   note is the only state here, cleared by the read that made it, by no
@@ -332,7 +332,9 @@ final class FriendshipStart {
   /// of the contacts holds no kept frame, so it could only bring back a
   /// request nobody can ever accept.
   Future<bool> _dropBoxRequest(BoxFirstContactLink link, int userId) async {
+    final record = link.firstContact.contactOf(userId);
     if (!await link.firstContact.decline(userId)) return false;
+    if (record != null) await _dropKeptReplays(record);
     // The contact below may be another account's by now, its queue in use.
     if (_chains.stale) return false;
     if (link.firstContact.contactOf(userId)?.queues.isNotEmpty ?? false) {
@@ -353,18 +355,16 @@ final class FriendshipStart {
     changed.raise();
   }
 
-  /// A `pendingOut` record over the box — the requester's, or a sibling's
-  /// copy of it — becomes a friend on the first `queue_handoff` its account
-  /// hands us (E15d, E15e), before the handoff is taken. True when [userId]
-  /// is a friend now or was one; false: the store could not take it yet.
-  Future<bool> takeFirstHandoff(int userId, String plaintext) async {
+  /// Our request to [userId] is accepted: the `queue_handoff` [plaintext] came
+  /// on the queue it offered (E15d), and only who opened it, by accepting,
+  /// knows that queue. The record becomes a friend before the handoff is taken.
+  /// False: the store could not take it yet.
+  ///
+  /// The queue is the caller's to check: whoever still lists us as a friend
+  /// hands us queues too, and that is nobody's yes.
+  Future<bool> takeAccept(int userId, String plaintext) async {
     final link = _box.firstContact;
-    final record = _box.friends?.contactOf(userId);
-    if (link == null ||
-        record == null ||
-        !record.isBoxRequest(ContactState.pendingOut)) {
-      return true;
-    }
+    if (link == null) return false;
     final theirs = E2eEnvelope.profileOf(plaintext);
     if (!await link.firstContact.befriend(
       userId,
@@ -417,13 +417,24 @@ final class FriendshipStart {
         BoxFirstContact.shownPending(peer, now)) {
       return _takeCrossedRequest(link, entry, signal);
     }
-    if (peer != null &&
-        !peer.isBoxRequest(ContactState.pendingIn) &&
-        !peer.isBoxRequest(ContactState.pendingOut)) {
+    // The record as it is NOW: the read of a goodbye may have ended the
+    // friendship since this one was queued.
+    final standing = link.firstContact.contactOf(user);
+    if (standing != null &&
+        !standing.isBoxRequest(ContactState.pendingIn) &&
+        !standing.isBoxRequest(ContactState.pendingOut)) {
+      if (standing.state == ContactState.friend &&
+          await link.firstContact.waits(entry)) {
+        return false;
+      }
       // A friend, a blocked account, a request the server carries — or a
       // `former` contact, whose queues an unauthenticated frame must never
       // turn into a request (E15c: no record here, or one we asked).
-      refused(peer.state.name);
+      refused(standing.state.name);
+      return true;
+    }
+    if (await _wasAccepted(link, entry, signal)) {
+      refused('accepted_before');
       return true;
     }
     final kept = await link.firstContact.keep(
@@ -432,6 +443,7 @@ final class FriendshipStart {
       signal: signal,
       claim: claim,
       localId: entry.localId,
+      receivedAt: entry.receivedAt,
     );
     friendFlowLog('BOX_FIRST_CONTACT_KEPT', user, {
       'device': device,
@@ -440,6 +452,53 @@ final class FriendshipStart {
     if (kept) contactsChanged.raise();
     return true;
   }
+
+  /// Whether [entry], a request that waited while its sender was a friend, is
+  /// the one that friendship began with: both had asked at once, or our other
+  /// device accepted. Kept, it would show an invitation nobody sent, and
+  /// accepting it would make a friend on one side only. It offers a queue the
+  /// friendship had, so it is opened: under the pinned key alone, and what it
+  /// says stays for the accept ([keptRequest]).
+  Future<bool> _wasAccepted(
+    BoxFirstContactLink link,
+    BoxInboxEntry entry,
+    String signal,
+  ) async {
+    final user = entry.peerUserId;
+    if (!link.firstContact.endedNow(user) ||
+        await _keys.friendFrameIdentity(user, signal) !=
+            FriendFrameIdentity.matches) {
+      return false;
+    }
+    return switch (await _chains.step(
+      () => _keys.decrypt(
+        user,
+        signal,
+        messageId: entry.localId,
+        deviceId: entry.senderDeviceId,
+      ),
+    )) {
+      StepDone(:final value) => switch (E2eEnvelope.parseFriendRequest(value)) {
+        (:final sid, sealPub: _, profile: _) => link.firstContact.wasAccepted(
+          user,
+          sid,
+        ),
+        null => false,
+      },
+      // The accept opens it again, and tells what is wrong with it.
+      ReadOutlived() || StepFailed() => false,
+    };
+  }
+
+  /// Whether the request delivered under [localId] is one [user]'s record
+  /// keeps: its replay row is then the accept's.
+  bool keptRequest(int user, int localId) =>
+      _box.firstContact?.firstContact
+          .contactOf(user)
+          ?.boxOrigin
+          ?.kept
+          .any((k) => k.localId == localId) ??
+      false;
 
   /// E15f: a request from an account we asked over the box is its accept. Its
   /// PreKey identity must be the anchor our own search pinned, so it is

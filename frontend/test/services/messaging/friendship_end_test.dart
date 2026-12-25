@@ -89,7 +89,9 @@ void main() {
         outbox: box,
         friends: friends,
         firstContact: DeviceFirstContactLink(friends)
-          ..onEnd = () => steps.add('queues'),
+          ..onEnd = (() => steps.add('queues'))
+          ..onOfferAgain = ({required requests}) =>
+              steps.add('${requests ? 'requests' : 'all'} that waited'),
       ),
     );
     chains = ZonedReadChains();
@@ -116,7 +118,8 @@ void main() {
   });
 
   test('our own end: our other device hears of it before the friend does, the '
-      'queues go after both, and the lists are told last', () async {
+      'queues go after both, the lists are told, and only then is a request '
+      'that waited read', () async {
     await end.end(bob, block: false);
 
     expect(steps, [
@@ -126,14 +129,23 @@ void main() {
       'queues',
       'held frame',
       'lists',
+      'requests that waited',
     ]);
   });
 
   test('a goodbye read here: the history goes before the queues, the chat '
-      'after them, and the lists are told last', () async {
+      'after them, the lists are told, and only then is a request that waited '
+      'read', () async {
     expect(await end.takeGoodbye(bob, block: false), isTrue);
 
-    expect(steps, ['history of 10', 'queues', 'chat', 'held frame', 'lists']);
+    expect(steps, [
+      'history of 10',
+      'queues',
+      'chat',
+      'held frame',
+      'lists',
+      'requests that waited',
+    ]);
   });
 
   test('a goodbye read for an account that signed out meanwhile ends '

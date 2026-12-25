@@ -120,6 +120,10 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
   void firstContactFriend(int userId) => steps.add('handoffs');
 
   @override
+  void offerAgain(int userId, {bool requests = false}) =>
+      steps.add('what waited to be read');
+
+  @override
   Future<void> retireFirstContact(int userId) async =>
       steps.add('our queue gone');
 }
@@ -300,7 +304,7 @@ void main() {
       'what waited to go out, and the screen last', () async {
     contacts._put(_bob, ContactState.pendingOut);
 
-    expect(await start.takeFirstHandoff(_bob, '{}'), isTrue);
+    expect(await start.takeAccept(_bob, '{}'), isTrue);
 
     expect(steps, [
       'kept as a friend',
@@ -325,6 +329,7 @@ void main() {
       'to their device 4',
       'to their device 5',
       'friends lists',
+      'what waited to be read',
     ]);
   });
 

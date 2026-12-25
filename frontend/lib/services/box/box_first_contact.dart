@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../../models/profile_photo.dart';
@@ -8,6 +9,7 @@ import '../../utils/message_ids.dart';
 import '../contacts/contact_record.dart';
 import '../contacts/contact_store.dart';
 import 'box_friends.dart';
+import 'queue_keys.dart';
 
 /// What the messaging side needs from the box session for a first contact
 /// (metadata-privacy slice (f)). `BoxSession` is the one implementation.
@@ -56,10 +58,25 @@ abstract interface class BoxFirstContactLink {
   Future<void> retireFirstContact(int userId);
 
   /// The end of a friendship made over the box (E15j): every queue this
-  /// device holds for [userId] is deleted from the box (best effort: one the
-  /// box does not answer is left to its reaper), then the record goes — or,
-  /// for a [block], stays as `blocked`, so the box drops its frames.
+  /// device holds for [userId] is deleted from the box (one the box does not
+  /// confirm is owed, [BoxFirstContact.letQueuesGo]), then the record goes —
+  /// or, for a [block], stays as `blocked`, so the box drops its frames.
   Future<void> endBoxFriendship(int userId, {required bool block});
+
+  /// Runs [send] while [to] counts as an address of [userId]: the queue an
+  /// account hands us although we ended the friendship, which no record keeps
+  /// (`FriendshipEnd.tellEnded`). The friend gate judges the write as any.
+  Future<T> whileParting<T>(
+    int userId,
+    ContactOutbound to,
+    Future<T> Function() send,
+  );
+
+  /// Offers what the journal holds of [userId] to the reader again, for what
+  /// this device made of the account has changed; with [requests] only the
+  /// first-contact requests that wait ([BoxFirstContact.waits]). Not to be
+  /// awaited: a read may ask for it.
+  void offerAgain(int userId, {bool requests = false});
 
   /// The request queues a handle lookup of friend [userId] served (E114b):
   /// where the item-5 handoff goes for a device that has handed us nothing,
@@ -372,16 +389,19 @@ class BoxFirstContact {
   /// caller reads that as an accept, E15f), one whose request the server
   /// carries, and a `former` contact — its queues are material no server
   /// can re-supply, and an unauthenticated frame must never be able to make
-  /// it a request someone then declines or lets expire.
+  /// it a request someone then declines or lets expire. Its age counts from
+  /// [receivedAt]: one that waited in the journal ([waits]) lives no longer
+  /// than the queue it offers.
   Future<bool> keep({
     required int userId,
     required int deviceId,
     required String signal,
     required FirstContactClaim claim,
     int? localId,
+    DateTime? receivedAt,
   }) async {
     if (_signalBytes(signal) > maxKeptSignalBytes) return false;
-    final at = _now();
+    final at = receivedAt ?? _now();
     var kept = false;
     final ok = await _store.update(userId, (current) {
       final state = current?.state;
@@ -462,6 +482,111 @@ class BoxFirstContact {
     if (evicted.isNotEmpty) await drop(evicted);
   }
 
+  /// Whether [entry], a request of somebody this device lists as a friend,
+  /// waits unread in the journal. They removed us and asked again, and their
+  /// goodbye, on another queue, is not here yet: when it ends the friendship
+  /// the request is offered again ([BoxFirstContactLink.offerAgain]). Until
+  /// then it says nothing to anybody and ends nothing, for anyone can put one
+  /// in a friend's name on the public queue.
+  ///
+  /// No longer than the box could still bring that goodbye, no larger than one
+  /// that is kept, and the newest [maxFramesPerRequest] of a person and
+  /// [maxKept] of everybody: the oldest beyond are finished here.
+  Future<bool> waits(BoxInboxEntry entry) async {
+    if (_now().difference(entry.receivedAt) > kBoxRedeliveryWindow ||
+        _signalBytes(entry.signal ?? '') > maxKeptSignalBytes) {
+      return false;
+    }
+    final waiting = [
+      for (final e in _store.pendingInbox)
+        if (e.viaRequestQueue &&
+            e.carriedClaim != null &&
+            _store.byUserId(e.peerUserId)?.state == ContactState.friend)
+          e,
+    ];
+    final theirs = [
+      for (final e in waiting)
+        if (e.peerUserId == entry.peerUserId) e,
+    ];
+    final over = {
+      for (final (of, most) in [
+        (theirs, maxFramesPerRequest),
+        (waiting, maxKept),
+      ])
+        for (final e in of.take(max(0, of.length - most))) e.localId: e,
+    };
+    for (final MapEntry(:key, :value) in over.entries) {
+      if (key != entry.localId) await _store.markInboxConsumed(value);
+    }
+    return !over.containsKey(entry.localId);
+  }
+
+  /// The addresses friendships that ended in this process had, by account.
+  /// Queue addresses are unique, so no account of this device can mistake
+  /// another's, and nothing has to clear it.
+  final Map<int, Set<String>> _endedAddresses = {};
+
+  /// Notes the addresses of [userId]'s devices before its friendship ends.
+  void noteEnding(int userId) {
+    final record = _store.byUserId(userId);
+    if (record == null || record.outbound.isEmpty) return;
+    (_endedAddresses[userId] ??= {}).addAll(record.outbound.map((o) => o.sid));
+  }
+
+  /// Whether a friendship with [userId] ended in this process.
+  bool endedNow(int userId) => _endedAddresses.containsKey(userId);
+
+  /// Whether queue [sid], which a request of [userId] offers, was an address
+  /// of the friendship that ended: that request was accepted long ago (both
+  /// asked at once, or our other device accepted), and nobody asks us now.
+  bool wasAccepted(int userId, String sid) =>
+      _endedAddresses[userId]?.contains(sid) ?? false;
+
+  /// Every queue still held on a record nobody writes over any more, a
+  /// `former` or a `blocked` one, goes from it to the owed deletes
+  /// (`boxgone_v1`), and the `former` record goes: only so does a queue never
+  /// serve two friendships, whose frames nothing could then tell apart. A
+  /// build before this one left such records behind.
+  ///
+  /// The owed row is written BEFORE the record lets go of the only auth key,
+  /// and never for a contact in any other state: a kill in between would
+  /// delete the queue of a friend. False when a queue is still held: the store
+  /// took a write no more.
+  Future<bool> letQueuesGo([int? userId]) async {
+    bool ended(ContactRecord r) =>
+        (r.state == ContactState.former || r.state == ContactState.blocked) &&
+        r.queues.isNotEmpty;
+    var all = true;
+    for (final record in [
+      for (final r in _store.all)
+        if ((userId == null || r.userId == userId) && ended(r)) r,
+    ]) {
+      final owed = {
+        for (final q in record.queues)
+          if (QueueKeys.authOf(q) != null) (rid: q.rid, key: q.authPriv),
+      };
+      final gone = {for (final q in record.queues) q.rid};
+      all =
+          await _store.addOwedQueueDeletes(owed) &&
+          await _store.reconcile(
+            const [],
+            (_, current) => current,
+            sweep: (r) {
+              if (r.userId != record.userId || !ended(r)) return r;
+              final left = [
+                for (final q in r.queues)
+                  if (!gone.contains(q.rid)) q,
+              ];
+              return left.isEmpty && r.state == ContactState.former
+                  ? null
+                  : r.copyWith(queues: left);
+            },
+          ) &&
+          all;
+    }
+    return all;
+  }
+
   /// The Signal bytes of a `"{type}:{base64}"` frame, from its length.
   static int _signalBytes(String signal) {
     final chars = signal.length - signal.indexOf(':') - 1;
@@ -515,8 +640,8 @@ class BoxFirstContact {
   /// a queue of ours — our request's, or our earlier one that lapsed into
   /// theirs — is not forgotten: it holds the only copy of that queue's auth
   /// key. It turns `former` instead, hidden from every list and refusing
-  /// new frames, until the box confirmed the queue deleted ([expired] lists
-  /// it at once). [takenOut] as in [ContactStore.reconcile]: a declined
+  /// new frames, until the queue is deleted or owed ([letQueuesGo]).
+  /// [takenOut] as in [ContactStore.reconcile]: a declined
   /// request, never one that ran out or that [_trim] threw out, or a flood of
   /// forged ones would fill the store with marks.
   Future<void> drop(Iterable<int> userIds, {bool takenOut = false}) async {
@@ -553,22 +678,19 @@ class BoxFirstContact {
   }
 
   /// The box records whose queues are due for deletion: a pending request
-  /// received more than [lifetime] ago, one sent more than [sentLifetime]
-  /// ago, and a dropped one still holding a queue ([drop]).
+  /// received more than [lifetime] ago, and one sent more than [sentLifetime]
+  /// ago. What a dropped one still holds is [letQueuesGo]'s.
   Future<List<int>> expired() async {
     await _store.settled;
     final now = _now();
     return [
       for (final r in _store.all)
-        if (_droppedHolding(r) ||
-            _pendingOverBox(r) &&
-                r.boxOrigin!.at.isBefore(
-                  now.subtract(
-                    r.state == ContactState.pendingOut
-                        ? sentLifetime
-                        : lifetime,
-                  ),
-                ))
+        if (_pendingOverBox(r) &&
+            r.boxOrigin!.at.isBefore(
+              now.subtract(
+                r.state == ContactState.pendingOut ? sentLifetime : lifetime,
+              ),
+            ))
           r.userId,
     ];
   }
@@ -597,14 +719,6 @@ class BoxFirstContact {
   static bool _dropped(ContactRecord record) =>
       record.state == ContactState.former && record.boxOrigin != null;
 
-  /// A dropped request or an ended box friendship (former or blocked) still
-  /// holding a queue the box did not confirm deleted.
-  static bool _droppedHolding(ContactRecord record) =>
-      (record.state == ContactState.former ||
-          record.state == ContactState.blocked) &&
-      record.boxOrigin != null &&
-      record.queues.isNotEmpty;
-
   static bool _pendingOverBox(ContactRecord record) =>
       record.isBoxRequest(ContactState.pendingIn) ||
       record.isBoxRequest(ContactState.pendingOut);
@@ -613,18 +727,22 @@ class BoxFirstContact {
   /// said so (E15e): a `pendingOut` record under [profile], holding the
   /// peer devices' request [addresses] and served [bundles] from the search
   /// answer. False for a friend, a blocked account, and a request the
-  /// server carries.
+  /// server carries. No queue of a friendship that ended comes with it
+  /// ([letQueuesGo]): what still lies on one would count as their accept.
   Future<bool> asked({
     required int userId,
     required FirstContactClaim profile,
     required List<ContactOutbound> addresses,
     Map<int, Map<String, dynamic>> bundles = const {},
   }) async {
+    if (_store.byUserId(userId)?.state == ContactState.former) {
+      await letQueuesGo(userId);
+    }
     var asked = false;
     final ok = await _store.update(userId, (current) {
       final state = current?.state;
       if (current != null &&
-          state != ContactState.former &&
+          (state != ContactState.former || current.queues.isNotEmpty) &&
           !current.isBoxRequest(ContactState.pendingOut)) {
         return null;
       }
