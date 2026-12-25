@@ -2474,6 +2474,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get snackbarHistoryBackupNotSaved =>
+      'Nothing was saved. The window was closed before a place was chosen.';
+
+  @override
+  String get snackbarHistoryBackupUnknown =>
+      'It is not known whether the backup was saved. Check that the file is there.';
+
+  @override
   String get snackbarHistoryBackupExportFailed =>
       'Could not save the backup. Try again.';
 

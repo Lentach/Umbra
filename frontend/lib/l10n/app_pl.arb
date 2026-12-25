@@ -962,11 +962,19 @@
   "historyBackupImportButton": "Przywróć z pliku kopii",
   "snackbarHistoryBackupExported": "Zapisano kopię: {records} wiadomości, {contacts} kontaktów",
   "@snackbarHistoryBackupExported": {
-    "description": "Success toast after a backup file was handed to the platform. Names what went in so the user can judge whether it looks complete.",
+    "description": "Success toast, only after an app or a place was chosen for the backup file. Names what went in so the user can judge whether it looks complete.",
     "placeholders": {
       "records": { "type": "int" },
       "contacts": { "type": "int" }
     }
+  },
+  "snackbarHistoryBackupNotSaved": "Niczego nie zapisano. Okno zamknięto bez wyboru miejsca.",
+  "@snackbarHistoryBackupNotSaved": {
+    "description": "Toast after the share window was closed without a choice: there is no file."
+  },
+  "snackbarHistoryBackupUnknown": "Nie wiadomo, czy kopia się zapisała. Sprawdź, czy plik jest na miejscu.",
+  "@snackbarHistoryBackupUnknown": {
+    "description": "Toast when the platform does not tell what became of the backup file. Never say it is saved then."
   },
   "snackbarHistoryBackupExportFailed": "Nie udało się zapisać kopii. Spróbuj ponownie.",
   "snackbarHistoryBackupImported": "Przywrócono z kopii: {records} wiadomości, {contacts} kontaktów",

@@ -4316,11 +4316,23 @@ abstract class AppLocalizations {
   /// **'Przywróć z pliku kopii'**
   String get historyBackupImportButton;
 
-  /// Success toast after a backup file was handed to the platform. Names what went in so the user can judge whether it looks complete.
+  /// Success toast, only after an app or a place was chosen for the backup file. Names what went in so the user can judge whether it looks complete.
   ///
   /// In pl, this message translates to:
   /// **'Zapisano kopię: {records} wiadomości, {contacts} kontaktów'**
   String snackbarHistoryBackupExported(int records, int contacts);
+
+  /// Toast after the share window was closed without a choice: there is no file.
+  ///
+  /// In pl, this message translates to:
+  /// **'Niczego nie zapisano. Okno zamknięto bez wyboru miejsca.'**
+  String get snackbarHistoryBackupNotSaved;
+
+  /// Toast when the platform does not tell what became of the backup file. Never say it is saved then.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie wiadomo, czy kopia się zapisała. Sprawdź, czy plik jest na miejscu.'**
+  String get snackbarHistoryBackupUnknown;
 
   /// No description provided for @snackbarHistoryBackupExportFailed.
   ///

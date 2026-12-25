@@ -2514,6 +2514,14 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
+  String get snackbarHistoryBackupNotSaved =>
+      'Niczego nie zapisano. Okno zamknięto bez wyboru miejsca.';
+
+  @override
+  String get snackbarHistoryBackupUnknown =>
+      'Nie wiadomo, czy kopia się zapisała. Sprawdź, czy plik jest na miejscu.';
+
+  @override
   String get snackbarHistoryBackupExportFailed =>
       'Nie udało się zapisać kopii. Spróbuj ponownie.';
 
