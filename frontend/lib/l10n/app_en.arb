@@ -141,6 +141,8 @@
   "invitationFindUser": "Find user",
   "userNotFound": "User not found",
   "userSearchNoAnswer": "No answer. Check your connection and try again.",
+  "userSearchNumberMissing": "The number is missing. After the name, type # and 4 digits, like username#1234.",
+  "userSearchNameNotRight": "That name is not right: it has 3-20 characters, only letters, digits and _, no spaces, like username#1234.",
   "invitationWantsToConnect": "Wants to connect",
   "invitationWaitingForResponse": "Waiting for response",
   "invitationAccepted": "Invitation accepted",

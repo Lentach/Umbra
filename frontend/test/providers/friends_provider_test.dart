@@ -157,7 +157,7 @@ void main() {
       int? requestId,
     }) => ContactRecord(
       userId: id,
-      username: 'u$id',
+      username: 'user$id',
       tag: id.toString().padLeft(4, '0'),
       state: state,
       legacy: ContactLegacy(requestId: requestId),
@@ -182,7 +182,7 @@ void main() {
 
     Map<String, dynamic> user(int id) => {
       'id': id,
-      'username': 'u$id',
+      'username': 'user$id',
       'tag': id.toString().padLeft(4, '0'),
     };
 
@@ -314,7 +314,7 @@ void main() {
               seen.add(entry);
               return result;
             }
-            ..searchUsers('u2#0002')
+            ..searchUsers('user2#0002')
             ..onSearchUsersResult([bob]);
 
       Iterable<(String, dynamic)> sends() =>
@@ -335,7 +335,7 @@ void main() {
 
       test('a send with no box wired fails and emits nothing', () async {
         final friends = provider()
-          ..searchUsers('u2#0002')
+          ..searchUsers('user2#0002')
           ..onSearchUsersResult([bob])
           ..sendFriendRequest(2);
         await pumpEventQueue();
@@ -381,13 +381,13 @@ void main() {
         var notified = 0;
         friends.addListener(() => notified++);
 
-        final lookup = friends.lookupHandle('U2#0002');
+        final lookup = friends.lookupHandle('User2#0002');
         friends.onSearchUsersResult([hit(2)]);
 
         expect(await lookup, [hit(2)]);
         final (event, payload) = emitted.single;
         expect(event, 'searchUsers');
-        expect(payload, {'handle': 'U2#0002'});
+        expect(payload, {'handle': 'User2#0002'});
         expect(friends.searchResults, isNull);
         expect(friends.searchEntryFor(2), isNull);
         expect(notified, 0);
@@ -396,8 +396,8 @@ void main() {
       test('an answer matching a later search means earlier ones were lost',
           () async {
         final friends = provider();
-        final lost = friends.lookupHandle('u3#0003');
-        final found = friends.lookupHandle('u2#0002');
+        final lost = friends.lookupHandle('user3#0003');
+        final found = friends.lookupHandle('user2#0002');
 
         friends.onSearchUsersResult([hit(2)]);
 
@@ -407,9 +407,9 @@ void main() {
 
       test('an empty answer goes to the oldest search', () async {
         final friends = provider();
-        final lookup = friends.lookupHandle('u3#0003');
+        final lookup = friends.lookupHandle('user3#0003');
         friends
-          ..searchUsers('u4#0004')
+          ..searchUsers('user4#0004')
           ..onSearchUsersResult([]);
 
         expect(await lookup, isEmpty);
@@ -420,8 +420,8 @@ void main() {
       });
 
       test('a UI search answered between lookups shows only its own', () async {
-        final friends = provider()..searchUsers('u4#0004');
-        final lookup = friends.lookupHandle('u2#0002');
+        final friends = provider()..searchUsers('user4#0004');
+        final lookup = friends.lookupHandle('user2#0002');
 
         friends.onSearchUsersResult([hit(4)]);
         expect(friends.searchResults?.single.id, 4);
@@ -439,10 +439,10 @@ void main() {
           List<Object?>? answer = const [];
           unawaited(
             friends
-                .lookupHandle('u3#0003', timeout: const Duration(seconds: 1))
+                .lookupHandle('user3#0003', timeout: const Duration(seconds: 1))
                 .then((value) => answer = value),
           );
-          friends.searchUsers('u4#0004');
+          friends.searchUsers('user4#0004');
 
           async.elapse(const Duration(seconds: 1));
           expect(answer, isNull);
@@ -455,7 +455,7 @@ void main() {
 
       test('a new socket completes a pending lookup with null', () async {
         final friends = provider();
-        final lookup = friends.lookupHandle('u2#0002');
+        final lookup = friends.lookupHandle('user2#0002');
 
         friends.onConnect(true);
 
@@ -572,7 +572,7 @@ void main() {
             store.byUserId(7),
             isA<ContactRecord>()
                 .having((r) => r.state, 'state', ContactState.blocked)
-                .having((r) => r.username, 'username', 'u7')
+                .having((r) => r.username, 'username', 'user7')
                 .having((r) => r.queues, 'queues', isEmpty)
                 .having((r) => r.boxOrigin, 'boxOrigin', isNull),
           );
