@@ -324,7 +324,7 @@ void main() {
 
   test('their yes to our request: the friend is kept, then the friends lists '
       'hear of it, whoever waits for the answer, the chats, the device lists, '
-      'what waited to go out, and the screen last', () async {
+      'what they sent before, what waited to go out, and the screen last', () async {
     contacts._put(_bob, ContactState.pendingOut);
 
     expect(await start.takeAccept(_bob, '{}'), isTrue);
@@ -336,6 +336,7 @@ void main() {
       'the answer',
       'chats',
       'device lists',
+      'what waited to be read',
       'what waited',
       'screen',
     ]);
