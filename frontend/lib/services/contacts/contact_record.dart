@@ -426,7 +426,7 @@ class ContactBoxOrigin {
   /// The queue ANOTHER device of ours offered in its request to this account,
   /// by name (`boxQueueName`): who names it back has accepted (#381). Of a
   /// friend it is the request of ours the friendship began with, whichever
-  /// device asked, for the end to note it ([ContactStoreEnded.isOver]). This
+  /// device asked, for the end to note it (`ContactStoreEnded.isOver`). This
   /// device's own: the server's copy of the contacts does not carry it
   /// ([ContactRecord.toBackupJson]). A build before it drops it, and this device
   /// then hears of the accept from the one that asked.
