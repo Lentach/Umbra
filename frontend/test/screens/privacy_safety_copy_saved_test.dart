@@ -77,6 +77,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  final saved = l10n.snackbarHistoryBackupExported(1, 0);
+  final notSaved = l10n.snackbarHistoryBackupNotSaved;
+  final unknown = l10n.snackbarHistoryBackupUnknown;
+
   Future<void> makeCopy(WidgetTester tester) async {
     await tester.tap(find.text(l10n.historyBackupExportButton));
     await tester.pumpAndSettle();
@@ -87,8 +91,11 @@ void main() {
     await tester.enterText(inDialog(TextField).at(0), 'a good password');
     await tester.enterText(inDialog(TextField).at(1), 'a good password');
     await tester.tap(inDialog(FilledButton));
-    // Real file work: each step resumes in the fake clock on a pump.
-    for (var i = 0; i < 20; i++) {
+    // Real file work: each step resumes in the fake clock on a pump. It takes
+    // as long as the machine needs; the screen says when it is over.
+    bool answered() =>
+        [saved, notSaved, unknown].any((t) => find.text(t).evaluate().isNotEmpty);
+    for (var i = 0; i < 1000 && !answered(); i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
@@ -96,14 +103,10 @@ void main() {
     }
   }
 
-  final saved = l10n.snackbarHistoryBackupExported(1, 0);
   for (final (answer, said) in [
     ('com.google.android.apps.docs/.UploadMenuActivity', saved),
-    ('', l10n.snackbarHistoryBackupNotSaved),
-    (
-      'dev.fluttercommunity.plus/share/unavailable',
-      l10n.snackbarHistoryBackupUnknown,
-    ),
+    ('', notSaved),
+    ('dev.fluttercommunity.plus/share/unavailable', unknown),
   ]) {
     testWidgets('share window answered "$answer": says "$said"', (
       tester,
