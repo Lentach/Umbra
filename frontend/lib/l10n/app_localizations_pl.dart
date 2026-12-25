@@ -435,6 +435,14 @@ class AppLocalizationsPl extends AppLocalizations {
       'Brak odpowiedzi. Sprawdź połączenie i spróbuj ponownie.';
 
   @override
+  String get userSearchNumberMissing =>
+      'Brakuje numeru. Po nazwie wpisz # i 4 cyfry, na przykład username#1234.';
+
+  @override
+  String get userSearchNameNotRight =>
+      'Nazwa się nie zgadza: ma 3-20 znaków, tylko litery, cyfry i _, bez spacji, na przykład username#1234.';
+
+  @override
   String get invitationWantsToConnect => 'Chce się połączyć';
 
   @override

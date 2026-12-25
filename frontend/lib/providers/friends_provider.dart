@@ -354,13 +354,34 @@ class FriendsProvider extends ChangeNotifier {
     return ui != null && _searchWaiters.contains(ui);
   }
 
-  void searchUsers(String handle) {
+  static final RegExp _kSpacedHash = RegExp(r'\s*#\s*');
+  static final RegExp _kHandleNumber = RegExp(r'#[0-9]{4}$');
+
+  /// The handles the server searches for (`SearchUsersDto`). Any other one it
+  /// refuses WITHOUT an answer, and no answer reads as no connection.
+  static final RegExp _kSearchedHandle = RegExp(
+    r'^[a-zA-Z0-9_]{3,20}#[0-9]{4}$',
+  );
+
+  /// Searches for the account [typed] names, `username#1234`. White space at
+  /// its ends and around the `#` does not matter: a keyboard adds one after a
+  /// word. One INSIDE the name stays and is refused: without it the search
+  /// could name somebody else. Only [HandleSearch.asked] has asked the
+  /// server; the other two say what is wrong with the handle.
+  HandleSearch searchUsers(String typed) {
+    final handle = typed.trim().replaceAll(_kSpacedHash, '#');
     _searchResults = null;
     _searchEntries = const {};
+    if (!_kSearchedHandle.hasMatch(handle)) {
+      notifyListeners();
+      return _kHandleNumber.hasMatch(handle)
+          ? HandleSearch.nameNotRight
+          : HandleSearch.numberMissing;
+    }
     final emit = _emit;
     if (emit == null) {
       notifyListeners();
-      return;
+      return HandleSearch.asked;
     }
     // A search the server fails answers with an `error` instead, so no
     // answer may ever come: the waiter goes after the lookup timeout, or it
@@ -381,6 +402,7 @@ class FriendsProvider extends ChangeNotifier {
     // must see this search.
     notifyListeners();
     emit('searchUsers', {'handle': handle});
+    return HandleSearch.asked;
   }
 
   /// One `searchUsers` for [handle] whose answer goes to the caller only
@@ -781,6 +803,17 @@ class FriendsProvider extends ChangeNotifier {
     _abandonSearchWaiters();
     super.dispose();
   }
+}
+
+/// What [FriendsProvider.searchUsers] did with a typed handle.
+enum HandleSearch {
+  asked,
+
+  /// The `#` and its four digits are not there, or not all of them.
+  numberMissing,
+
+  /// The number is there, but nobody can have that name.
+  nameNotRight,
 }
 
 /// One `searchUsers` still owed a `searchUsersResult`: a UI search

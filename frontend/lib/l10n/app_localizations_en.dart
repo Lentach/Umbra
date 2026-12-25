@@ -433,6 +433,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'No answer. Check your connection and try again.';
 
   @override
+  String get userSearchNumberMissing =>
+      'The number is missing. After the name, type # and 4 digits, like username#1234.';
+
+  @override
+  String get userSearchNameNotRight =>
+      'That name is not right: it has 3-20 characters, only letters, digits and _, no spaces, like username#1234.';
+
+  @override
   String get invitationWantsToConnect => 'Wants to connect';
 
   @override

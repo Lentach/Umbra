@@ -842,6 +842,18 @@ abstract class AppLocalizations {
   /// **'Brak odpowiedzi. Sprawdź połączenie i spróbuj ponownie.'**
   String get userSearchNoAnswer;
 
+  /// No description provided for @userSearchNumberMissing.
+  ///
+  /// In pl, this message translates to:
+  /// **'Brakuje numeru. Po nazwie wpisz # i 4 cyfry, na przykład username#1234.'**
+  String get userSearchNumberMissing;
+
+  /// No description provided for @userSearchNameNotRight.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nazwa się nie zgadza: ma 3-20 znaków, tylko litery, cyfry i _, bez spacji, na przykład username#1234.'**
+  String get userSearchNameNotRight;
+
   /// No description provided for @invitationWantsToConnect.
   ///
   /// In pl, this message translates to:
