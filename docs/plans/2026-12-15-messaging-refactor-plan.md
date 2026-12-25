@@ -1,5 +1,7 @@
 # Messaging refactor: the plan (Phase 1)
 
+**A record since 2026-12-24: the owner ended the program after phase 2 (program doc §2.1 item 75).** Steps 2.0 to 2.4 were built, and of step 2.5 catch-up and friendships (2.5-1 to 2.5-3). The rest of 2.5 (the chat timer, history and stored rows, the wrappers that send an action), phases 3 to 6 and the storage move were not built, and are dropped.
+
 **Date:** 2026-12-15 · **Status:** version 3 (after two rounds of two reviewers' stress test; §7). **Owner, 2026-12-15: step 2.0 APPROVED; release 1 is decided after its result.** His answers to §6 are recorded in the program doc §2.1. **Step 2.0 (no app code changed): its five PRs are MERGED (2026-12-16; #349, #350, #354, #352, #353);** the numbers of §4 are measured, not estimated. The device baseline is done (`docs/architecture/messaging-baseline-0.2.128.md`), its bugs F1/F2 are fixed (PR #355, `999be57d`), and release 1 has the owner's GO (program doc §2.1 items 15, 16). · **Rules:** `2026-12-15-messaging-refactor-program.md` · **Evidence:** `2026-12-15-messaging-refactor-research.md`, `docs/architecture/messaging.md`
 
 The plan is exact for step 2.0 and release 1, by module for releases 2 and 3, and by area after that. Every later step has a DESIGN GATE: its interfaces are designed twice by independent agents, stress-tested, and shown to the owner together with the release that precedes it. Nothing below licenses a behaviour change; each one is its own PR with its own owner decision.

@@ -64,7 +64,7 @@ One account with two linked devices (A1, A2), a friend with one (B), two more pe
 
 ## Not driven
 
-- **Owed to the tries of the next web version, not forgotten:** a document both ways (`.txt` or `.pdf`); a text into a page that is really hidden (`tools/hide-window.js`, a window of its own, not a tab behind another) with its card; and the same into a muted chat. These are the three steps below.
+- **Owed to the tries of the next web version, not forgotten:** a document both ways (`.txt` or `.pdf`); a text into a page that is really hidden (`tools/hide-window.js`, a window of its own, not a tab behind another) with its card; and the same into a muted chat. These are the three steps below. **All three were driven on the finished web 0.2.144 and are right: `../release-0.2.144/drive.md`.**
 - **Step 20, a document.** The script picked a `.json` file, and the app takes pdf, doc, docx, xls, xlsx, txt and csv: nothing was sent. A document differs from the picture of step 19 by its type alone; `messaging_provider_box_media_test.dart` holds it.
 - **Steps 24 and 25, a hidden page.** In the kit's headless browser a page behind another tab of its window stays visible to itself (`TAB_VIS` never says `visible: false`), so it never asks for its card. The two texts came, each once, the second into a muted chat. The card is held by tests: RD185 and RD186 in `arrived_messages_test.dart`, CU51 and CU52, the "hidden native app" tests of `messaging_provider_box_test.dart`.
 - **The old build beyond step 11.**

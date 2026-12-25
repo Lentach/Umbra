@@ -307,7 +307,7 @@ has had since 0.2.139. GitHub's unsigned file: 56,242,047 bytes, SHA256
 56,248,239 bytes, SHA256 `2b144c5e1481b1361edb4185b7109b2c4f7d23cda05092c2ce5b317314026d48`. Signer pinned, v2 only, 16KB 18/18,
 byte for byte the unsigned file plus the signature. Tried: `messaging-refactor-archive/release-0.2.140/android.md`.
 **0.2.141 is taken** by the way-back file (20141, the plain code of `v0.2.137`: 0.2.140 writes nothing on a phone that 0.2.137 does
-not know; `way-back.md` there), and 0.2.142 and 0.2.143 are the web's, so the next version is 0.2.144.
+not know; `way-back.md` there), and 0.2.142 to 0.2.144 are the web's, so the next version is 0.2.145.
 
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
