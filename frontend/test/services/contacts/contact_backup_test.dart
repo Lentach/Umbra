@@ -262,6 +262,18 @@ void main() {
       expect(opened.contacts.map((c) => c.userId), [42]);
     });
 
+    test('the queue another device of ours offered stays out of it, and in the '
+        'record (#381)', () {
+      final record = _record(42).copyWith(
+        boxOrigin: ContactBoxOrigin(at: DateTime.utc(2026), offered: 'name'),
+      );
+      expect(record.toBackupJson()['box'], isNot(contains('offered')));
+      expect(
+        ContactRecord.fromJson(record.toJson()).boxOrigin?.offered,
+        'name',
+      );
+    });
+
     test('a minted ckId is the 22-char base64url the server accepts', () {
       for (var i = 0; i < 20; i++) {
         final (_, ckId) = ContactBackupCodec.mintContentKey();

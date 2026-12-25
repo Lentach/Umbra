@@ -62,6 +62,7 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
     required FirstContactClaim profile,
     required List<ContactOutbound> addresses,
     Map<int, Map<String, dynamic>> bundles = const {},
+    String? offered,
   }) async {
     steps.add('kept as asked');
     _put(userId, ContactState.pendingOut);
@@ -324,8 +325,8 @@ void main() {
 
     expect(steps, [
       'kept as asked',
-      'to our device 3',
       'our queue',
+      'to our device 3',
       'to their device 4',
       'to their device 5',
       'friends lists',

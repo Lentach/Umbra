@@ -729,11 +729,14 @@ class BoxFirstContact {
   /// answer. False for a friend, a blocked account, and a request the
   /// server carries. No queue of a friendship that ended comes with it
   /// ([letQueuesGo]): what still lies on one would count as their accept.
+  /// [offered]: the queue a sibling's request offers
+  /// ([ContactBoxOrigin.offered]).
   Future<bool> asked({
     required int userId,
     required FirstContactClaim profile,
     required List<ContactOutbound> addresses,
     Map<int, Map<String, dynamic>> bundles = const {},
+    String? offered,
   }) async {
     if (_store.byUserId(userId)?.state == ContactState.former) {
       await letQueuesGo(userId);
@@ -772,6 +775,8 @@ class BoxFirstContact {
           at: keepAge ? current.boxOrigin!.at : now,
           addresses: addresses,
           bundles: bundles,
+          offered:
+              offered ?? (keepAge ? current.boxOrigin!.offered : null),
         ),
       );
     });

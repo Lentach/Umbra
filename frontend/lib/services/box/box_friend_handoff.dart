@@ -887,9 +887,14 @@ class BoxFriendHandoff {
     ContactQueue queue,
     Map<int, _Target> targets,
   ) async {
-    final handoff = jsonEncode(
-      E2eEnvelope.buildQueueHandoff(sid: queue.sid, sealPub: queue.sealPub),
+    String handoffOf(List<String> took) => jsonEncode(
+      E2eEnvelope.buildQueueHandoff(
+        sid: queue.sid,
+        sealPub: queue.sealPub,
+        took: took,
+      ),
     );
+    final handoff = handoffOf(const []);
     for (final MapEntry(key: device, value: target) in targets.entries) {
       if (!_handoffDue(userId, device, queue)) continue;
       final key = '$userId:$device:${queue.sid}';
@@ -904,7 +909,14 @@ class BoxFriendHandoff {
       }
       final permit = _permit(userId, target.to);
       if (_gateClosed(permit)) continue;
-      final frame = await seal(userId, device, handoff, permit: permit);
+      final frame = await seal(
+        userId,
+        device,
+        // A device that hears of us by its public queue: which queues of its
+        // account we hold tells it whether we accepted what another asked.
+        target.viaRequest ? handoffOf(_heldNames(userId)) : handoff,
+        permit: permit,
+      );
       if (frame == null) {
         _failed('encrypt', 'no_frame', userId: userId, device: device);
         continue;
@@ -929,6 +941,13 @@ class BoxFriendHandoff {
     }
     return true;
   }
+
+  /// The queues of friend [userId] this device holds, by name.
+  List<String> _heldNames(int userId) => [
+    for (final to
+        in _store.byUserId(userId)?.outbound ?? const <ContactOutbound>[])
+      ?boxQueueName(to.sid),
+  ];
 
   /// The words to friends' own queues ([_ring]) that wait for the last handoff.
   final List<Future<void> Function()> _toRing = [];

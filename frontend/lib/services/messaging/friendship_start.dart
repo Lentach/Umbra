@@ -355,10 +355,20 @@ final class FriendshipStart {
     changed.raise();
   }
 
+  /// Whether the `queue_handoff` [plaintext], from our public request queue,
+  /// names the queue another device of ours offered [userId] in its request:
+  /// who knows that one has opened the request, by accepting.
+  bool acceptsSiblings(int userId, String plaintext) {
+    final offered = _box.friends?.contactOf(userId)?.boxOrigin?.offered;
+    return offered != null &&
+        E2eEnvelope.tookQueues(plaintext).contains(offered);
+  }
+
   /// Our request to [userId] is accepted: the `queue_handoff` [plaintext] came
   /// on the queue it offered (E15d), and only who opened it, by accepting,
-  /// knows that queue. The record becomes a friend before the handoff is taken.
-  /// False: the store could not take it yet.
+  /// knows that queue, or it names the one our other device offered
+  /// ([acceptsSiblings]). The record becomes a friend before the handoff is
+  /// taken. False: the store could not take it yet.
   ///
   /// The queue is the caller's to check: whoever still lists us as a friend
   /// hands us queues too, and that is nobody's yes.
@@ -660,6 +670,7 @@ final class FriendshipStart {
         profile: peer.profile,
         addresses: peer.addresses,
         bundles: peer.servedBundles,
+        offered: E2eEnvelope.offeredQueue(plaintext),
       )) {
         contactsChanged.raise();
       }

@@ -891,6 +891,7 @@ class _SwitchingContacts implements BoxFirstContact {
     required FirstContactClaim profile,
     required List<ContactOutbound> addresses,
     Map<int, Map<String, dynamic>> bundles = const {},
+    String? offered,
   }) async {
     // The switch first: the store then refuses the write (false).
     await _then();
@@ -3073,7 +3074,7 @@ void main() {
     ];
 
     test('hears of a request we sent, with all it needs to know the person '
-        'by', () async {
+        'by, and the name of the queue it offers', () async {
       final her = alice.searchEntry;
 
       await bob.reader.sendBoxFriendRequest(her);
@@ -3085,6 +3086,7 @@ void main() {
             E2eEnvelope.buildFriendRelay(
               E2eEnvelope.typeFriendRequestSent,
               FirstContactPeer.fromSearchEntry(her)!.toSiblingJson(),
+              offered: boxQueueName(bob.recordOf(1)!.queues.single.sid),
             ),
           ),
         ),
@@ -3744,6 +3746,96 @@ void main() {
       ContactState.friend,
       reason: 'no goodbye: one who just accepted hands over the same way',
     );
+  });
+
+  group('invited on another device of ours, which is closed when they accept '
+      '(#381),', () {
+    /// The queue that device offered; Bob has its address once he accepted.
+    final offered = _PlayedQueue(8);
+
+    /// Bob is asked there and says yes to it: he holds that queue, and hands
+    /// this device his own over its public one.
+    Future<void> askedAndAccepted() async {
+      await alice.alsoOn(3, _PlayedQueue(9));
+      alice.enc.plaintextOf = jsonEncode(
+        E2eEnvelope.buildFriendRelay(
+          E2eEnvelope.typeFriendRequestSent,
+          FirstContactPeer.fromSearchEntry(bob.searchEntry)!.toSiblingJson(),
+          offered: boxQueueName(offered.sid),
+        ),
+      );
+      await alice.reader.consumeBoxEntry(
+        BoxInboxEntry(
+          rid: 'self-rid',
+          id: 'asked',
+          localId: 9600,
+          peerUserId: 1,
+          senderDeviceId: 3,
+          signal: '2:AQID',
+          receivedAt: DateTime.now().toUtc(),
+          acked: true,
+          viaSelfQueue: true,
+        ),
+        null,
+      );
+      alice.enc.plaintextOf = null;
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+      final her = FirstContactPeer.fromSearchEntry(alice.searchEntry)!;
+      await bob.enc.adoptServedAccount(
+        1,
+        identityKey: her.identityKey!,
+        authorization: null,
+      );
+      await bob.store.update(
+        1,
+        (_) => ContactRecord(
+          userId: 1,
+          username: 'alice',
+          tag: '0001',
+          state: ContactState.friend,
+          outbound: [
+            ContactOutbound(
+              peerDeviceId: 3,
+              sid: offered.sid,
+              sealPub: offered.sealPub,
+              idk: her.identityKey,
+            ),
+          ],
+          boxOrigin: ContactBoxOrigin(
+            at: DateTime.now().toUtc(),
+            addresses: her.addresses,
+            bundles: her.servedBundles,
+          ),
+        ),
+      );
+    }
+
+    test('they are a friend here too', () async {
+      await askedAndAccepted();
+
+      bob.session.handOffTo(1);
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(alice.recordOf(5)?.boxOrigin?.offered, isNull);
+    });
+
+    test('a record an older build wrote over names no queue: this device waits '
+        'for the word of the other', () async {
+      await askedAndAccepted();
+      await alice.store.update(5, (r) {
+        final json = r!.toJson();
+        (json['box'] as Map<String, dynamic>).remove('offered');
+        return ContactRecord.fromJson(json);
+      });
+
+      bob.session.handOffTo(1);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+    });
   });
 
   /// Program §10 row 16: Alice's device 3 made a first contact and its copy

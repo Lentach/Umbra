@@ -741,7 +741,7 @@ final class InboundReader {
       user,
       device,
       plaintext,
-      accepts: false,
+      accepts: _friendshipStart.acceptsSiblings(user, plaintext),
       learnedUnder: _frameIdentity(signal, sessionIdentity),
     );
   }
@@ -752,8 +752,9 @@ final class InboundReader {
   /// list runs (traps: a peer covered mid-session fails every box send until
   /// the next connect otherwise), and the composer notice is re-read.
   ///
-  /// [accepts]: it came on a queue only the accept of our request could name.
-  /// From an account we asked, any other is no answer and no goodbye's cause:
+  /// [accepts]: it came on a queue only the accept of our request could name,
+  /// or it names that queue. From an account we asked, any other is no answer
+  /// and no goodbye's cause:
   /// one of its devices may hand us a queue because another just accepted.
   Future<bool> _takeHandoff(
     BoxFriendLink link,

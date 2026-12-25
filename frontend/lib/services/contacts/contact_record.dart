@@ -383,6 +383,7 @@ class ContactBoxOrigin {
     this.addresses = const [],
     this.kept = const [],
     this.bundles = const {},
+    this.offered,
   });
 
   /// Null for a shape this build cannot read.
@@ -408,20 +409,30 @@ class ContactBoxOrigin {
               ))
                 deviceId: bundle,
         },
+        offered: json[offeredKey] is String ? json[offeredKey] as String : null,
       );
     }
     return null;
   }
 
   static const String keptKey = 'kept';
+  static const String offeredKey = 'offered';
 
   final DateTime at;
   final List<ContactOutbound> addresses;
   final List<KeptRequest> kept;
   final Map<int, Map<String, dynamic>> bundles;
 
+  /// The queue ANOTHER device of ours offered in its request to this account,
+  /// by name (`boxQueueName`): who names it back has accepted (#381). Only
+  /// while that request waits, and this device's own, so no backup carries it.
+  /// A build before it drops it, and this device then hears of the accept from
+  /// the one that asked.
+  final String? offered;
+
   Map<String, dynamic> toJson() => {
     'at': at.millisecondsSinceEpoch,
+    offeredKey: ?offered,
     if (addresses.isNotEmpty) 'addr': [for (final a in addresses) a.toJson()],
     if (kept.isNotEmpty) keptKey: [for (final k in kept) k.toJson()],
     if (bundles.isNotEmpty)
@@ -439,6 +450,7 @@ class ContactBoxOrigin {
     addresses: addresses ?? this.addresses,
     kept: kept ?? this.kept,
     bundles: bundles ?? this.bundles,
+    offered: offered,
   );
 }
 
@@ -826,7 +838,9 @@ class ContactRecord {
       ];
     }
     if (boxOrigin case final origin?) {
-      json['box'] = origin.toJson()..remove(ContactBoxOrigin.keptKey);
+      json['box'] = origin.toJson()
+        ..remove(ContactBoxOrigin.keptKey)
+        ..remove(ContactBoxOrigin.offeredKey);
     }
     return json;
   }

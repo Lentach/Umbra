@@ -289,6 +289,40 @@ void main() {
         expect(E2eEnvelope.parseQueueHandoff(json), (sid: sid, sealPub: sealPub));
       });
 
+      test('the queues a handoff says its sender holds, and the one a copy of '
+          'our request says it offers, are read back; a build that says '
+          'nothing says none, and nothing but a name counts', () {
+        final name = 'c' * 42 + 'w';
+        expect(
+          E2eEnvelope.tookQueues(
+            jsonEncode(
+              E2eEnvelope.buildQueueHandoff(
+                sid: sid,
+                sealPub: sealPub,
+                took: [name, 'x'],
+              ),
+            ),
+          ),
+          {name},
+        );
+        expect(
+          E2eEnvelope.tookQueues(
+            jsonEncode(
+              E2eEnvelope.buildQueueHandoff(sid: sid, sealPub: sealPub),
+            ),
+          ),
+          isEmpty,
+        );
+        String? offered(String type, String? of) => E2eEnvelope.offeredQueue(
+          jsonEncode(E2eEnvelope.buildFriendRelay(type, {}, offered: of)),
+        );
+        const asked = E2eEnvelope.typeFriendRequestSent;
+        expect(offered(asked, name), name);
+        expect(offered(asked, null), isNull);
+        expect(offered(asked, 'x'), isNull);
+        expect(offered(E2eEnvelope.typeFriendAccepted, name), isNull);
+      });
+
       test('an ack round-trips the sid it acknowledges', () {
         final json = jsonEncode(E2eEnvelope.buildQueueHandoffAck(sid: sid));
         expect(E2eEnvelope.parse(json).type, E2eEnvelope.typeQueueHandoffAck);
