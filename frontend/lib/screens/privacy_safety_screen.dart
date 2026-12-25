@@ -11,6 +11,7 @@ import '../providers/encryption_provider.dart';
 import '../providers/messaging_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/audio_cache_store.dart';
+import '../services/backup/backup_file_fate.dart';
 import '../services/backup/history_backup.dart';
 import '../services/backup/history_backup_service.dart';
 import '../services/contacts/contact_store.dart';
@@ -29,7 +30,12 @@ import '../widgets/settings_console.dart';
 import '../widgets/top_snackbar.dart';
 
 class PrivacySafetyScreen extends StatefulWidget {
-  const PrivacySafetyScreen({super.key});
+  const PrivacySafetyScreen({super.key, this.historyBackup});
+
+  /// Replaces the service this screen builds off [EncryptionProvider] (tests
+  /// only): sealing a real copy needs the native crypto library.
+  @visibleForTesting
+  final HistoryBackupService? historyBackup;
 
   @override
   State<PrivacySafetyScreen> createState() => _PrivacySafetyScreenState();
@@ -636,6 +642,7 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
   }
 
   HistoryBackupService _historyBackupService() {
+    if (widget.historyBackup case final service?) return service;
     // Captured now, not inside the closure: the closure runs after an await,
     // and reading a provider off a disposed element would throw there.
     final encryption = context.read<EncryptionProvider>();
@@ -663,15 +670,19 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
 
     setState(() => _exportingHistoryBackup = true);
     try {
-      final counts = await service.exportAndShare(
+      final copy = await service.exportAndShare(
         userId: userId,
         passphrase: passphrase,
       );
       if (!mounted) return;
-      showTopSnackBar(
-        context,
-        l10n.snackbarHistoryBackupExported(counts.records, counts.contacts),
-      );
+      showTopSnackBar(context, switch (copy.file) {
+        BackupFileFate.handedOn => l10n.snackbarHistoryBackupExported(
+          copy.records,
+          copy.contacts,
+        ),
+        BackupFileFate.dismissed => l10n.snackbarHistoryBackupNotSaved,
+        BackupFileFate.unknown => l10n.snackbarHistoryBackupUnknown,
+      });
     } on Object catch (_) {
       if (!mounted) return;
       showTopSnackBar(

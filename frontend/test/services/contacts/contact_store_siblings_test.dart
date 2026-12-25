@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fireplace/services/backup/backup_file_fate.dart';
 import 'package:fireplace/services/backup/history_backup.dart';
 import 'package:fireplace/services/backup/history_backup_service.dart';
 import 'package:fireplace/services/box/box_wire.dart';
@@ -238,10 +239,13 @@ void main() {
       final counts = await HistoryBackupService(
         open: () async => kv,
         codec: codec,
-        emit: (bytes, _) async => file = bytes,
+        emit: (bytes, _) async {
+          file = bytes;
+          return BackupFileFate.handedOn;
+        },
       ).exportAndShare(userId: 1, passphrase: 'pw');
 
-      expect(counts, (records: 0, contacts: 0));
+      expect((counts.records, counts.contacts), (0, 0));
       final payload = await codec.open(file!, 'pw');
       final carried = jsonEncode([payload.records, payload.contacts]);
       expect(carried, isNot(contains(self.authPriv)));

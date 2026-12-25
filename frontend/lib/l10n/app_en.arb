@@ -962,6 +962,8 @@
   "historyBackupImportDescription": "Reads a backup file back onto this device. Messages already here are left untouched.",
   "historyBackupImportButton": "Restore from a backup file",
   "snackbarHistoryBackupExported": "Backup saved: {records} messages, {contacts} contacts",
+  "snackbarHistoryBackupNotSaved": "Nothing was saved. The window was closed before a place was chosen.",
+  "snackbarHistoryBackupUnknown": "It is not known whether the backup was saved. Check that the file is there.",
   "snackbarHistoryBackupExportFailed": "Could not save the backup. Try again.",
   "snackbarHistoryBackupImported": "Restored from backup: {records} messages, {contacts} contacts",
   "snackbarHistoryBackupImportFailed": "Could not restore from the backup. Try again.",

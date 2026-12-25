@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fireplace/services/backup/backup_file_fate.dart';
 import 'package:fireplace/services/backup/history_backup.dart';
 import 'package:fireplace/services/backup/history_backup_service.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
@@ -126,7 +127,10 @@ void main() {
       service = HistoryBackupService(
         open: () async => kv,
         codec: _codec(),
-        emit: (bytes, _) async => emitted = bytes,
+        emit: (bytes, _) async {
+          emitted = bytes;
+          return BackupFileFate.handedOn;
+        },
       );
     });
 
@@ -140,7 +144,11 @@ void main() {
 
       final counts = await service.exportAndShare(userId: 7, passphrase: 'pw');
 
-      expect(counts, (records: 2, contacts: 1));
+      expect(counts, (
+        records: 2,
+        contacts: 1,
+        file: BackupFileFate.handedOn,
+      ));
       final payload = await _codec().open(emitted!, 'pw');
       expect(
         payload.records.keys,
