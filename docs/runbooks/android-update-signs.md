@@ -70,7 +70,7 @@ Then the chats stand there, still signed in, and the line is gone. The line come
 
 **No notification while the app is closed:** did it come before the update? Some makers' Android closes apps in the background (Xiaomi: "Autostart" on, no battery limit [INFERENCE]). It is no reason to go back.
 
-**A notification that stays although everything is read** is old and harmless (program §10, row 61): swipe it away.
+**A notification that stays although everything is read** is old and harmless up to 0.2.145 (program §10, row 61): swipe it away. In a version with #462 the card goes by itself some seconds after everything is read, so one that stays there is a new fault (only a sign-out still leaves it, #461).
 
 ## The app's log
 
