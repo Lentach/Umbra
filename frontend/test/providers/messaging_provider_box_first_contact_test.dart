@@ -3816,8 +3816,9 @@ void main() {
     });
   });
 
-  /// The box answers when it likes, up to 15 s and more. An end does not wait
-  /// for it, and touches nothing that stands for the person by then.
+  /// The box answers a delete when it likes, up to 15 s and more. Once the
+  /// goodbyes are out, an end does not wait for it, and touches nothing that
+  /// stands for the person by then.
   group('a friendship ends while the box is slow (#381):', () {
     late List<EmittedFrame> asked;
     late Object? Function(FakeBoxSocket, EmittedFrame) inner;

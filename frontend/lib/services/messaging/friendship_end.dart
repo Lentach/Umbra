@@ -128,9 +128,10 @@ final class FriendshipEnd {
   }
 
   /// The friendship with [user] ended, by our account [own]. The addresses
-  /// [notTold] are of the key we do know, and were refused while a frame under
-  /// another was held: they get their goodbye now, whoever wrote that frame.
-  /// Then the key of what was [held] is looked into ([LateGoodbye.settle]).
+  /// [notTold] are of the key we do know. The box did not take their goodbye, or
+  /// the gate was closed while a frame under another key was held: they get it
+  /// now, whoever wrote that frame. Then the key of what was [held] is looked
+  /// into ([LateGoodbye.settle]).
   Future<void> _tellLate(
     int user,
     int? own,
@@ -175,9 +176,8 @@ final class FriendshipEnd {
       friendFlowLog('BOX_GOODBYE_IGNORED', user);
       return true;
     }
-    // The history first, while this account is surely the one signed in: the
-    // queues below are deleted over the network, and after an account switch
-    // there the record may be gone and nothing would name this chat again.
+    // The history first, while this account is surely the one signed in: once
+    // the record is gone nothing names this chat again.
     final chat = record?.boxChatId;
     if (chat != null) _rows.purge([chat]);
     await _dropAnswered(user, ofTheirs: onQueue != null);

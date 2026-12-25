@@ -55,7 +55,8 @@ final class HeldAtEnd {
 /// with it must be signed by it: then these frames are read, and the queue they
 /// hand over takes the goodbye and nothing else. With any other key, or no
 /// answer, a new phone is not told now; after no answer an invitation of ours
-/// still can (`FriendshipEnd.tellEnded`), as long as the app runs.
+/// still can (`FriendshipEnd.tellEnded`), as long as the app runs. Nor is one
+/// whose device the served list does not name, though the key moved by then.
 ///
 /// Whether anybody started over at all is not known before that answer: a held
 /// frame may be somebody else's claim. So the address under the pinned key gets
