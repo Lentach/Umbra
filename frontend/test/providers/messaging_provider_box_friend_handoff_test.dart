@@ -109,6 +109,9 @@ class _FirstContact extends Fake implements BoxFirstContactLink, BoxFirstContact
   @override
   bool tookOut(int userId) => false;
 
+  @override
+  bool cameBefore(BoxInboxEntry entry) => false;
+
   /// None waits but the one a test reads.
   @override
   List<BoxInboxEntry> handoffs(int userId, int deviceId) => const [];

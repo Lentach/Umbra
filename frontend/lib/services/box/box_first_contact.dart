@@ -542,6 +542,16 @@ class BoxFirstContact {
   /// box keeps a message ([ContactStoreEnded.tookOut]).
   bool tookOut(int userId) => _store.tookOut(userId);
 
+  /// Whether [entry] came before the friendship with its sender, a friend now,
+  /// began here.
+  bool cameBefore(BoxInboxEntry entry) {
+    final friend = _store.byUserId(entry.peerUserId);
+    final since = friend?.legacy.conversationCreatedAt;
+    return friend?.state == ContactState.friend &&
+        since != null &&
+        entry.receivedAt.isBefore(since);
+  }
+
   /// What came on our request queue in the name of [userId]'s [deviceId], a
   /// request apart, and is not finished, in the order it came.
   List<BoxInboxEntry> handoffs(int userId, int deviceId) => [

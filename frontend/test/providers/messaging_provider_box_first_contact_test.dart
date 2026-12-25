@@ -3851,8 +3851,8 @@ void main() {
     final offered = _PlayedQueue(8);
 
     /// Bob is asked there and says yes to it: he holds that queue, and hands
-    /// this device his own over its public one.
-    Future<void> askedAndAccepted() async {
+    /// this device his own over its public one. [between]: after we asked.
+    Future<void> askedAndAccepted({Future<void> Function()? between}) async {
       await alice.alsoOn(3, _PlayedQueue(9));
       alice.enc.plaintextOf = jsonEncode(
         E2eEnvelope.buildFriendRelay(
@@ -3876,6 +3876,7 @@ void main() {
         null,
       );
       alice.enc.plaintextOf = null;
+      await between?.call();
       expect(alice.recordOf(5)?.state, ContactState.pendingOut);
       final her = FirstContactPeer.fromSearchEntry(alice.searchEntry)!;
       await bob.enc.adoptServedAccount(
@@ -3915,6 +3916,37 @@ void main() {
 
       expect(alice.recordOf(5)?.state, ContactState.friend);
       expect(alice.recordOf(5)?.boxOrigin?.offered, isNull);
+    });
+
+    test('and had asked us as well: the end shows no invitation nobody sent, '
+        'also when they are on another queue by then', () async {
+      await askedAndAccepted(
+        between: () async {
+          await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+          await settle();
+        },
+      );
+      bob.session.handOffTo(1);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(alice.session.firstContact.waiting(5), hasLength(1));
+      final moved = _PlayedQueue(7);
+      expect(
+        await alice.session.takeFriendHandoff(
+          5,
+          1,
+          sid: moved.sid,
+          sealPub: moved.sealPub,
+          learnedUnder: alice.enc.accountAnchorSync(5),
+        ),
+        FriendWrite.stored,
+      );
+
+      await alice.endWith(5, block: false);
+      await settle();
+
+      expect(alice.recordOf(5), isNull);
+      expect(alice.store.pendingInbox, isEmpty);
     });
 
     test('a record an older build wrote over names no queue: this device waits '

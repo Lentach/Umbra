@@ -462,13 +462,14 @@ final class FriendshipStart {
   }
 
   /// The friendship with [user] is about to end, and requests of theirs wait
-  /// ([BoxFirstContact.waits]): one that offers a queue this friendship has is
-  /// the request it began with, read late, for both had asked at once. It was
-  /// answered long ago and goes. Left there it would show an invitation nobody
+  /// ([BoxFirstContact.waits]), for both had asked at once. One that came before
+  /// the friendship began here, or that offers the queue it has, was answered
+  /// by it long ago and goes. Left there it would show an invitation nobody
   /// sent once the friendship is over, or pass for their yes to one of ours.
   ///
-  /// So each is opened, under the key pinned for them alone. What it says stays
-  /// for the accept ([keptRequest]). Done BEFORE the end, while the record still
+  /// So one that came later is opened, under the key pinned for them alone. What
+  /// it says stays for the accept ([keptRequest]). The queue alone would not do:
+  /// theirs may be another by now. Done BEFORE the end, while the record still
   /// names those queues: a kill in between leaves a friendship whose end is read
   /// again. [ofTheirs]: this runs in a read of theirs, which would wait for
   /// itself in their chain.
@@ -479,6 +480,19 @@ final class FriendshipStart {
       final signal = entry.signal!;
       if (await _keys.friendFrameIdentity(user, signal) !=
           FriendFrameIdentity.matches) {
+        continue;
+      }
+      Future<void> goes() async {
+        friendFlowLog('BOX_FIRST_CONTACT_REFUSED', user, {
+          'device': entry.senderDeviceId,
+          'why': 'accepted_before',
+        });
+        await contacts.dismiss(entry);
+        if (!_chains.stale) await _keys.removeRawReplay(entry.localId);
+      }
+
+      if (contacts.cameBefore(entry)) {
+        await goes();
         continue;
       }
       Future<ReadStep<String>> open() => _chains.step(
@@ -498,14 +512,7 @@ final class FriendshipStart {
         case StepDone(:final value):
           final offered = E2eEnvelope.parseFriendRequest(value)?.sid;
           final ours = contacts.contactOf(user)?.outbound ?? const [];
-          if (ours.any((o) => o.sid == offered)) {
-            friendFlowLog('BOX_FIRST_CONTACT_REFUSED', user, {
-              'device': entry.senderDeviceId,
-              'why': 'accepted_before',
-            });
-            await contacts.dismiss(entry);
-            await _keys.removeRawReplay(entry.localId);
-          }
+          if (ours.any((o) => o.sid == offered)) await goes();
       }
     }
   }

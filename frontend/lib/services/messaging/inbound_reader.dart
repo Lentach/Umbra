@@ -740,7 +740,8 @@ final class InboundReader {
       refused('no_accept');
       return true;
     }
-    if (_cameBeforeYes(entry)) {
+    // One that came before the yes and waited for it ([_waitsForYes]).
+    if (_box.firstContact?.firstContact.cameBefore(entry) ?? false) {
       if (link.contactOf(user)!.outbound.any((o) => o.peerDeviceId == device)) {
         refused('overtaken');
         return true;
@@ -785,16 +786,6 @@ final class InboundReader {
       await _reads.removeRawReplay(older.localId);
     }
     return true;
-  }
-
-  /// Whether [entry], a friend's handoff on our request queue, came before the
-  /// friendship began here ([_waitsForYes]).
-  bool _cameBeforeYes(BoxInboxEntry entry) {
-    final friend = _box.friends?.contactOf(entry.peerUserId);
-    final since = friend?.legacy.conversationCreatedAt;
-    return friend?.state == ContactState.friend &&
-        since != null &&
-        entry.receivedAt.isBefore(since);
   }
 
   /// The handoffs of [entry]'s device on our request queue that are not
