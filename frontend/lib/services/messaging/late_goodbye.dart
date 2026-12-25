@@ -49,7 +49,8 @@ final class HeldAtEnd {
 /// and the queue they hand over takes the goodbye and nothing else. The search
 /// names the pinned key when nobody started over and somebody only claimed it:
 /// then the goodbye goes where it always goes. With any other key, or no
-/// answer, they are not told.
+/// answer, they are not told now; after no answer an invitation of ours still
+/// can (`FriendshipEnd.tellEnded`), as long as the app runs.
 ///
 /// Kept in RAM: an app that is closed before the answer came tells nobody.
 final class LateGoodbye {
@@ -135,10 +136,12 @@ final class LateGoodbye {
     final own = _account.userId;
     final user = held.record.userId;
     var known = false;
+    var decided = false;
     String why;
     try {
       why = await _judge(held, own);
       known = why == 'known';
+      decided = why != 'no_answer';
       if (why == 'same_key') await sameKey();
     } on Object catch (e) {
       why = e.runtimeType.toString();
@@ -149,7 +152,9 @@ final class LateGoodbye {
     } else {
       _stages.remove((own, user));
     }
-    if (_account.userId == own) _box.firstContact?.offerAgain(user);
+    // Without an answer they stay where they are, unread, until the journal is
+    // read next: an invitation sent before that is told them there.
+    if (decided && _account.userId == own) _box.firstContact?.offerAgain(user);
   }
 
   /// Whose the key of [held] is: `known`, `same_key`, or why nobody is told.

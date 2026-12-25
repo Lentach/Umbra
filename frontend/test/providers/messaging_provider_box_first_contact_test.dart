@@ -3306,13 +3306,13 @@ void main() {
   group('a friend who started over on a new phone (#381),', () {
     late _Side anew;
 
-    /// Bob lost everything this device kept and signs in on a new phone: new
-    /// keys, the contacts back from the copy, which carries no key. His first
-    /// frame waits at Alice's for her tap.
-    Future<void> bobStartsOver() async {
-      await befriend();
-      final copy = bob.recordOf(1)!.toBackupJson();
-      bob.session.dispose();
+    /// What of Bob still waits in Alice's journal.
+    Iterable<BoxInboxEntry> held() =>
+        alice.store.pendingInbox.where((e) => e.peerUserId == 5);
+
+    Future<void> newPhoneOf(_Side old) async {
+      final copy = old.recordOf(1)!.toBackupJson();
+      old.session.dispose();
       final prefs = await SharedPreferences.getInstance();
       for (final key in [...prefs.getKeys()]) {
         if (key.contains('e2e_5_')) await prefs.remove(key);
@@ -3326,10 +3326,23 @@ void main() {
       addTearDown(anew.session.dispose);
       await anew.store.update(1, (_) => ContactRecord.fromJson(copy));
       alice.answer = (_) => [anew.searchEntry];
+      final before = held().length;
       anew.session.handOffTo(1);
       await settleUntil(
-        () => alice.enc.peersWithHeldMessages.contains(5),
+        () =>
+            held().length > before &&
+            alice.enc.peersWithHeldMessages.contains(5),
       );
+    }
+
+    /// Bob lost everything this device kept and signs in on a new phone: new
+    /// keys, the contacts back from the copy, which carries no key. His first
+    /// frame waits at Alice's for her tap. [before]: while he still has his old
+    /// phone.
+    Future<void> bobStartsOver({Future<void> Function()? before}) async {
+      await befriend();
+      await before?.call();
+      await newPhoneOf(bob);
       expect(alice.enc.peersWithHeldMessages, contains(5));
       expect(anew.recordOf(1)?.state, ContactState.friend);
     }
@@ -3382,10 +3395,6 @@ void main() {
 
       expect(anew.recordOf(1)?.state, ContactState.pendingIn);
     });
-
-    /// What of Bob still waits in Alice's journal.
-    Iterable<BoxInboxEntry> held() =>
-        alice.store.pendingInbox.where((e) => e.peerUserId == 5);
 
     for (final block in [false, true]) {
       test('and is ${block ? 'blocked' : 'removed'} before the tap: they find '
@@ -3493,8 +3502,10 @@ void main() {
         await settle();
 
         expect(alice.recordOf(5), isNull);
-        expect(held(), isEmpty);
         expect(anew.recordOf(1)?.state, ContactState.friend);
+        await alice.session.drainInboxSettled();
+        await settle();
+        expect(held(), isEmpty);
       });
     }
 
@@ -3512,6 +3523,39 @@ void main() {
       expect(held(), isEmpty);
       expect(anew.recordOf(1)?.state, ContactState.friend);
       expect(alice.enc.accountAnchorSync(5), pinned);
+    });
+
+    test('twice, and is removed: the last phone hears of it, and what the one '
+        'before sent goes', () async {
+      await bobStartsOver();
+      await newPhoneOf(anew);
+      expect(held(), hasLength(greaterThan(1)));
+
+      await alice.endWith(5, block: false);
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+      expect(held(), isEmpty);
+      expect(alice.enc.peersWithHeldMessages, isEmpty);
+    });
+
+    test('and is removed, and invited again under a third key: what waited '
+        'goes, and holds nothing', () async {
+      await bobStartsOver();
+      final other = await bobUnderAnotherKey();
+      alice.answer = (_) => null;
+      await alice.endWith(5, block: false);
+      await settle();
+      expect(held(), isNotEmpty);
+
+      await alice.reader.sendBoxFriendRequest(other);
+      await alice.session.drainInboxSettled();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), servedKey(other));
+      expect(held(), isEmpty);
+      expect(alice.enc.peersWithHeldMessages, isEmpty);
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
     });
 
     test('nobody started over, another key only claims it: the goodbye goes '
@@ -3535,36 +3579,26 @@ void main() {
       expect(alice.recordOf(5), isNull);
     });
 
-    /// What Alice sees of Bob's key: the mark, the red bar, the notes in the
-    /// chat, and whether something of his waits for her tap.
-    Future<Object> seen() async => (
-      verified: await alice.enc.encryptionService.isPeerVerified(5),
-      changed: alice.enc.peersWithChangedIdentity.contains(5),
-      notes: alice.enc.encryptionService.keyChangeLogOf(5),
-      waits: alice.enc.peersWithHeldMessages.contains(5),
-    );
-
     for (final (what, warned, block) in [
       ('verified', false, false),
       ('verified, with the warnings on,', true, false),
-      ('verified, then unblocked', false, true),
+      ('verified', false, true),
     ]) {
-      test('$what and is ${block ? 'blocked' : 'removed'}: told or not, the mark '
-          'does not stand on the new key, and a new invitation looks the same',
-          () async {
-        final after = <Object>[];
-        for (final told in [true, false]) {
-          await befriend();
-          expect(
-            await alice.enc.encryptionService.markPeerVerified(
-              5,
-              expectedIdentityBase64: alice.enc.accountAnchorSync(5)!,
-            ),
-            isTrue,
+      for (final told in [true, false]) {
+        test('$what and is ${block ? 'blocked and unblocked' : 'removed'}, '
+            '${told ? '' : 'not '}told: the mark does not stand on the new key, '
+            'and a new invitation shows no trace of the old one', () async {
+          final keys = alice.enc.encryptionService;
+          await bobStartsOver(
+            before: () async {
+              await keys.markPeerVerified(
+                5,
+                expectedIdentityBase64: alice.enc.accountAnchorSync(5)!,
+              );
+              expect(await keys.isPeerVerified(5), isTrue);
+              alice.enc.keyChangeWarnings = () => warned;
+            },
           );
-          expect(await alice.enc.encryptionService.isPeerVerified(5), isTrue);
-          alice.enc.keyChangeWarnings = () => warned;
-          await bobStartsOver();
           if (!told) alice.answer = (_) => null;
           await alice.endWith(5, block: block);
           await settle();
@@ -3575,23 +3609,15 @@ void main() {
           await settle();
           await anew.reader.acceptBoxFriendRequest(1);
           await settle();
+
           expect(alice.recordOf(5)?.state, ContactState.friend);
-          after.add(await seen());
-
-          await alice.endWith(5, block: false);
-          await settle();
-          bob = anew;
-        }
-
-        const clean = (
-          verified: false,
-          changed: false,
-          notes: <int>[],
-          waits: false,
-        );
-        expect(after.first.toString(), clean.toString());
-        expect(after.last.toString(), after.first.toString());
-      });
+          expect(alice.enc.accountAnchorSync(5), servedKey(anew.searchEntry));
+          expect(await keys.isPeerVerified(5), isFalse);
+          expect(alice.enc.peersWithChangedIdentity, isEmpty);
+          expect(alice.enc.peersWithHeldMessages, isEmpty);
+          expect(keys.keyChangeLogOf(5), isEmpty);
+        });
+      }
     }
 
     test('and is removed and invited again while the search is out: they find '
@@ -3758,6 +3784,33 @@ void main() {
     await settle();
 
     expect(bob.recordOf(1)?.state, ContactState.pendingIn);
+  });
+
+  test('what cannot be read of a friendship that ended goes, once they are '
+      'asked again (#381)', () async {
+    await befriend();
+    final old = alice.recordOf(5)!.queues.single.rid;
+    await alice.endWith(5, block: false);
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+    expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+
+    expect(
+      await alice.reader.consumeBoxEntry(
+        BoxInboxEntry(
+          rid: old,
+          id: 'unreadable',
+          localId: 9901,
+          peerUserId: 5,
+          senderDeviceId: 1,
+          signal: '2:AQID',
+          receivedAt: DateTime.now().toUtc(),
+          acked: true,
+        ),
+        alice.recordOf(5),
+      ),
+      isTrue,
+    );
   });
 
   test('both asked at once and one request came late: when they remove us it '
@@ -4154,8 +4207,10 @@ void main() {
   test('both asked at once and theirs came late: removed and invited again, '
       'that old request is no yes (#381)', () async {
     await bothAskedAndHisCameLate();
+    final old = alice.session.firstContact.waiting(5).single.localId;
 
     await alice.endWith(5, block: false);
+    expect(alice.enc.replaysRemoved, contains(old), reason: 'its plaintext');
     await alice.reader.sendBoxFriendRequest(bob.searchEntry);
     await settle();
 
@@ -4376,7 +4431,14 @@ void main() {
     expect(alice.recordOf(5)?.state, ContactState.pendingOut);
 
     await read(relayed(E2eEnvelope.typeFriendAccepted));
+    alice.enc.plaintextOf = null;
+    await settle();
     expect(alice.recordOf(5)?.state, ContactState.friend);
+    expect(
+      alice.store.pendingInbox,
+      isEmpty,
+      reason: 'answered on device 3: it waits for nothing here',
+    );
   });
 
   /// The other device, 3, removed Bob and asked him again; he has not heard of
@@ -4691,6 +4753,30 @@ void main() {
       'closed then (#381):', () {
     final queue = _PlayedQueue(6);
 
+    /// Device 2 hands Alice [its], over her public queue.
+    Future<void> handsOver(
+      _PlayedQueue its, {
+      Duration ago = Duration.zero,
+    }) async {
+      final sealed = await bob.enc.encrypt(
+        1,
+        jsonEncode(
+          E2eEnvelope.buildQueueHandoff(sid: its.sid, sealPub: its.sealPub),
+        ),
+      );
+      await alice.store.journalDelivery(
+        rid: alice.store.requestQueue!.rid,
+        id: 'from their second device, ${its.sid}',
+        peerUserId: 5,
+        senderDeviceId: 2,
+        signal: sealed,
+        receivedAt: DateTime.now().toUtc().subtract(ago),
+        viaRequestQueue: true,
+      );
+      await alice.session.drainInboxSettled();
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    }
+
     /// Alice asked them, and device 2 hands her its queue, [ago] by now.
     Future<void> askedAndHandedOver({Duration ago = Duration.zero}) async {
       await alice.reader.sendBoxFriendRequest(
@@ -4709,23 +4795,7 @@ void main() {
         1,
         her.devices.single.bundle,
       );
-      final sealed = await bob.enc.encrypt(
-        1,
-        jsonEncode(
-          E2eEnvelope.buildQueueHandoff(sid: queue.sid, sealPub: queue.sealPub),
-        ),
-      );
-      await alice.store.journalDelivery(
-        rid: alice.store.requestQueue!.rid,
-        id: 'from their second device',
-        peerUserId: 5,
-        senderDeviceId: 2,
-        signal: sealed,
-        receivedAt: DateTime.now().toUtc().subtract(ago),
-        viaRequestQueue: true,
-      );
-      await alice.session.drainInboxSettled();
-      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+      await handsOver(queue, ago: ago);
     }
 
     Future<void> askedHandedOverAccepted() async {
@@ -4761,6 +4831,26 @@ void main() {
 
       expect(await reached(), {1, 2});
       expect(alice.store.pendingInbox, isEmpty);
+    });
+
+    test('of two it handed over only the newer one waits, and is taken',
+        () async {
+      await askedAndHandedOver();
+      final newer = _PlayedQueue(4);
+      await handsOver(newer);
+      expect(alice.store.pendingInbox, hasLength(1));
+
+      await bob.reader.acceptBoxFriendRequest(1);
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      expect(
+        [
+          for (final o in alice.recordOf(5)!.outbound)
+            if (o.peerDeviceId == 2) o.sid,
+        ],
+        [newer.sid],
+      );
     });
 
     test('it waits for no yes that could not come any more', () async {

@@ -319,7 +319,6 @@ final class InboundReader {
                   msg.encryptedContent!,
                 ) ==
                 FriendFrameIdentity.foreign) {
-          if (ended) return true;
           return _holds.hold(
             msg,
             peer,
@@ -363,7 +362,6 @@ final class InboundReader {
           final heldAsRemint = _holds.settle(msg);
           newIdentity = newIdentity || heldAsRemint;
         case FriendFrameIdentity.foreign:
-          if (ended) return true;
           return _holds.hold(
             msg,
             peer,
