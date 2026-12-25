@@ -25,6 +25,9 @@ abstract interface class ArrivalAlerts {
   /// nothing on the web, where the page posts its own.
   void nativeCard();
 
+  /// Nothing is unread any more: the [nativeCard] goes.
+  void closeNativeCard();
+
   /// A friend's ping [id] reached the chat on screen: the effect shows, once
   /// per id however often the box hands it over.
   void pingArrived(int id);
@@ -82,6 +85,9 @@ final class DeviceArrivalAlerts implements ArrivalAlerts {
 
   @override
   void nativeCard() => hiddenNotifier.notifyIfHidden().ignore();
+
+  @override
+  void closeNativeCard() => hiddenNotifier.closeCard().ignore();
 
   @override
   void pingArrived(int id) {

@@ -191,7 +191,10 @@ class ConnectionProvider extends ChangeNotifier {
           !encryption.keepKeysPending)
       ..onAnswer = _settleContactBackup;
     friends.contactStore = contactStore;
-    conversations.contactStore = contactStore;
+    conversations
+      ..contactStore = contactStore
+      // A phone's message card; the web's cards are the push worker's.
+      ..boxCaughtUp = kIsWeb ? null : () => _box?.caughtUp;
     _encryptionProvider = encryption;
     _friendsProvider = friends;
     _conversationsProvider = conversations;
@@ -595,7 +598,10 @@ class ConnectionProvider extends ChangeNotifier {
             ..onBoxReady = messaging.onBoxReady
             // E19n: a box connection that came back on its own sends again
             // what a device is still owed.
-            ..onEachReady = messaging.resendOwedFrames
+            ..onEachReady = () {
+              messaging.resendOwedFrames();
+              _conversationsProvider?.boxConnected();
+            }
             // The journal was judged: the last clause of the gate.
             ..onJournalJudged = messaging.kickSendPumps
             // The labelling of untagged addresses ended: what waited for it

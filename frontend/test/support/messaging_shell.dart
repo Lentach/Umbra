@@ -12,6 +12,7 @@ import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
 import 'package:fireplace/services/box/box_wire.dart';
+import 'package:fireplace/services/box_hidden_notifier.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
@@ -872,6 +873,53 @@ class MessagingShell {
     _provider.setActiveConversationIdForTest(null);
   }
 
+  // ---------- The phone's message card ----------
+
+  /// Whether the card "You have a new message" stands in the phone's shade.
+  /// A test sets it for a wake-up that came while the app was closed.
+  bool cardStands = false;
+  bool _away = false;
+
+  /// How often the app took the card away, standing or not.
+  int cardsTaken = 0;
+
+  /// Whether the box has brought all it held (`BoxSession.caughtUp`); null
+  /// while there is no line.
+  bool? boxCaughtUp = true;
+
+  /// From here on the app is a native one that posts and closes the card;
+  /// [now] is the clock of its alert window.
+  void onPhone({DateTime Function()? now}) {
+    conversations.boxCaughtUp = () => boxCaughtUp;
+    _provider.boxHiddenNotifier = BoxHiddenNotifier(
+      isHidden: () => _away,
+      post: () async => cardStands = true,
+      close: () async {
+        cardStands = false;
+        cardsTaken++;
+      },
+      now: now,
+    );
+  }
+
+  /// The person leaves the app; the chat on screen stays open under it.
+  void leaveApp() {
+    _away = true;
+    conversations.setClientVisible(false);
+  }
+
+  /// The person comes back to the app, not by the card.
+  Future<void> comeBack() async {
+    _away = false;
+    conversations.setClientVisible(true);
+    await settle();
+  }
+
+  /// The session's first pass over the stored rows, which counts what was
+  /// unread when the app was last closed (`ConnectionProvider`, once the
+  /// encryption is ready).
+  Future<void> storedPass() => _provider.applyStoredBoxLastMessages();
+
   /// The person leaves the chat on screen.
   void leaveChat() {
     conversations.closeConversation();
@@ -884,7 +932,8 @@ class MessagingShell {
 
   /// A journaled delivery from friend [from]'s [device] that decrypts to the
   /// message [text]. Local ids count up from the first one, as on a device;
-  /// [localId] names one outright (an account switch starts them again).
+  /// [localId] names one outright (an account switch starts them again);
+  /// [deliveredAt] stands for [receivedAt].
   BoxInboxEntry inbound(
     String text, {
     required int from,
@@ -892,6 +941,7 @@ class MessagingShell {
     int? localId,
     String? wireId,
     DateTime? sentAt,
+    DateTime? deliveredAt,
   }) {
     final id = localId ?? _nextLocal++;
     encryption.plaintexts[id] = jsonEncode(
@@ -908,7 +958,7 @@ class MessagingShell {
       peerUserId: from,
       senderDeviceId: device,
       signal: '2:AQID',
-      receivedAt: receivedAt,
+      receivedAt: deliveredAt ?? receivedAt,
       acked: true,
     );
   }

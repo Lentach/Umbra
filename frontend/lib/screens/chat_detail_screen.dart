@@ -40,8 +40,7 @@ import '../utils/web_keyboard_inset.dart';
 import '../providers/encryption_provider.dart';
 import '../widgets/peer_identity_changed_row.dart';
 import '../services/notification_cleaner_stub.dart'
-    if (dart.library.html) '../services/notification_cleaner_web.dart'
-    if (dart.library.io) '../services/notification_cleaner_io.dart';
+    if (dart.library.html) '../services/notification_cleaner_web.dart';
 import '../utils/instant_opaque_route.dart';
 import 'user_card_screen.dart';
 

@@ -138,7 +138,10 @@ class BoxSession
       labelled: () => _labelled,
     );
     _friends.gate = _gate;
-    box.onSubscribeAnswered = _friends.subscribeAnswered;
+    box.onSubscribeAnswered = () {
+      _inbox.expectMore();
+      _friends.subscribeAnswered();
+    };
     _inbox
       ..judgeable = (() => _e2eReady && _inbox.consumer != null)
       ..onJudged = (() {
@@ -164,6 +167,9 @@ class BoxSession
   late final BoxPushNids? _nids;
   late final BoxFriendHandoff _friends;
   late final FriendGate _gate;
+
+  /// Runs of [_receive] that have not ended: queues are being followed.
+  int _receiving = 0;
 
   /// The journal was judged once this session: the end of the first
   /// [BoxInbox.drain] after E2E ready with the reader wired (the friend
@@ -894,6 +900,13 @@ class BoxSession
 
   @override
   bool get boxReady => _box.state == BoxState.ready;
+
+  /// Whether the box has brought all it held for this device, as far as this
+  /// end can tell: it follows every queue, and what came is read and nothing
+  /// more came for [kBoxQuiet]. Null while it is not connected.
+  bool? get caughtUp => !boxReady
+      ? null
+      : _receiving == 0 && _box.followsAll && _inbox.quietFor(kBoxQuiet);
 
   @override
   Future<bool> whenBoxReady() => _box.states.any((s) => s == BoxState.ready);

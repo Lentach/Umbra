@@ -281,13 +281,18 @@ extension BoxSessionConnection on BoxSession {
   Future<void> _receive() async {
     if (_disposed || _revoked || _box.state != BoxState.ready) return;
     if (!_store.isOpen) return;
-    final told = {for (final rid in _box.subscribed) boxB64(rid)};
-    final missing = [
-      for (final queue in _keys.inbound())
-        if (!told.contains(boxB64(queue.rid))) queue,
-    ];
-    if (missing.isNotEmpty) await _box.subscribe(missing);
-    if (!_disposed) await _inbox.drain();
-    if (!_disposed) await _expireFirstContacts();
+    _receiving++;
+    try {
+      final told = {for (final rid in _box.subscribed) boxB64(rid)};
+      final missing = [
+        for (final queue in _keys.inbound())
+          if (!told.contains(boxB64(queue.rid))) queue,
+      ];
+      if (missing.isNotEmpty) await _box.subscribe(missing);
+      if (!_disposed) await _inbox.drain();
+      if (!_disposed) await _expireFirstContacts();
+    } finally {
+      _receiving--;
+    }
   }
 }

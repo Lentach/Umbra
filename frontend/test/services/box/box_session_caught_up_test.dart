@@ -1,0 +1,305 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:clock/clock.dart';
+import 'package:fireplace/services/box/box_client.dart';
+import 'package:fireplace/services/box/box_frame.dart';
+import 'package:fireplace/services/box/box_session.dart';
+import 'package:fireplace/services/box/box_signer.dart';
+import 'package:fireplace/services/box/box_wire.dart';
+import 'package:fireplace/services/box/queue_seal.dart';
+import 'package:fireplace/services/contacts/contact_record.dart';
+import 'package:fireplace/services/contacts/contact_store.dart';
+import 'package:fireplace/services/encryption/content_kv.dart';
+import 'package:fireplace/services/encryption/content_sealer.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/box_fakes.dart';
+
+Uint8List _bytes(int length, int fill) =>
+    Uint8List(length)..fillRange(0, length, fill);
+
+/// The real cipher, whose opening waits for [opening] while one is set, and
+/// fails with it.
+class _SlowCipher implements ContentSealer {
+  final ContentSealer _inner = PointyGcmSealer();
+  Completer<void>? opening;
+
+  @override
+  Future<Uint8List?> seal(Uint8List key, Uint8List plaintext) =>
+      _inner.seal(key, plaintext);
+
+  @override
+  Future<Uint8List?> unseal(Uint8List key, Uint8List sealed) async {
+    await opening?.future;
+    return _inner.unseal(key, sealed);
+  }
+}
+
+/// Whether the box has brought all it held (`BoxSession.caughtUp`): the box
+/// never says so, and a message that is still on its way must not count as
+/// read.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late FakeBoxSockets sockets;
+  late BoxSession session;
+  late ContactQueue bobs;
+  late DateTime now;
+  final cipher = _SlowCipher();
+  final seal = QueueSeal(cipher: cipher, away: hereAway);
+
+  /// While false, no `subscribe` is answered.
+  late bool answering;
+
+  /// What the box answers a `subscribe`.
+  late Map<String, Object?> subscribed;
+
+  /// What the box answers an `ack`.
+  late Map<String, Object?> acked;
+
+  /// While set, the read of a delivery is under way.
+  Completer<void>? reading;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    final kv = await PrefsContentKv.open();
+    final store = ContactStore(
+      open: () async => kv,
+      lock: <T>(_, action) => action(),
+      accepts: (_) => true,
+    );
+    await store.open(1);
+    final auth = const Ed25519BoxSigner().mint();
+    final keys = QueueSeal.mintKeyPair();
+    bobs = ContactQueue(
+      rid: boxB64(_bytes(32, 0x10)),
+      sid: boxB64(_bytes(32, 0x11)),
+      nid: boxB64(_bytes(16, 0x12)),
+      authPriv: boxB64(auth.bytes),
+      sealPriv: boxB64(keys.privateKey),
+      sealPub: boxB64(keys.publicKey),
+    );
+    await store.update(
+      42,
+      (_) => ContactRecord(
+        userId: 42,
+        username: 'bob',
+        tag: '0001',
+        state: ContactState.friend,
+        queues: [bobs],
+        legacy: const ContactLegacy(conversationId: 900),
+      ),
+    );
+    answering = true;
+    subscribed = {'ok': true, 'refused': <Object>[]};
+    acked = {'ok': true};
+    reading = null;
+    cipher.opening = null;
+    now = DateTime.utc(2026, 12, 25, 9);
+    var made = 0x40;
+    sockets = FakeBoxSockets()
+      ..respond = (_, f) => switch (f.event) {
+        'createQueue' => {
+          'ok': true,
+          'rid': boxB64(_bytes(32, made++)),
+          'sid': boxB64(_bytes(32, made++)),
+          'nid': boxB64(_bytes(16, made++)),
+        },
+        'subscribe' => answering ? subscribed : null,
+        'ack' => acked,
+        _ => {'ok': true},
+      };
+    session = BoxSession(
+      box: BoxClient(
+        signer: hereSigner,
+        baseUrl: 'http://box.test',
+        socketFactory: sockets.call,
+      ),
+      store: store,
+      emit: (_, _) {},
+      seal: seal,
+      now: () => now,
+    )
+      ..consumer = ((_) async {
+        await reading?.future;
+        return true;
+      })
+      ..start();
+  });
+
+  tearDown(() => session.dispose());
+
+  void pass(int seconds) => now = now.add(Duration(seconds: seconds));
+
+  /// The account and the encryption are ready, the box is not connected yet.
+  Future<void> signedIn() async {
+    session
+      ..accountReady(1)
+      ..e2eReady();
+    await pumpEventQueue();
+  }
+
+  Future<void> connected(String sockId) async {
+    sockets.last.serverConnect(sockId);
+    await pumpEventQueue();
+  }
+
+  /// The box answers every `subscribe` it had left open.
+  Future<void> answered() async {
+    answering = true;
+    for (final f in sockets.last.emitted.where((f) => f.event == 'subscribe')) {
+      f.answer(subscribed);
+    }
+    await pumpEventQueue();
+  }
+
+  /// Bob's message [n] comes in; its opening waits for [opens].
+  Future<void> delivered(int n, {Completer<void>? opens}) async {
+    final frame = BoxFrame(
+      kind: BoxFrameKind.whisper,
+      senderDeviceId: 3,
+      signal: Uint8List.fromList(const [1, 2, 3, 4]),
+    ).encode();
+    final blob = await seal.seal(boxB64Decode(bobs.sealPub, 32)!, frame);
+    cipher.opening = opens;
+    sockets.last.push({
+      'rid': bobs.rid,
+      'id': boxB64(_bytes(16, n)),
+      'blob': boxB64(blob!),
+    });
+    await pumpEventQueue();
+  }
+
+  test('three seconds after it answered that every queue is followed, however '
+      'long that takes', () async {
+    await signedIn();
+    pass(60);
+    expect(session.caughtUp, isNull, reason: 'no connection');
+
+    answering = false;
+    await connected('S1');
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'it has not answered');
+
+    await answered();
+    expect(session.caughtUp, isFalse, reason: 'what it held comes now');
+    pass(2);
+    expect(session.caughtUp, isFalse);
+    pass(1);
+    expect(session.caughtUp, isTrue);
+  });
+
+  test('a delivery starts the three seconds again, from the end of its read',
+      () async {
+    await signedIn();
+    await connected('S1');
+    pass(3);
+    expect(session.caughtUp, isTrue);
+
+    reading = Completer<void>();
+    await delivered(1);
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'it is being read');
+
+    reading!.complete();
+    await pumpEventQueue();
+    expect(session.caughtUp, isFalse);
+    pass(3);
+    expect(session.caughtUp, isTrue);
+  });
+
+  test('one that is still being opened, or could not be taken, is not here',
+      () async {
+    await signedIn();
+    await connected('S1');
+    pass(3);
+
+    final opens = Completer<void>();
+    await delivered(1, opens: opens);
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'it is being opened');
+
+    opens.completeError(StateError('no memory'));
+    await pumpEventQueue();
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'it waits for another try');
+  });
+
+  test('a new connection starts them again', () async {
+    await signedIn();
+    await connected('S1');
+    pass(3);
+    sockets.last.serverDrop();
+    await pumpEventQueue();
+    expect(session.caughtUp, isNull);
+
+    session
+      ..accountLost()
+      ..accountReady(1)
+      ..e2eReady()
+      ..resume();
+    await pumpEventQueue();
+    answering = false;
+    await connected('S2');
+    pass(60);
+    expect(session.caughtUp, isNot(isTrue), reason: 'it has not answered');
+
+    await answered();
+    expect(session.caughtUp, isFalse);
+    pass(3);
+    expect(session.caughtUp, isTrue);
+  });
+
+  test('a line that was silent for twenty seconds is not believed: the box may '
+      'have given it up and sent a push', () async {
+    await signedIn();
+    await connected('S1');
+    pass(3);
+    sockets.last.lastHeardAt = clock.now().subtract(
+      const Duration(seconds: 20),
+    );
+    expect(session.caughtUp, isFalse);
+
+    sockets.last.serverPing();
+    expect(session.caughtUp, isTrue);
+  });
+
+  test('a queue the box would not follow yet still holds its messages, also '
+      'while it is asked again and right after its answer', () async {
+    await signedIn();
+    subscribed = {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 1};
+    await connected('S1');
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'refused');
+
+    answering = false;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await pumpEventQueue();
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'asked again');
+
+    subscribed = {'ok': true, 'refused': <Object>[]};
+    await answered();
+    expect(session.caughtUp, isFalse, reason: 'what it held comes now');
+    pass(3);
+    expect(session.caughtUp, isTrue);
+  });
+
+  test('an ack without an answer holds back what comes after it', () async {
+    await signedIn();
+    await connected('S1');
+    pass(3);
+    acked = {'ok': false, 'code': 'rate_limited', 'retryAfterMs': 60000};
+    await delivered(1);
+    pass(60);
+    expect(session.caughtUp, isFalse);
+  });
+
+  test('messages the app cannot read yet wait in the journal', () async {
+    await connected('S1');
+    pass(60);
+    expect(session.caughtUp, isFalse, reason: 'no encryption yet');
+  });
+}
