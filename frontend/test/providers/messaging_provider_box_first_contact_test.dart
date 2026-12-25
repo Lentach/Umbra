@@ -1379,26 +1379,42 @@ void main() {
     },
   );
 
-  test(
-    'a request naming a former contact is not kept: its queue material '
-    'stays, and nothing is decrypted',
-    () async {
-      await bob.store.update(
-        1,
-        (_) => const ContactRecord(
-          userId: 1,
-          username: 'alice',
-          tag: '0001',
-          state: ContactState.former,
-        ),
-      );
-      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
-      await settle();
-      expect(bob.recordOf(1)?.state, ContactState.former);
-      expect(bob.recordOf(1)?.boxOrigin, isNull);
-      expect(await bob.enc.hasSessionWith(1), isFalse);
-    },
-  );
+  /// An end cut off by the end of the app leaves such a record. A request of
+  /// that person must neither be refused by it nor take over what it holds.
+  test('a request of somebody whose end was cut off is shown, unread: the '
+      'queue of that friendship is owed its delete first (#381)', () async {
+    final queue = ContactQueue(
+      rid: boxB64(List.filled(kBoxRidBytes, 1)),
+      sid: boxB64(List.filled(32, 2)),
+      nid: 'n',
+      authPriv: boxB64(List.filled(64, 3)),
+      sealPriv: 'sp',
+      sealPub: 'p',
+    );
+    await bob.store.update(
+      1,
+      (_) => ContactRecord(
+        userId: 1,
+        username: 'alice',
+        tag: '0001',
+        state: ContactState.former,
+        queues: [queue],
+      ),
+    );
+
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+
+    final asked = bob.recordOf(1)!;
+    expect(asked.state, ContactState.pendingIn);
+    expect(asked.queues, isEmpty);
+    expect(asked.boxOrigin!.kept, hasLength(1));
+    expect(
+      [for (final q in await bob.store.owedQueueDeletes()) q.rid],
+      [queue.rid],
+    );
+    expect(await bob.enc.hasSessionWith(1), isFalse, reason: 'nothing read');
+  });
 
   test('both sides of an ended friendship stay out of a restore of an older '
       'contact backup, and either can ask again (program row 47)', () async {
@@ -3764,27 +3780,6 @@ void main() {
       });
     }
   }
-
-  test('what an end cut off left behind refuses nobody: their new invitation '
-      'is shown (#381)', () async {
-    await befriend();
-    await alice.endWith(5, block: false);
-    await settle();
-    await bob.store.update(
-      1,
-      (_) => const ContactRecord(
-        userId: 1,
-        username: 'alice',
-        tag: '0001',
-        state: ContactState.former,
-      ),
-    );
-
-    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
-    await settle();
-
-    expect(bob.recordOf(1)?.state, ContactState.pendingIn);
-  });
 
   test('what cannot be read of a friendship that ended goes, once they are '
       'asked again (#381)', () async {
