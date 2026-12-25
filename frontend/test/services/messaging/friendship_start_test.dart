@@ -41,6 +41,9 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
   final List<String> steps;
   final Map<int, ContactRecord> held;
 
+  /// Whether the box makes no queue.
+  bool noQueue = false;
+
   void _put(int user, ContactState state) =>
       held[user] = contactRecord(user, 'bob', state, box: true);
 
@@ -84,8 +87,9 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
 
   @override
   Future<ContactQueue?> firstContactQueue(int userId) async {
+    if (noQueue) return null;
     steps.add('our queue');
-    return ContactQueue(
+    final queue = ContactQueue(
       rid: 'rid',
       sid: _boxId,
       nid: 'nid',
@@ -93,6 +97,8 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
       sealPriv: '',
       sealPub: _boxId,
     );
+    held[userId] = held[userId]!.copyWith(queues: [queue]);
+    return queue;
   }
 
   @override
@@ -334,6 +340,19 @@ void main() {
     ]);
   });
 
+  test('a request of ours without a queue goes to nobody, and what waited of '
+      'them is read again', () async {
+    contacts.noQueue = true;
+
+    expect(await requests.send(bobServed), FirstContactSend.failed);
+
+    expect(steps, [
+      'kept as asked',
+      'our queue gone',
+      'what waited to be read',
+    ]);
+  });
+
   test('a request of ours that fails while theirs is being read waits for it: '
       'they are a friend then, and the queue stays', () async {
     keys.looked = Completer<void>();
@@ -359,7 +378,6 @@ void main() {
           acked: true,
         ),
         '3:AQID',
-        contacts.contactOf(_bob),
       ),
     );
     box.hold!.complete();

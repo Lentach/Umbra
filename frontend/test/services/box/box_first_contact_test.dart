@@ -107,6 +107,9 @@ void main() {
         username: 'u$user',
         tag: '0001',
         state: ContactState.friend,
+        outbound: const [
+          ContactOutbound(peerDeviceId: 1, sid: 'sid', sealPub: 'pub', idk: null),
+        ],
       ),
     );
 
@@ -158,6 +161,23 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test('a request that waited goes 30 days after it came, not after it was '
+      'read (#381)', () async {
+    now = t0.add(const Duration(days: 29));
+    await contact.keep(
+      userId: 342,
+      deviceId: 1,
+      signal: '3:AAAA',
+      claim: ana,
+      receivedAt: t0,
+    );
+
+    now = t0.add(BoxFirstContact.lifetime);
+    expect(await contact.expired(), isEmpty);
+    now = now.add(const Duration(milliseconds: 1));
+    expect(await contact.expired(), [342]);
   });
 
   group('keeping a request (E15c)', () {

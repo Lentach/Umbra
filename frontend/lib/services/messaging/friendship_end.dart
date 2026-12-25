@@ -29,6 +29,8 @@ final class FriendshipEnd {
     required FrameSender frames,
     required ReadChains chains,
     required FriendshipNews news,
+    required Future<void> Function(int user, {required bool ofTheirs})
+    dropAnswered,
     required ChatRows rows,
     required ForeignHolds holds,
   }) : _box = box,
@@ -36,6 +38,7 @@ final class FriendshipEnd {
        _frames = frames,
        _chains = chains,
        _news = news,
+       _dropAnswered = dropAnswered,
        _rows = rows,
        _holds = holds;
 
@@ -44,6 +47,9 @@ final class FriendshipEnd {
   final FrameSender _frames;
   final ReadChains _chains;
   final FriendshipNews _news;
+
+  /// `FriendshipStart.dropAnswered`: before an end, what waits of the person.
+  final Future<void> Function(int user, {required bool ofTheirs}) _dropAnswered;
   final ChatRows _rows;
   final ForeignHolds _holds;
 
@@ -90,6 +96,7 @@ final class FriendshipEnd {
         }
       }
     }
+    await _dropAnswered(user, ofTheirs: false);
     await link.endBoxFriendship(user, block: block);
     _ended(user);
   }
@@ -124,6 +131,8 @@ final class FriendshipEnd {
     // there the record may be gone and nothing would name this chat again.
     final chat = record?.boxChatId;
     if (chat != null) _rows.purge([chat]);
+    await _dropAnswered(user, ofTheirs: onQueue != null);
+    if (_chains.stale) return false;
     await link.endBoxFriendship(user, block: block);
     if (_chains.stale) return false;
     // The chat goes, and its history with it, while its row still names the

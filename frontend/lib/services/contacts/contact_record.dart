@@ -425,9 +425,10 @@ class ContactBoxOrigin {
 
   /// The queue ANOTHER device of ours offered in its request to this account,
   /// by name (`boxQueueName`): who names it back has accepted (#381). Only
-  /// while that request waits, and this device's own, so no backup carries it.
-  /// A build before it drops it, and this device then hears of the accept from
-  /// the one that asked.
+  /// while that request waits, and this device's own: the server's copy of the
+  /// contacts does not carry it ([ContactRecord.toBackupJson]). A build before
+  /// it drops it, and this device then hears of the accept from the one that
+  /// asked.
   final String? offered;
 
   Map<String, dynamic> toJson() => {

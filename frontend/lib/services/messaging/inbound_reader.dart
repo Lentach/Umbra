@@ -633,7 +633,7 @@ final class InboundReader {
   ) async {
     // A first contact's request carries its claim outside Signal (E15c).
     if (entry.carriedClaim != null) {
-      return _friendshipStart.readRequest(entry, signal, peer);
+      return _friendshipStart.readRequest(entry, signal);
     }
     final link = _box.friends;
     if (link == null || !_signal.isE2EReady) return false;

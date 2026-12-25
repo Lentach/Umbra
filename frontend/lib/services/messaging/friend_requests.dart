@@ -236,6 +236,8 @@ final class FriendRequests {
       return;
     }
     await link.retireFirstContact(userId);
+    // One of theirs that waited for our queue is an invitation now.
+    link.offerAgain(userId, requests: true);
   }
 
   /// One claim-bearing PreKey frame for [device] (E15b): a FRESH session

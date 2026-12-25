@@ -138,6 +138,8 @@ void main() {
               chains: chains,
               chats: ConversationsChatDirectory(),
             ),
+            dropAnswered: (user, {required ofTheirs}) async =>
+                steps.add('answered requests'),
             rows: _Rows(steps),
             holds: _Holds(steps),
           )
@@ -154,6 +156,7 @@ void main() {
       'to sid-3',
       'to sid-4',
       'to sid-5',
+      'answered requests',
       'queues',
       'held frame',
       'lists',
@@ -168,6 +171,7 @@ void main() {
 
     expect(steps, [
       'history of 10',
+      'answered requests',
       'queues',
       'chat',
       'held frame',

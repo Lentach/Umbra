@@ -926,7 +926,6 @@ class BoxSession
   @override
   Future<void> endBoxFriendship(int userId, {required bool block}) async {
     if (_disposed) return;
-    firstContact.noteEnding(userId);
     // Each queue the box confirmed deleted leaves the record
     // (`retireInbound`); one it did not is owed below, since the record holds
     // its only auth key.

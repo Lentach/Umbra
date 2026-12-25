@@ -413,7 +413,7 @@ class BoxFirstContact {
           current != null &&
           _pendingOverBox(current) &&
           state == ContactState.pendingOut &&
-          !shownPending(current, at);
+          !shownPending(current, _now());
       if (current != null && !_boxRequest(current) && !lapsedAsk) return null;
       final request = KeptRequest(
         deviceId: deviceId,
@@ -482,6 +482,16 @@ class BoxFirstContact {
     if (evicted.isNotEmpty) await drop(evicted);
   }
 
+  /// Whether the request of somebody with [record] waits: of a friend that has
+  /// handed us its queue, or of one we asked while this device holds no queue
+  /// for them, because another device of ours asked or this one is about to.
+  static bool _holdsBack(ContactRecord? record) =>
+      record != null &&
+      (record.state == ContactState.friend
+          ? record.outbound.isNotEmpty
+          : record.isBoxRequest(ContactState.pendingOut) &&
+                record.queues.isEmpty);
+
   /// Whether [entry], a request of somebody this device lists as a friend,
   /// waits unread in the journal. They removed us and asked again, and their
   /// goodbye, on another queue, is not here yet: when it ends the friendship
@@ -489,58 +499,47 @@ class BoxFirstContact {
   /// then it says nothing to anybody and ends nothing, for anyone can put one
   /// in a friend's name on the public queue.
   ///
+  /// Not when that friend has handed us no queue yet: our other device
+  /// accepted, and this is the request it accepted, read after its word. Of
+  /// somebody we asked it waits while this device holds no queue for them.
+  ///
   /// No longer than the box could still bring that goodbye, no larger than one
   /// that is kept, and the newest [maxFramesPerRequest] of a person and
   /// [maxKept] of everybody: the oldest beyond are finished here.
   Future<bool> waits(BoxInboxEntry entry) async {
     if (_now().difference(entry.receivedAt) > kBoxRedeliveryWindow ||
-        _signalBytes(entry.signal ?? '') > maxKeptSignalBytes) {
+        _signalBytes(entry.signal ?? '') > maxKeptSignalBytes ||
+        !_holdsBack(_store.byUserId(entry.peerUserId))) {
       return false;
     }
-    final waiting = [
-      for (final e in _store.pendingInbox)
-        if (e.viaRequestQueue &&
-            e.carriedClaim != null &&
-            _store.byUserId(e.peerUserId)?.state == ContactState.friend)
-          e,
-    ];
-    final theirs = [
-      for (final e in waiting)
-        if (e.peerUserId == entry.peerUserId) e,
-    ];
+    final all = waiting();
+    final theirs = waiting(entry.peerUserId);
     final over = {
       for (final (of, most) in [
         (theirs, maxFramesPerRequest),
-        (waiting, maxKept),
+        (all, maxKept),
       ])
         for (final e in of.take(max(0, of.length - most))) e.localId: e,
     };
     for (final MapEntry(:key, :value) in over.entries) {
-      if (key != entry.localId) await _store.markInboxConsumed(value);
+      if (key != entry.localId) await dismiss(value);
     }
     return !over.containsKey(entry.localId);
   }
 
-  /// The addresses friendships that ended in this process had, by account.
-  /// Queue addresses are unique, so no account of this device can mistake
-  /// another's, and nothing has to clear it.
-  final Map<int, Set<String>> _endedAddresses = {};
+  /// The requests that wait ([waits]), of [userId] or of everybody, in the
+  /// order they came.
+  List<BoxInboxEntry> waiting([int? userId]) => [
+    for (final e in _store.pendingInbox)
+      if (e.viaRequestQueue &&
+          e.carriedClaim != null &&
+          (userId == null || e.peerUserId == userId) &&
+          _holdsBack(_store.byUserId(e.peerUserId)))
+        e,
+  ];
 
-  /// Notes the addresses of [userId]'s devices before its friendship ends.
-  void noteEnding(int userId) {
-    final record = _store.byUserId(userId);
-    if (record == null || record.outbound.isEmpty) return;
-    (_endedAddresses[userId] ??= {}).addAll(record.outbound.map((o) => o.sid));
-  }
-
-  /// Whether a friendship with [userId] ended in this process.
-  bool endedNow(int userId) => _endedAddresses.containsKey(userId);
-
-  /// Whether queue [sid], which a request of [userId] offers, was an address
-  /// of the friendship that ended: that request was accepted long ago (both
-  /// asked at once, or our other device accepted), and nobody asks us now.
-  bool wasAccepted(int userId, String sid) =>
-      _endedAddresses[userId]?.contains(sid) ?? false;
+  /// Finishes [entry], a request that waited, unread.
+  Future<void> dismiss(BoxInboxEntry entry) => _store.markInboxConsumed(entry);
 
   /// Every queue still held on a record nobody writes over any more, a
   /// `former` or a `blocked` one, goes from it to the owed deletes
