@@ -1,3 +1,4 @@
+import 'package:fireplace/services/box/box_friend_gate.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -17,10 +18,36 @@ import '../../support/contact_seed.dart';
 import '../../support/device_module_fakes.dart';
 
 /// A box that notes whom each frame is for.
-class _Box extends DeviceBox {
+class _Box extends DeviceBox implements BoxFriendGateOutbox {
   _Box(this.steps);
 
   final List<String> steps;
+
+  /// Whether the first drain after a start is over: before it, the gate lets
+  /// nothing but a goodbye through.
+  bool judged = true;
+
+  @override
+  FriendPermit? permitFor(
+    int friend, {
+    Iterable<ContactOutbound> to = const [],
+    bool goodbye = false,
+  }) => judged || goodbye ? FriendPermit.ungated(friend) : null;
+
+  @override
+  Future<BoxSendOutcome> deliverFriend(
+    ContactOutbound to,
+    Uint8List body, {
+    BoxSendMode? mode,
+    FriendPermit? permit,
+  }) => deliver(to, body, mode: mode);
+
+  @override
+  Future<BoxResult<BoxMediaRef>> uploadMediaFriend(
+    ContactOutbound to,
+    Uint8List framed, {
+    FriendPermit? permit,
+  }) => throw UnimplementedError();
 
   @override
   Future<BoxSendOutcome> deliver(
@@ -64,6 +91,7 @@ void main() {
   const bob = 2;
 
   late List<String> steps;
+  late _Box box;
   late ReadChains chains;
   late FriendshipEnd end;
 
@@ -77,7 +105,7 @@ void main() {
         box: true,
         chatId: 10,
       );
-    final box = _Box(steps)
+    box = _Box(steps)
       ..siblings[3] = boxAddress(3)
       ..addresses[bob] = {4: boxAddress(4), 5: boxAddress(5)};
     final ground = DeviceGround(
@@ -146,6 +174,15 @@ void main() {
       'lists',
       'requests that waited',
     ]);
+  });
+
+  test('one who still lists us is told where they say they are, also while the '
+      'first drain after a start, which reads it, still runs', () async {
+    box.judged = false;
+
+    expect(await end.tellEnded(bob, boxAddress(4)), isTrue);
+
+    expect(steps, ['to sid-4']);
   });
 
   test('a goodbye read for an account that signed out meanwhile ends '

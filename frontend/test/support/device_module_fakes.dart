@@ -258,6 +258,13 @@ class DeviceFirstContactLink extends Fake implements BoxFirstContactLink {
       onOfferAgain?.call(requests: requests);
 
   @override
+  Future<T> whileParting<T>(
+    int userId,
+    ContactOutbound to,
+    Future<T> Function() send,
+  ) => send();
+
+  @override
   Future<void> endBoxFriendship(int userId, {required bool block}) async =>
       onEnd?.call();
 }
