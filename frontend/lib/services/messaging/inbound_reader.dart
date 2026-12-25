@@ -736,13 +736,19 @@ final class InboundReader {
     link.friendRekeyAnswered(user, device);
     _relay.noteFriendIn(user, device, plaintext);
     if (_asked(user) && !_friendshipStart.acceptsSiblings(user, plaintext)) {
-      if (_waitsForYes(entry)) return false;
+      if (await _waitsForYes(entry)) return false;
       refused('no_accept');
       return true;
     }
-    if (_overtaken(entry)) {
-      refused('overtaken');
-      return true;
+    if (_cameBeforeYes(entry)) {
+      if (link.contactOf(user)!.outbound.any((o) => o.peerDeviceId == device)) {
+        refused('overtaken');
+        return true;
+      }
+      // A later one of this device is read next, and counts. This one is
+      // offered again, for when that one cannot be read: anyone can put one
+      // there in their name.
+      if (_handoffsOf(entry).last.localId != entry.localId) return false;
     }
     return _takeHandoff(
       link,
@@ -754,40 +760,51 @@ final class InboundReader {
   }
 
   /// Whether [entry], a handoff on our request queue of somebody we asked,
-  /// waits in the journal. It is no yes: one of their devices hands us a queue
+  /// stays in the journal. It is no yes: one of their devices hands us a queue
   /// because another just accepted, or because it still lists us from before.
   /// But that queue may be the only way to write to them once their yes is
-  /// known here, so it is offered again then (`FriendshipStart`), the newest of
-  /// a device alone, as long as the box could have brought that yes.
-  bool _waitsForYes(BoxInboxEntry entry) =>
-      _isNewestHandoff(entry) &&
-      DateTime.now().toUtc().difference(entry.receivedAt) <=
-          kBoxRedeliveryWindow;
-
-  /// Whether [entry], a friend's handoff on our request queue, came before the
-  /// friendship began here ([_waitsForYes]) and is of no use any more: that
-  /// device handed over again, or messages reach them already. It may name a
-  /// queue of a friendship before this one.
-  bool _overtaken(BoxInboxEntry entry) {
-    final friend = _box.friends?.contactOf(entry.peerUserId);
-    final since = friend?.legacy.conversationCreatedAt;
-    if (friend?.state != ContactState.friend ||
-        since == null ||
-        !entry.receivedAt.isBefore(since)) {
+  /// known here, so it is offered again then (`FriendshipStart`), as long as
+  /// the box could have brought that yes. The older ones of this device go.
+  ///
+  /// Not of somebody this device took out ([ContactStoreEnded.tookOut]): the
+  /// queue may be of that friendship, and the box takes a message for a dead
+  /// queue like any other, so what we write would be lost. Their next handoff
+  /// brings the way to them.
+  Future<bool> _waitsForYes(BoxInboxEntry entry) async {
+    final contacts = _box.firstContact?.firstContact;
+    if (contacts == null ||
+        contacts.tookOut(entry.peerUserId) ||
+        DateTime.now().toUtc().difference(entry.receivedAt) >
+            kBoxRedeliveryWindow) {
       return false;
     }
-    final addresses = {for (final o in friend!.outbound) o.peerDeviceId: o};
-    final live = _signal.cachedDeviceList(entry.peerUserId)?.liveDeviceIds;
-    return addresses.containsKey(entry.senderDeviceId) ||
-        !_isNewestHandoff(entry) ||
-        boxCoversLive(live ?? const [], addresses);
+    for (final older in _handoffsOf(entry)) {
+      if (older.localId == entry.localId) break;
+      await contacts.dismiss(older);
+      if (_chains.stale) break;
+      await _reads.removeRawReplay(older.localId);
+    }
+    return true;
   }
 
-  bool _isNewestHandoff(BoxInboxEntry entry) =>
-      _box.firstContact?.firstContact
-          .newestHandoff(entry.peerUserId, entry.senderDeviceId)
-          ?.localId ==
-      entry.localId;
+  /// Whether [entry], a friend's handoff on our request queue, came before the
+  /// friendship began here ([_waitsForYes]).
+  bool _cameBeforeYes(BoxInboxEntry entry) {
+    final friend = _box.friends?.contactOf(entry.peerUserId);
+    final since = friend?.legacy.conversationCreatedAt;
+    return friend?.state == ContactState.friend &&
+        since != null &&
+        entry.receivedAt.isBefore(since);
+  }
+
+  /// The handoffs of [entry]'s device on our request queue that are not
+  /// finished, [entry] among them, in the order they came.
+  List<BoxInboxEntry> _handoffsOf(BoxInboxEntry entry) =>
+      _box.firstContact?.firstContact.handoffs(
+        entry.peerUserId,
+        entry.senderDeviceId,
+      ) ??
+      [entry];
 
   /// Stores friend [userId]'s [device] address from its handoff
   /// ([BoxFriendLink.takeFriendHandoff]: store, ack, hand ours back). Once

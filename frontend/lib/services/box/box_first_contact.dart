@@ -538,19 +538,22 @@ class BoxFirstContact {
         e,
   ];
 
-  /// The last handoff that [deviceId] of [userId] put on our request queue and
-  /// that is not finished.
-  BoxInboxEntry? newestHandoff(int userId, int deviceId) => _store.pendingInbox
-      .where(
-        (e) =>
-            e.viaRequestQueue &&
-            e.carriedClaim == null &&
-            e.peerUserId == userId &&
-            e.senderDeviceId == deviceId,
-      )
-      .lastOrNull;
+  /// Whether a friendship with [userId] may have ended here in the time the
+  /// box keeps a message ([ContactStoreEnded.tookOut]).
+  bool tookOut(int userId) => _store.tookOut(userId);
 
-  /// Finishes [entry], a request that waited, unread.
+  /// What came on our request queue in the name of [userId]'s [deviceId], a
+  /// request apart, and is not finished, in the order it came.
+  List<BoxInboxEntry> handoffs(int userId, int deviceId) => [
+    for (final e in _store.pendingInbox)
+      if (e.viaRequestQueue &&
+          e.carriedClaim == null &&
+          e.peerUserId == userId &&
+          e.senderDeviceId == deviceId)
+        e,
+  ];
+
+  /// Finishes [entry], a request or a handoff that waited, unread.
   Future<void> dismiss(BoxInboxEntry entry) => _store.markInboxConsumed(entry);
 
   /// Every queue still held on a record nobody writes over any more, a

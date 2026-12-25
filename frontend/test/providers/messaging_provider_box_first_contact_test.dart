@@ -13,7 +13,6 @@ import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_session.dart';
-import 'package:fireplace/services/box/box_sibling_alive.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/box/queue_seal.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -3996,6 +3995,57 @@ void main() {
       );
     });
 
+    test('and handed over before that: a forged one in their name that came '
+        'later does not push it out', () async {
+      await askedAndAccepted();
+      await handsOverAsOlder();
+      bob.boxGoes();
+      final real = alice.store.pendingInbox.single;
+      await alice.store.journalDelivery(
+        rid: real.rid,
+        id: 'forged',
+        peerUserId: 5,
+        senderDeviceId: 1,
+        signal: '3:${base64Encode(List.filled(200, 7))}',
+        receivedAt: DateTime.now().toUtc(),
+        viaRequestQueue: true,
+      );
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+      await settle();
+      await alice.session.drainInboxSettled();
+
+      expect(
+        alice.recordOf(5)!.outbound.single.sid,
+        bob.recordOf(1)!.queues.single.sid,
+      );
+    });
+
+    test('and were a friend before: what they handed over may name a queue of '
+        'then, where what we write would be lost: only their next one counts', () async {
+      await alice.alsoOn(3, _PlayedQueue(9));
+      await befriend();
+      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+      alice.enc.plaintextOf = null;
+      expect(alice.recordOf(5), isNull);
+      await askedAndAccepted();
+      await handsOverAsOlder();
+      expect(alice.store.pendingInbox, isEmpty);
+      bob.boxGoes();
+
+      await read(relayed(E2eEnvelope.typeFriendAccepted));
+      alice.enc.plaintextOf = null;
+      await settle();
+      expect(alice.recordOf(5)!.outbound, isEmpty);
+
+      await bob.boxComes();
+      await settleUntil(() => alice.recordOf(5)!.outbound.isNotEmpty);
+      expect(
+        alice.recordOf(5)!.outbound.single.sid,
+        bob.recordOf(1)!.queues.single.sid,
+      );
+    });
+
     test('and a queue they handed over before the yes does not take the place '
         'of the one that came with it', () async {
       await askedAndAccepted();
@@ -4084,14 +4134,7 @@ void main() {
       };
     }
 
-    test('the first one passes our messages on', () async {
-      bob.reader.boxLinks.wire(alive: BoxSiblingAlive(store: bob.store));
-      await askedHandedOverAccepted();
-
-      expect(await reached(), {1});
-    });
-
-    test('the first one does not pass them on: both get them from us', () async {
+    test('both get what we write', () async {
       await bob.alsoOn(2, _PlayedQueue(5));
       await askedHandedOverAccepted();
 

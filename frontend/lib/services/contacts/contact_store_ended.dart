@@ -16,6 +16,10 @@ part of 'contact_store.dart';
 /// mark's place, and a mark no key opens any more would count as an unreadable
 /// contact, which stops every upload of the copy.
 extension ContactStoreEnded on ContactStore {
+  /// Whether [userId] was taken out here: known for [kBoxRedeliveryWindow] at
+  /// least ([forgetEnded]), also once they are a contact again.
+  bool tookOut(int userId) => _lookupRow.book.ended.containsKey(userId);
+
   /// Whether [copied], a contact as the server's copy names it, is missing
   /// here because this device lost it. A record held here wins over a mark, in
   /// this question and the next: friends again, or a removal a kill stopped.

@@ -106,9 +106,12 @@ class _FirstContact extends Fake implements BoxFirstContactLink, BoxFirstContact
   @override
   void offerAgain(int userId, {bool requests = false}) {}
 
-  /// Another one came after the one a test reads.
   @override
-  BoxInboxEntry? newestHandoff(int userId, int deviceId) => null;
+  bool tookOut(int userId) => false;
+
+  /// None waits but the one a test reads.
+  @override
+  List<BoxInboxEntry> handoffs(int userId, int deviceId) => const [];
 }
 
 class _Link implements BoxFriendLink {
@@ -609,7 +612,12 @@ void main() {
     );
     link.record = asked;
     final viaRequest = await fromFreshF(handoff(_sid('R')), 0);
-    expect(await deliver(viaRequest, peer: asked), isTrue);
+    expect(
+      await deliver(viaRequest, peer: asked),
+      isFalse,
+      reason: 'it waits for the yes: it may be the only way to write to them',
+    );
+    expect(link.contactOf(_friend)?.state, ContactState.pendingOut);
     expect(link.learned, isEmpty);
     expect(link.rekeyed, isEmpty);
   });
