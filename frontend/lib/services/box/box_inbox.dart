@@ -259,7 +259,7 @@ class BoxInbox {
   /// FRIEND or an account we asked (a `pendingOut` one: their queue handoff,
   /// item 5 and slice (f)'s accept, E15d/E15e), or a first contact's
   /// claim-bearing PreKey request from an account that is not blocked (E15c; a
-  /// friend's waits there, [BoxFirstContact.waits]). Anything else — a frame
+  /// friend's waits there, `BoxFirstContact.waits`). Anything else — a frame
   /// naming no account, one that
   /// does not open, a stranger's frame that is no request — is acked and
   /// dropped.

@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -69,6 +71,37 @@ class _Me extends EncryptionProvider {
     friendListHeld = true;
     return _friendList;
   }
+}
+
+/// The first-contact side of [_Link]'s record: a request that is accepted.
+class _FirstContact extends Fake implements BoxFirstContactLink, BoxFirstContact {
+  _FirstContact(this._link);
+
+  final _Link _link;
+
+  @override
+  BoxFirstContact get firstContact => this;
+
+  @override
+  bool get boxReady => true;
+
+  @override
+  ContactRecord? contactOf(int userId) => _link.contactOf(userId);
+
+  @override
+  Future<bool> befriend(
+    int userId, {
+    FirstContactClaim? profile,
+    ProfilePhotoRef? avatar,
+    List<ContactOutbound>? addresses,
+    Map<int, Map<String, dynamic>>? bundles,
+  }) async {
+    _link.record = _friendRecord;
+    return true;
+  }
+
+  @override
+  void firstContactFriend(int userId) {}
 }
 
 class _Link implements BoxFriendLink {
@@ -222,7 +255,7 @@ void main() {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxLinks.wire(friends: link);
+      ..boxLinks.wire(friends: link, firstContact: _FirstContact(link));
   });
 
   /// A frame naming friend 5's [device], as S's box journals it: from S's
@@ -594,6 +627,7 @@ void main() {
         isTrue,
       );
       expect(link.learned, [_sid('Q')]);
+      expect(link.contactOf(_friend)?.state, ContactState.friend);
     },
   );
 

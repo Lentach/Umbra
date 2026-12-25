@@ -148,7 +148,7 @@ final class FriendshipEnd {
   /// our invitation is what took that key). So it still lists us: it is told
   /// there. True once the box took the goodbye.
   ///
-  /// The journal need not be judged first ([BoxFriendGate]): the frame this
+  /// The journal need not be judged first (`FriendGate`): the frame this
   /// answers is what the first drain after a start reads.
   Future<bool> tellEnded(int user, ContactOutbound to) async {
     final link = _box.firstContact;
