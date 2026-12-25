@@ -18,7 +18,7 @@ The one build of `17d6dda8` (#444). Driven was a copy that differs from it in on
 | A break of 20 s, twice | The first text 2.2 and 4.8 s after the line is back |
 | The texts written during the break, "Ponów" | Each once on every device |
 | The friend invites somebody, they accept, the friend taps the name on the line at the top | The new chat opens |
-| A invites D, D accepts, a text each way; the timer on one minute, a text; the timer off, a text; A removes D; A invites D again, a text each way. N looks on | Contact, nothing, and contact again on all three; every text on both sides and on N; the text with the timer is gone on both sides after a minute, the one after it stays |
+| A invites D, D accepts, a text each way; the timer on one minute, a text; the timer off, a text; A removes D; A invites D again, a text each way. N looks on | Contact, nothing, and contact again on all three; the texts each way on both sides and on N; the text with the timer comes to D and is gone on both sides after a minute, the one after it is on D (these two were not looked for on N) |
 | **A text file and a PDF, both ways** (owed since `../pr-2.4-4/`) | Each once on all three devices, and saved from the chat they are byte for byte the files, on the friend's device and on N |
 | **Two texts for a page that is really hidden** (owed since `../pr-2.4-4/`) | "Umbra / New message", then "Umbra / 2 new messages"; the page still says `hidden`. Shown again: 2 unread in the list, each text once, and no card is left once the chat is open |
 | **A text for a hidden page whose chat is muted** (owed too) | No card in 12 s; shown again: 1 unread and the text, once |

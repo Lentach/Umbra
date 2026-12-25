@@ -1,6 +1,6 @@
 # Messaging refactor program (owner brief, 2026-12-15)
 
-**Status: ENDED. The owner ended the program on 2026-12-24 ("yes end the refactor and lift the lock", §2.1 item 75).** Phases 0, 1 and 2 are done; phases 3 to 6 are dropped (§4). The lock is lifted (§5). What stays in force: root `CLAUDE.md` §1, and here §3.5 and §3.7. What went out stands in §8, the last of it is web 0.2.144; the numbers at the end are in §6; the known faults are an ordinary list (§10).
+**Status: ENDED. The owner ended the program on 2026-12-24 ("yes end the refactor and lift the lock", §2.1 item 75).** Phases 0 and 1 are done; phase 2 ended with 2,490 lines in the provider, without the rest of step 2.5; phases 3 to 6 are dropped (§4). The lock is lifted (§5). **What stays in force:** root `CLAUDE.md` §1, and here §3.5, §3.7 (the encryption layer is closed) and, of §2, the one box connection. What went out stands in §8, the last of it is web 0.2.144; the numbers at the end are in §6; the known faults are an ordinary list (§10).
 
 **Program files:**
 - this file: the owner's decisions, the hard rules, the metrics table, the mutant ledger, the release log;
@@ -54,7 +54,7 @@ The program has ended (§2.1 item 75). Two of these decisions outlive it: the en
 - **Approvals.** The owner approves the research and the plan before ANY code change. After that: one owner OK per release, given only after the device drives.
 - **Releases.** One prod release per finished phase. Phase 1 cuts each phase into release-sized sub-phases of at most 5 merged PRs; each sub-phase is a release. The owner sees this cut at plan approval.
 - **Lock.** Messaging and box code is locked for features while this program runs: only bug and security fixes. The locked paths are listed in §5.
-- **The encryption layer is untouched.** Never edit `frontend/lib/services/encryption_service.dart`, `frontend/lib/providers/encryption_provider.dart`, `frontend/lib/providers/encryption/**`, `frontend/lib/services/encryption/**`, `frontend/third_party/libsignal_protocol_dart`. The CALLS into them may move; nothing else. The one exception is the storage move of items 55 and 60, and only after its own design gate.
+- **The encryption layer is untouched.** Never edit `frontend/lib/services/encryption_service.dart`, `frontend/lib/providers/encryption_provider.dart`, `frontend/lib/providers/encryption/**`, `frontend/lib/services/encryption/**`, `frontend/third_party/libsignal_protocol_dart`. The CALLS into them may move; nothing else. The one exception was the storage move of items 55 and 60, after its own design gate; it is dropped with the program (item 75).
 - **Box connection (privacy decision D2).** The app keeps ONE `/box` socket per device unless the owner lifts the hold on `2026-12-14-box-connection-split.md` in writing. Any socket change amends `metadata-privacy-decisions.md` and the privacy-policy wording in the same PR.
 - **Account untangling.** A one-page check at the phase-3 gate, not a full design (item 56); then the owner decides; then it is built as the LAST phase, or not at all.
 
@@ -268,9 +268,9 @@ Engineering note (lead, same day): the owner asked whether `github.com/shadcn/im
 73. **Both fixes go live: a friend who started over, and the chats after an early passcode** (2026-12-24, 16:16, to the overseer; relayed by its note K54). Asked "May I put both fixes live, on the web after one last test of the two together, and on Android with the next update?" (#431 and #419, with #419's two lines in the encryption layer and nothing else there): "yes pout them both?". On the web since 0.2.143 (§8).
 74. **Web 0.2.144: a new account's contacts, and the last part of the refactor so far** (2026-12-24, 22:13, to the overseer; relayed by its note F53). Asked "May I put the refactor's last part, the new-account fix and the partial second-device fix live on the web tonight?" (#438, #439 and #436): "go for a web update". The upload itself waited for the owner's yes in the release agent's own window, because the permission check of that session had stopped it: "YES" (2026-12-25, 02:20). Live a minute later (§8).
 75. **The program ends, and the lock is lifted** (2026-12-24, 22:47, to the overseer; relayed by its notes F56 and F58). Asked "May I end the refactor program and lift the lock on new chat features once the update is live?", with its advice to stop here and to split nothing more: "yes end the refactor and lift the lock". The update is web 0.2.144 (item 74).
-    - Phases 3 to 6 are dropped (§4), and with them the one-page check of item 56 and the storage move of items 55 and 60. Neither the connection code nor the encryption file is split.
+    - Phases 3 to 6 are dropped (§4), and with them the one-page check of item 56 and the storage move of items 55 and 60. So is what was left of step 2.5: the chat timer, history and stored rows, the wrappers that send an action. Neither the connection code nor the encryption file is split.
     - The lock (§5) is gone; what stays is in root `CLAUDE.md` §1. The encryption layer stays closed without the owner's own yes (§3.7): nobody asked them to open it. `2026-12-14-box-connection-split.md` stays on hold until the owner lifts that.
-    - Issues #329, #358, #368, #371 and #383 waited for a later phase. They are ordinary repairs now, like every open row of §10.
+    - Issues #329, #358, #368, #371 and #383 waited for a later phase, #381 for a repair in step 2.5 that was not built. None of them waits any more. #368, #371, #381 and #383 are ordinary repairs. **#329, #358 and the rows 11, 18, 31 and 69 of §10 lie in the encryption layer: they need the owner's own yes first (§3.7).**
 
 ## 3. Hard rules
 
@@ -310,7 +310,7 @@ If a phase spends its PR budget and its target metric has not moved, stop and re
 ### 3.5 Compatibility
 
 - A change to a persisted format must be readable by release N-1. If it cannot be, the owner decides before the merge and the release is marked non-rollbackable.
-- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (0.2.132 since 2026-12-20, emoji only, the wire of 0.2.131; 0.2.131 and 0.2.120 before), the oldest web bundle still cached, and a linked sibling device on N-1.
+- Wire changes are tested both ways, new to old and old to new. "Old" covers the published APK (the newest Android row of §8: 0.2.140 since 2026-12-24) and the ones before it that phones still run (0.2.137, 0.2.132, 0.2.131, 0.2.120), the oldest web bundle still cached, and a linked sibling device on N-1.
 
 ### 3.6 Devices, upgrades, rollback
 
@@ -324,7 +324,7 @@ Edit the encryption layer without the owner's own yes (the one exception that wa
 
 ## 4. Phases
 
-**Phase 2 was the last one. The owner dropped phases 3 to 6 on 2026-12-24 (§2.1 item 75).** The table and the text below stay as they were planned. Of phase 6 two things were done at the end: the map of the code has its true sizes, and the closing numbers are in §6. `traps.md` was not pruned.
+**Phase 2 was the last one, and it ended without the rest of step 2.5. The owner dropped phases 3 to 6 on 2026-12-24 (§2.1 item 75).** The table and the text below stay as they were planned. Of phase 6 two things were done at the end: the map of the code has its true sizes, and the closing numbers are in §6. `traps.md` was not pruned.
 
 | Phase | Content | Ends with |
 |---|---|---|
@@ -357,7 +357,7 @@ APK publishing stays parked unless the owner says otherwise. If an APK ships, th
 
 The encryption layer was never part of this lock. It stays closed without the owner's own yes (§3.7).
 
-## 6. Metrics (updated by every PR)
+## 6. Metrics (kept up by every PR until 2026-12-24)
 
 ### At the end: 2026-12-24, `17d6dda8`, web 0.2.144
 
@@ -371,8 +371,8 @@ What speaks for it and what speaks against it. The lines, procedures, fields and
 | The largest piece with a memory of its own | 11,808 lines | **3,053** (`message_outbox.dart`, sending) |
 | The longest procedure | 285 lines | **300** (`InboundReader._readFriend`). Over 100 lines: 10 before, 9 now |
 | Files of the modules that reach back into the provider | there were no modules | **0 of 37**; CI checks it |
-| Flutter tests | 4,658 | **5,983**; about half of the new ones came with the program |
-| Hand-made faults the tests notice | 10 of 18 | **18 of 18**; the ledger has grown to 1,226 |
+| Flutter tests | 4,658 | **5,983**. A little under half of the 1,325 new ones came with the moves; the others with repairs and with other work |
+| Hand-made faults the tests notice | 10 of 18 | **18 of 18** after step 2.0, before any code moved. Each move then ran the faults of the files it touched; the ledger has grown to 1,226 |
 | Faults that a move made | | **One on record**, caught before its merge (#391: the second look at a held device list) |
 
 **Not shown:** that later work gets quicker or safer; there is nothing to compare it with. **Never tried,** in any release of the program: an iPhone's browser.
@@ -632,7 +632,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 ## 9. Questions for the owner: ANSWERED on 2026-12-15 (§2.1); kept for the evidence they cite
 
-- **Scope of "the encryption layer is untouched".** (Answered again on 2026-12-22, items 55 and 60: the storage half moves out only before the first approved fix that needs it.) `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
+- **Scope of "the encryption layer is untouched".** (Answered again on 2026-12-22, items 55 and 60: the storage half moves out only before the first approved fix that needs it. That move is dropped with the program, item 75.) `encryption_service.dart` (7,254 lines, one class) and `encryption_provider.dart` also hold message STORAGE that is not cryptography: the unsent-message store (`saveBoxUnsent`, `encryption_service.dart:5841`), owed receipts, tombstones, seen marks, saved plaintext records. Phase 4 (reliability) changes exactly that storage. Options: keep the rule as written, or narrow it to the cryptography so the storage half can be extracted later under the same three-step rule.
   - Measured in session 1 (map, not re-opened by the lead): 39.8% of `EncryptionService` is message storage (2,765 lines, 140 members). No storage member names a type of the vendored Signal library. Signal keys and message rows already use different stores. 15 couplings join the two halves; one sits inside the per-session lock (`decrypt` reads and writes the replay row around the ratchet step, `encryption_service.dart:3535-3562`).
   - The messaging library makes 262 calls into `EncryptionProvider`; 60 of its members are called by the messaging library only.
 - **Phase 4 against earlier decisions.** Decision 104 (2026-10-17) rejected a persisted outbox with automatic resend; decisions 19, 25, 58 say no automatic resend; decision 156 allows one narrow automatic re-send; decisions 167, 168 keep the silent drop at the box. Every reliability change of phase 4 is therefore an owner question, asked with evidence.
@@ -641,7 +641,7 @@ NEW tests carry their proof in `scripts/messaging-mutants.mjs` (PR 2.0-2): every
 
 ## 10. Defect candidates found by the reading (not fixed and not driven on a device, unless the row says so)
 
-**An ordinary list since the program ended (§2.1 item 75): new faults go on here, the next free number is 76.** 74 rows (62 was never given out): 22 are cured, one of them (66) only by half, and 52 are open. Cured: rows 8 (#366) and 9 (#367), 13 (#386), 15 (#388), 16 and 17 (#389), 23, 24 and 27 (#394), 36 (#400), 26 (#402), 25 (#404), 47 (#408), 32, 34 and 51 (#409), 54 (#411), 60 (#415), 1 (#421), 65 (#431), 66 (#436) and 72 (#439). On the web all of them are live since 0.2.144 at the latest (rows 1 and 60 are faults of phones only). Android 0.2.140 does not have the cures of rows 1, 65, 66 and 72 yet. A cure needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only. **Since 2026-12-23 (§2.1 item 67)** a row by reading says how a person gets there, step by step; if nobody can say it or make it happen, the row stays and nothing is built.
+**An ordinary list since the program ended (§2.1 item 75): new faults go on here, the next free number is 76.** Where a row waits for "the phase-4 gate" or "the reliability phase", that phase is dropped: a row in the encryption layer (11, 18, 31, 69) needs the owner's own yes, any other is an ordinary repair. 74 rows (62 was never given out): 22 are cured, one of them (66) only by half, and 52 are open (of these, row 70 is mended by half). Cured: rows 8 (#366) and 9 (#367), 13 (#386), 15 (#388), 16 and 17 (#389), 23, 24 and 27 (#394), 36 (#400), 26 (#402), 25 (#404), 47 (#408), 32, 34 and 51 (#409), 54 (#411), 60 (#415), 1 (#421), 65 (#431), 66 (#436) and 72 (#439). On the web all of them are live since 0.2.144 at the latest (rows 1 and 60 are faults of phones only). Android 0.2.140 does not have the cures of rows 1, 65, 66 and 72 yet. A cure needs a failing test and a device drive first. "Lead" = the lead read the code lines; "map" = a helper agent's finding only. **Since 2026-12-23 (§2.1 item 67)** a row by reading says how a person gets there, step by step; if nobody can say it or make it happen, the row stays and nothing is built.
 
 | # | Candidate | Where | Checked by |
 |---|---|---|---|

@@ -1,6 +1,6 @@
 # Messaging refactor: lead handbook
 
-**A record since 2026-12-24: the owner ended the program (program doc §2.1 item 75).** The reading check of §0 is not asked any more, and the way of working in §2 binds no later change. What binds is in root `CLAUDE.md` §1. §3 and §4 still help whoever changes the checks (`scripts/messaging-metrics.mjs`, `scripts/verify-messaging-direction.mjs`, `scripts/messaging-mutants.mjs`) or the shell tests.
+**A record since 2026-12-24: the owner ended the program (program doc §2.1 item 75).** The reading check of §0 is not asked any more, and the way of working in §2 binds no later change. What binds is named in the status line of the program doc: root `CLAUDE.md` §1 and four rules there, among them the closed encryption layer. §3 and §4 still help whoever changes the checks (`scripts/messaging-metrics.mjs`, `scripts/verify-messaging-direction.mjs`, `scripts/messaging-mutants.mjs`) or the shell tests.
 
 **Written:** 2026-12-16, at the end of step 2.0, by the lead who ran Phases 0 and 1 and step 2.0. **For:** a lead who starts with no memory of them. It holds what the other program files do not say: where each piece of knowledge is, how the work is run, why the tools are built as they are, and what the tests rest on. Code wins over this file; the program doc and the plan win on rules. Update it at the end of every step.
 

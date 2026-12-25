@@ -1,6 +1,6 @@
 # Messaging and box: how the code is built, and the device regression script
 
-**Describes:** master `20abf630` (0.2.128), read 2026-12-15, kept up by each PR since. Counted again on `17d6dda8` (2026-12-24, web 0.2.144): the sizes of §1, the lines of `CP` in §2, the lines of `MP` in §6, the counts of §7 and §9. **Owner of this file:** whoever changes the code. A PR that changes a fact below changes this file too. The messaging refactor program (`docs/plans/2026-12-15-messaging-refactor-program.md`) wrote it and ended on 2026-12-24. Code wins over this file.
+**Describes:** master `20abf630` (0.2.128), read 2026-12-15, kept up by each PR since. Counted again on `17d6dda8` (2026-12-24, web 0.2.144): the sizes of §1, the lines of `CP` in §2, the lines of `MP` in §6 and §7, the calls and signals of §7, the test files and planted faults of §9. **Owner of this file:** whoever changes the code. A PR that changes a fact below changes this file too. The messaging refactor program (`docs/plans/2026-12-15-messaging-refactor-program.md`) wrote it and ended on 2026-12-24. Code wins over this file.
 
 Marks: **[lead]** the program lead opened the code; **[map]** from a helper agent's map with its own verification pass; **[map, unchecked]** from a map without one. Evidence for the marks is in `docs/plans/2026-12-15-messaging-refactor-research.md`.
 
@@ -16,7 +16,7 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 | `BoxSession` | `S/box_session.dart` + 5 parts | 1,836 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements five interfaces: `BoxOutbox`, `BoxFriendGateOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
 | `BoxClient` | `S/box_client.dart` | 1,157 lines | The ONE `/box` socket: one socket (`_socket`), one resubscribe map (`_set`), one hold flag (`_subscribesHeld`), one wait before a refused `subscribe` is asked again (`_askTimer`). After a break the account socket wakes it (`wake`), but not within 30 s of the last `subscribe`. Signs five verbs over the socket id [lead] |
 | `BoxInbox` | `S/box_inbox.dart` | 440 lines | Journal, ack, then offer each frame to a consumer that answers "finished" or "not yet" [lead] |
-| Other box services | `S/` (41 files in all) | 9,953 lines | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
+| Other box services | `S/` (41 files in all) | 9,953 lines with the three rows above, 6,520 without them | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
 | `ContactStore` | `services/contacts/contact_store.dart` + 7 parts | 2,576 lines | Persisted contacts, queue keys, the inbox journal (`boxin_v1`) and eight other `e2e_<uid>_box*` row families [map] |
 | Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,821 lines | CLOSED: no edit without the owner's own yes (program §3.7). It was never part of the program. Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
 | Backend box | `backend/src/box/**` | | Stores and forwards opaque blobs per queue. Imports nothing from the account code [lead] |
@@ -119,7 +119,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 7. Notifications
 
-- One notifier. 29 `notifyListeners()` calls in the shell and its parts, and eight modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`, `ArrivedMessages`, `InboundReader`: `..changed.listen(notifyListeners)`; `FriendshipEnd`: the friends lists first, then the same; `FriendshipStart`: the same, while the friends lists hear its own `contactsChanged`, as they hear that of `FriendRequests`), all synchronous.
+- One notifier. 29 `notifyListeners()` calls in the shell and its parts, and eight modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`, `ArrivedMessages`, `InboundReader`: `..changed.listen(notifyListeners)`; `FriendshipEnd`: the friends lists first, then the same; `FriendshipStart`: the same, while the friends lists hear its own `contactsChanged`, as they hear that of `FriendRequests`), all synchronous. Two more notify by signals with other names: `SignalSender` (`indicatorsChanged`) and `ProfileSync` (`ownPhotoChanged`; `friendPhotoChanged` through `_afterProfileChange`).
 - `messages` returns the live internal list, the timeline's own rows (`MP:668`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
 - One inbound message synchronously notifies `MessagingProvider`, `ConversationsProvider` and, on a failed decrypt, `EncryptionProvider` [map].
 - Two side channels bypass the notifier: `countdownTickNotifier` and the stream `boxActionFailures` [map, unchecked].
@@ -136,12 +136,12 @@ Renaming any of these strands data on devices or makes old clients drop messages
 - 123 test files name the class (`git grep -lw`); all doubles are subclasses of the real class; no interface, no mock [map, unchecked].
 - Line coverage (whole suite): provider library 90.3%, `S/` 96.7%, `ConnectionProvider` 88.6% [lead].
 - Mutant sample: 18 hand-made mutants, 10 killed, 8 survived; 6 of 7 mutants on reset and stale-session state survived; 7 kills hang on one test each [lead]. The table is in the research doc §4.
-- After step 2.0 the same 18 mutants are all killed; the ledger holds 69 hand-made faults, 67 killed and 2 recorded as not observable (program doc §7).
+- After step 2.0 the same 18 mutants were all killed, and the ledger held 69 hand-made faults. It holds 1,226 at the end of the program (program doc §6 and §7).
 - Shell safety tests (refactor step 2.0): `frontend/test/providers/messaging_shell_*_test.dart`. They build the provider ONLY through `frontend/test/support/messaging_shell.dart` and call only the entry points the plan fixes (§2 rule 7), so they stay byte-identical while the class is split; when wiring changes, the helper changes. Their faults are in `scripts/messaging-mutants.mjs` (one command re-runs them).
 
 ## 10. Device regression script (v0)
 
-Run before every release of the program, on three surfaces: the web build in a desktop browser, the test Samsung, and the Android emulator. The ORACLE is the previous release on the same devices: run the script once on the old build, write down what each step shows, then run it on the new build. Any difference is a regression until explained. **The baseline run on 0.2.128 (master `059d5786`, staging, 2026-12-16) is in `messaging-baseline-0.2.128.md`:** what each step showed per surface, the setup, and the pre-existing findings F1 (a red "Ponów" web text can still be delivered) and F2 (a web-recorded voice note does not play on Android).
+Made for the releases of the program, which has ended. No rule asks for it before every release any more; it is the list to take when a change touches how messages are sent or read. Before a web release the everyday situations at the end of this section are played (`docs/agents/testing-and-ci.md`). It was run on three surfaces: the web build in a desktop browser, the test Samsung, and the Android emulator. The ORACLE is the previous release on the same devices: run the script once on the old build, write down what each step shows, then run it on the new build. Any difference is a regression until explained. **The baseline run on 0.2.128 (master `059d5786`, staging, 2026-12-16) is in `messaging-baseline-0.2.128.md`:** what each step showed per surface, the setup, and the pre-existing findings F1 (a red "Ponów" web text can still be delivered) and F2 (a web-recorded voice note does not play on Android).
 
 Cast: account **A** on the web, **A2** = the same account on the emulator (a linked sibling), account **B** on the Samsung. For step 11 a third account **C** in a private browser window.
 
@@ -170,7 +170,7 @@ Always true, on every step: no message is shown twice; no message is missing; or
 | 19 | Copy the diagnostic log on each device after the run | Counts of `SEND_DUPLICATE_BLOCKED`, `BOX_UNKNOWN_TYPE`, `DECRYPT_REFUSED_REVOKED_ORIGIN`, `BOX_RETRY_NO_ROUTE`, `BOX_HELD` compared with the baseline run |
 | 20 | Server: 10-minute log watch after deploy | 0 lines that contain "error" or "exception" |
 
-Not covered by v0 and added when a phase touches them: key-change holds, account deletion. Linking and removing a device, the restore and the iPhone are situations of their own, below.
+Not covered by v0: key-change holds, account deletion. Linking and removing a device, the restore and the iPhone are situations of their own, below.
 
 ### The everyday situations beside it (since 2026-12-24)
 
