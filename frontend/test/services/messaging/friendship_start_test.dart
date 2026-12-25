@@ -44,6 +44,22 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
   /// Whether the box makes no queue.
   bool noQueue = false;
 
+  /// When the last request kept came.
+  DateTime? cameAt;
+
+  @override
+  Future<bool> keep({
+    required int userId,
+    required int deviceId,
+    required String signal,
+    required FirstContactClaim claim,
+    int? localId,
+    DateTime? receivedAt,
+  }) async {
+    cameAt = receivedAt;
+    return true;
+  }
+
   void _put(int user, ContactState state) =>
       held[user] = contactRecord(user, 'bob', state, box: true);
 
@@ -338,6 +354,32 @@ void main() {
       'friends lists',
       'what waited to be read',
     ]);
+  });
+
+  test('their request is kept by the day it came, however long it waited', () async {
+    final came = DateTime.now().toUtc().subtract(const Duration(days: 20));
+
+    expect(
+      await start.readRequest(
+        BoxInboxEntry(
+          rid: 'request-rid',
+          id: 'm1',
+          localId: 1,
+          peerUserId: _bob,
+          senderDeviceId: 4,
+          signal: '3:AQID',
+          carriedClaim: BoxFirstContact.encodeClaim(
+            (username: 'bob', tag: '0002'),
+          ),
+          receivedAt: came,
+          acked: true,
+        ),
+        '3:AQID',
+      ),
+      isTrue,
+    );
+
+    expect(contacts.cameAt, came);
   });
 
   test('a request of ours without a queue goes to nobody, and what waited of '
