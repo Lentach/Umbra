@@ -40,7 +40,7 @@ void main() {
           id,
           (_) => ContactRecord(
             userId: id,
-            username: 'u$id',
+            username: 'user$id',
             tag: id.toString().padLeft(4, '0'),
             state: state,
             boxOrigin: ContactBoxOrigin(
@@ -60,9 +60,9 @@ void main() {
         ..boxDeclineRequest = ((_) async => throw StateError('no box'));
 
       friends
-        ..searchUsers('u2#0002')
+        ..searchUsers('user2#0002')
         ..onSearchUsersResult([
-          {'id': 2, 'username': 'u2', 'tag': '0002'},
+          {'id': 2, 'username': 'user2', 'tag': '0002'},
         ])
         ..sendFriendRequest(2);
       expect(friends.sendActionFor(2), InvitationActionStatus.inFlight);
@@ -97,9 +97,9 @@ void main() {
       ]) {
         final friends = provider()
           ..boxSendRequest = ((_) async => answer)
-          ..searchUsers('u2#0002')
+          ..searchUsers('user2#0002')
           ..onSearchUsersResult([
-            {'id': 2, 'username': 'u2', 'tag': '0002'},
+            {'id': 2, 'username': 'user2', 'tag': '0002'},
           ])
           ..sendFriendRequest(2);
         await pumpEventQueue();
@@ -116,9 +116,9 @@ void main() {
         ..boxSendRequest = ((_) => Completer<FirstContactSend>().future);
       await put(8, ContactState.pendingIn);
       friends
-        ..searchUsers('u2#0002')
+        ..searchUsers('user2#0002')
         ..onSearchUsersResult([
-          {'id': 2, 'username': 'u2', 'tag': '0002'},
+          {'id': 2, 'username': 'user2', 'tag': '0002'},
         ])
         ..sendFriendRequest(2)
         ..rejectFriendRequest(-11)
@@ -164,9 +164,9 @@ void main() {
       final friends = provider()
         ..boxSendRequest = ((_) => Completer<FirstContactSend>().future);
       friends
-        ..searchUsers('u2#0002')
+        ..searchUsers('user2#0002')
         ..onSearchUsersResult([
-          {'id': 2, 'username': 'u2', 'tag': '0002'},
+          {'id': 2, 'username': 'user2', 'tag': '0002'},
         ])
         ..sendFriendRequest(2);
       expect(friends.sendActionFor(2), InvitationActionStatus.inFlight);
@@ -184,7 +184,7 @@ void main() {
       expect(outcome?.requestId, -2);
       expect(outcome?.conversationId, localConversationIdFor(2));
       final accepted = friends.consumePendingFriendAccepted();
-      expect(accepted?.name, 'u2');
+      expect(accepted?.name, 'user2');
       expect(accepted?.peerUserId, 2);
       expect(accepted?.conversationId, localConversationIdFor(2));
     });
@@ -223,9 +223,9 @@ void main() {
         ..boxAcceptRequest = ((_) => Completer<FirstContactAccept>().future)
         ..onBoxFriendshipMade(2, outgoing: false);
       friends
-        ..searchUsers('u3#0003')
+        ..searchUsers('user3#0003')
         ..onSearchUsersResult([
-          {'id': 3, 'username': 'u3', 'tag': '0003'},
+          {'id': 3, 'username': 'user3', 'tag': '0003'},
         ])
         ..sendFriendRequest(3)
         ..acceptFriendRequest(-4);
@@ -338,9 +338,9 @@ void main() {
             sends++;
             return answer.future;
           })
-          ..searchUsers('u2#0002')
+          ..searchUsers('user2#0002')
           ..onSearchUsersResult([
-            {'id': 2, 'username': 'u2', 'tag': '0002'},
+            {'id': 2, 'username': 'user2', 'tag': '0002'},
           ])
           ..sendFriendRequest(2)
           ..sendFriendRequest(2);
@@ -410,7 +410,7 @@ void main() {
           List<Object?>? answer;
           var done = false;
           unawaited(
-            friends.lookupHandle('u2#0002').then((a) {
+            friends.lookupHandle('user2#0002').then((a) {
               answer = a;
               done = true;
             }),
@@ -441,9 +441,9 @@ void main() {
         fakeAsync((async) {
           final friends = provider()
             ..setEmitCallback((event, data) {})
-            ..searchUsers('u2#0002')
+            ..searchUsers('user2#0002')
             ..onSearchUsersResult([
-              {'id': 2, 'username': 'u2', 'tag': '0002'},
+              {'id': 2, 'username': 'user2', 'tag': '0002'},
             ]);
 
           expect(async.nonPeriodicTimerCount, 0);

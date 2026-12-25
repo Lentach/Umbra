@@ -435,6 +435,14 @@ class AppLocalizationsPl extends AppLocalizations {
       'Brak odpowiedzi. Sprawdź połączenie i spróbuj ponownie.';
 
   @override
+  String get userSearchNumberMissing =>
+      'Brakuje numeru. Po nazwie wpisz # i 4 cyfry, na przykład username#1234.';
+
+  @override
+  String get userSearchNameNotRight =>
+      'Nazwa się nie zgadza: ma 3-20 znaków, tylko litery, cyfry i _, bez spacji, na przykład username#1234.';
+
+  @override
   String get invitationWantsToConnect => 'Chce się połączyć';
 
   @override
@@ -2504,6 +2512,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String snackbarHistoryBackupExported(int records, int contacts) {
     return 'Zapisano kopię: $records wiadomości, $contacts kontaktów';
   }
+
+  @override
+  String get snackbarHistoryBackupNotSaved =>
+      'Niczego nie zapisano. Okno zamknięto bez wyboru miejsca.';
+
+  @override
+  String get snackbarHistoryBackupUnknown =>
+      'Nie wiadomo, czy kopia się zapisała. Sprawdź, czy plik jest na miejscu.';
 
   @override
   String get snackbarHistoryBackupExportFailed =>

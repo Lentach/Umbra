@@ -842,6 +842,18 @@ abstract class AppLocalizations {
   /// **'Brak odpowiedzi. Sprawdź połączenie i spróbuj ponownie.'**
   String get userSearchNoAnswer;
 
+  /// No description provided for @userSearchNumberMissing.
+  ///
+  /// In pl, this message translates to:
+  /// **'Brakuje numeru. Po nazwie wpisz # i 4 cyfry, na przykład username#1234.'**
+  String get userSearchNumberMissing;
+
+  /// No description provided for @userSearchNameNotRight.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nazwa się nie zgadza: ma 3-20 znaków, tylko litery, cyfry i _, bez spacji, na przykład username#1234.'**
+  String get userSearchNameNotRight;
+
   /// No description provided for @invitationWantsToConnect.
   ///
   /// In pl, this message translates to:
@@ -4304,11 +4316,23 @@ abstract class AppLocalizations {
   /// **'Przywróć z pliku kopii'**
   String get historyBackupImportButton;
 
-  /// Success toast after a backup file was handed to the platform. Names what went in so the user can judge whether it looks complete.
+  /// Success toast, only after an app or a place was chosen for the backup file. Names what went in so the user can judge whether it looks complete.
   ///
   /// In pl, this message translates to:
   /// **'Zapisano kopię: {records} wiadomości, {contacts} kontaktów'**
   String snackbarHistoryBackupExported(int records, int contacts);
+
+  /// Toast after the share window was closed without a choice: there is no file.
+  ///
+  /// In pl, this message translates to:
+  /// **'Niczego nie zapisano. Okno zamknięto bez wyboru miejsca.'**
+  String get snackbarHistoryBackupNotSaved;
+
+  /// Toast when the platform does not tell what became of the backup file. Never say it is saved then.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie wiadomo, czy kopia się zapisała. Sprawdź, czy plik jest na miejscu.'**
+  String get snackbarHistoryBackupUnknown;
 
   /// No description provided for @snackbarHistoryBackupExportFailed.
   ///

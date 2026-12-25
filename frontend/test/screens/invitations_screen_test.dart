@@ -651,6 +651,74 @@ void main() {
     expect(find.text(l10n.userNotFound), findsNothing);
   });
 
+  // The server refuses such a handle without an answer, and the screen took
+  // the silence for a missing connection.
+  group('what the server would refuse is never asked', () {
+    late List<Object?> asked;
+
+    Future<void> search(WidgetTester tester, String typed) async {
+      await tester.enterText(
+        find.byKey(const Key('invitation-handle-field')),
+        typed,
+      );
+      await tester.tap(find.byKey(const Key('invitation-handle-submit')));
+      await tester.pump();
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      asked = [];
+      final friends = FriendsProvider()
+        ..setEmitCallback((_, data) => asked.add((data as Map)['handle']));
+      addTearDown(friends.dispose);
+      await _pumpInvitations(tester, friends);
+    }
+
+    for (final typed in [' bob#0002 ', 'bob #0002', 'bob\u00a0# 0002']) {
+      testWidgets('white space around the name and the number does not '
+          'matter: "$typed"', (tester) async {
+        await open(tester);
+        await search(tester, typed);
+
+        expect(asked, ['bob#0002']);
+        // The search's own timeout must not outlive the test.
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+
+    for (final typed in ['bob', 'bob #', 'bob#12', 'bob0002', 'bob#00 02']) {
+      testWidgets('"$typed" says at once that the number is missing, and with '
+          'the number it searches', (tester) async {
+        await open(tester);
+        await search(tester, typed);
+
+        expect(find.text(l10n.userSearchNumberMissing), findsOneWidget);
+        expect(
+          find.byKey(const Key('invitation-search-progress')),
+          findsNothing,
+        );
+        expect(asked, isEmpty);
+
+        await search(tester, 'bob#0002');
+        expect(find.text(l10n.userSearchNumberMissing), findsNothing);
+        expect(asked, ['bob#0002']);
+        await tester.pump(const Duration(seconds: 11));
+      });
+    }
+
+    // "jan kowalski" is not searched as "jankowalski": that may be somebody.
+    for (final typed in ['jan kowalski#0002', 'żółw#0002', 'ab#0002']) {
+      testWidgets('"$typed": says at once that the name is not right', (
+        tester,
+      ) async {
+        await open(tester);
+        await search(tester, typed);
+
+        expect(find.text(l10n.userSearchNameNotRight), findsOneWidget);
+        expect(asked, isEmpty);
+      });
+    }
+  });
+
   testWidgets('an empty answer still says "user not found"', (tester) async {
     final friends = FriendsProvider()..setEmitCallback((_, _) {});
     await _pumpInvitations(tester, friends);

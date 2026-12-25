@@ -91,6 +91,13 @@ class BoxMediaFetcher {
   /// again.
   final Set<String> _forgotten = {};
 
+  final StreamController<String> _kept = StreamController.broadcast();
+
+  /// The id (`boxB64`) of each file a download has just kept on this device,
+  /// whoever asked for it. A viewer whose own try failed asks again then; one
+  /// that is shown, or can never be, is not named a second time.
+  Stream<String> get kept => _kept.stream;
+
   static String _key(int userId, Uint8List id) => '$userId:${boxB64(id)}';
 
   /// The kept copy, else a download (which is then kept). Null when there is
@@ -188,6 +195,7 @@ class BoxMediaFetcher {
     _retries.clear();
     _queue.clear();
     _pending.clear();
+    unawaited(_kept.close());
   }
 
   Future<void> _drain() async {
@@ -305,6 +313,7 @@ class BoxMediaFetcher {
           }
           return const _Fetch(_Outcome.gone);
         }
+        if (!_disposed) _kept.add(boxB64(id));
         return _Fetch(_Outcome.kept, ciphertext: ciphertext);
       // `GET /box/media` is limited per IP: a burst of arrivals waits it out.
       case BoxRefused(code: BoxCode.rateLimited, :final retryAfter):

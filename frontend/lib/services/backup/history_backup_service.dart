@@ -8,13 +8,17 @@ import '../../utils/message_ids.dart';
 import '../contacts/contact_record.dart';
 import '../encryption/content_kv.dart';
 import '../plaintext_record_codec.dart';
+import 'backup_file_fate.dart';
 import 'backup_file_out_stub.dart'
     if (dart.library.io) 'backup_file_out_io.dart'
     show emitBackupFile;
 import 'history_backup.dart';
 
-/// How much a backup carries, or restored.
+/// How much a backup restored.
 typedef HistoryBackupCounts = ({int records, int contacts});
+
+/// How much a finished backup carries, and what became of its file.
+typedef HistoryBackupExport = ({int records, int contacts, BackupFileFate file});
 
 /// A message's wire identity: `(_wsid, _wid)` (`PlaintextRecordCodec`).
 typedef _Wire = ({int senderId, String wireId});
@@ -38,7 +42,7 @@ class HistoryBackupService {
   HistoryBackupService({
     required Future<ContentKv> Function() open,
     HistoryBackupCodec? codec,
-    Future<void> Function(Uint8List bytes, String filename)? emit,
+    Future<BackupFileFate> Function(Uint8List bytes, String filename)? emit,
     Future<int?> Function(int count)? allocateLocalIds,
     Future<bool Function(({int senderId, String wireId}) wire)> Function()?
     tombstones,
@@ -73,7 +77,7 @@ class HistoryBackupService {
   /// browser download on web. Injectable because the VM test host has
   /// neither, and the export logic (what goes in, what stays out) is what
   /// needs covering, not the channel.
-  final Future<void> Function(Uint8List bytes, String filename) _emit;
+  final Future<BackupFileFate> Function(Uint8List bytes, String filename) _emit;
 
   /// Web is EXPORT-ONLY (owner's plan). Not a capability gap — `file_picker`
   /// reads files there fine — but a deliberate scope line: the native build
@@ -98,13 +102,14 @@ class HistoryBackupService {
   }
 
   /// Seals everything this device holds for [userId] and hands the file to
-  /// the platform. Returns what went in.
+  /// the platform. Returns what went in, and whether the file was handed on:
+  /// the export is not saved because it was made.
   ///
   /// An EMPTY backup is still produced and still shared: "you have nothing
   /// stored locally" is a fact the user is entitled to discover by looking at
   /// the file, and refusing would make the button look broken on a fresh
   /// device.
-  Future<HistoryBackupCounts> exportAndShare({
+  Future<HistoryBackupExport> exportAndShare({
     required int userId,
     required String passphrase,
   }) async {
@@ -133,12 +138,13 @@ class HistoryBackupService {
       ),
       passphrase,
     );
-    await _emit(bytes, filenameFor(DateTime.now()));
+    final file = await _emit(bytes, filenameFor(DateTime.now()));
     E2ePersistentDiag.record('HISTORY_BACKUP_EXPORTED', {
       'records': records.length,
       'contacts': contacts.length,
+      'file': file.name,
     });
-    return (records: records.length, contacts: contacts.length);
+    return (records: records.length, contacts: contacts.length, file: file);
   }
 
   /// Asks the user for a file and writes its rows back.

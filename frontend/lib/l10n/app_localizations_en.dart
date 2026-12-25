@@ -433,6 +433,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'No answer. Check your connection and try again.';
 
   @override
+  String get userSearchNumberMissing =>
+      'The number is missing. After the name, type # and 4 digits, like username#1234.';
+
+  @override
+  String get userSearchNameNotRight =>
+      'That name is not right: it has 3-20 characters, only letters, digits and _, no spaces, like username#1234.';
+
+  @override
   String get invitationWantsToConnect => 'Wants to connect';
 
   @override
@@ -2464,6 +2472,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String snackbarHistoryBackupExported(int records, int contacts) {
     return 'Backup saved: $records messages, $contacts contacts';
   }
+
+  @override
+  String get snackbarHistoryBackupNotSaved =>
+      'Nothing was saved. The window was closed before a place was chosen.';
+
+  @override
+  String get snackbarHistoryBackupUnknown =>
+      'It is not known whether the backup was saved. Check that the file is there.';
 
   @override
   String get snackbarHistoryBackupExportFailed =>

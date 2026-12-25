@@ -31,6 +31,9 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
 
   FriendsProvider? _friends;
   bool _searching = false;
+
+  /// Whether the last search asked the server, and if not, why.
+  HandleSearch _lastSearch = HandleSearch.asked;
   bool _handlingProviderChange = false;
 
   @override
@@ -101,13 +104,16 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
   }
 
   void _search() {
-    final handle = _handleController.text.trim();
+    final typed = _handleController.text;
     final friends = context.read<FriendsProvider>();
-    if (handle.isEmpty || friends.searchInFlight) return;
+    if (typed.trim().isEmpty || friends.searchInFlight) return;
 
     // Each search spends the target's one-time pre-keys: one at a time.
-    friends.searchUsers(handle);
-    setState(() => _searching = friends.searchInFlight);
+    final search = friends.searchUsers(typed);
+    setState(() {
+      _lastSearch = search;
+      _searching = friends.searchInFlight;
+    });
   }
 
   void _actOnIncoming(FriendRequestModel request, InvitationAction action) {
@@ -168,6 +174,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
                     child: _InvitationContent(
                       handleController: _handleController,
                       searching: _searching,
+                      lastSearch: _lastSearch,
                       actingRequestActions: _actingRequestActions,
                       friends: friends,
                       expandedRequestId: expandedRequestId,
@@ -258,6 +265,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
 class _InvitationContent extends StatelessWidget {
   final TextEditingController handleController;
   final bool searching;
+  final HandleSearch lastSearch;
   final FriendsProvider friends;
   final Map<int, InvitationAction> actingRequestActions;
 
@@ -271,6 +279,7 @@ class _InvitationContent extends StatelessWidget {
   const _InvitationContent({
     required this.handleController,
     required this.searching,
+    required this.lastSearch,
     required this.friends,
     required this.actingRequestActions,
     required this.expandedRequestId,
@@ -305,6 +314,16 @@ class _InvitationContent extends StatelessWidget {
         )
         .toList(growable: false);
 
+    final nothingFound = switch (lastSearch) {
+      HandleSearch.numberMissing => l10n.userSearchNumberMissing,
+      HandleSearch.nameNotRight => l10n.userSearchNameNotRight,
+      HandleSearch.asked when !(friends.searchResults?.isEmpty ?? false) =>
+        null,
+      HandleSearch.asked when friends.searchUnanswered =>
+        l10n.userSearchNoAnswer,
+      HandleSearch.asked => l10n.userNotFound,
+    };
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -313,11 +332,10 @@ class _InvitationContent extends StatelessWidget {
           searching: searching,
           onSearch: onSearch,
         ),
-        if (friends.searchResults != null &&
-            friends.searchResults!.isEmpty) ...[
+        if (nothingFound != null) ...[
           const SizedBox(height: 12),
           Text(
-            friends.searchUnanswered ? l10n.userSearchNoAnswer : l10n.userNotFound,
+            nothingFound,
             textAlign: TextAlign.center,
             style: RpgTheme.bodyFont(
               fontSize: 14,
