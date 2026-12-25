@@ -14,7 +14,9 @@ import 'signal_port.dart';
 
 /// What is known of somebody we removed while frames of theirs were held.
 enum LateGoodbyeStage {
-  /// The search for the key that is theirs now runs: the frames wait.
+  /// The search for the key that is theirs now runs. What came on a queue of
+  /// the friendship that ended waits, and so does a request of theirs: that
+  /// would make them a contact, whose key is not looked for here.
   asking,
 
   /// They did start over, and the frames held are of that key: they are read,
@@ -26,7 +28,11 @@ enum LateGoodbyeStage {
 /// A friendship that ended while frames of the friend were held, under a key
 /// that nobody confirmed here ([LateGoodbye.before]).
 final class HeldAtEnd {
-  HeldAtEnd._(this.record, this.pinned, this.frames);
+  HeldAtEnd._(this.own, this.record, this.pinned, this.frames);
+
+  /// The account of ours that ended it: another may be signed in by the time
+  /// anything here is answered.
+  final int? own;
 
   /// The friend, as they stood before the end.
   final ContactRecord record;
@@ -45,14 +51,18 @@ final class HeldAtEnd {
 /// Therefore the friendship ends FIRST. From then on they are no contact, and a
 /// key pinned for them is a leftover (decision 112). One search of their handle
 /// follows, in the act of the person who removed them, and says which key is
-/// theirs now. It must be the one the held frames carry: then these are read,
-/// and the queue they hand over takes the goodbye and nothing else. The search
-/// names the pinned key when nobody started over and somebody only claimed it:
-/// then the goodbye goes where it always goes. With any other key, or no
-/// answer, they are not told now; after no answer an invitation of ours still
-/// can (`FriendshipEnd.tellEnded`), as long as the app runs.
+/// theirs now. It must be the one the held frames carry, and the bundle served
+/// with it must be signed by it: then these frames are read, and the queue they
+/// hand over takes the goodbye and nothing else. With any other key, or no
+/// answer, a new phone is not told now; after no answer an invitation of ours
+/// still can (`FriendshipEnd.tellEnded`), as long as the app runs.
 ///
-/// Kept in RAM: an app that is closed before the answer came tells nobody.
+/// Whether anybody started over at all is not known before that answer: a held
+/// frame may be somebody else's claim. So the address under the pinned key gets
+/// its goodbye in any case, right after the end (`FriendshipEnd.end`).
+///
+/// Kept in RAM: an app that is closed before the goodbye went tells no new
+/// phone.
 final class LateGoodbye {
   LateGoodbye({
     required FirstContactPort keys,
@@ -96,15 +106,15 @@ final class LateGoodbye {
     return stage;
   }
 
-  /// The friendship with [friend] is about to end: what of theirs is held under
+  /// The friendship with [user] is about to end: what of theirs is held under
   /// another key than the pinned, null when nothing is. From here on these
   /// frames wait ([LateGoodbyeStage.asking]) until [settle], or [forget] when
   /// the end did not happen.
-  HeldAtEnd? before(ContactRecord friend) {
-    final user = friend.userId;
+  HeldAtEnd? before(int user) {
+    final friend = _box.friends?.contactOf(user);
     final pinned = _signal.accountAnchorSync(user);
     final journal = _box.firstContact?.firstContact;
-    if (friend.state != ContactState.friend ||
+    if (friend?.state != ContactState.friend ||
         pinned == null ||
         journal == null) {
       return null;
@@ -117,48 +127,55 @@ final class LateGoodbye {
           e,
     ];
     if (frames.isEmpty) return null;
-    _stages[(_account.userId, user)] = (
+    final own = _account.userId;
+    _stages[(own, user)] = (
       LateGoodbyeStage.asking,
       {for (final e in frames) e.localId},
     );
-    return HeldAtEnd._(friend, pinned, frames);
+    return HeldAtEnd._(own, friend!, pinned, frames);
   }
 
   void forget(HeldAtEnd held) =>
-      _stages.remove((_account.userId, held.record.userId));
+      _stages.remove((held.own, held.record.userId));
 
-  /// The friendship of [held] ended. [sameKey] says the ordinary goodbye to the
-  /// addresses it could not go to while the frames were held. Never throws.
-  Future<void> settle(
-    HeldAtEnd held, {
-    required Future<void> Function() sameKey,
-  }) async {
-    final own = _account.userId;
+  /// The friendship of [held] ended. Never throws.
+  Future<void> settle(HeldAtEnd held) async {
+    final own = held.own;
     final user = held.record.userId;
-    var known = false;
-    var decided = false;
-    String why;
+    var why = 'signed_out';
     try {
-      why = await _judge(held, own);
-      known = why == 'known';
-      decided = why != 'no_answer';
-      if (why == 'same_key') await sameKey();
+      if (_account.userId == own) why = await _judge(held);
     } on Object catch (e) {
       why = e.runtimeType.toString();
     }
     E2ePersistentDiag.record('BOX_LATE_GOODBYE', {'peer': user, 'why': why});
-    if (known) {
-      _stages.update((own, user), (at) => (LateGoodbyeStage.known, at.$2));
-    } else {
-      _stages.remove((own, user));
+    final stage = _stages.remove((own, user));
+    if (_account.userId != own) return;
+    if (why == 'known' && stage != null) {
+      _stages[(own, user)] = (LateGoodbyeStage.known, stage.$2);
     }
-    // Without an answer they stay where they are, unread, until the journal is
-    // read next: an invitation sent before that is told them there.
-    if (decided && _account.userId == own) _box.firstContact?.offerAgain(user);
+    // Without an answer the frames stay where they are, unread, until the
+    // journal is read next: an invitation sent before that is told them there.
+    // One sent already needs them now. A request waited for this in any case.
+    final decided =
+        _judged.contains(why) || _box.friends?.contactOf(user) != null;
+    _box.firstContact?.offerAgain(user, requests: !decided);
   }
 
-  /// Whose the key of [held] is: `known`, `same_key`, or why nobody is told.
-  Future<String> _judge(HeldAtEnd held, int? own) async {
+  /// The answers of [_judge] after which nothing more can come of the frames.
+  static const _judged = {
+    'known',
+    'same_key',
+    'other_key',
+    'not_proven',
+    'not_live',
+    'blocked',
+    'asked_again',
+  };
+
+  /// Whose the key of [held] is: `known`, or why no new phone is told.
+  Future<String> _judge(HeldAtEnd held) async {
+    final own = held.own;
     final user = held.record.userId;
     final lookup = _lists.lookupHandle;
     if (lookup == null) return 'no_answer';
@@ -170,39 +187,39 @@ final class LateGoodbye {
       return 'no_answer';
     }
     if (_account.userId != own) return 'signed_out';
-    // Asked again, or a request of theirs, meanwhile: that way in pins the key
-    // by its own rule, and reads what is held.
+    // Blocked meanwhile: that key never moves (decision 112). Asked again: that
+    // way in pins the key by its own rule, and reads what is held.
     final now = _box.friends?.contactOf(user)?.state;
-    if (now != null &&
-        now != ContactState.former &&
-        now != ContactState.blocked) {
-      return 'asked_again';
-    }
+    if (now == ContactState.blocked) return 'blocked';
+    if (now != null && now != ContactState.former) return 'asked_again';
     final key = base64Encode(base64Decode(base64.normalize(served)));
     if (key == held.pinned) return 'same_key';
-    final theirs = [
+    final theirs = {
       for (final e in held.frames)
         if (friendFrameIdentity(e.signal!, key) == FriendFrameIdentity.matches)
           e.senderDeviceId,
-    ];
+    };
     if (theirs.isEmpty) return 'other_key';
+    // Before the pin moves: a key is taken only from a bundle it signed.
+    final proven = {
+      for (final d in peer.devices)
+        if (theirs.contains(d.deviceId) && _keys.bundleProves(d.bundle, key))
+          d.deviceId: d.bundle,
+    };
+    if (proven.isEmpty) return 'not_proven';
     final list = await _keys.adoptServedAccount(
       user,
       identityKey: served,
       authorization: peer.authorization,
       replaceStaleAnchor: true,
     );
-    final live = {
-      for (final d in peer.devices)
-        if (theirs.contains(d.deviceId) &&
-            list.liveDeviceIds.contains(d.deviceId))
-          d.deviceId: d.bundle,
-    };
-    if (live.isEmpty) return 'not_live';
-    // The bundle proves that its signed pre-key is of the very key served.
-    for (final MapEntry(key: device, value: bundle) in live.entries) {
+    var live = false;
+    for (final MapEntry(key: device, value: bundle) in proven.entries) {
+      if (!list.liveDeviceIds.contains(device)) continue;
+      if (_account.userId != own) return 'signed_out';
       await _keys.buildSessionFromServedBundle(user, device, bundle);
+      live = true;
     }
-    return _account.userId == own ? 'known' : 'signed_out';
+    return live ? 'known' : 'not_live';
   }
 }

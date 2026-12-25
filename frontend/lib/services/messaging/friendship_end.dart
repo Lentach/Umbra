@@ -9,6 +9,7 @@ import '../box/box_friend_gate.dart';
 import '../box/box_outbox.dart';
 import '../box/box_wire.dart';
 import '../contacts/contact_record.dart';
+import 'account_scope.dart';
 import 'box_link_slot.dart';
 import 'chat_rows.dart';
 import 'device_seals.dart';
@@ -26,6 +27,7 @@ import 'shell_notice.dart';
 final class FriendshipEnd {
   FriendshipEnd({
     required BoxLinkSource box,
+    required AccountView account,
     required DeviceSeals seals,
     required FrameSender frames,
     required ReadChains chains,
@@ -36,6 +38,7 @@ final class FriendshipEnd {
     required ChatRows rows,
     required ForeignHolds holds,
   }) : _box = box,
+       _account = account,
        _seals = seals,
        _frames = frames,
        _chains = chains,
@@ -46,6 +49,7 @@ final class FriendshipEnd {
        _holds = holds;
 
   final BoxLinkSource _box;
+  final AccountView _account;
   final DeviceSeals _seals;
   final FrameSender _frames;
   final ReadChains _chains;
@@ -71,14 +75,16 @@ final class FriendshipEnd {
   /// Ends the friendship the box carries with [user] — or, for a [block], any
   /// request pending over the box with it: our siblings are told FIRST, then a
   /// `goodbye` goes to each of its devices this device holds an address for
-  /// (best effort), then our queues for it are deleted and the record goes or
-  /// stays `blocked`. What a friend sent under a key nobody confirmed here is
-  /// looked into after that, and they are told where it says ([LateGoodbye]):
-  /// this does not wait for it. Throws [StateError] — nothing ended, nothing sent to the
-  /// peer — when a sibling's copy did not go: a sibling that never hears of it
-  /// would keep writing into queues the peer deletes. The chat and its
-  /// history are the caller's (`FriendsProvider` removes them right after,
-  /// while the chat row still names the peer).
+  /// (best effort), then its history goes, and the record, or it stays
+  /// `blocked`; the box deletes our queues for it after that. What a friend we
+  /// remove sent under a key nobody confirmed here is looked into last, and they
+  /// are told where it says ([LateGoodbye]): this does not wait for it. A block
+  /// looks for nothing: a blocked account's key never moves (decision 112).
+  /// Throws
+  /// [StateError] — nothing ended, nothing sent to the peer — when a sibling's
+  /// copy did not go: a sibling that never hears of it would keep writing into
+  /// queues the peer deletes. The chat itself is the caller's (`FriendsProvider`
+  /// removes it right after, while its row still names the peer).
   Future<void> end(int user, {required bool block}) async {
     final link = _box.firstContact;
     final friends = _box.friends;
@@ -105,7 +111,12 @@ final class FriendshipEnd {
       }
     }
     await _dropAnswered(user, ofTheirs: false);
-    final held = _late.before(record);
+    // The history before the record, as in [takeGoodbye]: once that is written
+    // nothing names this chat for sure, after the end of the app or a sign-out,
+    // and a later friendship would show it again.
+    if (record.boxChatId case final chat?) _rows.purge([chat]);
+    final own = _account.userId;
+    final held = block ? null : _late.before(user);
     try {
       await link.endBoxFriendship(user, block: block);
     } on Object {
@@ -113,21 +124,30 @@ final class FriendshipEnd {
       rethrow;
     }
     _ended(user);
-    if (held == null || outbox == null) return;
-    unawaited(
-      _late.settle(
-        held,
-        sameKey: () async {
-          for (final to in notTold) {
-            await link.whileParting(
-              user,
-              to,
-              () => _goodbyeTo(outbox, user, to),
-            );
-          }
-        },
-      ),
-    );
+    unawaited(_tellLate(user, own, notTold, held));
+  }
+
+  /// The friendship with [user] ended, by our account [own]. The addresses
+  /// [notTold] are of the key we do know, and were refused while a frame under
+  /// another was held: they get their goodbye now, whoever wrote that frame.
+  /// Then the key of what was [held] is looked into ([LateGoodbye.settle]).
+  Future<void> _tellLate(
+    int user,
+    int? own,
+    List<ContactOutbound> notTold,
+    HeldAtEnd? held,
+  ) async {
+    try {
+      for (final to in notTold) {
+        final link = _box.firstContact;
+        final outbox = _box.outbox;
+        if (link == null || outbox == null || _account.userId != own) break;
+        await link.whileParting(user, to, () => _goodbyeTo(outbox, user, to));
+      }
+    } on Object catch (e) {
+      friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'error': '${e.runtimeType}'});
+    }
+    if (held != null) await _late.settle(held);
   }
 
   /// A `goodbye` read from [user] — a friend the box carries, whoever made the

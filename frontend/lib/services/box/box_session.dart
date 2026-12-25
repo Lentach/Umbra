@@ -939,7 +939,6 @@ class BoxSession
   @override
   Future<void> endBoxFriendship(int userId, {required bool block}) async {
     if (_disposed) return;
-    final owner = _store.userId;
     // The person first, the queues after: a goodbye counts by the queue it came
     // on, so one cut off between the two would be read again and mean nothing.
     // Cut off after this, what is left goes when the box is there next
@@ -963,20 +962,11 @@ class BoxSession
             : ContactBoxOrigin(at: origin.at, offered: origin.offered),
       );
     });
-    // Each queue the box confirmed deleted leaves the record
-    // (`retireInbound`); one it did not is owed below, since the record holds
-    // its only auth key.
-    for (final queue in [...?_store.byUserId(userId)?.queues]) {
-      // The one store may be open for another account by now.
-      if (_store.userId != owner) return;
-      await _keys.retireInbound(userId, queue);
-    }
-    if (_store.userId != owner) return;
-    if (!block && (_store.byUserId(userId)?.queues.isEmpty ?? false)) {
-      await _store.remove(userId);
-      return;
-    }
+    // On this device it is over within these writes. The box is asked after
+    // them, and nobody waits for it: whatever stands for this person by the
+    // time it answers, an invitation or a block, is none of this end's.
     await firstContact.letQueuesGo(userId);
+    unawaited(_deleteOwedQueues());
   }
 
   @override
@@ -1013,6 +1003,9 @@ class BoxSession
   }
 
   bool _deletingOwed = false;
+
+  /// More came to be owed while [_deletingOwed].
+  bool _owedSince = false;
 
   /// Called when a box-made record changed outside the messaging reader —
   /// a pending request expired (E15i) — so the lists and chats re-read the

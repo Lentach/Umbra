@@ -57,10 +57,11 @@ abstract interface class BoxFirstContactLink {
   /// when a queue could not be deleted now, so the next run tries again.
   Future<void> retireFirstContact(int userId);
 
-  /// The end of a friendship made over the box (E15j): every queue this
-  /// device holds for [userId] is deleted from the box (one the box does not
-  /// confirm is owed, [BoxFirstContact.letQueuesGo]), then the record goes —
-  /// or, for a [block], stays as `blocked`, so the box drops its frames.
+  /// The end of a friendship made over the box (E15j): the record is over
+  /// first, every queue this device holds for [userId] is owed its delete
+  /// ([BoxFirstContact.letQueuesGo]), then the record goes — or, for a [block],
+  /// stays as `blocked`, so the box drops its frames. All of it on this device;
+  /// the box deletes the queues after that, and nobody waits for it.
   Future<void> endBoxFriendship(int userId, {required bool block});
 
   /// Runs [send] while [to] counts as an address of [userId]: the queue an

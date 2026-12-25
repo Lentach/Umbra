@@ -141,6 +141,14 @@ final class InboundReader {
     if (own != null && entry.peerUserId == own) {
       return _chains.run(own, () => _consumeSibling(entry, signal));
     }
+    // Somebody we removed while a frame of theirs was held: until we know whose
+    // key it is under, what came on a queue of that friendship waits, and so
+    // does a request of theirs ([LateGoodbyeStage.asking]).
+    final late = _late.stageOf(entry.peerUserId);
+    if (late == LateGoodbyeStage.asking &&
+        _ofEnded(entry.peerUserId, entry.rid)) {
+      return Future.value(false);
+    }
     // A friend's queue handoff from our public REQUEST queue (item 5), or a
     // first contact's request (slice (f)): the only things read from it,
     // under their own checks.
@@ -157,10 +165,7 @@ final class InboundReader {
     // A contact this account blocked gets nothing read; a friend without a
     // conversation yet gets only its queue handoff and ack read (item 5: a
     // friendship moves onto the box before anyone writes in it).
-    // Somebody we removed while this was held: it waits until we know whose
-    // key it is under, and is read when it is theirs ([_fromEnded]).
-    final late = _late.stageOf(entry.peerUserId);
-    if (late == LateGoodbyeStage.asking) return Future.value(false);
+    // What is of the key that is theirs is read ([_fromEnded]).
     final refusal = switch (peer) {
       _ when late == LateGoodbyeStage.known => null,
       null => 'no_contact',

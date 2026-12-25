@@ -131,6 +131,7 @@ void main() {
     end =
         FriendshipEnd(
             box: ground.box,
+            account: ground.account,
             seals: ground.seals,
             frames: ground.frames,
             chains: chains,
@@ -160,8 +161,8 @@ void main() {
   });
 
   test('our own end: our other device hears of it before the friend does, the '
-      'queues go after both, the lists are told, and only then is a request '
-      'that waited read', () async {
+      'history goes before the queues, the lists are told, and only then is a '
+      'request that waited read', () async {
     await end.end(bob, block: false);
 
     expect(steps, [
@@ -169,6 +170,7 @@ void main() {
       'to sid-4',
       'to sid-5',
       'answered requests',
+      'history of 10',
       'queues',
       'held frame',
       'lists',

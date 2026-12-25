@@ -64,7 +64,12 @@ extension BoxSessionRetire on BoxSession {
   /// left on its records); a delete the box does not confirm stays owed for
   /// the next ready box.
   Future<void> _deleteOwedQueues() async {
-    if (_deletingOwed || _disposed || _revoked || !_store.isOpen) return;
+    if (_disposed || _revoked || !_store.isOpen) return;
+    if (_deletingOwed) {
+      // The pass that runs has read its list already.
+      _owedSince = true;
+      return;
+    }
     _deletingOwed = true;
     try {
       await firstContact.letQueuesGo();
@@ -91,6 +96,10 @@ extension BoxSessionRetire on BoxSession {
       });
     } finally {
       _deletingOwed = false;
+    }
+    if (_owedSince) {
+      _owedSince = false;
+      await _deleteOwedQueues();
     }
   }
 

@@ -2454,6 +2454,7 @@ void main() {
           final lead = a.friend.queues.first;
           expect(deletedRids(), isEmpty);
           await a.session.endBoxFriendship(5, block: false);
+          await settle();
           expect(deletedRids(), unorderedEquals([old.rid, lead.rid]));
           expect(a.store.byUserId(5), isNull);
         },

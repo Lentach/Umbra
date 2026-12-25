@@ -523,6 +523,7 @@ class MessagingProvider extends ChangeNotifier {
   late final FriendshipEnd _friendshipEnd =
       FriendshipEnd(
           box: _boxLinks,
+          account: _account,
           seals: _seals,
           frames: _frames,
           chains: _chains,
