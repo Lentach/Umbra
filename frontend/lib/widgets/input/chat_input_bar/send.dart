@@ -3,9 +3,8 @@ part of '../chat_input_bar.dart';
 /// Everything that sends: pasted and picked attachments, text, the staged
 /// image with its caption, voice, and the reply and edit targets that feed the
 /// text field.
-mixin _ComposerSend on _ComposerFocus {
+mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
   MessageModel? _lastReplyingTo;
-  MessageModel? _lastEditingMessage;
 
   /// Completes when the last queued [sendPickedFiles] batch has finished.
   Future<void> _pickedBatchTail = Future<void>.value();
@@ -312,8 +311,9 @@ mixin _ComposerSend on _ComposerFocus {
   }
 
   void _onMessagingProviderChanged() {
-    _onReplyTargetChanged(_messagingProvider?.replyingToMessage);
-    _onEditTargetChanged(_messagingProvider?.editingMessage);
+    final messaging = _messagingProvider;
+    _onReplyTargetChanged(messaging?.replyingToMessage);
+    _onEditTargetChanged(messaging == null ? null : _editTarget(messaging));
   }
 
   void _onReplyTargetChanged(MessageModel? replyingTo) {
@@ -335,6 +335,7 @@ mixin _ComposerSend on _ComposerFocus {
   void _onEditTargetChanged(MessageModel? editing) {
     if (editing != null && _lastEditingMessage?.id != editing.id) {
       _lastEditingMessage = editing;
+      _seenText = editing.content;
       _controller.text = editing.content;
       _controller.selection = TextSelection.collapsed(
         offset: editing.content.length,
@@ -346,7 +347,7 @@ mixin _ComposerSend on _ComposerFocus {
       });
     } else if (editing == null && _lastEditingMessage != null) {
       _lastEditingMessage = null;
-      _controller.clear();
+      _showTypedText();
     }
   }
 
@@ -371,10 +372,10 @@ mixin _ComposerSend on _ComposerFocus {
     _armComposerCollapseGuard();
 
     final messaging = context.read<MessagingProvider>();
-    final editing = messaging.editingMessage;
+    final editing = _editTarget(messaging);
     if (editing != null) {
+      // Its end puts the chat's own text back into the field.
       messaging.editMessage(editing.id, text);
-      _controller.clear();
       if (!keepEmojiPanel) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_focusNode.canRequestFocus) return;
@@ -401,10 +402,10 @@ mixin _ComposerSend on _ComposerFocus {
 
   /// Media-then-caption send (spec §3 ordering contract): await the staged
   /// item's post-emit completion, only then emit the caption; on media failure
-  /// the caption is restored to the field (the failed bubble owns retry). The
-  /// provider sends into the ACTIVE chat, so the caption is also kept back
-  /// (restored) when the user switched chats during the image's send — the
-  /// desktop split view keeps this composer mounted across that switch.
+  /// the caption stands typed again in its chat (the failed bubble owns
+  /// retry). The provider sends into the ACTIVE chat, so the same happens when
+  /// the user left the chat during the image's send, with this composer
+  /// mounted (the desktop split view) or not.
   ///
   /// While an edit is active the field holds the EDIT, not a caption (A3-CMP-06):
   /// it is applied to the original message and the picture goes out on its
@@ -417,19 +418,18 @@ mixin _ComposerSend on _ComposerFocus {
     if (_isSendingStagedMedia) return;
     final staged = _attachment.staged;
     if (staged == null) return;
-    final editText = _controller.text.trim();
-    if (context.read<MessagingProvider>().editingMessage != null &&
-        editText.isNotEmpty &&
-        !isMessageWithinByteLimit(editText)) {
+    final messaging = context.read<MessagingProvider>();
+    final editing = _editTarget(messaging);
+    final fieldText = _controller.text.trim();
+    if (editing != null &&
+        fieldText.isNotEmpty &&
+        !isMessageWithinByteLimit(fieldText)) {
       showTopSnackBar(context, AppLocalizations.of(context).messageTooLong);
       return;
     }
     final keepEmojiPanel = _showEmojiPicker;
     _armComposerCollapseGuard();
 
-    final messaging = context.read<MessagingProvider>();
-    final editing = messaging.editingMessage;
-    final fieldText = _controller.text.trim();
     if (editing != null) {
       if (fieldText.isEmpty) {
         messaging.cancelEditMessage();
@@ -450,7 +450,8 @@ mixin _ComposerSend on _ComposerFocus {
 
     setState(() => _isSendingStagedMedia = true);
     _attachment.clear();
-    _controller.clear();
+    // After an edit the field holds the chat's own text again: no caption.
+    if (editing == null) _controller.clear();
     try {
       final sent = await AttachmentHandler.sendImage(
         context,
@@ -458,11 +459,13 @@ mixin _ComposerSend on _ComposerFocus {
         filename: staged.filename,
         mimeType: staged.mimeType,
       );
-      if (!mounted) {
-        if (sent && caption.isNotEmpty && !_accountLeft) {
-          if (convs.activeConversationId == conversationId) {
-            messaging.sendMessage(caption, expiresIn: expiresIn);
-          } else if (rootOverlay.mounted) {
+      if (caption.isNotEmpty && !_accountLeft) {
+        if (sent && convs.activeConversationId == conversationId) {
+          messaging.sendMessage(caption, expiresIn: expiresIn);
+        } else {
+          convs.giveBackTypedText(conversationId, caption);
+          // The picture is there and its words are not: the chat was left.
+          if (sent && rootOverlay.mounted) {
             showTopSnackBar(
               rootOverlay.context,
               l10n.attachmentBatchInterrupted,
@@ -470,16 +473,8 @@ mixin _ComposerSend on _ComposerFocus {
             );
           }
         }
-        return;
       }
-      if (caption.isNotEmpty) {
-        if (sent && !_chatSwitchedFrom(conversationId)) {
-          messaging.sendMessage(caption, expiresIn: expiresIn);
-        } else {
-          final current = _controller.text;
-          _controller.text = current.isEmpty ? caption : '$caption\n$current';
-        }
-      }
+      if (!mounted) return;
     } finally {
       if (mounted) setState(() => _isSendingStagedMedia = false);
     }

@@ -407,6 +407,36 @@ class ConversationsProvider extends ChangeNotifier {
     return until == null || until.isAfter(DateTime.now());
   }
 
+  /// What stands typed and not sent in the message box of each chat: it is
+  /// there again when the chat is. In memory only, and of this account only (a
+  /// chat has the same id in every account).
+  final Map<int, String> _typedTexts = {};
+
+  String typedText(int conversationId) => _typedTexts[conversationId] ?? '';
+
+  /// The message box of [conversationId] holds [text] now. Told to nobody:
+  /// only that box shows it.
+  void keepTypedText(int conversationId, String text) {
+    if (text.isEmpty) {
+      _typedTexts.remove(conversationId);
+    } else {
+      _typedTexts[conversationId] = text;
+    }
+  }
+
+  /// [text] was taken out of the box of [conversationId] for a send that did
+  /// not happen: it stands there again, before what was typed since.
+  void giveBackTypedText(int conversationId, String text) {
+    final since = typedText(conversationId);
+    _typedTexts[conversationId] = since.isEmpty ? text : '$text\n$since';
+    notifyListeners();
+  }
+
+  /// The chat [conversationId] is cleared, what stood typed in it too.
+  void dropTypedText(int conversationId) {
+    if (_typedTexts.remove(conversationId) != null) notifyListeners();
+  }
+
   /// A box message for [conversationId] reached this page while it is
   /// HIDDEN (owner decision 76): the socket is still alive, so the box sent
   /// no push, and nothing else would tell the user. Asks the push SW — the
@@ -1031,6 +1061,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastSought.clear();
     _boxPinShown.clear();
     _prePinState.clear();
+    _typedTexts.clear();
     _takeUnread((_, _, unread) => !unread.held);
     _conversations = [
       for (final c in _conversations)
@@ -1201,6 +1232,7 @@ class ConversationsProvider extends ChangeNotifier {
       _heldArrivals.clear();
       _unread.clear();
       _hiddenArrivals.clear();
+      _typedTexts.clear();
       _storedBoxPassClaimed = false;
       _storedUnreadCounted = false;
       _cardMayStand = true;
@@ -1229,6 +1261,7 @@ class ConversationsProvider extends ChangeNotifier {
     _heldArrivals.clear();
     _unread.clear();
     _hiddenArrivals.clear();
+    _typedTexts.clear();
     _storedBoxPassClaimed = false;
     _storedUnreadCounted = false;
     _cardMayStand = true;
@@ -1260,6 +1293,7 @@ class ConversationsProvider extends ChangeNotifier {
     _lastSought.remove(convId);
     _heldArrivals.remove(convId);
     _unread.remove(convId);
+    _typedTexts.remove(convId);
     _boxPinShown.remove(convId);
     _prePinState.remove(convId);
     if (_activeConversationId == convId) {
