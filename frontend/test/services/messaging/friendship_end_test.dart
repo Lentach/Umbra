@@ -9,7 +9,9 @@ import 'package:fireplace/services/messaging/chat_rows.dart';
 import 'package:fireplace/services/messaging/foreign_holds.dart';
 import 'package:fireplace/services/messaging/friendship_end.dart';
 import 'package:fireplace/services/messaging/friendship_news.dart';
+import 'package:fireplace/services/messaging/late_goodbye.dart';
 import 'package:fireplace/services/messaging/read_chains.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,6 +61,9 @@ class _Box extends DeviceBox implements BoxFriendGateOutbox {
     return super.deliver(to, body, mode: mode);
   }
 }
+
+/// No friend here has anything held: none of these is asked.
+class _NoKeys extends Fake implements FirstContactPort {}
 
 class _Rows extends Fake implements ChatRows {
   _Rows(this.steps);
@@ -140,6 +145,13 @@ void main() {
             ),
             dropAnswered: (user, {required ofTheirs}) async =>
                 steps.add('answered requests'),
+            late: LateGoodbye(
+              keys: _NoKeys(),
+              signal: ground.signal,
+              account: ground.account,
+              box: ground.box,
+              lists: ground.lists,
+            ),
             rows: _Rows(steps),
             holds: _Holds(steps),
           )

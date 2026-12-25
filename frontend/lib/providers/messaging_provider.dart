@@ -46,6 +46,7 @@ import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
 import '../services/messaging/friendship_start.dart';
 import '../services/messaging/inbound_reader.dart';
+import '../services/messaging/late_goodbye.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/open_chat_timeline.dart';
 import '../services/messaging/owed_frames.dart';
@@ -182,6 +183,7 @@ class MessagingProvider extends ChangeNotifier {
     friendshipEnd: _friendshipEnd,
     friendshipNews: _friendshipNews,
     friendshipStart: _friendshipStart,
+    late: _lateGoodbye,
     profile: _profile,
   )..changed.listen(notifyListeners);
 
@@ -510,6 +512,14 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The end of a friendship the box carries: our own, a `goodbye` read, and
   /// every friend's when the account is deleted.
+  late final LateGoodbye _lateGoodbye = LateGoodbye(
+    keys: _signal,
+    signal: _signal,
+    account: _account,
+    box: _boxLinks,
+    lists: _lists,
+  );
+
   late final FriendshipEnd _friendshipEnd =
       FriendshipEnd(
           box: _boxLinks,
@@ -518,6 +528,7 @@ class MessagingProvider extends ChangeNotifier {
           chains: _chains,
           news: _friendshipNews,
           dropAnswered: _friendshipStart.dropAnswered,
+          late: _lateGoodbye,
           rows: _chatRows,
           holds: _holds,
         )

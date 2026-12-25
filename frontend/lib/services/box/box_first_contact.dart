@@ -567,6 +567,17 @@ class BoxFirstContact {
         e,
   ];
 
+  /// What came from [userId] on a contact's queue and is not finished, in the
+  /// order it came.
+  List<BoxInboxEntry> unread(int userId) => [
+    for (final e in _store.pendingInbox)
+      if (e.peerUserId == userId &&
+          !e.viaRequestQueue &&
+          !e.viaSelfQueue &&
+          e.signal != null)
+        e,
+  ];
+
   /// Finishes [entry], a request or a handoff that waited, unread.
   Future<void> dismiss(BoxInboxEntry entry) => _store.markInboxConsumed(entry);
 

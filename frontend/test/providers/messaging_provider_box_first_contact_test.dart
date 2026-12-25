@@ -418,6 +418,9 @@ class _Side {
   /// Every handle this device looked up (the accept-time check).
   final List<String> lookups = [];
 
+  /// Set: the next lookup is answered only after it.
+  Completer<void>? lookupGate;
+
   /// What a lookup of [lookups] answers.
   List<Object?>? Function(String handle)? answer;
 
@@ -509,6 +512,7 @@ class _Side {
       )
       ..lookupHandle = (handle) async {
         lookups.add(handle);
+        await lookupGate?.future;
         return answer?.call(handle);
       }
       // What `FriendsProvider.onBoxFriendshipEnded` reaches through
@@ -3368,6 +3372,135 @@ void main() {
       await alice.boxComes();
       await settle();
 
+      expect(anew.recordOf(1)?.state, ContactState.pendingIn);
+    });
+
+    /// What of Bob still waits in Alice's journal.
+    Iterable<BoxInboxEntry> held() =>
+        alice.store.pendingInbox.where((e) => e.peerUserId == 5);
+
+    for (final block in [false, true]) {
+      test('and is ${block ? 'blocked' : 'removed'} before the tap: they find '
+          'out, by one search', () async {
+        await bobStartsOver();
+        alice.lookups.clear();
+
+        await alice.endWith(5, block: block);
+        await settleUntil(() => anew.recordOf(1) == null);
+
+        expect(anew.recordOf(1), isNull);
+        expect(
+          alice.recordOf(5)?.state,
+          block ? ContactState.blocked : null,
+        );
+        expect(held(), isEmpty);
+        expect(alice.lookups, ['bob#0005']);
+      });
+    }
+
+    test('and is removed: what they sent waits for the search, also when the '
+        'box comes again meanwhile', () async {
+      await bobStartsOver();
+      alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      alice.boxGoes();
+      await alice.boxComes();
+      await alice.session.drainInboxSettled();
+      expect(held(), isNotEmpty);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+
+      alice.lookupGate!.complete();
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+    });
+
+    test('and is removed: a goodbye the box did not take goes with the next '
+        'box', () async {
+      await bobStartsOver();
+      final theirs = anew.recordOf(1)!.queues.single.sid;
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (s, f) =>
+          f.event == 'send' && f.frame['sid'] == theirs
+          ? {'ok': false, 'code': 'queue_full'}
+          : inner(s, f);
+      await alice.endWith(5, block: false);
+      await settle();
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+
+      box.sockets.respond = inner;
+      alice.boxGoes();
+      await alice.boxComes();
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+    });
+
+    for (final (what, answer) in [
+      ('nobody answers', null),
+      ('it names nobody', <Object?>[]),
+    ]) {
+      test('and is removed: when $what they are not told, and nothing of them '
+          'stays', () async {
+        await bobStartsOver();
+        alice.answer = (_) => answer;
+
+        await alice.endWith(5, block: false);
+        await settle();
+
+        expect(alice.recordOf(5), isNull);
+        expect(held(), isEmpty);
+        expect(anew.recordOf(1)?.state, ContactState.friend);
+      });
+    }
+
+    test('and is removed: under a third key than the one they wrote with '
+        'nothing is sent', () async {
+      await bobStartsOver();
+      final other = await bobUnderAnotherKey();
+      final pinned = alice.enc.accountAnchorSync(5);
+      expect({servedKey(other), servedKey(anew.searchEntry), pinned}, hasLength(3));
+      alice.answer = (_) => [other];
+
+      await alice.endWith(5, block: false);
+      await settle();
+
+      expect(held(), isEmpty);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+      expect(alice.enc.accountAnchorSync(5), pinned);
+    });
+
+    test('nobody started over, another key only claims it: the goodbye goes '
+        'where it always goes', () async {
+      final real = bob.searchEntry;
+      await bobStartsOver();
+      final theirs = alice.recordOf(5)!.outbound.single.sid;
+      alice.answer = (_) => [real];
+      final sent = <Object?>[];
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (s, f) {
+        if (f.event == 'send') sent.add(f.frame['sid']);
+        return inner(s, f);
+      };
+
+      await alice.endWith(5, block: false);
+      await settle();
+
+      expect(sent, [theirs]);
+      expect(held(), isEmpty);
+      expect(alice.recordOf(5), isNull);
+    });
+
+    test('and is removed and invited again while the search is out: they find '
+        'out, and see the invitation', () async {
+      await bobStartsOver();
+      final gate = alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      await alice.reader.sendBoxFriendRequest(anew.searchEntry);
+      gate.complete();
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
       expect(anew.recordOf(1)?.state, ContactState.pendingIn);
     });
   });

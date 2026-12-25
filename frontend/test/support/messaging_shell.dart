@@ -689,6 +689,8 @@ class _ShellFirstContact implements BoxFirstContact {
   @override
   bool isOver(int userId, String name) => false;
 
+  List<BoxInboxEntry> unread(int userId) => const [];
+
   @override
   E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
 

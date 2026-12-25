@@ -19,6 +19,7 @@ import 'frame_sender.dart';
 import 'friendship_end.dart';
 import 'friendship_news.dart';
 import 'friendship_start.dart';
+import 'late_goodbye.dart';
 import 'message_outbox.dart';
 import 'profile_sync.dart';
 import 'read_chains.dart';
@@ -58,6 +59,7 @@ final class InboundReader {
     required FriendshipEnd friendshipEnd,
     required FriendshipNews friendshipNews,
     required FriendshipStart friendshipStart,
+    required LateGoodbye late,
     required ProfileSync profile,
   }) : _account = account,
        _signal = signal,
@@ -79,6 +81,7 @@ final class InboundReader {
        _friendshipEnd = friendshipEnd,
        _friendshipNews = friendshipNews,
        _friendshipStart = friendshipStart,
+       _late = late,
        _profile = profile;
 
   final AccountView _account;
@@ -101,6 +104,7 @@ final class InboundReader {
   final FriendshipEnd _friendshipEnd;
   final FriendshipNews _friendshipNews;
   final FriendshipStart _friendshipStart;
+  final LateGoodbye _late;
   final ProfileSync _profile;
 
   /// A friend's handoff was stored: the composer notice is read again.
@@ -153,7 +157,12 @@ final class InboundReader {
     // A contact this account blocked gets nothing read; a friend without a
     // conversation yet gets only its queue handoff and ack read (item 5: a
     // friendship moves onto the box before anyone writes in it).
+    // Somebody we removed while this was held: it waits until we know whose
+    // key it is under, and is read when it is theirs ([_fromEnded]).
+    final late = _late.stageOf(entry.peerUserId);
+    if (late == LateGoodbyeStage.asking) return Future.value(false);
     final refusal = switch (peer) {
+      _ when late == LateGoodbyeStage.known => null,
       null => 'no_contact',
       ContactRecord(state: ContactState.blocked) => 'blocked',
       _ => null,
@@ -170,7 +179,7 @@ final class InboundReader {
       id: entry.localId,
       content: '',
       senderId: entry.peerUserId,
-      senderUsername: peer!.username,
+      senderUsername: peer?.username ?? '',
       conversationId: conversationId ?? 0,
       createdAt: entry.receivedAt,
       encryptedContent: signal,
@@ -266,11 +275,13 @@ final class InboundReader {
     // Not ready: hand it back at once. The E2E-ready drain offers it again,
     // and waiting here would hold every read queued behind it.
     if (!_signal.isE2EReady) return false;
-    // Of a friendship that ended, with somebody we asked again since. Only a
-    // handoff in it says anything ([_fromEnded]), and nothing in it is worth a
-    // hold, a repair or a second try.
+    // Of a friendship that ended, with somebody we asked again since, or who
+    // had started over before we removed them. Only a handoff in it says
+    // anything ([_fromEnded]), and nothing in it is worth a hold, a repair or a
+    // second try.
     final ended =
-        _asked(msg.senderId) && _ofEnded(msg.senderId, rid);
+        (_asked(msg.senderId) || _late.stageOf(msg.senderId) != null) &&
+        _ofEnded(msg.senderId, rid);
     // Accept-side revocation (spec §12 (e)/(xxvii)), as for a server row —
     // against the list HELD: a lookup timed by a box frame would name the
     // pair at that moment (E50f). A device the list does not name yet is

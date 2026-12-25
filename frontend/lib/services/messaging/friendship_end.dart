@@ -16,6 +16,7 @@ import 'flow_log.dart';
 import 'foreign_holds.dart';
 import 'frame_sender.dart';
 import 'friendship_news.dart';
+import 'late_goodbye.dart';
 import 'read_chains.dart';
 import 'shell_notice.dart';
 
@@ -31,6 +32,7 @@ final class FriendshipEnd {
     required FriendshipNews news,
     required Future<void> Function(int user, {required bool ofTheirs})
     dropAnswered,
+    required LateGoodbye late,
     required ChatRows rows,
     required ForeignHolds holds,
   }) : _box = box,
@@ -39,6 +41,7 @@ final class FriendshipEnd {
        _chains = chains,
        _news = news,
        _dropAnswered = dropAnswered,
+       _late = late,
        _rows = rows,
        _holds = holds;
 
@@ -50,6 +53,7 @@ final class FriendshipEnd {
 
   /// `FriendshipStart.dropAnswered`: before an end, what waits of the person.
   final Future<void> Function(int user, {required bool ofTheirs}) _dropAnswered;
+  final LateGoodbye _late;
   final ChatRows _rows;
   final ForeignHolds _holds;
 
@@ -68,7 +72,9 @@ final class FriendshipEnd {
   /// request pending over the box with it: our siblings are told FIRST, then a
   /// `goodbye` goes to each of its devices this device holds an address for
   /// (best effort), then our queues for it are deleted and the record goes or
-  /// stays `blocked`. Throws [StateError] — nothing ended, nothing sent to the
+  /// stays `blocked`. What a friend sent under a key nobody confirmed here is
+  /// looked into after that, and they are told where it says ([LateGoodbye]):
+  /// this does not wait for it. Throws [StateError] — nothing ended, nothing sent to the
   /// peer — when a sibling's copy did not go: a sibling that never hears of it
   /// would keep writing into queues the peer deletes. The chat and its
   /// history are the caller's (`FriendsProvider` removes them right after,
@@ -85,11 +91,13 @@ final class FriendshipEnd {
     )) {
       throw StateError('box end of $user: a sibling was not told');
     }
+    final notTold = <ContactOutbound>[];
     if (record!.state == ContactState.friend && outbox != null) {
       for (final to in outbox.addressesFor(user).values) {
         // A closed gate drops it: the old queue is dead, the record still ends
         // here.
         if (!await _goodbyeTo(outbox, user, to)) {
+          notTold.add(to);
           friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {
             'device': to.peerDeviceId,
           });
@@ -97,8 +105,29 @@ final class FriendshipEnd {
       }
     }
     await _dropAnswered(user, ofTheirs: false);
-    await link.endBoxFriendship(user, block: block);
+    final held = _late.before(record);
+    try {
+      await link.endBoxFriendship(user, block: block);
+    } on Object {
+      if (held != null) _late.forget(held);
+      rethrow;
+    }
     _ended(user);
+    if (held == null || outbox == null) return;
+    unawaited(
+      _late.settle(
+        held,
+        sameKey: () async {
+          for (final to in notTold) {
+            await link.whileParting(
+              user,
+              to,
+              () => _goodbyeTo(outbox, user, to),
+            );
+          }
+        },
+      ),
+    );
   }
 
   /// A `goodbye` read from [user] — a friend the box carries, whoever made the
