@@ -309,6 +309,23 @@ byte for byte the unsigned file plus the signature. Tried: `messaging-refactor-a
 **0.2.141 is taken** by the way-back file (20141, the plain code of `v0.2.137`: 0.2.140 writes nothing on a phone that 0.2.137 does
 not know; `way-back.md` there), and 0.2.142 to 0.2.144 are the web's, so the next version is 0.2.145.
 
+**Build record — 0.2.145, 2026-12-25 (tag `v0.2.145` on `0c00eed2`; Android only, the web stays 0.2.144; signed, tried, offered to the apps since 04:42 UTC).**
+versionCode `20145`. A small release: the code of `v0.2.140` plus the repair of the app lock and the version line, nothing else that
+master had gathered since. The tagged commit came into master by a MERGE commit (#448, `166b4add`), because a tag has to be an ancestor of
+master; #447 was only for the checks on the release line. GitHub's unsigned file: 56,235,607 bytes, SHA256
+`fd505ae633f430c24e6e0740ad919a2882d4dc29a07ae0796603dbc0e53d01d8`. Signed on the PC: 56,240,047 bytes, SHA256
+`4b8cb7938d8267bca6307c2184f6a4abada166115929f85db19ab5ad622cf886`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the
+signature.
+- **Tried:** a Samsung with Android 15 against the test server: the code of 0.2.140 with a history and a passcode, then `0c00eed2` over it (own
+  numbers, debug key): 46 of 46 rows noted before were there, a text sent while the app was closed arrived, texts both ways, the lock right
+  in four everyday situations. The signed file on Android 11, signed out: over the published
+  0.2.140, two starts; then the way-back file over it.
+- **Not tried:** the signed file with an account in it, and the line in the app that offers the update.
+- **Merged without the iPhone jobs, by the owner's decision:** GitHub had no Mac free, no file under `frontend/ios` changed. The lock is shared
+  code, so the next iPhone build needs a green Mac run on its commit first.
+- **0.2.146 is taken** by the way-back file (20146, the plain code of `v0.2.140`), so the next Android version is 0.2.147. The offer goes back by
+  `.env.bak.pre-apk-0.2.145`, the server image is `rollback-4ba7a4d7`.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:

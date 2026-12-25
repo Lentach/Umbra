@@ -362,6 +362,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A control that comes out wrong means that the drive looks at the wrong thing** — a sign-in opens the browser's database five times, and only the fourth call wrote the record one drive was about; it had looked at the first. Write down what each call did (`2026-12-23-erase-signs-out-first.md`).
 - **A new test file can fail the lint ratchet while `flutter analyze` of `lib` is clean** — the ratchet counts the whole project: run `node scripts/dart-lint-ratchet.mjs` before the push, and `--update` when it says IMPROVED (`2026-12-24-reader-leaves-the-shell.md`).
 - **A fault ledger of hours on the PC is six minutes at GitHub** — a throwaway branch `try/ledger-*` with `messaging-refactor-archive/tools/try-ledger.yml` and a list of ids, twelve machines side by side; 24 ids first, compared with a run here (`2026-12-24-reader-leaves-the-shell.md`).
+- **`flutter test <a glob>` started in the wrong folder runs nothing and still ends with 0** — the shell found no file for the pattern; count the passed tests of every leg against the number expected, never the exit code alone (2026-12-25).
 
 ## E2E / multi-device / recovery
 - **A second login to an account without device linking takes the account over** — the first device shows "new encryption keys on your account"; in a drive turn linking on at the first device first (`enableLinking` of the kit), then the second login shows the code to link (`2026-12-24-catch-up-module-and-row-1.md`).
@@ -721,6 +722,9 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **Android 11's file picker ignores `input tap`, and shows a file it cannot hand out** — the touch names no tool type: use `adb emu event mouse <x> <y> 0 1`, then `0 0`; a file pushed by `adb` first needs `content call --uri content://media --method scan_volume --arg external_primary` (`2026-12-24-android-0140.md`).
 - **`adb root` and `adb reconnect` close every `adb reverse` tunnel without a word** — an app on the test server is offline from then on; put the tunnel back at once. On purpose it is the way to break the phone's line alone (`2026-12-24-android-0140.md`).
 - **An empty paste is no proof of an empty clipboard** — the paste key does nothing in a Flutter field; ask Android itself, and look once right after the copy that the words are in it (recipe: `docs/plans/messaging-refactor-archive/release-0.2.140/android.md`) (`2026-12-24-android-0140.md`).
+- **Before an update is rehearsed on a phone, look which CODE its test build holds, not which version it says** — the Samsung's 22188 said 0.2.140 and was 26 commits newer; first the published code under a higher number, a few messages on it, then the new build over that (2026-12-25).
+- **`adb install -r` froze an Android 16 emulator twice and ended it once while two Android users had the app** — a second person belongs on another device; with one user it went through every time (2026-12-25).
+- **`umbra_drive` holds a debug build and nobody is signed in since December** — it cannot take a signed release file; `umbra_a11` can (published app, signed out) (2026-12-25).
 
 ## Agent tooling / editing
 - **The drive kit's driver drops a block's answer after 255 s of silence** — the block still runs and `drive/run.log` has its output; keep a block under four minutes and sleep the eleven minutes outside it (`2026-12-24-catch-up-module-and-row-1.md`).
