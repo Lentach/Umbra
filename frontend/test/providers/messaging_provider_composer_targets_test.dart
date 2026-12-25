@@ -86,8 +86,8 @@ void main() {
     for (final (_, frame) in outbox.delivered) envelopeOf(frame),
   ];
 
-  MessageModel fromBob() => MessageModel(
-    id: 5,
+  MessageModel fromBob({int id = 5}) => MessageModel(
+    id: id,
     content: 'what Bob said in private',
     senderId: 2,
     senderUsername: 'bob',
@@ -144,6 +144,64 @@ void main() {
         reason: 'coming back starts with no reply bar',
       );
     });
+
+    test('a line that drops and comes back leaves the reply target, a sign-out '
+        'and another account take it', () async {
+      provider
+        ..setReplyingTo(fromBob())
+        ..onDisconnect()
+        ..onConnect(true)
+        ..refreshBoxDeviceLists();
+      expect(provider.replyingToMessage?.id, 5);
+      final reply = await send('re: that');
+      expect(reply.replyTo?.id, 5);
+      expect(sentEnvelopes().single['re'], containsPair('w', 'wire-00000005'));
+
+      provider
+        ..setReplyingTo(fromBob())
+        ..clearAll();
+      expect(provider.replyingToMessage, isNull);
+      provider
+        ..setReplyingTo(fromBob())
+        ..onConnect(false);
+      expect(provider.replyingToMessage, isNull);
+    });
+
+    for (final (what, gone) in <(String, void Function(MessageModel))>[
+      (
+        'deleted while the line was down',
+        (theirs) {
+          provider
+            ..onDisconnect()
+            ..onConnect(true)
+            ..refreshBoxDeviceLists()
+            ..deleteMessage(theirs.id, forEveryone: false);
+        },
+      ),
+      (
+        'run out',
+        (theirs) => provider.setReplyingTo(
+          theirs.copyWith(
+            expiresAt: DateTime.now().subtract(const Duration(seconds: 1)),
+          ),
+        ),
+      ),
+    ]) {
+      test('a reply target never outlives its message: $what, it is gone and a '
+          'send quotes nothing', () async {
+        final theirs = fromBob(id: kFirstLocalMessageId + 900);
+        provider
+          ..seedMessagesForTest(10, [theirs])
+          ..setReplyingTo(theirs);
+        gone(theirs);
+        expect(provider.replyingToMessage, isNull);
+
+        final sent = await send('re: that');
+        expect(sent.replyToMessageId, isNull);
+        expect(sent.replyTo, isNull);
+        expect(sentEnvelopes().single.containsKey('re'), isFalse);
+      });
+    }
 
     test('a send never quotes a message of another chat, even while that '
         'target is still held', () async {

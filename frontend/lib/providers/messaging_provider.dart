@@ -66,6 +66,7 @@ import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
 import '../utils/message_edit_eligibility.dart';
+import '../utils/message_expiry.dart';
 import '../utils/message_ids.dart';
 import '../utils/reply_preview_helper.dart';
 import 'conversation_helpers.dart' as conv_helpers;
@@ -663,7 +664,16 @@ class MessagingProvider extends ChangeNotifier {
   /// The rows of the open chat, oldest first.
   List<MessageModel> get messages => _timeline.rows;
 
-  MessageModel? get replyingToMessage => _replyingToMessage;
+
+  /// The message being replied to, unless it is gone: no quote outlives its
+  /// message.
+  MessageModel? get replyingToMessage {
+    final target = _replyingToMessage;
+    if (target == null) return null;
+    final gone = _timeline.isDeleted(target.id) || isMessageExpired(target);
+    return gone ? null : target;
+  }
+
   bool get showPingEffect => _alerts.pingShowing;
   int? get currentUserId => _account.userId;
 
@@ -710,7 +720,7 @@ class MessagingProvider extends ChangeNotifier {
   /// of another chat is never quoted: the envelope would carry its snippet,
   /// sender and wire id to someone who was not in that conversation.
   MessageModel? _replyTargetIn(int conversationId) {
-    final rt = _replyingToMessage;
+    final rt = replyingToMessage;
     return rt != null && rt.conversationId == conversationId ? rt : null;
   }
 
@@ -950,13 +960,13 @@ class MessagingProvider extends ChangeNotifier {
       _profile.reset(ProfileReset.freshConnect);
       _outbox.reset(OutboxReset.freshConnect);
     } else {
-      // Reconnect (same user): keep messages to avoid flicker.
-      // Clear typing/recording indicators (stale after reconnect).
+      // Reconnect (same user): the open chat stays as it is, with the reply
+      // that is being written in it. Clear typing/recording indicators (stale
+      // after reconnect).
       // NOTE: who was asked to re-key ([FailedReads]) is deliberately KEPT on
       // reconnect — reconnect storms were exactly what re-fired the
       // rebuild-request loop.
       _signalSender.reset(SignalReset.reconnect);
-      _replyingToMessage = null;
       _lists.reset(ListReset.reconnect);
       _outbox.reset(OutboxReset.reconnect);
     }
