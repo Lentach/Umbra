@@ -3398,6 +3398,42 @@ void main() {
       });
     }
 
+    test('and is removed under the red warning: they find out there too, and '
+        'the goodbye to the old phone goes as always', () async {
+      alice.enc.keyChangeWarnings = () => true;
+      await bobStartsOver();
+      final old = alice.recordOf(5)!.outbound.single.sid;
+      final sent = <Object?>[];
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (s, f) {
+        if (f.event == 'send') sent.add(f.frame['sid']);
+        return inner(s, f);
+      };
+
+      await alice.endWith(5, block: false);
+      expect(sent, [old]);
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+    });
+
+    test('and is removed, and another account signs in during the search: it '
+        'pins no key and tells nobody', () async {
+      await bobStartsOver();
+      final pinned = alice.enc.accountAnchorSync(5);
+      final gate = alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      alice.reader
+        ..clearAll()
+        ..setCurrentUserId(7);
+
+      gate.complete();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), pinned);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+    });
+
     test('and is removed: what they sent waits for the search, also when the '
         'box comes again meanwhile', () async {
       await bobStartsOver();

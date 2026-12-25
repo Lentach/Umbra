@@ -689,6 +689,7 @@ class _ShellFirstContact implements BoxFirstContact {
   @override
   bool isOver(int userId, String name) => false;
 
+  @override
   List<BoxInboxEntry> unread(int userId) => const [];
 
   @override
