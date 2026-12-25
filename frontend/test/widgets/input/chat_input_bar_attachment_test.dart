@@ -18,6 +18,7 @@ import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:fireplace/utils/video_preview.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
@@ -164,6 +165,9 @@ class _SendEncryption extends EncryptionProvider {
 class _Outbox implements BoxOutbox {
   _Outbox(this.onMessage);
 
+  /// How many typing signals the box was handed, all told.
+  static int signals = 0;
+
   final void Function(Map<String, dynamic> envelope) onMessage;
   final address = const ContactOutbound(
     peerDeviceId: 2,
@@ -194,6 +198,7 @@ class _Outbox implements BoxOutbox {
     final envelope =
         jsonDecode(utf8.decode(frame.signal)) as Map<String, dynamic>;
     // Typing and receipts carry a `type`; a message carries its wire id.
+    if (envelope['t'] == E2eEnvelope.typeTyping) signals++;
     if (envelope.containsKey('msgId') && envelope['type'] == null) {
       onMessage(envelope);
     }
@@ -400,6 +405,9 @@ void _signInAs(
     )
     ..refreshBoxDeviceLists();
 }
+
+String _fieldText(WidgetTester tester) =>
+    tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
 /// A fire-and-forget text send (the caption after an image, a plain send)
 /// has reached the box.
@@ -1208,11 +1216,15 @@ void main() {
       ),
       isEmpty,
     );
-    // The words are not lost: they come back to the field.
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      'my caption',
-    );
+    // The words are not lost: they stand typed in their own chat again, and
+    // the user is told that the picture went without them.
+    expect(find.text(l10n.attachmentBatchInterrupted), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+    expect(_fieldText(tester), isEmpty, reason: "Carol's chat");
+    h.convs.openConversation(10);
+    _barChat.value = 10;
+    await tester.pump();
+    expect(_fieldText(tester), 'my caption');
   });
 
   // UI-05, second half: on mobile the user pops the chat, the composer
@@ -1267,7 +1279,9 @@ void main() {
   });
 
   testWidgets('composer unmounted mid-send and the chat left: no caption in '
-      'any chat, and the user is told', (tester) async {
+      'any chat, the user is told, and it stands typed in its chat', (
+    tester,
+  ) async {
     final gate = Completer<void>();
     var parked = false;
     final h = await stageAndPark(tester, gate, () => parked = true);
@@ -1291,6 +1305,109 @@ void main() {
       find.text(l10n.attachmentBatchInterrupted),
       findsOneWidget,
     );
+    await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+    h.convs.openConversation(10);
+    _barVisible.value = true;
+    await tester.pump();
+    expect(_fieldText(tester), 'my caption');
+  });
+
+  testWidgets('the friend is told of typing at a key, not when the app puts a '
+      'text back or the caret moves', (tester) async {
+    final h = await pumpComposer(tester);
+    tester
+            .element(find.byType(ChatInputBar))
+            .read<MessagingProvider>()
+            .receiptsAndTyping =
+        () => true;
+
+    /// The typing signals of the next six seconds (one goes out every five).
+    Future<int> signals() async {
+      final before = _Outbox.signals;
+      await tester.pump(const Duration(seconds: 6));
+      await _textSettled(tester);
+      await tester.pump();
+      return _Outbox.signals - before;
+    }
+
+    await tester.enterText(find.byType(TextField), 'half a thought');
+    expect(await signals(), 1);
+
+    _barVisible.value = false;
+    await tester.pump();
+    _barVisible.value = true;
+    await tester.pump();
+    expect(_fieldText(tester), 'half a thought');
+    expect(await signals(), 0);
+
+    tester
+        .widget<TextField>(find.byType(TextField))
+        .controller!
+        .selection = const TextSelection.collapsed(offset: 4);
+    expect(await signals(), 0);
+
+    final messaging = tester
+        .element(find.byType(ChatInputBar))
+        .read<MessagingProvider>();
+    final ours = MessageModel(
+      id: kFirstLocalMessageId + 1,
+      content: 'typo',
+      senderId: 1,
+      senderUsername: 'alice',
+      conversationId: 10,
+      createdAt: DateTime.now(),
+      wireId: 'wire-00000001',
+    );
+    messaging
+      ..seedMessagesForTest(10, [ours])
+      ..beginEditMessage(ours);
+    await tester.pump();
+    expect(_fieldText(tester), 'typo');
+    expect(await signals(), 0);
+    messaging.cancelEditMessage();
+    await tester.pump();
+    expect(await signals(), 0);
+
+    await tester.enterText(find.byType(TextField), 'half a thought more');
+    expect(await signals(), 1);
+
+    // Another chat beside the list, before the signal went out: none of the
+    // two friends is told, the text is not for this one.
+    h.convs.openConversation(11);
+    _barChat.value = 11;
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'for somebody else');
+    h.convs.openConversation(10);
+    _barChat.value = 10;
+    await tester.pump();
+    expect(await signals(), 0);
+  });
+
+  testWidgets('a picture that failed after its chat was closed and opened '
+      'again: the caption comes into the field, before what was typed since', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    var parked = false;
+    final h = await stageAndPark(tester, gate, () => parked = true);
+    late Future<void> sending;
+    await tester.runAsync(() async {
+      sending = h.key.currentState!.sendForTest();
+      while (!parked) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    });
+    _barVisible.value = false;
+    await tester.pump();
+    _barVisible.value = true;
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'typed since');
+    gate.completeError(StateError('no encryption'));
+    await tester.runAsync(() => sending);
+    await tester.pumpAndSettle();
+
+    expect(h.emitted, isEmpty);
+    expect(_fieldText(tester), 'my caption\ntyped since');
     await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
   });
 
@@ -1370,6 +1487,9 @@ void main() {
     await _textSettled(tester);
 
     expect(h.emitted, ['IMAGE']);
+    _barVisible.value = true;
+    await tester.pump();
+    expect(_fieldText(tester), isEmpty, reason: "the first account's words");
   });
 
   // UI-06 follow-up: a queued batch must re-check the chat before it reads
@@ -1445,6 +1565,7 @@ void main() {
       createdAt: DateTime.now(),
       wireId: 'wire-00000001',
     );
+    await tester.enterText(find.byType(TextField), 'half a thought');
     messaging
       ..seedMessagesForTest(10, [original])
       ..beginEditMessage(original);
@@ -1477,10 +1598,7 @@ void main() {
     );
     expect(h.emitted.where((kind) => kind == 'IMAGE'), hasLength(1));
     expect(state.attachmentControllerForTest.staged, isNull);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      isEmpty,
-    );
+    expect(_fieldText(tester), 'half a thought', reason: 'typed before it');
   });
 
   // A3-CMP-07: with the action panel open the user started a voice note and

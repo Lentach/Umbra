@@ -35,7 +35,8 @@ extension MessagingEvents on MessagingProvider {
     }
     _conversationsProvider
       ?..updateLastMessage(conversationId, null)
-      ..dropStoredUnread(conversationId);
+      ..dropStoredUnread(conversationId)
+      ..dropTypedText(conversationId);
 
     notifyListeners();
     _timeline.dropCache(conversationId);

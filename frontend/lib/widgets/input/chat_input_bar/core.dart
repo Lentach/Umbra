@@ -4,7 +4,8 @@ part of '../chat_input_bar.dart';
 /// attachment, the recording and sending flags, the cached providers and the
 /// keyboard collapse guard.
 mixin _ComposerCore on State<ChatInputBar> {
-  final _controller = TextEditingController();
+  /// Another one whenever the app puts a text in (`_showTypedText`).
+  var _controller = TextEditingController();
   final _focusNode = FocusNode();
 
   bool _showActionPanel = false;

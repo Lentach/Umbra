@@ -60,6 +60,7 @@ part 'chat_input_bar/emoji_panel.dart';
 part 'chat_input_bar/focus.dart';
 part 'chat_input_bar/send.dart';
 part 'chat_input_bar/trailing_slot.dart';
+part 'chat_input_bar/typed_text.dart';
 
 class ChatInputBar extends StatefulWidget {
   const ChatInputBar({required this.conversationId, super.key});
@@ -80,6 +81,7 @@ class ChatInputBarState extends State<ChatInputBar>
         _ComposerCore,
         _ComposerEmojiPanel,
         _ComposerFocus,
+        _ComposerTypedText,
         _ComposerSend,
         _ComposerTrailingSlot {
   static const Duration _kTrailingSendFadeDuration = Duration(
@@ -111,8 +113,6 @@ class ChatInputBarState extends State<ChatInputBar>
       defaultTargetPlatform == TargetPlatform.iOS ||
       defaultTargetPlatform == TargetPlatform.android;
 
-  Timer? _typingDebounceTimer;
-
   @override
   void initState() {
     super.initState();
@@ -127,15 +127,7 @@ class ChatInputBarState extends State<ChatInputBar>
             curve: Curves.easeOutCubic,
           ),
         );
-    _controller.addListener(() {
-      if (_controller.text.trim().isEmpty) return;
-      _typingDebounceTimer?.cancel();
-      _typingDebounceTimer = Timer(const Duration(milliseconds: 300), () {
-        if (mounted && !_chatSwitchedFrom(widget.conversationId)) {
-          context.read<MessagingProvider>().emitTyping();
-        }
-      });
-    });
+    _controller.addListener(_onFieldChanged);
 
     _attachment.addListener(_onAttachmentChanged);
 
@@ -167,6 +159,13 @@ class ChatInputBarState extends State<ChatInputBar>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final convs = context.read<ConversationsProvider>();
+    if (_conversationsProvider != convs) {
+      _conversationsProvider?.removeListener(_onConversationsChanged);
+      _conversationsProvider = convs..addListener(_onConversationsChanged);
+      _showTypedText();
+    }
+    _ownUserId ??= convs.currentUserId;
     final messaging = context.read<MessagingProvider>();
     if (_messagingProvider != messaging) {
       _messagingProvider?.removeListener(_onMessagingProviderChanged);
@@ -174,11 +173,18 @@ class ChatInputBarState extends State<ChatInputBar>
       messaging.addListener(_onMessagingProviderChanged);
       messaging.setComposerFocusRequest(_requestComposerFocus);
       _onReplyTargetChanged(messaging.replyingToMessage);
-      _onEditTargetChanged(messaging.editingMessage);
+      _onEditTargetChanged(_editTarget(messaging));
     }
-    final convs = _conversationsProvider = context
-        .read<ConversationsProvider>();
-    _ownUserId ??= convs.currentUserId;
+  }
+
+  @override
+  void didUpdateWidget(ChatInputBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId == widget.conversationId) return;
+    // The pane shows another chat: the field is that chat's from here on.
+    _typingDebounceTimer?.cancel();
+    _lastEditingMessage = null;
+    _showTypedText(otherChat: true);
   }
 
   @override
@@ -200,6 +206,7 @@ class ChatInputBarState extends State<ChatInputBar>
     composerKeyboardCollapseGuard.value = false;
     _messagingProvider?.setComposerFocusRequest(null);
     _messagingProvider?.removeListener(_onMessagingProviderChanged);
+    _conversationsProvider?.removeListener(_onConversationsChanged);
     _attachment.removeListener(_onAttachmentChanged);
     _attachment.dispose();
     _controller.dispose();
@@ -273,7 +280,7 @@ class ChatInputBarState extends State<ChatInputBar>
       (m) => m.replyingToMessage,
     );
     final editing = context.select<MessagingProvider, MessageModel?>(
-      (m) => m.editingMessage,
+      _editTarget,
     );
 
     final activeTimer = context.select<ConversationsProvider, int?>(
