@@ -678,6 +678,10 @@ class _ShellFirstContact implements BoxFirstContact {
 
   final Map<int, ContactRecord> _contacts;
 
+  /// No invitation waits here: a test of one plays it over a real box.
+  @override
+  List<BoxInboxEntry> waiting([int? userId]) => const [];
+
   @override
   E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
 
