@@ -2,14 +2,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../../l10n/app_localizations.dart';
 import '../../models/message_model.dart';
-import '../../theme/rpg_theme.dart';
 import 'media_gallery.dart';
+import 'media_load_retry.dart';
 import 'media_preview_frame.dart';
 
 /// IMAGE message: fetch URL, optional AES-GCM decrypt, display; a tap opens
-/// the chat's swipeable photo/GIF gallery at this image.
+/// the chat's swipeable photo/GIF gallery at this image. One that did not load
+/// is loaded again ([MediaLoadRetry]).
 class ImageMessageContent extends StatefulWidget {
   final MessageModel message;
 
@@ -19,13 +19,14 @@ class ImageMessageContent extends StatefulWidget {
   State<ImageMessageContent> createState() => _ImageMessageContentState();
 }
 
-class _ImageMessageContentState extends State<ImageMessageContent> {
+class _ImageMessageContentState extends State<ImageMessageContent>
+    with MediaLoadRetry {
   late Future<Uint8List?> _future;
 
   @override
   void initState() {
     super.initState();
-    _future = _loadDecryptedBytes();
+    startLoad();
   }
 
   @override
@@ -35,17 +36,25 @@ class _ImageMessageContentState extends State<ImageMessageContent> {
         oldWidget.message.mediaUrl != widget.message.mediaUrl ||
         oldWidget.message.mediaKey != widget.message.mediaKey ||
         oldWidget.message.mediaIv != widget.message.mediaIv) {
-      _future = _loadDecryptedBytes();
+      startLoad();
     }
   }
 
+  @override
+  void startLoad() {
+    stopAwaitingFile();
+    _future = _loadDecryptedBytes();
+  }
+
   Future<Uint8List?> _loadDecryptedBytes() async {
-    if (widget.message.mediaUrl?.isEmpty ?? true) return null;
+    final url = widget.message.mediaUrl;
+    if (url?.isEmpty ?? true) return null;
     try {
       return await loadMessageMediaBytes(context, widget.message);
     } on Object {
       // Any failure (fetch, oversize, decrypt) renders the same failure text
       // via the FutureBuilder null/error branch below.
+      if (mounted && url == widget.message.mediaUrl) awaitFile(url!);
       return null;
     }
   }
@@ -73,15 +82,12 @@ class _ImageMessageContentState extends State<ImageMessageContent> {
             );
           }
           if (snap.hasError || snap.data == null) {
-            return Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(
-                AppLocalizations.of(context).imageFailedToLoad,
-                style: RpgTheme.bodyFont(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-              ),
+            // An own photo that was never uploaded has nothing to load: its
+            // row offers to send it again.
+            return MediaLoadFailed(
+              onRetry: widget.message.mediaUrl?.isEmpty ?? true
+                  ? null
+                  : loadAgain,
             );
           }
           final bytes = snap.data!;

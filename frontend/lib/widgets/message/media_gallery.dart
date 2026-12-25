@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/message_model.dart';
 import '../../providers/messaging_provider.dart';
+import '../../services/media_crypto_service.dart';
 import '../../theme/rpg_theme.dart';
 import '../../utils/download_utils_web.dart'
     if (dart.library.io) '../../utils/download_utils_io.dart'
@@ -26,6 +27,10 @@ bool isGalleryMedia(MessageModel m) =>
     (m.messageType == MessageType.image || m.messageType == MessageType.gif) &&
     (m.mediaUrl?.isNotEmpty ?? false);
 
+/// Test seam: opens the files where the native crypto library is missing.
+@visibleForTesting
+MediaCryptoService? debugMediaCryptoOverride;
+
 /// Decrypted bytes of [message]'s media, as the bubbles and the gallery load
 /// them. Throws when the fetch, size check or decrypt fails.
 Future<Uint8List> loadMessageMediaBytes(
@@ -37,6 +42,7 @@ Future<Uint8List> loadMessageMediaBytes(
     url: url,
     key: message.mediaKey,
     iv: message.mediaIv,
+    crypto: debugMediaCryptoOverride,
     box: boxMediaSourceFor(context, url),
   );
 }

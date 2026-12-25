@@ -853,6 +853,12 @@ class MessagingProvider extends ChangeNotifier {
     return media.ciphertextFor(user, id);
   }
 
+  /// The `box:` url of each attachment this device has just downloaded, in
+  /// the background or for a viewer: a photo whose own try failed before is
+  /// loaded again then.
+  Stream<String> get boxMediaKept =>
+      _boxLinks.media?.kept.map(boxMediaUrl) ?? const Stream.empty();
+
   /// Wire the ConversationsProvider for lastMessage/unread updates.
   void setConversationsProvider(ConversationsProvider cp) {
     _chats.provider = cp;
