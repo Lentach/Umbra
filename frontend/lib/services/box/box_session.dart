@@ -939,19 +939,11 @@ class BoxSession
   @override
   Future<void> endBoxFriendship(int userId, {required bool block}) async {
     if (_disposed) return;
-    // Each queue the box confirmed deleted leaves the record
-    // (`retireInbound`); one it did not is owed below, since the record holds
-    // its only auth key.
     final owner = _store.userId;
-    for (final queue in [...?_store.byUserId(userId)?.queues]) {
-      await _keys.retireInbound(userId, queue);
-      // The one store may be open for another account by now.
-      if (_store.userId != owner) return;
-    }
-    if (!block && (_store.byUserId(userId)?.queues.isEmpty ?? true)) {
-      if (_store.byUserId(userId) != null) await _store.remove(userId);
-      return;
-    }
+    // The person first, the queues after: a goodbye counts by the queue it came
+    // on, so one cut off between the two would be read again and mean nothing.
+    // Cut off after this, what is left goes when the box is there next
+    // ([BoxFirstContact.letQueuesGo]).
     await _store.update(userId, takenOut: !block, (current) {
       if (current == null) return null;
       final origin = current.boxOrigin;
@@ -971,6 +963,19 @@ class BoxSession
             : ContactBoxOrigin(at: origin.at, offered: origin.offered),
       );
     });
+    // Each queue the box confirmed deleted leaves the record
+    // (`retireInbound`); one it did not is owed below, since the record holds
+    // its only auth key.
+    for (final queue in [...?_store.byUserId(userId)?.queues]) {
+      // The one store may be open for another account by now.
+      if (_store.userId != owner) return;
+      await _keys.retireInbound(userId, queue);
+    }
+    if (_store.userId != owner) return;
+    if (!block && (_store.byUserId(userId)?.queues.isEmpty ?? false)) {
+      await _store.remove(userId);
+      return;
+    }
     await firstContact.letQueuesGo(userId);
   }
 

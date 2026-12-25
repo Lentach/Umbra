@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import '../../utils/e2e_persistent_diag.dart';
 import '../box/box_first_contact.dart';
-
 import '../contacts/contact_record.dart';
 import '../contacts/contact_store.dart';
 import '../encryption/prekey_identity.dart'
@@ -19,7 +18,8 @@ enum LateGoodbyeStage {
   asking,
 
   /// They did start over, and the frames held are of that key: they are read,
-  /// and answered with the goodbye (`FriendshipEnd.tellEnded`).
+  /// and answered with the goodbye (`FriendshipEnd.tellEnded`). Over with the
+  /// last of them.
   known,
 }
 
@@ -71,14 +71,29 @@ final class LateGoodbye {
   final BoxLinkSource _box;
   final DeviceLists _lists;
 
-  /// By our own account and theirs, for the account can change underneath.
-  final Map<(int?, int), LateGoodbyeStage> _stages = {};
+  /// By our own account and theirs, for the account can change underneath: how
+  /// far it is, and the frames held at the end, by their local ids.
+  final Map<(int?, int), (LateGoodbyeStage, Set<int>)> _stages = {};
 
-  /// Null for a friend, and for somebody who was removed with nothing held.
-  LateGoodbyeStage? stageOf(int user) =>
-      _box.friends?.contactOf(user)?.state == ContactState.friend
-      ? null
-      : _stages[(_account.userId, user)];
+  /// Null for a friend, for somebody who was removed with nothing held, and
+  /// once what was held is read.
+  LateGoodbyeStage? stageOf(int user) {
+    final key = (_account.userId, user);
+    final at = _stages[key];
+    if (at == null ||
+        _box.friends?.contactOf(user)?.state == ContactState.friend) {
+      return null;
+    }
+    final (stage, held) = at;
+    final journal = _box.firstContact?.firstContact;
+    if (stage == LateGoodbyeStage.known &&
+        journal != null &&
+        !journal.unread(user).any((e) => held.contains(e.localId))) {
+      _stages.remove(key);
+      return null;
+    }
+    return stage;
+  }
 
   /// The friendship with [friend] is about to end: what of theirs is held under
   /// another key than the pinned, null when nothing is. From here on these
@@ -101,7 +116,10 @@ final class LateGoodbye {
           e,
     ];
     if (frames.isEmpty) return null;
-    _stages[(_account.userId, user)] = LateGoodbyeStage.asking;
+    _stages[(_account.userId, user)] = (
+      LateGoodbyeStage.asking,
+      {for (final e in frames) e.localId},
+    );
     return HeldAtEnd._(friend, pinned, frames);
   }
 
@@ -127,7 +145,7 @@ final class LateGoodbye {
     }
     E2ePersistentDiag.record('BOX_LATE_GOODBYE', {'peer': user, 'why': why});
     if (known) {
-      _stages[(own, user)] = LateGoodbyeStage.known;
+      _stages.update((own, user), (at) => (LateGoodbyeStage.known, at.$2));
     } else {
       _stages.remove((own, user));
     }

@@ -896,6 +896,24 @@ void main() {
       });
     }
 
+    test('what is left of a friendship that ended, its queues gone and the app '
+        'closed before the record was, goes too: it would refuse their next '
+        'invitation for good', () async {
+      await store.update(
+        77,
+        (_) => const ContactRecord(
+          userId: 77,
+          username: 'b',
+          tag: '0077',
+          state: ContactState.former,
+        ),
+      );
+
+      expect(await contact.letQueuesGo(), isTrue);
+
+      expect(store.byUserId(77), isNull);
+    });
+
     test("a friend's queue is never owed a delete", () async {
       await store.update(
         77,

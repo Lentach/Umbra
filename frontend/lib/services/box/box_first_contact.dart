@@ -585,7 +585,8 @@ class BoxFirstContact {
   /// `former` or a `blocked` one, goes from it to the owed deletes
   /// (`boxgone_v1`), and the `former` record goes: only so does a queue never
   /// serve two friendships, whose frames nothing could then tell apart. A
-  /// build before this one left such records behind.
+  /// build before this one left such records behind, and an end cut off by the
+  /// end of the app leaves a `former` one, with or without a queue.
   ///
   /// The owed row is written BEFORE the record lets go of the only auth key,
   /// and never for a contact in any other state: a kill in between would
@@ -593,8 +594,8 @@ class BoxFirstContact {
   /// took a write no more.
   Future<bool> letQueuesGo([int? userId]) async {
     bool ended(ContactRecord r) =>
-        (r.state == ContactState.former || r.state == ContactState.blocked) &&
-        r.queues.isNotEmpty;
+        r.state == ContactState.former ||
+        r.state == ContactState.blocked && r.queues.isNotEmpty;
     var all = true;
     for (final record in [
       for (final r in _store.all)
@@ -606,7 +607,7 @@ class BoxFirstContact {
       };
       final gone = {for (final q in record.queues) q.rid};
       all =
-          await _store.addOwedQueueDeletes(owed) &&
+          (owed.isEmpty || await _store.addOwedQueueDeletes(owed)) &&
           await _store.reconcile(
             const [],
             (_, current) => current,
