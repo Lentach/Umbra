@@ -1,6 +1,6 @@
 # Messaging and box: how the code is built, and the device regression script
 
-**Describes:** master `20abf630` (0.2.128), read 2026-12-15, kept up by each PR since; sizes and counts re-measured on `a70228ce` (2026-12-22). **Owner of this file:** the messaging refactor program (`docs/plans/2026-12-15-messaging-refactor-program.md`). Every PR of the program that changes a fact below changes this file in the same PR. Code wins over this file.
+**Describes:** master `20abf630` (0.2.128), read 2026-12-15, kept up by each PR since. Counted again on `17d6dda8` (2026-12-24, web 0.2.144): the sizes of §1, the lines of `CP` in §2, the lines of `MP` in §6, the counts of §7 and §9. **Owner of this file:** whoever changes the code. A PR that changes a fact below changes this file too. The messaging refactor program (`docs/plans/2026-12-15-messaging-refactor-program.md`) wrote it and ended on 2026-12-24. Code wins over this file.
 
 Marks: **[lead]** the program lead opened the code; **[map]** from a helper agent's map with its own verification pass; **[map, unchecked]** from a map without one. Evidence for the marks is in `docs/plans/2026-12-15-messaging-refactor-research.md`.
 
@@ -10,14 +10,15 @@ Paths below are under `frontend/lib/` unless they start with `backend/`. `MP` = 
 
 | Piece | Where | Size | What it is today |
 |---|---|---|---|
-| `MessagingProvider` | `MP` + 14 `part` files in `providers/messaging/` | 4,200 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. At the program start it held 94 fields [map]; since the third move of step 2.5 the class keeps 38 (S 8, W 4, M 26: `node scripts/messaging-metrics.mjs`) and the rest live in the modules of `services/messaging/` |
-| `ConnectionProvider` | `CP` + 7 parts in `providers/connection/` | 2,148 lines | Owns the ACCOUNT socket, decides fresh connect vs reconnect, builds `BoxSession`, and wires box, messaging, encryption, friends and chat list together [lead] |
-| `BoxSession` | `S/box_session.dart` + 5 parts | 1,813 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements four interfaces the provider sees: `BoxOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
-| `BoxClient` | `S/box_client.dart` | 1156 lines | The ONE `/box` socket: one socket (`_socket`), one resubscribe map (`_set`), one hold flag (`_subscribesHeld`), one wait before a refused `subscribe` is asked again (`_askTimer`). After a break the account socket wakes it (`wake`), but not within 30 s of the last `subscribe`. Signs five verbs over the socket id [lead] |
-| `BoxInbox` | `S/box_inbox.dart` | 411 lines | Journal, ack, then offer each frame to a consumer that answers "finished" or "not yet" [lead] |
-| Other box services | `S/` (38 files in all) | 9,428 lines | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
-| `ContactStore` | `services/contacts/contact_store.dart` + 6 parts | 2,358 lines | Persisted contacts, queue keys, the inbox journal (`boxin_v1`) and eight other `e2e_<uid>_box*` row families [map] |
-| Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,678 lines | NOT part of the program (no edits), except the storage half, which may move out before the first approved fix that needs it, at its own gate (program §2.1 item 60). Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
+| `MessagingProvider` | `MP` + 11 `part` files in `providers/messaging/` | 2,490 lines (11,808 at the program start) | ONE class (a `ChangeNotifier`) with no constructor. The part files are extensions on it. What is left in it: the entry points the screens call, the one notifier, sign-in and reset, and the entry part of sending (`M/send.dart`, 657 lines). It holds 40 fields: 6 of state, 4 of wiring and 30 modules (`node scripts/messaging-metrics.mjs`); at the program start 94 [map] |
+| The modules | `services/messaging/` (37 files, with their ports) | 14,329 lines | Each module owns its state, gets what it needs through its constructor, and never imports `MP` (CI: `scripts/verify-messaging-direction.mjs`). The largest: `message_outbox.dart` 3,053 (sending), `chat_rows.dart` 1,155, `signal_port.dart` 777, `inbound_reader.dart` 732, `device_lists.dart` 714 |
+| `ConnectionProvider` | `CP` + 7 parts in `providers/connection/` | 2,161 lines | Owns the ACCOUNT socket, decides fresh connect vs reconnect, builds `BoxSession`, and wires box, messaging, encryption, friends and chat list together [lead] |
+| `BoxSession` | `S/box_session.dart` + 5 parts | 1,836 lines | One per signed-in account, kept across same-user reconnects. Owns queues, handoffs, the inbox, first contact, notifiers. Implements five interfaces: `BoxOutbox`, `BoxFriendGateOutbox`, `BoxSiblingLink`, `BoxFriendLink`, `BoxFirstContactLink` [lead] |
+| `BoxClient` | `S/box_client.dart` | 1,157 lines | The ONE `/box` socket: one socket (`_socket`), one resubscribe map (`_set`), one hold flag (`_subscribesHeld`), one wait before a refused `subscribe` is asked again (`_askTimer`). After a break the account socket wakes it (`wake`), but not within 30 s of the last `subscribe`. Signs five verbs over the socket id [lead] |
+| `BoxInbox` | `S/box_inbox.dart` | 440 lines | Journal, ack, then offer each frame to a consumer that answers "finished" or "not yet" [lead] |
+| Other box services | `S/` (41 files in all) | 9,953 lines | Queue keys, friend handoff, sibling swap and rotation, first contact, notifiers, catch-up, device pause, friend gate, device-list refresh, media store and fetcher, frames and sealing |
+| `ContactStore` | `services/contacts/contact_store.dart` + 7 parts | 2,576 lines | Persisted contacts, queue keys, the inbox journal (`boxin_v1`) and eight other `e2e_<uid>_box*` row families [map] |
+| Encryption layer | `services/encryption_service.dart`, `providers/encryption_provider.dart`, `services/encryption/**`, `providers/encryption/**` | 18,821 lines | CLOSED: no edit without the owner's own yes (program §3.7). It was never part of the program. Also stores message records, unsent copies, tombstones, seen marks, owed receipts: 39.8% of `EncryptionService` is message storage [map] |
 | Backend box | `backend/src/box/**` | | Stores and forwards opaque blobs per queue. Imports nothing from the account code [lead] |
 
 ## 2. Who builds whom
@@ -27,19 +28,19 @@ flowchart TD
   main["main.dart: builds the providers"] --> MP["MessagingProvider (no constructor)"]
   main --> CP["ConnectionProvider"]
   CP -- "account socket: connect / reconnect" --> ACC["backend chat gateway"]
-  CP -- "builds once E2E is ready (CP:527)" --> BS["BoxSession"]
+  CP -- "builds once E2E is ready (CP:534)" --> BS["BoxSession"]
   BS --> BC["BoxClient: one /box socket"]
   BC --> BOX["backend box gateway"]
-  CP -- "18 callbacks into public fields, 16 of them MessagingProvider methods (CP:560-600; onEachReady added by #367)" --> BS
-  CP -- "7 nullable fields, 4 are the same BoxSession (CP:601-614)" --> MP
+  CP -- "18 callbacks into public fields, 16 of them MessagingProvider methods (CP:567-610)" --> BS
+  CP -- "one BoxLinks with 6 links, 4 of them the same BoxSession (CP:611-627)" --> MP
   BS -- "setRequestQueue, getOwnRequestQueues via the account socket" --> ACC
   MP -- "262 calls [map]" --> ENC["EncryptionProvider -> EncryptionService"]
   UI["screens and widgets"] -- "context.read x50, watch x2, select x6 [map, unchecked]" --> MP
 ```
 
 Facts behind the picture:
-- On a connect as a DIFFERENT user `ConnectionProvider` calls `clearAll` on encryption, friends, chat list and messaging, then `onConnect(false)` on each: two notifications and two epoch bumps in messaging [lead, `CP:361-376`]. `_releaseAccountState` calls the same `clearAll` for a sign-out and for a new device life. It keeps the id of the open chat; a sign-out closes that chat right after (`clearMessages` in `disconnect`, #409).
-- The box subscribes nothing until the account socket confirmed the session (`holdSubscribes`, `CP:543-544`) [lead].
+- On a connect as a DIFFERENT user `ConnectionProvider` calls `clearAll` on encryption, friends, chat list and messaging, then `onConnect(false)` on each: two notifications and two epoch bumps in messaging [lead, `CP:366-382`]. `_releaseAccountState` calls the same `clearAll` for a sign-out and for a new device life. It keeps the id of the open chat; a sign-out closes that chat right after (`clearMessages` in `disconnect`, #409).
+- The box subscribes nothing until the account socket confirmed the session (`holdSubscribes`, `CP:550`) [lead].
 - Only `ConnectionProvider` calls `MessagingProvider` from provider code; it hands 20 tear-offs of its methods to other objects, 18 of them extension methods [map, unchecked].
 - One upward import from a box service to a provider: `S/box_client.dart:13` → `providers/chat_reconnect_manager.dart` [lead].
 
@@ -110,7 +111,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 6. State and resets
 
-- Three hand-written reset lists: `onConnect(false)`, `onConnect(true)` (`MP:786`) and `clearAll` (`MP:833`; lines on `a70228ce`) [lead]. They are not derived from one another.
+- Three hand-written reset lists: `onConnect(false)`, `onConnect(true)` (`MP:935`) and `clearAll` (`MP:983`) [lead]. They are not derived from one another.
 - `clearAll` also deletes persisted data: the kept unsent copies of the user signing out (`_outbox.reset(OutboxReset.signOut)`, in `MessageOutbox` since PR 2.3-2; decision 104) [lead].
 - Not reset by any of them: `_boxInFlight` [lead]; `_crossingsInFlight` (in `FriendshipStart` as `_crossings` since PR 2.5-3), `_announcingProfile`, `_syncingProfile` (in `BoxProfileSync` as `_announcing`, `_syncing` since PR 2.2-3), `_announcingOwnList` (in `BoxDeviceLists` as `_announcing` since PR 2.4-1), `_boxOwedFlushing` (in `SignalSender` since PR 2.2-1) (each released by its own `finally`) [map]. 41 of the 94 fields are untouched by `clearAll` [map].
 - 83 guards in all: 38 in the provider, 30 in `S/`, 3 in `ContactStore`, 12 in `ConnectionProvider` [map]. Box-session guards are reset by replacing the `BoxSession` object.
@@ -118,8 +119,8 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 ## 7. Notifications
 
-- One notifier. 32 `notifyListeners()` calls in the shell and its parts, and six modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`: `..changed.listen(notifyListeners)`; `FriendshipEnd`: the friends lists first, then the same; `FriendshipStart`: the same, while the friends lists hear its own `contactsChanged`, as they hear that of `FriendRequests`), all synchronous (counted at PR 2.5-3).
-- `messages` returns the live internal list, the timeline's own rows (`MP:517` on `a70228ce`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
+- One notifier. 29 `notifyListeners()` calls in the shell and its parts, and eight modules whose signal `changed` the shell passes on (`MessageOutbox`, `ChatRows`, `ForeignHolds`, `SiblingAlive`, `ArrivedMessages`, `InboundReader`: `..changed.listen(notifyListeners)`; `FriendshipEnd`: the friends lists first, then the same; `FriendshipStart`: the same, while the friends lists hear its own `contactsChanged`, as they hear that of `FriendRequests`), all synchronous.
+- `messages` returns the live internal list, the timeline's own rows (`MP:668`) [lead]. `ChatDetailScreen` rebuilds on every call (one `context.watch`); `select` and `Selector` sites are insulated [map, unchecked].
 - One inbound message synchronously notifies `MessagingProvider`, `ConversationsProvider` and, on a failed decrypt, `EncryptionProvider` [map].
 - Two side channels bypass the notifier: `countdownTickNotifier` and the stream `boxActionFailures` [map, unchecked].
 
@@ -132,7 +133,7 @@ Renaming any of these strands data on devices or makes old clients drop messages
 
 ## 9. Tests
 
-- 118 test files name the class (`git grep -lw`, on `a70228ce`); all doubles are subclasses of the real class; no interface, no mock [map, unchecked].
+- 123 test files name the class (`git grep -lw`); all doubles are subclasses of the real class; no interface, no mock [map, unchecked].
 - Line coverage (whole suite): provider library 90.3%, `S/` 96.7%, `ConnectionProvider` 88.6% [lead].
 - Mutant sample: 18 hand-made mutants, 10 killed, 8 survived; 6 of 7 mutants on reset and stale-session state survived; 7 kills hang on one test each [lead]. The table is in the research doc §4.
 - After step 2.0 the same 18 mutants are all killed; the ledger holds 69 hand-made faults, 67 killed and 2 recorded as not observable (program doc §7).
