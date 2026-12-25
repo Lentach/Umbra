@@ -542,8 +542,8 @@ class BoxFirstContact {
   /// box keeps a message ([ContactStoreEnded.tookOut]).
   bool tookOut(int userId) => _store.tookOut(userId);
 
-  /// Whether our request that offered the queue [name] is over: a friendship
-  /// with [userId] began with it and ended here ([ContactStoreEnded.isOver]).
+  /// Whether our request to [userId] that offered the queue [name] is over: it
+  /// went with them when they were taken out ([ContactStoreEnded.isOver]).
   bool isOver(int userId, String name) => _store.isOver(userId, name);
 
   /// Whether [entry] came before the friendship with its sender, a friend now,

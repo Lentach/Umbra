@@ -20,11 +20,11 @@ extension ContactStoreEnded on ContactStore {
   /// least ([forgetEnded]), also once they are a contact again.
   bool tookOut(int userId) => _lookupRow.book.ended.containsKey(userId);
 
-  /// Whether a friendship with [userId] that ended here had begun with the
-  /// request of ours that offered the queue [name]
-  /// ([ContactBoxOrigin.offered]). A yes to that one, heard late from another
-  /// device of ours, is a yes we have gone past (#381). Known as long as the
-  /// mark, and only of a request whose name was known here.
+  /// Whether the request of ours that offered the queue [name] went with
+  /// [userId], taken out here: the friendship had begun with it, or it still
+  /// stood ([ContactBoxOrigin.offered]). A yes to that one, heard late from
+  /// another device of ours, is a yes we have gone past (#381). Known as long
+  /// as the mark, and only of a request whose name was known here.
   bool isOver(int userId, String name) =>
       _lookupRow.book.over[userId]?.contains(name) ?? false;
 

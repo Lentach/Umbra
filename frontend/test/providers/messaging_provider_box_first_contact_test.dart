@@ -3994,8 +3994,15 @@ void main() {
       await alice.alsoOn(3, _PlayedQueue(9));
       final toAlice = alice.searchEntry;
       await alice.reader.sendBoxFriendRequest(bob.searchEntry);
-      final ours = boxQueueName(alice.recordOf(5)!.queues.single.sid)!;
+      final offered = alice.recordOf(5)!.queues.single.sid;
+      final ours = boxQueueName(offered)!;
+      final inner = box.sockets.respond!;
       if (both) {
+        // Nothing comes on the queue she offered: his request alone is the yes.
+        box.sockets.respond = (socket, f) =>
+            f.event == 'send' && f.frame['sid'] == offered
+            ? {'ok': true}
+            : inner(socket, f);
         await bob.reader.sendBoxFriendRequest(toAlice);
       } else {
         await settle();
@@ -4003,6 +4010,7 @@ void main() {
         await bob.reader.acceptBoxFriendRequest(1);
       }
       await settle();
+      box.sockets.respond = inner;
       expect(alice.recordOf(5)?.state, ContactState.friend);
 
       await alice.endWith(5, block: false);
@@ -4013,17 +4021,17 @@ void main() {
   }
 
   test('another device of ours says that somebody accepted a request this one '
-      'never heard of: a friend (#381)', () async {
+      'never heard of: a friend, and once removed not again by the same word '
+      '(#381)', () async {
     await alice.alsoOn(3, _PlayedQueue(9));
+    final request = boxQueueName(_PlayedQueue(7).sid)!;
 
-    await read(
-      relayed(
-        E2eEnvelope.typeFriendAccepted,
-        offered: boxQueueName(_PlayedQueue(7).sid),
-      ),
-    );
-
+    await lateWord(request);
     expect(alice.recordOf(5)?.state, ContactState.friend);
+
+    await alice.endWith(5, block: false);
+    await lateWord(request);
+    expect(alice.recordOf(5), isNull);
   });
 
   test('they ask while another device of ours asked them: this one waits for '
