@@ -296,6 +296,7 @@ class PasscodeProvider extends ChangeNotifier {
       E2ePersistentDiag.record('PASSCODE_CREDENTIAL_DAMAGED', const {});
       await _closeGateIfWrapping();
       _setState(PasscodeLockState.locked);
+      await _forgetDeparture();
       return;
     }
     if (!_record.enabled) {
@@ -322,6 +323,7 @@ class PasscodeProvider extends ChangeNotifier {
       _gate.open();
     }
     _setState(lock ? PasscodeLockState.locked : PasscodeLockState.unlocked);
+    await (lock ? _forgetDeparture() : _storeDeparture());
   }
 
   /// The flag alone, never throwing: a store that cannot even answer this is
@@ -347,6 +349,7 @@ class PasscodeProvider extends ChangeNotifier {
     _setState(PasscodeLockState.locked);
     notifyListeners(); // the screen re-reads `credentialResolved`
     _scheduleCredentialRetry();
+    await _forgetDeparture();
   }
 
   /// Whether a code entered right now can be checked at all. False only in
@@ -431,6 +434,7 @@ class PasscodeProvider extends ChangeNotifier {
     if (_wrapKeys) await _turnWrappingOn(passcode);
     _gate.open();
     _setState(PasscodeLockState.unlocked);
+    await _storeDeparture();
     return true;
   }
 
@@ -528,7 +532,9 @@ class PasscodeProvider extends ChangeNotifier {
       iterations: kPasscodeKdfIterations,
     );
     _record = await _store.load();
-    _setState(PasscodeLockState.unlocked);
+    // The state stays as it is: the app may have been left, and locked, while
+    // the new code was being worked out.
+    notifyListeners();
     return true;
   }
 
@@ -538,6 +544,9 @@ class PasscodeProvider extends ChangeNotifier {
       return PasscodeUnlockResult.temporarilyBlocked;
     }
 
+    // Whoever enters a code is here. The derivation takes its time, so they
+    // may be gone again when it answers: then [noteBackgrounded] has said so.
+    _leftAtMs = null;
     final matched = await _matches(passcode);
     if (matched == null) return PasscodeUnlockResult.unavailable;
 
@@ -552,6 +561,7 @@ class PasscodeProvider extends ChangeNotifier {
       await _clearAttemptState();
       _gate.open();
       _setState(PasscodeLockState.unlocked);
+      await _storeDeparture();
       // Bring the E2E stack back if a re-lock revoked it and the process
       // survived (native, or a web reload the platform refused). A no-op on
       // the boot path, where E2E was never up and is waiting on the gate this
@@ -647,18 +657,39 @@ class PasscodeProvider extends ChangeNotifier {
   /// Where wrapping is off (Android, by owner ruling) neither step runs: the
   /// same keys are readable again the instant the store re-opens, so a
   /// teardown would cost an E2E re-init and buy nothing. That platform's lock
-  /// is a UI barrier and `frontend/CLAUDE.md` §10b says so out loud.
+  /// is a UI barrier and `frontend/CLAUDE.md` §10b says so out loud. What
+  /// carries the lock over a restart there is [_forgetDeparture].
   Future<void> _lock() async {
-    // A lock closes the departure: after the unlock the next "leaving"
-    // signal is a NEW departure and must stamp.
-    _away = false;
     _curtained = false; // the lock screen is the cover now
     _vault.lock();
     _gate.close();
     _setState(PasscodeLockState.locked);
-    if (!_wrapKeys || !await _vault.isWrappingOn()) return;
+    if (!_wrapKeys || !await _vault.isWrappingOn()) {
+      await _forgetDeparture();
+      return;
+    }
     await _revoker.revoke();
     if (_canRelaunch()) _relaunch();
+  }
+
+  /// Removes the away-clock once the app is locked: a lock ends the auto-lock
+  /// window, and the next start has nothing but the stored stamp to judge by.
+  /// No stamp means locked there, so only the code opens the app again.
+  ///
+  /// Not with wrapping on: that start is locked by its missing KEK, and the
+  /// stamp is shared with the other tabs, which may still be unlocked.
+  ///
+  /// Never throws. The app is locked by the time this runs, and a store that
+  /// refuses the write must not stop the rest of the lock.
+  Future<void> _forgetDeparture() async {
+    try {
+      if (_wrapKeys && await _vault.isWrappingOn()) return;
+      await _store.saveLastActiveAt(null);
+    } on Object catch (e) {
+      E2ePersistentDiag.record('PASSCODE_STAMP_NOT_CLEARED', {
+        'errorType': e.runtimeType.toString(),
+      });
+    }
   }
 
   /// True from a departure signal until the next foreground verdict: the
@@ -686,18 +717,48 @@ class PasscodeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// True between the first "leaving" signal and the next foreground verdict.
+  /// Stores the moment the app was left, for the next verdict to judge by.
+  ///
+  /// Only an UNLOCKED app has a window to measure, so everything that turns
+  /// the app `unlocked` calls this too: the app may have been left while a start, an
+  /// unlock or a new passcode was still being worked out. While a return is
+  /// being judged its stamp stays as found; the verdict calls this itself.
+  ///
+  /// Never throws: without the write the older stamp, or none, stays, and
+  /// both lock sooner.
+  Future<void> _storeDeparture() async {
+    final left = _leftAtMs;
+    if (left == null) return;
+    if (_state != PasscodeLockState.unlocked || _verdictRead != null) return;
+    try {
+      await _store.saveLastActiveAt(left);
+    } on Object catch (e) {
+      E2ePersistentDiag.record('PASSCODE_STAMP_NOT_STORED', {
+        'errorType': e.runtimeType.toString(),
+      });
+    }
+  }
+
+  /// When the app was left, or null while somebody is here. From the first
+  /// "leaving" signal on, whatever the lock's state, until the app comes back
+  /// ([evaluateOnForeground]) or somebody enters a code ([unlock]).
   ///
   /// One departure arrives as SEVERAL signals: `blur` and `visibilitychange`
   /// on the way out, and on the way back in Flutter web delivers `inactive`
-  /// (visible, not yet focused) BEFORE `resumed`, and `MainShell` rightly
+  /// (visible, not yet focused) BEFORE `resumed`, and `PasscodeGate` rightly
   /// treats `inactive` as a departure — on iOS it may be the only one it
   /// gets. Without this flag that late `inactive` re-stamped the clock at the
   /// WAKE instant, and the verdict a moment later saw ~0 s away: a phone left
   /// screen-off for 15 minutes came back unlocked (owner, iOS + Android PWA,
   /// 2026-09-06; reproduced on the Pixel_7 emulator with the persisted stamp
   /// read on both edges). The stamp must be the moment we LEFT.
-  bool _away = false;
+  int? _leftAtMs;
+
+  /// The read a return is being judged by. A leaving meanwhile is kept in
+  /// [_leftAtMs] and must not overwrite that stamp. The gate and the shell both
+  /// ask on a return and share the read: a second one could answer after the
+  /// code was entered, find no stamp, and lock again.
+  Future<PasscodeRecord>? _verdictRead;
 
   /// The app left the foreground: stamp the clock, and lock immediately when
   /// the user chose the immediate setting.
@@ -705,12 +766,14 @@ class PasscodeProvider extends ChangeNotifier {
   /// The stamp is written on the way OUT because that is the only moment the
   /// away-time can start being measured, and because on web the process may
   /// never run code again (frozen page replaced, or iOS killing the PWA).
-  /// Only the FIRST signal of a departure writes it; see [_away].
+  /// Only the FIRST signal of a departure writes it; see [_leftAtMs].
   ///
   /// While the native picker is up the stamp is still written — the return
   /// is judged from the picker, not from whatever older departure the stamp
   /// held — but the immediate lock is held back; see [_nativePickerActive].
   Future<void> noteBackgrounded() async {
+    final firstSignal = _leftAtMs == null;
+    _leftAtMs ??= _now();
     if (!isEnabled) return;
     // Synchronously, before any await: this frame is the one the browser will
     // show on wake.
@@ -720,14 +783,11 @@ class PasscodeProvider extends ChangeNotifier {
     if (_state == PasscodeLockState.unlocked && !_departureExempt()) {
       _setCurtained(true);
     }
-    // The latch guards the STAMP only. The verdict below still runs on every
-    // signal, so a second "leaving" signal can still lock at 0 s (e.g. the
-    // picker span ended without a return ever being reported) — it just
-    // cannot move the moment we left.
-    if (!_away) {
-      _away = true;
-      await _store.saveLastActiveAt(_now());
-    }
+    // The first signal alone writes the stamp. The verdict below still runs
+    // on every signal, so a second "leaving" signal can still lock at 0 s
+    // (e.g. the picker span ended without a return ever being reported) — it
+    // just cannot move the moment we left.
+    if (firstSignal) await _storeDeparture();
     _record = await _store.load();
     if (_record.autoLockSeconds <= 0 && !_departureExempt()) {
       // Awaited: on web this backgrounding IS the last code this process may
@@ -744,19 +804,21 @@ class PasscodeProvider extends ChangeNotifier {
   /// picked bytes are about to land in the composer, and at 0 s the rule
   /// below would lock (and on web relaunch) before they do. The departure is
   /// closed all the same, so the NEXT departure stamps afresh.
+  ///
+  /// The read below waits for the Keystore, and the app can be left again
+  /// meanwhile. This return is judged by the stamp it found all the same, and
+  /// an app that stays open is then away since that second leaving.
   Future<void> evaluateOnForeground() async {
+    _leftAtMs = null;
     if (!isEnabled) return;
-    _away = false;
-    if (_state == PasscodeLockState.locked) {
-      _setCurtained(false);
-      return;
-    }
-    if (_departureExempt()) {
+    if (_state == PasscodeLockState.locked || _departureExempt()) {
       _setCurtained(false);
       return;
     }
     // Re-read: another PWA engine on the same origin may have moved the stamp.
-    _record = await _store.load();
+    _record = await (_verdictRead ??= _store.load().whenComplete(
+      () => _verdictRead = null,
+    ));
     final lock = shouldLockOnForeground(
       enabled: true,
       lastActiveAtMs: _record.lastActiveAtMs,
@@ -764,9 +826,12 @@ class PasscodeProvider extends ChangeNotifier {
       autoLockSeconds: _record.autoLockSeconds,
     );
     if (lock) {
-      await _lock();
-    } else {
+      // Two may have asked; one lock is enough.
+      if (_state != PasscodeLockState.locked) await _lock();
+    } else if (_leftAtMs == null) {
       _setCurtained(false);
+    } else {
+      await _storeDeparture();
     }
   }
 

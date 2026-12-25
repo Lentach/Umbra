@@ -146,13 +146,13 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('going to the background and coming back tells the passcode '
-      'lock, in that order', (tester) async {
+  testWidgets('coming back asks the passcode lock for its verdict; that the '
+      'app is left, the lock hears from its own gate', (tester) async {
     await pumpShell(tester);
     await lifecycle(tester, AppLifecycleState.paused);
-    expect(passcode.calls, ['noteBackgrounded']);
+    expect(passcode.calls, isEmpty);
     await lifecycle(tester, AppLifecycleState.resumed);
-    expect(passcode.calls, ['noteBackgrounded', 'evaluateOnForeground']);
+    expect(passcode.calls, ['evaluateOnForeground']);
   });
 
   testWidgets('no passcode: a resume counts the app as visible, as before', (

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +13,7 @@ import '../screens/passcode_unlock_screen.dart';
 import '../screens/storage_loss_screen.dart';
 import '../services/backup/storage_loss.dart';
 import '../services/local_data_eraser.dart';
+import '../utils/e2e_diag_log.dart';
 import '../utils/erase_this_device.dart';
 import '../utils/privacy_curtain.dart';
 import 'input/composer_keyboard_signals.dart';
@@ -24,7 +27,11 @@ import 'passcode_curtain.dart';
 /// in-flight send, and this app's reconnect path is where its worst field bugs
 /// have lived. Offstage skips paint, hit-testing and semantics, so the content
 /// is unreachable while its state stays intact.
-class PasscodeGate extends StatelessWidget {
+///
+/// It tells the lock that the app is left and comes back, because it stands
+/// from the first frame on. `MainShell` does not: it waits for the sign-in to
+/// be restored, and the app can be left before that.
+class PasscodeGate extends StatefulWidget {
   const PasscodeGate({super.key, required this.child, LocalDataEraser? eraser})
     : _eraser = eraser;
 
@@ -33,6 +40,57 @@ class PasscodeGate extends StatelessWidget {
   /// Injectable so widget tests can prove the destructive path runs without
   /// wiping the test host's own stores.
   final LocalDataEraser? _eraser;
+
+  @override
+  State<PasscodeGate> createState() => _PasscodeGateState();
+}
+
+class _PasscodeGateState extends State<PasscodeGate>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Left before this gate stood (during the splash): nobody heard it, and the
+    // next signal would be the one of coming back. After the build, because the
+    // lock may answer by redrawing.
+    final now = WidgetsBinding.instance.lifecycleState;
+    if (now != null && now != AppLifecycleState.resumed) {
+      scheduleMicrotask(() {
+        if (mounted) didChangeAppLifecycleState(now);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final passcode = context.read<PasscodeProvider>();
+    unawaited(
+      _tell(
+        state == AppLifecycleState.resumed
+            ? passcode.evaluateOnForeground
+            : passcode.noteBackgrounded,
+      ),
+    );
+  }
+
+  /// A store that fails is recorded, never thrown into the frame: the state as
+  /// it stands goes on covering the app, or not.
+  Future<void> _tell(Future<void> Function() signal) async {
+    try {
+      await signal();
+    } on Object catch (e) {
+      E2eDiagLog.add('PASSCODE_LIFECYCLE_FAIL', {
+        'errorType': e.runtimeType.toString(),
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +141,9 @@ class PasscodeGate extends StatelessWidget {
     }
     return Stack(
       children: [
-        Positioned.fill(child: Offstage(offstage: covered, child: child)),
+        Positioned.fill(
+          child: Offstage(offstage: covered, child: widget.child),
+        ),
         // BELOW the lock layers, and Offstage under the same `covered` flag
         // that hides the app. Paint order alone would already keep it behind
         // an opaque lock screen; the Offstage is the second half, so a locked
@@ -116,7 +176,7 @@ class PasscodeGate extends StatelessWidget {
     return eraseThisDevice(
       signOut: auth.logoutForErase,
       disconnect: () => connection.disconnect(isLogout: true),
-      eraser: _eraser ?? DeviceLocalDataEraser(),
+      eraser: widget._eraser ?? DeviceLocalDataEraser(),
       reportPartial: () => auth.showNotice(
         kIsWeb ? l10n.logoutErasePartial : l10n.erasePartialDevice,
       ),

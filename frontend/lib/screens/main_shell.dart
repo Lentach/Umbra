@@ -96,8 +96,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         final auth = context.read<AuthProvider>();
         // On web this listener is the reliable background/foreground signal
         // (Flutter's lifecycle events are thinner in the browser), so the
-        // passcode clock is driven from BOTH here and
-        // didChangeAppLifecycleState. Both paths are idempotent.
+        // passcode clock is driven from BOTH here and the lifecycle events
+        // `PasscodeGate` hears. Both paths are idempotent.
         if (!visible) {
           unawaited(context.read<PasscodeProvider>().noteBackgrounded());
           if (auth.currentUser != null && auth.token != null) {
@@ -313,11 +313,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         unawaited(
           NativeContentStore.instance?.onAppBackground() ?? Future.value(),
         );
-        // Stamp the away-clock on the way OUT: on web this process may never
-        // run code again (a frozen page is REPLACED by a reload on thaw, and
-        // iOS can kill the PWA outright), so the persisted stamp is the only
-        // thing the next boot can reason from.
-        unawaited(context.read<PasscodeProvider>().noteBackgrounded());
+        // The passcode lock hears of it from `PasscodeGate`.
         break;
     }
   }
