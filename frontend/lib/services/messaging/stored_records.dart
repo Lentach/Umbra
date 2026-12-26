@@ -52,9 +52,6 @@ abstract interface class StoredRecords {
     Future<T> Function(MessageModel Function(MessageModel row) latest) read,
   );
 
-  /// Row [id] as it is being written at this moment, else null.
-  MessageModel? beingWritten(int id);
-
   /// [msg] rebuilt from a stored record's [payload]: its words, type,
   /// attachment, link preview (thumbnail re-validated), wire id, quote,
   /// reactions and edit time.
@@ -121,9 +118,6 @@ final class BoxStoredRecords implements StoredRecords {
       _readings.remove(written);
     }
   }
-
-  @override
-  MessageModel? beingWritten(int id) => _writing[(_account.userId, id)];
 
   @override
   WireKey? wireKeyOf(int senderId, String? wireId) =>

@@ -136,11 +136,13 @@ abstract interface class ChatRows {
 
   /// The rows of [records], every chat's box records, that the chat list may
   /// show or count at [now], here and at a launch: not deleted here, nor for
-  /// everyone ([tombstoned], should a record outlive that), nor run out.
+  /// everyone ([tombstoned], should a record outlive that), nor run out. Each
+  /// as it stands by now ([latest], of [StoredRecords.reading]).
   List<MessageModel> showable(
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
+    MessageModel Function(MessageModel row) latest,
   );
 
   /// Destroys what this device holds of [chats] on disk: the sends kept for
@@ -462,14 +464,9 @@ final class BoxChatRows implements ChatRows {
   @override
   void show(MessageModel found, RowUpdate to) => _show(found, to);
 
-  /// [show]; the row it left, null when [to] left it alone. [found] is what a
-  /// caller saw some steps ago: held in RAM or being written it is newer.
+  /// [show]; the row it left, null when [to] left it alone.
   MessageModel? _show(MessageModel found, RowUpdate to) {
-    final updated = to(
-      _inRam(found.id, found.conversationId) ??
-          _records.beingWritten(found.id) ??
-          found,
-    );
+    final updated = to(_inRam(found.id, found.conversationId) ?? found);
     if (updated == null) return null;
     _timeline.replaceEverywhere(updated);
     _rows.cacheDecryption(updated.id, updated);
@@ -959,12 +956,11 @@ final class BoxChatRows implements ChatRows {
       (_, r) =>
           !questions.containsKey(r[PlaintextRecordCodec.conversationIdKey]),
     );
-    final left = newestPerChat(showable(records, DateTime.now(), tombstoned));
+    final left = newestPerChat(
+      showable(records, DateTime.now(), tombstoned, latest),
+    );
     for (final MapEntry(key: chat, value: question) in questions.entries) {
-      final row = left[chat];
-      // A chat opened meanwhile started its countdown on the row it holds.
-      final shown = row == null ? null : _inRam(row.id, chat) ?? latest(row);
-      _chats.offerLastMessage(question, chat, shown);
+      _chats.offerLastMessage(question, chat, left[chat]);
     }
   }
 
@@ -973,6 +969,7 @@ final class BoxChatRows implements ChatRows {
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
+    MessageModel Function(MessageModel row) latest,
   ) {
     bool lives(MessageModel row) {
       if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) {
@@ -986,8 +983,10 @@ final class BoxChatRows implements ChatRows {
     for (final MapEntry(key: id, value: record) in records.entries) {
       final chat = record[PlaintextRecordCodec.conversationIdKey];
       if (chat is! int) continue;
-      final row = _records.rowOf(id, chat, record, _chats.chat(chat));
-      if (row != null && lives(row)) rows.add(row);
+      final stored = _records.rowOf(id, chat, record, _chats.chat(chat));
+      if (stored == null) continue;
+      final row = latest(stored);
+      if (lives(row)) rows.add(row);
     }
     return rows;
   }

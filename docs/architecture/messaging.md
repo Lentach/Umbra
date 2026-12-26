@@ -95,7 +95,7 @@ sequenceDiagram
 - Before the decrypt `InboundReader._readFriend` judges a friend's frame twice: its device number against the HELD list (named revoked: finished; not named: it waits without a word for the list that names it), then its key against the pinned one (another key: held for the person, `ForeignHolds`). Another key from a number the list does not name is held too, unless the list names a higher number: the list that names it is signed by the key that waits (E143h, program §10 row 65) [lead].
 - `null` and `blocked` contacts are refused before the decrypt; a `former` contact's frame is decrypted, then dropped [map].
 
-**Reading stored rows.** A read takes a while, and a row may be written meanwhile (a frame, a receipt, a waiting action of ours). `StoredRecords.persist` is the only writer of a row. Whoever reads stored rows and shows them or writes them back does it inside `StoredRecords.reading` and passes each row through `latest` in that step (#368): else the older row goes over the change, and the next receipt writes it into the record.
+**Reading stored rows.** A read takes a while, and a row may be written meanwhile (a frame, a receipt, a waiting action of ours). `StoredRecords.persist` is the only writer of a row. Whoever reads stored rows and shows them or writes them back does it inside `StoredRecords.reading` and passes each row through `latest` in that step (#368): else the older row goes over the change, and the next receipt writes it into the record. One read does not do so yet: `BoxMessageOutbox._beginTry`, for a message another tab has sent.
 
 ## 5. Queues and addresses
 

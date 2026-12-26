@@ -395,7 +395,6 @@ void main() {
         'before it ends, but nothing written before', () async {
       await records.persist(message(local(70), bob, content: 'done'));
       final running = records.persist(message(local(71), bob, content: 'new'));
-      expect(records.beingWritten(local(71))?.content, 'new');
       final read = records.reading((latest) async {
         await running;
         await records.persist(message(local(72), bob, content: 'newer'));
@@ -405,13 +404,11 @@ void main() {
         ];
       });
       expect(await read, ['as read', 'new', 'newer']);
-      expect(records.beingWritten(local(71)), isNull);
     });
 
     test('gets nothing of another account, whose ids are the same', () async {
       final running = records.persist(message(local(73), bob, content: 'own'));
       account.userId = bob;
-      expect(records.beingWritten(local(73)), isNull);
       final read = records.reading(
         (latest) async =>
             latest(message(local(73), own, content: 'theirs')).content,

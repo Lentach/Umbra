@@ -80,6 +80,20 @@ class _RowsEncryption extends ScriptedSendEncryption {
     return record;
   }
 
+  /// The same, after the records of one chat were read.
+  Future<void> Function()? onChatRead;
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
+    int conversationId,
+  ) async {
+    final records = await super.localMessageRecords(conversationId);
+    final then = onChatRead;
+    onChatRead = null;
+    await then?.call();
+    return records;
+  }
+
   /// Each read of every chat's records takes the next one: what it read is
   /// answered only once that completes.
   final List<Completer<void>> readHolds = [];
@@ -618,25 +632,19 @@ void main() {
       });
     });
 
-    test('the second one comes while a deleted quote is taken out of it and '
-        'of another one', () async {
+    test('it is edited while the words of a deleted quote are taken out of '
+        'it', () async {
       final quoted = message(1, text: 'secret');
-      final replies = [
-        for (final n in [2, 3]) message(n, quoting: quoted),
-      ];
-      for (final m in replies) {
-        await store(m);
-      }
-      late Future<void> edited;
-      encryption.onStore = () => edited = act(
+      final reply = message(2, quoting: quoted);
+      await store(reply);
+      encryption.onChatRead = () => act(
         E2eEnvelope.typeEdit,
-        replies[1],
-        at: replies[1].createdAt.add(const Duration(seconds: 1)),
+        reply,
+        at: reply.createdAt.add(const Duration(seconds: 1)),
         content: 'new',
       );
       await rows.deleteForEveryone(chat, wireOf(quoted));
-      await edited;
-      final record = (await recordOf(replies[1]))!;
+      final record = (await recordOf(reply))!;
       expect(record['content'], 'new');
       expect((record['replyTo'] as Map<String, dynamic>)['content'], '');
     });

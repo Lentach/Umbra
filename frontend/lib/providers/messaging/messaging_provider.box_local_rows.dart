@@ -40,9 +40,12 @@ extension MessagingBoxLocalRows on MessagingProvider {
           user != _account.userId) {
         return;
       }
-      final rows = [
-        ..._chatRows.showable(records, DateTime.now(), tombstoned).map(latest),
-      ];
+      final rows = _chatRows.showable(
+        records,
+        DateTime.now(),
+        tombstoned,
+        latest,
+      );
       // The held frames last, in the turn of the count: one read meanwhile is
       // no longer in the journal.
       convs
