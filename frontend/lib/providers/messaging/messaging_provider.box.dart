@@ -9,7 +9,7 @@ extension MessagingBox on MessagingProvider {
   /// Reads one journaled delivery from [peer] ([InboundReader.consume]). True
   /// when finished with it; false to be offered again (`BoxInbox.drain`).
   Future<bool> consumeBoxEntry(BoxInboxEntry entry, ContactRecord? peer) =>
-      _inbound.consume(entry, peer);
+      _tracked(() => _inbound.consume(entry, peer));
 
   /// What a calm hold of [peerId] shows, or null when none waits.
   CalmHoldState? calmHoldState(int peerId) => _holds.stateOf(peerId);

@@ -17,6 +17,7 @@ import '../utils/app_relaunch.dart';
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/passcode_autolock.dart';
 import '../utils/privacy_curtain.dart';
+import '../utils/tab_visibility.dart';
 import '../widgets/input/composer_keyboard_signals.dart';
 
 /// Where the app-level Passcode Lock stands right now.
@@ -120,6 +121,7 @@ class PasscodeProvider extends ChangeNotifier {
     @visibleForTesting bool Function()? canRelaunch,
     @visibleForTesting void Function()? relaunch,
     @visibleForTesting Future<bool> Function()? siteAnswers,
+    @visibleForTesting bool Function()? pageHidden,
     @visibleForTesting bool Function()? nativePickerActive,
     @visibleForTesting bool Function()? ceremonyActive,
   }) : _store = store ?? DevicePasscodeStore(),
@@ -135,6 +137,7 @@ class PasscodeProvider extends ChangeNotifier {
        _canRelaunch = canRelaunch ?? canRelaunchApp,
        _relaunch = relaunch ?? relaunchApp,
        _siteAnswers = siteAnswers ?? ownSiteAnswers,
+       _pageHidden = pageHidden ?? tabHidden,
        _nativePickerActive =
            nativePickerActive ?? (() => composerNativePickerActive.value),
        _ceremonyActive = ceremonyActive ?? (() => linkCeremonyActive.value) {
@@ -175,6 +178,10 @@ class PasscodeProvider extends ChangeNotifier {
   /// its own error page in the app's place. Asked only by a lock that comes
   /// while the app is away ([_lockWhileAway]).
   final Future<bool> Function() _siteAnswers;
+
+  /// Whether the page is out of sight, not only without the focus. Asked only
+  /// by [_lockWhileAway].
+  final bool Function() _pageHidden;
 
   /// True while something the person has started still runs and a restart
   /// would cut it: a send from reading the file to the end of the upload, an
@@ -450,12 +457,28 @@ class PasscodeProvider extends ChangeNotifier {
     return true;
   }
 
+  /// True while a new code takes the old one's place, or the lock is being
+  /// turned off: a restart in between would leave keys and code at odds.
+  bool _credentialMoves = false;
+
+  Future<bool> _movingCredential(Future<bool> Function() move) async {
+    _credentialMoves = true;
+    try {
+      return await move();
+    } finally {
+      _credentialMoves = false;
+    }
+  }
+
   /// Turns the lock off. Requires the current code.
   ///
   /// Unwrapping comes FIRST and must succeed: dropping the credential while
   /// keys are still wrapped would leave envelopes whose KEK can never be
   /// re-derived — unreadable history with no passcode to blame.
-  Future<bool> disable({required String passcode}) async {
+  Future<bool> disable({required String passcode}) =>
+      _movingCredential(() => _disable(passcode));
+
+  Future<bool> _disable(String passcode) async {
     if (!isEnabled) return false;
     if (!await verifyCurrent(passcode)) return false;
     if (await _vault.isWrappingOn()) {
@@ -510,7 +533,9 @@ class PasscodeProvider extends ChangeNotifier {
     required String current,
     required String next,
     required PasscodeMode mode,
-  }) async {
+  }) => _movingCredential(() => _change(current, next, mode));
+
+  Future<bool> _change(String current, String next, PasscodeMode mode) async {
     if (!isEnabled) return false;
     if (!isValidPasscode(next, mode, keyMaterial: _wrapKeys)) return false;
     if (!_modeAllowed(mode)) return false;
@@ -572,6 +597,7 @@ class PasscodeProvider extends ChangeNotifier {
       }
       await _clearAttemptState();
       _gate.open();
+      _relaunchOwed = false;
       _setState(PasscodeLockState.unlocked);
       await _storeDeparture();
       // Bring the E2E stack back if a re-lock revoked it and the process
@@ -683,25 +709,35 @@ class PasscodeProvider extends ChangeNotifier {
     await _revoker.revoke();
     if (!_canRelaunch()) return;
     if (whileAway) {
+      _relaunchOwed = true;
       await _relaunchWhileAway();
     } else {
       _relaunch();
     }
   }
 
-  /// Step 3 of a lock that came while the app is away. Our site has to answer
-  /// first; until it does, the locked page stays and asks again. Somebody who
-  /// comes back meanwhile finds the code screen, and the code brings
-  /// everything back in place (`restoreAfterPasscodeUnlock`).
+  /// Step 3 of a lock that came while the app was away: owed until it happens,
+  /// or until the code opens the app in place (`restoreAfterPasscodeUnlock`).
+  bool _relaunchOwed = false;
+
+  /// Pays [_relaunchOwed] while nobody is here. Our site has to answer first;
+  /// until it does, the locked page stays and asks again. Never under the
+  /// fingers of somebody who is back at the code screen: it waits for their
+  /// next leaving ([noteBackgrounded]).
   Future<void> _relaunchWhileAway() async {
+    _awayTimer?.cancel();
+    bool wanted() => _relaunchOwed && _leftAtMs != null;
+    if (!wanted()) return;
     final answers = await _siteAnswers();
-    if (_state != PasscodeLockState.locked) return;
+    if (!wanted()) return;
     if (answers) {
+      _relaunchOwed = false;
       _relaunch();
-    } else if (_leftAtMs != null) {
-      _awayTimer = Timer(_kSiteLookAgain, () {
-        if (_leftAtMs != null) unawaited(_relaunchWhileAway());
-      });
+    } else {
+      _awayTimer = Timer(
+        _kSiteLookAgain,
+        () => unawaited(_relaunchWhileAway()),
+      );
     }
   }
 
@@ -793,10 +829,14 @@ class PasscodeProvider extends ChangeNotifier {
   /// ([_relaunchWhileAway]).
   Timer? _awayTimer;
 
-  static const Duration _kUnfinishedLookAgain = Duration(seconds: 5);
+  static const Duration _kLookAgain = Duration(seconds: 5);
   static const Duration _kSiteLookAgain = Duration(minutes: 1);
 
-  /// The lock's time counts while the app is away, too: when it is up, the
+  /// How long the lock waits for unfinished work once its time is up: past
+  /// this, something hangs.
+  static const Duration _kUnfinishedAtMost = Duration(minutes: 10);
+
+  /// The lock's time counts while the page is hidden, too: when it is up, the
   /// keys leave the memory and the page starts anew, as at 0 s. Only where a
   /// lock restarts the app; elsewhere the return alone judges.
   ///
@@ -814,15 +854,21 @@ class PasscodeProvider extends ChangeNotifier {
   }
 
   /// The time is up for the departure of [left]. Waits for what the person has
-  /// started; the picker and the linking ceremony are no leaving at all.
+  /// started; the picker and the linking ceremony are no leaving at all. A
+  /// window that is still seen beside another one stays as it is: it goes on
+  /// receiving and tells of new messages.
   Future<void> _lockWhileAway(int left) async {
     bool over() => _leftAtMs != left || _state != PasscodeLockState.unlocked;
     void lookAgain() => _awayTimer = Timer(
-      _kUnfinishedLookAgain,
+      _kLookAgain,
       () => unawaited(_lockWhileAway(left)),
     );
     if (over()) return;
-    if (_departureExempt() || (unfinishedWork?.call() ?? false)) {
+    final up = left + _record.autoLockSeconds * 1000;
+    final worksOn =
+        _now() - up < _kUnfinishedAtMost.inMilliseconds &&
+        (unfinishedWork?.call() ?? false);
+    if (!_pageHidden() || _departureExempt() || _credentialMoves || worksOn) {
       return lookAgain();
     }
     final PasscodeRecord record;
@@ -835,7 +881,9 @@ class PasscodeProvider extends ChangeNotifier {
     }
     if (over()) return;
     _record = record;
-    if (_now() - left < record.autoLockSeconds * 1000) {
+    // A clock that was set back measures nothing: the return locks on it, too.
+    final away = _now() - left;
+    if (away >= 0 && away < record.autoLockSeconds * 1000) {
       return _armAwayTimer(left);
     }
     await _lock(whileAway: true);
@@ -862,6 +910,7 @@ class PasscodeProvider extends ChangeNotifier {
     final firstSignal = _leftAtMs == null;
     _leftAtMs ??= _now();
     if (!isEnabled) return;
+    if (firstSignal) unawaited(_relaunchWhileAway());
     // Synchronously, before any await: this frame is the one the browser will
     // show on wake.
     // Not for the attach picker: its sheet hides the page, and a curtain

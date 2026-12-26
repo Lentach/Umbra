@@ -596,13 +596,17 @@ void main() {
     });
 
     test('a waiting attachment that lives only in RAM goes too', () async {
-      outbox.fillForTest(own: own, friend: bob, tempId: 't1');
+      outbox
+        ..fillForTest(own: own, friend: bob, tempId: 't1')
+        ..sendEnded('t1');
       expect(outbox.stateForTest()['ramWaiting'], {'t1'});
+      expect(outbox.sending, isTrue, reason: 'a restart would lose it');
 
       // fillForTest files it under chat 0.
       await outbox.dropKeptOfChats({0});
 
       expect(outbox.stateForTest()['ramWaiting'], isEmpty);
+      expect(outbox.sending, isFalse);
       expect(outbox.stateForTest()['mediaBodies'], isEmpty);
       expect(outbox.stateForTest()['retrySlot'], isNull);
     });

@@ -13,6 +13,7 @@ import '../constants/app_constants.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/conversations_provider.dart';
+import '../providers/encryption_provider.dart';
 import '../providers/messaging_provider.dart';
 import '../providers/passcode_provider.dart';
 import '../providers/friends_provider.dart';
@@ -26,6 +27,7 @@ import '../utils/tab_visibility.dart';
 import '../utils/instant_opaque_route.dart';
 import '../utils/notification_nav_decision.dart';
 import '../services/backup/history_backup_service.dart';
+import '../services/box/box_tabs.dart';
 import '../services/unread_badge_sync.dart';
 import '../services/encryption/native_content_store.dart';
 import '../widgets/top_snackbar.dart';
@@ -48,6 +50,8 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   StreamSubscription<dynamic>? _tabVisibilitySub;
+  StreamSubscription<dynamic>? _pageHideSub;
+  BoxTabs? _boxTabs;
   StreamSubscription<dynamic>? _pageResumeSub;
   StreamSubscription<dynamic>? _freezeReloadSub;
   UnreadBadgeSync? _unreadBadgeSync;
@@ -67,8 +71,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         .read<ConversationsProvider>();
     conversations.lockUp = () => _lockUp(passcode);
     final messaging = context.read<MessagingProvider>();
+    final encryption = context.read<EncryptionProvider>();
     passcode.unfinishedWork = () =>
-        messaging.hasUnfinishedWork || HistoryBackupService.working;
+        messaging.hasUnfinishedWork ||
+        HistoryBackupService.working ||
+        switch (encryption.restoreStage) {
+          IdentityRestoreStage.idle ||
+          IdentityRestoreStage.done ||
+          IdentityRestoreStage.failed => false,
+          _ => true,
+        };
     passcode.addListener(_onPasscodeChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = context.read<AuthProvider>();
@@ -112,6 +124,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         }
         final verdict = _lockVerdictOnForeground();
         unawaited(_recoverForeground(markVisible: true, lockVerdict: verdict));
+      });
+      // The queues of a page that goes away belong to the tab in front.
+      final conn = context.read<ConnectionProvider>();
+      final boxTabs = _boxTabs = BoxTabs(
+        mayTake: () => !tabHidden() && !_lockUp(passcode),
+        take: conn.takeOverBox,
+      );
+      _pageHideSub = registerPageHideListener(() {
+        if (conn.followsBox) boxTabs.leave();
       });
       // bfcache restore: the snapshot is coherent, only the socket is dead —
       // soft recovery. `resume` after a TAB FREEZE is different: the thawed
@@ -189,6 +210,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       conversations.setClientVisible(false);
       return;
     }
+    _boxTabs?.takeOwed();
     // Unlocked: the open chat is shown now, as on any foreground — but not
     // when the app is in the background (an unlock can land after the user
     // left; the next resume shows it).
@@ -213,6 +235,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       await lockVerdict;
       if (!mounted) return;
       _markVisibleUnlessLocked();
+      _boxTabs?.takeOwed();
     }
     // iOS PWA: a notification tap on a suspended WebView loses the SW's
     // click postMessage — the SW also persisted the target conversation
@@ -270,6 +293,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     }
     _tabVisibilitySub?.cancel();
     _pageResumeSub?.cancel();
+    _pageHideSub?.cancel();
+    _boxTabs?.close();
     _freezeReloadSub?.cancel();
     _passcode
       ?..removeListener(_onPasscodeChanged)

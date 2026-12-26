@@ -645,6 +645,12 @@ void main() {
         );
         await during('a pin', () => provider.pinMessage(10, theirs.id));
         await during('an unpin', () => provider.unpinMessage(10));
+
+        final arriving = provider.consumeBoxEntry(entry(), _bob);
+        expect(provider.hasUnfinishedWork, isTrue, reason: 'a message read');
+        await arriving;
+        expect(provider.hasUnfinishedWork, isFalse);
+
         outbox.refuse.addAll([1, 2, 3]);
         await during(
           'a delete nobody takes',

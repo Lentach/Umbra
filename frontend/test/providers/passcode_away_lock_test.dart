@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/providers/passcode_provider.dart';
 import 'package:fireplace/services/e2e_lock_revoker.dart';
 import 'package:fireplace/services/encryption/content_key_wrap.dart';
+import 'package:fireplace/services/passcode_kdf.dart';
 import 'package:fireplace/services/passcode_store.dart';
 import 'package:fireplace/services/passcode_unlock_gate.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -291,7 +293,7 @@ void main() {
   });
 
   test('back at the code screen after a lock without a line: nothing starts '
-      'anew under the fingers', () {
+      'anew under the fingers, but it does when they leave again', () {
     fakeAsync((async) {
       final tab = _Tab(async, store, vaultStore)..withPasscode();
       tab.site = () async => false;
@@ -304,7 +306,120 @@ void main() {
 
       expect(tab.restarts, 0);
       expect(tab.lock.state, PasscodeLockState.locked);
+
+      settle(async, tab.lock.noteBackgrounded());
+      expect(tab.restarts, 1);
     });
+  });
+
+  test('back while our site is still being asked: nothing starts anew under '
+      'the fingers, nor later once the code opened the app', () {
+    fakeAsync((async) {
+      final tab = _Tab(async, store, vaultStore)..withPasscode();
+      final answer = Completer<bool>();
+      tab.site = () => answer.future;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(seconds: 61));
+      expect(tab.lock.state, PasscodeLockState.locked);
+
+      settle(async, tab.lock.evaluateOnForeground());
+      answer.complete(true);
+      async.elapse(const Duration(seconds: 1));
+      expect(tab.restarts, 0);
+
+      settle(async, tab.lock.unlock('123456'));
+      expect(tab.lock.state, PasscodeLockState.unlocked);
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(seconds: 30));
+      expect(tab.restarts, 0);
+    });
+  });
+
+  test('a window that is seen beside another one stays as it is; once it is '
+      'hidden, it locks', () {
+    fakeAsync((async) {
+      final tab = _Tab(async, store, vaultStore)
+        ..withPasscode()
+        ..hidden = false;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(minutes: 20));
+      expect(tab.lock.state, PasscodeLockState.unlocked);
+      expect(tab.restarts, 0);
+
+      tab.hidden = true;
+      async.elapse(const Duration(seconds: 5));
+      expect(tab.lock.state, PasscodeLockState.locked);
+      expect(tab.restarts, 1);
+    });
+  });
+
+  test('work that never ends holds the lock back for ten minutes, not '
+      'longer', () {
+    fakeAsync((async) {
+      final tab = _Tab(async, store, vaultStore)..withPasscode();
+      tab.lock.unfinishedWork = () => true;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(minutes: 10, seconds: 50));
+      expect(tab.lock.state, PasscodeLockState.unlocked);
+
+      async.elapse(const Duration(seconds: 15));
+      expect(tab.lock.state, PasscodeLockState.locked);
+      expect(tab.restarts, 1);
+    });
+  });
+
+  test('the clock was set back while away: it locks, as on a return', () {
+    fakeAsync((async) {
+      final tab = _Tab(async, store, vaultStore)..withPasscode();
+      settle(async, tab.lock.noteBackgrounded());
+      tab.slept = -const Duration(days: 30);
+      async.elapse(const Duration(seconds: 61));
+
+      expect(tab.lock.state, PasscodeLockState.locked);
+      expect(tab.restarts, 1);
+    });
+  });
+
+  test('a new code that is just taking the old one\'s place, and a lock that '
+      'is being turned off, are finished first', () {
+    for (final (String what, Future<bool> Function(PasscodeProvider) start)
+        in <(String, Future<bool> Function(PasscodeProvider))>[
+          (
+            'a new code',
+            (lock) => lock.change(
+              current: '123456',
+              next: '654321',
+              mode: PasscodeMode.digits6,
+            ),
+          ),
+          ('the lock off', (lock) => lock.disable(passcode: '123456')),
+        ]) {
+      fakeAsync((async) {
+        final kdf = _HeldKdf();
+        final tab = _Tab(
+          async,
+          MemoryPasscodeStore(),
+          MemorySecureKv(),
+          kdf: kdf,
+        )..withPasscode();
+        final held = kdf.hold = Completer<void>();
+        bool? done;
+        unawaited(start(tab.lock).then((ok) => done = ok));
+        settle(async, tab.lock.noteBackgrounded());
+        async.elapse(const Duration(minutes: 3));
+        expect(tab.lock.state, PasscodeLockState.unlocked, reason: what);
+        expect(done, isNull, reason: what);
+
+        kdf.hold = null;
+        held.complete();
+        async.elapse(const Duration(seconds: 5));
+
+        expect(done, isTrue, reason: what);
+        final off = tab.lock.state == PasscodeLockState.disabled;
+        expect(off, what == 'the lock off');
+        expect(tab.restarts, off ? 0 : 1, reason: what);
+      });
+    }
   });
 
   test('"immediately" stays as it was: one lock at once, and none after the '
@@ -358,6 +473,27 @@ void main() {
 }
 
 /// Answers [load] only when the test lets it.
+/// Derives nothing while [hold] stands.
+class _HeldKdf extends FakePasscodeKdf {
+  Completer<void>? hold;
+
+  @override
+  Future<Uint8List> derive({
+    required String passcode,
+    required Uint8List salt,
+    required int iterations,
+    int lengthBytes = 32,
+  }) async {
+    await hold?.future;
+    return super.derive(
+      passcode: passcode,
+      salt: salt,
+      iterations: iterations,
+      lengthBytes: lengthBytes,
+    );
+  }
+}
+
 class _SlowStore extends MemoryPasscodeStore {
   Completer<void>? _reading;
 
@@ -375,11 +511,16 @@ class _SlowStore extends MemoryPasscodeStore {
 /// One tab: its own provider, keys and page; the stores are shared, as
 /// localStorage is.
 class _Tab {
-  _Tab(this._async, this._store, MemorySecureKv keys, {bool web = true})
-    : vault = ContentKeyWrap(sealer: FakeContentSealer(), meta: keys) {
+  _Tab(
+    this._async,
+    this._store,
+    MemorySecureKv keys, {
+    PasscodeKdf? kdf,
+    bool web = true,
+  }) : vault = ContentKeyWrap(sealer: FakeContentSealer(), meta: keys) {
     lock = PasscodeProvider(
       store: _store,
-      kdf: FakePasscodeKdf(),
+      kdf: kdf ?? FakePasscodeKdf(),
       nowMs: now,
       vault: vault,
       gate: PasscodeUnlockGate(),
@@ -394,6 +535,7 @@ class _Tab {
       canRelaunch: () => web,
       relaunch: () => restarts++,
       siteAnswers: () => site(),
+      pageHidden: () => hidden,
       nativePickerActive: () => picking,
       ceremonyActive: () => linking,
     );
@@ -408,6 +550,9 @@ class _Tab {
 
   /// Time that passed without any timer ringing.
   Duration slept = Duration.zero;
+
+  /// Left for another tab; false = left for another window beside it.
+  bool hidden = true;
   bool picking = false;
   bool linking = false;
   Future<bool> Function() site = () async => true;

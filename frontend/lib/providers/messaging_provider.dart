@@ -1050,7 +1050,8 @@ class MessagingProvider extends ChangeNotifier {
   int _actionsRunning = 0;
 
   /// Runs an action of ours (an edit, a delete for everyone, a reaction, a
-  /// pin) and counts it until its row is settled in the store.
+  /// pin) or the reading of an arrived message, and counts it until its row
+  /// is settled in the store.
   Future<T> _tracked<T>(Future<T> Function() action) async {
     _actionsRunning++;
     try {

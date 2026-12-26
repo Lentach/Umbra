@@ -163,7 +163,8 @@ abstract interface class MessageOutbox {
   void sendEnded(String tempId);
 
   /// Whether a send runs right now, from its start (reading the file
-  /// included) to its end.
+  /// included) to its end, or an attachment waits that only this process
+  /// holds: a restart would lose either.
   bool get sending;
 
   /// The chats [conversationIds] were purged from this device (clear chat,
@@ -701,7 +702,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   void sendEnded(String tempId) => _runningSends.remove(tempId);
 
   @override
-  bool get sending => _runningSends.isNotEmpty;
+  bool get sending => _runningSends.isNotEmpty || _ramWaiting.isNotEmpty;
 
   @override
   Future<void> dropKeptOfChats(Set<int> conversationIds) =>

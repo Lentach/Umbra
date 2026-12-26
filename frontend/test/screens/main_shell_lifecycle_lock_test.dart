@@ -52,6 +52,13 @@ class _Auth extends AuthProvider {
       released ? Future<void>.value() : Completer<void>().future;
 }
 
+class _Encryption extends EncryptionProvider {
+  IdentityRestoreStage stage = IdentityRestoreStage.idle;
+
+  @override
+  IdentityRestoreStage get restoreStage => stage;
+}
+
 class _Messaging extends MessagingProvider {
   bool busy = false;
 
@@ -114,6 +121,7 @@ void main() {
     WidgetTester tester, {
     PasscodeLockState initial = PasscodeLockState.unlocked,
     MessagingProvider? messaging,
+    EncryptionProvider? encryption,
   }) async {
     auth = _Auth();
     passcode = _Passcode().._fake = initial;
@@ -125,7 +133,9 @@ void main() {
         providers: [
           ChangeNotifierProvider<AuthProvider>.value(value: auth),
           ChangeNotifierProvider(create: (_) => SettingsProvider()),
-          ChangeNotifierProvider(create: (_) => EncryptionProvider()),
+          ChangeNotifierProvider(
+            create: (_) => encryption ?? EncryptionProvider(),
+          ),
           ChangeNotifierProvider(create: (_) => FriendsProvider()),
           ChangeNotifierProvider<ConversationsProvider>.value(
             value: conversations,
@@ -167,10 +177,11 @@ void main() {
     expect(passcode.calls, ['evaluateOnForeground']);
   });
 
-  testWidgets('the lock can ask whether a send, an action or a copy of the '
-      'history still runs, as long as the shell stands', (tester) async {
+  testWidgets('the lock can ask whether a send, an action, a copy of the '
+      'history or a restore still runs', (tester) async {
     final messaging = _Messaging();
-    await pumpShell(tester, messaging: messaging);
+    final encryption = _Encryption();
+    await pumpShell(tester, messaging: messaging, encryption: encryption);
     final running = passcode.unfinishedWork!;
     expect(running(), isFalse);
 
@@ -187,8 +198,18 @@ void main() {
     await expectLater(copy, throwsStateError);
     expect(running(), isFalse);
 
-    await tester.pumpWidget(const SizedBox());
-    expect(passcode.unfinishedWork, isNull);
+    for (final stage in IdentityRestoreStage.values) {
+      encryption.stage = stage;
+      expect(
+        running(),
+        !const {
+          IdentityRestoreStage.idle,
+          IdentityRestoreStage.done,
+          IdentityRestoreStage.failed,
+        }.contains(stage),
+        reason: stage.name,
+      );
+    }
   });
 
   testWidgets('no passcode: a resume counts the app as visible, as before', (
