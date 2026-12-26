@@ -2488,7 +2488,7 @@ const TELL_TRUTH = [
   {
     id: 'WD05', pr: '479-1b', file: OBX, what: 'a Retry sends what another tab knows to be deleted',
     find: '    if (own != null &&\n        await _deletedForEveryone(',
-    replace: '    if (own == -1 &&\n        await _deletedForEveryone(', tests: RECEIPTS,
+    replace: '    if (own != null &&\n        own == -1 &&\n        await _deletedForEveryone(', tests: RECEIPTS,
   },
   {
     id: 'WD06', pr: '479-1b', file: OBX, what: 'a receipt files what another tab knows to be deleted',
