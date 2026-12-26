@@ -26,6 +26,7 @@ import '../models/message_model.dart';
 import '../models/user_model.dart';
 import '../widgets/hex_avatar.dart';
 import '../widgets/chat_background_pattern.dart';
+import '../widgets/empty_chat_note.dart';
 import '../widgets/ping_effect_overlay.dart';
 import '../widgets/top_snackbar.dart';
 import '../widgets/message/pinned_message_banner.dart';
@@ -378,6 +379,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final convs = context.watch<ConversationsProvider>();
     final auth = context.watch<AuthProvider>();
     final messages = _ownRows(messaging);
+    final storedRead = messaging.storedRead(widget.conversationId);
     final contactName = _getContactName();
 
     if (messages.isNotEmpty && messages.length != _lastMessageCount) {
@@ -559,6 +561,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               listBottomPadding: 0,
               topInsetHandled: true,
               messages: messages,
+              storedRead: storedRead,
               mutedColor: mutedColor,
               messagesAreaBg: messagesAreaBg,
               currentUserId: currentUserId,
@@ -589,6 +592,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                 listBottomPadding: listBottomPadding,
                 topInsetHandled: hasInFlowTopBanner,
                 messages: messages,
+                storedRead: storedRead,
                 mutedColor: mutedColor,
                 messagesAreaBg: messagesAreaBg,
                 currentUserId: currentUserId,

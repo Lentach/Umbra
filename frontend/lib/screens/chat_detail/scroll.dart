@@ -304,6 +304,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     required double listBottomPadding,
     required bool topInsetHandled,
     required List<MessageModel> messages,
+    required bool storedRead,
     required Color mutedColor,
     required Color messagesAreaBg,
     required UserModel? peer,
@@ -389,12 +390,10 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                   for (final ms in keyChangeLogMs) _keyChangeLogLine(ms, peer!),
                   Expanded(
                     child: Center(
-                      child: Text(
-                        AppLocalizations.of(context).noMessagesYet,
-                        style: RpgTheme.bodyFont(
-                          fontSize: 14,
-                          color: mutedColor,
-                        ),
+                      child: EmptyChatNote(
+                        key: ValueKey(widget.conversationId),
+                        read: storedRead,
+                        color: mutedColor,
                       ),
                     ),
                   ),

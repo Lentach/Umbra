@@ -937,6 +937,16 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noMessagesYet => 'Brak wiadomości';
 
   @override
+  String get chatLoading => 'Wczytuję wiadomości…';
+
+  @override
+  String get chatLoadingLong => 'Wczytywanie trwa dłużej niż zwykle…';
+
+  @override
+  String get chatLoadOffline =>
+      'Brak połączenia. Czat wczyta się, gdy połączenie wróci.';
+
+  @override
   String get cantMessageThisUser => 'Nie możesz pisać do tego użytkownika';
 
   @override

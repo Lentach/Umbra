@@ -259,6 +259,8 @@ void main() {
   /// The shell is gone.
   late void Function() dispose;
 
+  late AccountScope account;
+
   /// Five minutes ago, in whole ms: number n was sent n seconds later.
   late DateTime base;
 
@@ -298,7 +300,7 @@ void main() {
       between(chat, bob, 'bob'),
       between(carolChat, carol, 'carol'),
     ]);
-    final account = AccountScope()
+    account = AccountScope()
       ..userId = own
       ..token = 'tok';
     final signal = EncryptionSignalPort()..provider = encryption;
@@ -1851,6 +1853,56 @@ void main() {
       expect(timeline.rows.map((m) => m.id), [held.id, stored.id]);
       expect(cached(stored), isNotNull);
       expect(raises, 1);
+    });
+
+    test('make the chat one that was read, told once; before the encryption '
+        'is ready nothing was read (#456)', () async {
+      encryption.ready = false;
+      begin();
+      await rows.mergeStored(chat);
+      expect(rows.storedRead(chat), isFalse);
+      expect(raises, 0);
+
+      encryption.ready = true;
+      await rows.mergeStored(chat);
+      await rows.mergeStored(chat);
+
+      expect(rows.storedRead(chat), isTrue);
+      expect(rows.storedRead(carolChat), isFalse);
+      expect(raises, 1);
+      rows.reset(RowsReset.freshConnect);
+      expect(rows.storedRead(chat), isFalse);
+    });
+
+    test('are unknown again when a chat that has some is opened anew without '
+        'them, not when it keeps none (#456)', () async {
+      await store(message(1));
+      view(chat);
+      await rows.mergeStored(chat);
+      await rows.mergeStored(carolChat);
+      timeline.openChat(chat, const [], base);
+
+      final read = rows.mergeStored(chat);
+      expect(rows.storedRead(chat), isFalse);
+      await read;
+      expect(rows.storedRead(chat), isTrue);
+
+      view(carolChat);
+      final again = rows.mergeStored(carolChat);
+      expect(rows.storedRead(carolChat), isTrue);
+      await again;
+    });
+
+    test('of the account signed in before say nothing of this one (#456)',
+        () async {
+      final hold = Completer<void>();
+      encryption.readHolds.add(hold);
+      final read = rows.mergeStored(chat);
+      account.userId = carol;
+      hold.complete();
+      await read;
+
+      expect(rows.storedRead(chat), isFalse);
     });
 
     test('do not join another chat opened while they were read', () async {

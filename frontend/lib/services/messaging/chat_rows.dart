@@ -44,8 +44,8 @@ int _deliveryStatusRank(MessageDeliveryStatus status) {
 }
 
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
-/// forgets which seen marks this session wrote. A same-account reconnect, a
-/// disconnect and a dispose keep them.
+/// forgets which seen marks this session wrote and which chats it has read. A
+/// same-account reconnect, a disconnect and a dispose keep them.
 enum RowsReset { freshConnect, signOut }
 
 /// The box messages a chat holds on this device, as they are shown and
@@ -187,6 +187,11 @@ abstract interface class ChatRows {
   /// (not the one of [markRead]). Nothing when another chat is on screen, or
   /// the shell is gone, by the time the records are read.
   Future<void> mergeStored(int conversationId);
+
+  /// Whether the messages this device keeps for [conversationId] were read
+  /// ([mergeStored]); until then a chat without a row is not known to be an
+  /// empty one (#456).
+  bool storedRead(int conversationId);
 
   /// The shell's reset of [kind].
   void reset(RowsReset kind);
@@ -352,6 +357,10 @@ final class BoxChatRows implements ChatRows {
   /// Per chat, the seen mark this session last wrote (decision 73, E73a): a
   /// show that moves nothing writes nothing.
   final Map<int, int> _seenMarked = {};
+
+  /// The chats whose kept messages were read ([storedRead]), and whether that
+  /// found any.
+  final Map<int, bool> _readFound = {};
 
   /// Per chat cleared this session, the end of its [purge].
   final Map<int, Future<void>> _cleared = {};
@@ -1082,13 +1091,38 @@ final class BoxChatRows implements ChatRows {
 
   // ---------- The stored rows of the chat on screen ----------
 
+  @override
+  bool storedRead(int conversationId) => _readFound.containsKey(conversationId);
+
+  /// Notes a finished read ([_readFound]); true when it is the first.
+  bool _noteRead(int conversationId, {required bool found}) {
+    final first = !_readFound.containsKey(conversationId);
+    _readFound[conversationId] = found;
+    return first;
+  }
+
   /// A separate step on purpose: the page's own merge stays the single
   /// synchronous install it is on a warm entry.
   @override
   Future<void> mergeStored(int conversationId) async {
+    final open = _rows.recordsOpen;
+    final reader = _account.userId;
+    // Opened again with nothing of it at hand, though the last read found
+    // some: until they are read again, nothing is known of it.
+    if ((_readFound[conversationId] ?? false) &&
+        !_timeline.rows.any((m) => m.conversationId == conversationId)) {
+      _readFound.remove(conversationId);
+    }
     final rows = await _records.rowsOf(conversationId);
     final unsent = await _outbox.unsentRows(conversationId);
-    if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;
+    if (_account.disposed) return;
+    // The records open with the encryption: a read begun before found none,
+    // whatever they hold. One of the account signed in before says nothing.
+    final known = open && _account.userId == reader;
+    if (rows.isEmpty && unsent.isEmpty) {
+      if (known && _noteRead(conversationId, found: false)) changed.raise();
+      return;
+    }
     if (_viewing != conversationId) return;
     final heldIds = {for (final m in _timeline.rows) m.id};
     final heldTempIds = {for (final m in _timeline.rows) ?m.tempId};
@@ -1126,13 +1160,19 @@ final class BoxChatRows implements ChatRows {
       for (final row in stillUnsent)
         if (!heldTempIds.contains(row.tempId)) row,
     ];
+    final news =
+        known &&
+        _noteRead(
+          conversationId,
+          found: live.isNotEmpty || stillUnsent.isNotEmpty,
+        );
     if (missing.isNotEmpty) {
       _timeline
         ..merge(missing)
         ..refreshCacheIfWarm(conversationId, DateTime.now());
       reEnrichQuotes();
-      changed.raise();
     }
+    if (missing.isNotEmpty || news) changed.raise();
     if (rows.isEmpty) return;
     // Shown now: what it holds of the peer's is read (slice (g), E61d), and
     // seen here across a restart (decision 73).
@@ -1150,6 +1190,7 @@ final class BoxChatRows implements ChatRows {
       case RowsReset.freshConnect:
       case RowsReset.signOut:
         _seenMarked.clear();
+        _readFound.clear();
     }
   }
 }
