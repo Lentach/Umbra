@@ -2746,8 +2746,8 @@ const MUTANTS = [
   // resets the open chat, a cache aliases the live list, a replace reuses the list, a first-match write changes two rows).
   {
     id: 'T01', pr: '2.1-1', file: TIMELINE, what: 'a fresh connect keeps the unsaved rows',
-    find: '        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.signOut:',
-    replace: '        _deleted.clear();\n      case TimelineReset.signOut:', tests: TIMELINE_TESTS,
+    find: '        _storedRead = false;\n        _unsaved.clear();\n      case TimelineReset.signOut:',
+    replace: '        _storedRead = false;\n      case TimelineReset.signOut:', tests: TIMELINE_TESTS,
   },
   {
     id: 'T02', pr: '2.1-1', file: TIMELINE, what: 'a fresh connect keeps the ids deleted here',
@@ -2760,8 +2760,8 @@ const MUTANTS = [
   },
   {
     id: 'T04', pr: '2.1-1', file: TIMELINE, what: 'sign-out keeps the ids deleted here',
-    find: '        _cache.clear();\n        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:',
-    replace: '        _cache.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:', tests: TIMELINE_TESTS,
+    find: '        _storedRead = false;\n        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:',
+    replace: '        _storedRead = false;\n        _unsaved.clear();\n      case TimelineReset.chatClosed:', tests: TIMELINE_TESTS,
   },
   {
     id: 'T05', pr: '2.1-1', file: TIMELINE, what: 'sign-out resets the open chat',
