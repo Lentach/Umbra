@@ -28,10 +28,12 @@ void main() {
   T settle<T>(FakeAsync async, Future<T> work) {
     late T out;
     var done = false;
-    work.then((value) {
-      out = value;
-      done = true;
-    });
+    unawaited(
+      work.then((value) {
+        out = value;
+        done = true;
+      }),
+    );
     async.flushMicrotasks();
     expect(done, isTrue, reason: 'the call should be through by now');
     return out;
@@ -139,14 +141,14 @@ void main() {
     test('$what is no leaving: nothing locks until it is over', () {
       fakeAsync((async) {
         final tab = _Tab(async, store, vaultStore)..withPasscode();
-        void set(bool on) =>
+        void set({required bool on}) =>
             what == 'the file picker' ? tab.picking = on : tab.linking = on;
-        set(true);
+        set(on: true);
         settle(async, tab.lock.noteBackgrounded());
         async.elapse(const Duration(minutes: 9));
         expect(tab.lock.state, PasscodeLockState.unlocked);
 
-        set(false);
+        set(on: false);
         async.elapse(const Duration(seconds: 5));
         expect(tab.lock.state, PasscodeLockState.locked);
       });
@@ -156,8 +158,9 @@ void main() {
   test('no line: it locks and forgets the keys at once, and starts anew only '
       'when the site answers', () {
     fakeAsync((async) {
-      final tab = _Tab(async, store, vaultStore)..withPasscode();
-      tab.site = () async => false;
+      final tab = _Tab(async, store, vaultStore)
+        ..withPasscode()
+        ..site = () async => false;
       settle(async, tab.lock.noteBackgrounded());
 
       async.elapse(const Duration(minutes: 5));
@@ -178,8 +181,9 @@ void main() {
   test('no line and the person comes back: the code screen stands there, the '
       'code opens it in place, and nothing starts anew afterwards', () {
     fakeAsync((async) {
-      final tab = _Tab(async, store, vaultStore)..withPasscode();
-      tab.site = () async => false;
+      final tab = _Tab(async, store, vaultStore)
+        ..withPasscode()
+        ..site = () async => false;
       settle(async, tab.lock.noteBackgrounded());
       async.elapse(const Duration(seconds: 61));
 
@@ -295,8 +299,9 @@ void main() {
   test('back at the code screen after a lock without a line: nothing starts '
       'anew under the fingers, but it does when they leave again', () {
     fakeAsync((async) {
-      final tab = _Tab(async, store, vaultStore)..withPasscode();
-      tab.site = () async => false;
+      final tab = _Tab(async, store, vaultStore)
+        ..withPasscode()
+        ..site = () async => false;
       settle(async, tab.lock.noteBackgrounded());
       async.elapse(const Duration(seconds: 61));
       settle(async, tab.lock.evaluateOnForeground());
@@ -338,8 +343,9 @@ void main() {
   test('turned off and on again from the code screen: the restart that was '
       'owed is not', () {
     fakeAsync((async) {
-      final tab = _Tab(async, store, vaultStore)..withPasscode();
-      tab.site = () async => false;
+      final tab = _Tab(async, store, vaultStore)
+        ..withPasscode()
+        ..site = () async => false;
       settle(async, tab.lock.noteBackgrounded());
       async.elapse(const Duration(seconds: 61));
       settle(async, tab.lock.evaluateOnForeground());
@@ -361,8 +367,9 @@ void main() {
   test('gone from the code screen to a window beside it: the page that is '
       'still seen does not start anew; once hidden, it does', () {
     fakeAsync((async) {
-      final tab = _Tab(async, store, vaultStore)..withPasscode();
-      tab.site = () async => false;
+      final tab = _Tab(async, store, vaultStore)
+        ..withPasscode()
+        ..site = () async => false;
       settle(async, tab.lock.noteBackgrounded());
       async.elapse(const Duration(seconds: 61));
       settle(async, tab.lock.evaluateOnForeground());
@@ -425,7 +432,7 @@ void main() {
     });
   });
 
-  test('a new code that is just taking the old one\'s place, and a lock that '
+  test("a new code that is just taking the old one's place, and a lock that "
       'is being turned off, are finished first', () {
     for (final (String what, Future<bool> Function(PasscodeProvider) start)
         in <(String, Future<bool> Function(PasscodeProvider))>[
@@ -517,7 +524,6 @@ void main() {
   });
 }
 
-/// Answers [load] only when the test lets it.
 /// Derives nothing while [hold] stands.
 class _HeldKdf extends FakePasscodeKdf {
   Completer<void>? hold;
@@ -539,6 +545,7 @@ class _HeldKdf extends FakePasscodeKdf {
   }
 }
 
+/// Answers [load] only when the test lets it.
 class _SlowStore extends MemoryPasscodeStore {
   Completer<void>? _reading;
 
@@ -606,20 +613,22 @@ class _Tab {
   int restarts = 0;
 
   void boots() {
-    lock.initialize();
+    unawaited(lock.initialize());
     _async.flushMicrotasks();
   }
 
   void withPasscode() {
     boots();
-    lock.enable(passcode: '123456', mode: PasscodeMode.digits6);
+    unawaited(
+      lock.enable(passcode: '123456', mode: PasscodeMode.digits6),
+    );
     _async.flushMicrotasks();
     expect(lock.state, PasscodeLockState.unlocked);
   }
 
   void unlocks(String code) {
     boots();
-    lock.unlock(code);
+    unawaited(lock.unlock(code));
     _async.flushMicrotasks();
     expect(lock.state, PasscodeLockState.unlocked);
   }
