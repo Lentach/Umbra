@@ -2507,10 +2507,7 @@ void main() {
           page.complete(http.Response('', 404));
           await settle(80);
           expect(encryption.encryptCalls, isEmpty);
-          expect(
-            (await encryption.store.boxUnsentWaiting(own))?.keys,
-            ['w1'],
-          );
+          expect((await encryption.store.boxUnsentWaiting(own)).keys, ['w1']);
 
           box.line = BoxLine.open;
           outbox.caughtUp();
