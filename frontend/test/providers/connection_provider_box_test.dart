@@ -315,6 +315,7 @@ void main() {
       () => sent.future,
     );
     expect(encryption.isBoxOnlyPeer!(8), isTrue);
+    expect(encryption.isBoxOnlyPeer!(9), isFalse, reason: 'nobody else is');
 
     sent.complete();
     await goodbye;
