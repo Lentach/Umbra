@@ -36,6 +36,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'box_send_harness.dart';
 import 'chat_seed.dart';
+import 'contact_seed.dart';
 
 /// THE one place the shell safety tests of the messaging refactor (step 2.0,
 /// `docs/plans/2026-12-15-messaging-refactor-plan.md` §3) build and wire a
@@ -654,6 +655,10 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   Future<void> endBoxFriendship(int userId, {required bool block}) async =>
       ended.add((userId, block));
 
+  @override
+  void offerAgain(int userId, {bool requests = false}) =>
+      acts.add('offerAgain');
+
   // PR 2.5-2
   @override
   Future<void> retireAccountQueues() async => acts.add('retireAccountQueues');
@@ -674,6 +679,16 @@ class _ShellFirstContact implements BoxFirstContact {
 
   final Map<int, ContactRecord> _contacts;
 
+  /// No invitation waits here: a test of one plays it over a real box.
+  @override
+  List<BoxInboxEntry> waiting([int? userId]) => const [];
+
+  @override
+  bool cameBefore(BoxInboxEntry entry) => false;
+
+  @override
+  bool isOver(int userId, String name) => false;
+
   @override
   E2eProfile? get ownProfile => (username: 'me', tag: '0001', avatar: null);
 
@@ -687,6 +702,7 @@ class _ShellFirstContact implements BoxFirstContact {
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
   }) async {
     _contacts[userId] = _contacts[userId]!.copyWith(state: ContactState.friend);
     return true;
@@ -831,6 +847,7 @@ class MessagingShell {
       username: 'user$id',
       tag: '0002',
       state: ContactState.friend,
+      queues: [contactQueue('rid-$id')],
       legacy: ContactLegacy(conversationId: chat),
     );
     encryption.lists[id] = enrolledList(devices);
@@ -1074,6 +1091,7 @@ class MessagingShell {
       username: 'user$id',
       tag: '0002',
       state: ContactState.friend,
+      queues: [contactQueue('rid-$id')],
     );
   }
 
@@ -1149,6 +1167,7 @@ class MessagingShell {
       username: 'user$id',
       tag: '0002',
       state: ContactState.pendingOut,
+      queues: [contactQueue('rid-$id')],
       boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
     );
   }

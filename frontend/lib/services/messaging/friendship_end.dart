@@ -29,6 +29,8 @@ final class FriendshipEnd {
     required FrameSender frames,
     required ReadChains chains,
     required FriendshipNews news,
+    required Future<void> Function(int user, {required bool ofTheirs})
+    dropAnswered,
     required ChatRows rows,
     required ForeignHolds holds,
   }) : _box = box,
@@ -36,6 +38,7 @@ final class FriendshipEnd {
        _frames = frames,
        _chains = chains,
        _news = news,
+       _dropAnswered = dropAnswered,
        _rows = rows,
        _holds = holds;
 
@@ -44,6 +47,9 @@ final class FriendshipEnd {
   final FrameSender _frames;
   final ReadChains _chains;
   final FriendshipNews _news;
+
+  /// `FriendshipStart.dropAnswered`: before an end, what waits of the person.
+  final Future<void> Function(int user, {required bool ofTheirs}) _dropAnswered;
   final ChatRows _rows;
   final ForeignHolds _holds;
 
@@ -80,27 +86,17 @@ final class FriendshipEnd {
       throw StateError('box end of $user: a sibling was not told');
     }
     if (record!.state == ContactState.friend && outbox != null) {
-      final goodbye = jsonEncode(E2eEnvelope.buildGoodbye());
-      for (final MapEntry(key: device, value: to)
-          in outbox.addressesFor(user).entries) {
-        final sealed = await _seals.friendAt(user, device, to, goodbye);
-        // No message in a goodbye: quiet, no wake (decision 91). A closed
-        // gate drops it: the old queue is dead, the record still ends here.
-        final sent =
-            sealed.frame != null &&
-            await _frames.deliverUnder(
-                  outbox,
-                  to,
-                  sealed.frame!.encode(),
-                  mode: BoxSendMode.quiet,
-                  permit: sealed.permit,
-                ) ==
-                BoxSendOutcome.taken;
-        if (!sent) {
-          friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'device': device});
+      for (final to in outbox.addressesFor(user).values) {
+        // A closed gate drops it: the old queue is dead, the record still ends
+        // here.
+        if (!await _goodbyeTo(outbox, user, to)) {
+          friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {
+            'device': to.peerDeviceId,
+          });
         }
       }
     }
+    await _dropAnswered(user, ofTheirs: false);
     await link.endBoxFriendship(user, block: block);
     _ended(user);
   }
@@ -110,12 +106,21 @@ final class FriendshipEnd {
   /// end, with no goodbye sent. A read that outlived its session
   /// ([ReadChains.stale]) ends nothing: the friend below would be another
   /// account's. False: not finished, the frame is offered again.
-  Future<bool> takeGoodbye(int user, {required bool block}) async {
+  ///
+  /// [onQueue]: the queue a friend's own came on, none for a sibling's copy.
+  /// It ends the friendship that queue belongs to and no other: two may lie in
+  /// the journal, and the second is read when they are a friend again.
+  Future<bool> takeGoodbye(
+    int user, {
+    required bool block,
+    String? onQueue,
+  }) async {
     if (_chains.stale) return false;
     final link = _box.firstContact;
     if (link == null) return false;
     final record = link.firstContact.contactOf(user);
-    if (!(record?.onBoxRoute ?? false)) {
+    if (!(record?.onBoxRoute ?? false) ||
+        (onQueue != null && !record!.holdsQueue(onQueue))) {
       // This device holds no route for that account: a goodbye cannot reach
       // it without a queue, so one that did is not from a friend of ours.
       friendFlowLog('BOX_GOODBYE_IGNORED', user);
@@ -126,6 +131,8 @@ final class FriendshipEnd {
     // there the record may be gone and nothing would name this chat again.
     final chat = record?.boxChatId;
     if (chat != null) _rows.purge([chat]);
+    await _dropAnswered(user, ofTheirs: onQueue != null);
+    if (_chains.stale) return false;
     await link.endBoxFriendship(user, block: block);
     if (_chains.stale) return false;
     // The chat goes, and its history with it, while its row still names the
@@ -140,6 +147,58 @@ final class FriendshipEnd {
     friendFlowLog('BOX_FRIENDSHIP_ENDED', user);
     _holds.end(user);
     changed.raise();
+    // They may have asked us again before this end was known here.
+    _box.firstContact?.offerAgain(user, requests: true);
+  }
+
+  /// [user], whom we removed and asked again, handed us its queue [to] on one
+  /// of the friendship that ended: it was sent before the goodbye reached that
+  /// device, or the goodbye never could (it started over under a new key, and
+  /// our invitation is what took that key). So it still lists us: it is told
+  /// there. True once the box took the goodbye.
+  ///
+  /// The journal need not be judged first (`FriendGate`): the frame this
+  /// answers is what the first drain after a start reads.
+  Future<bool> tellEnded(int user, ContactOutbound to) async {
+    final link = _box.firstContact;
+    final outbox = _box.outbox;
+    if (link == null || outbox == null) return false;
+    final told = await link.whileParting(
+      user,
+      to,
+      () => _goodbyeTo(outbox, user, to, exemptJournal: true),
+    );
+    friendFlowLog('BOX_ENDED_TOLD_AGAIN', user, {
+      'device': to.peerDeviceId,
+      'told': told,
+    });
+    return told;
+  }
+
+  /// One goodbye to the device of [user] at [to]; true when the box took it.
+  /// No message in it: quiet, no wake (decision 91).
+  Future<bool> _goodbyeTo(
+    BoxOutbox outbox,
+    int user,
+    ContactOutbound to, {
+    bool exemptJournal = false,
+  }) async {
+    final sealed = await _seals.friendAt(
+      user,
+      to.peerDeviceId,
+      to,
+      jsonEncode(E2eEnvelope.buildGoodbye()),
+      exemptJournal: exemptJournal,
+    );
+    return sealed.frame != null &&
+        await _frames.deliverUnder(
+              outbox,
+              to,
+              sealed.frame!.encode(),
+              mode: BoxSendMode.quiet,
+              permit: sealed.permit,
+            ) ==
+            BoxSendOutcome.taken;
   }
 
   // ---------- The end of an account (decisions 113 and 163, E114h, E114i) ----------

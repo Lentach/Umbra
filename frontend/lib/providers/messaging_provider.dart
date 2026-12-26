@@ -509,6 +509,7 @@ class MessagingProvider extends ChangeNotifier {
           frames: _frames,
           chains: _chains,
           news: _friendshipNews,
+          dropAnswered: _friendshipStart.dropAnswered,
           rows: _chatRows,
           holds: _holds,
         )

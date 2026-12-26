@@ -182,11 +182,25 @@ final class InboundReader {
       () => _consumeFriend(
         msg,
         entry.receivedAt,
+        rid: entry.rid,
         controlOnly: conversationId == null,
         peer: peer,
       ),
     );
   }
+
+  /// Whether queue [rid] belongs to a friendship with [user] that ended: no
+  /// queue serves two (`BoxFirstContact.letQueuesGo`), and one that is no
+  /// contact's is not taken in, so only a frame that waited here comes from
+  /// one.
+  bool _ofEnded(int user, String rid) =>
+      !(_box.friends?.contactOf(user)?.holdsQueue(rid) ?? false);
+
+  /// Whether [user] is an account we asked over the box, still without an
+  /// answer.
+  bool _asked(int user) =>
+      _box.friends?.contactOf(user)?.isBoxRequest(ContactState.pendingOut) ??
+      false;
 
   /// The end of the read of delivery [localId]. One it is [finished] with —
   /// stored, a duplicate, an unknown type, empty, refused for good — is never
@@ -213,6 +227,7 @@ final class InboundReader {
   Future<bool> _consumeFriend(
     MessageModel msg,
     DateTime receivedAt, {
+    required String rid,
     bool controlOnly = false,
     ContactRecord? peer,
   }) async => _endRead(
@@ -220,6 +235,7 @@ final class InboundReader {
     finished: await _readFriend(
       msg,
       receivedAt,
+      rid: rid,
       controlOnly: controlOnly,
       peer: peer,
     ),
@@ -228,6 +244,7 @@ final class InboundReader {
   Future<bool> _readFriend(
     MessageModel msg,
     DateTime receivedAt, {
+    required String rid,
     bool controlOnly = false,
     ContactRecord? peer,
   }) async {
@@ -249,6 +266,11 @@ final class InboundReader {
     // Not ready: hand it back at once. The E2E-ready drain offers it again,
     // and waiting here would hold every read queued behind it.
     if (!_signal.isE2EReady) return false;
+    // Of a friendship that ended, with somebody we asked again since. Only a
+    // handoff in it says anything ([_fromEnded]), and nothing in it is worth a
+    // hold, a repair or a second try.
+    final ended =
+        _asked(msg.senderId) && _ofEnded(msg.senderId, rid);
     // Accept-side revocation (spec §12 (e)/(xxvii)), as for a server row —
     // against the list HELD: a lookup timed by a box frame would name the
     // pair at that moment (E50f). A device the list does not name yet is
@@ -286,6 +308,7 @@ final class InboundReader {
                   msg.encryptedContent!,
                 ) ==
                 FriendFrameIdentity.foreign) {
+          if (ended) return true;
           return _holds.hold(
             msg,
             peer,
@@ -329,6 +352,7 @@ final class InboundReader {
           final heldAsRemint = _holds.settle(msg);
           newIdentity = newIdentity || heldAsRemint;
         case FriendFrameIdentity.foreign:
+          if (ended) return true;
           return _holds.hold(
             msg,
             peer,
@@ -356,6 +380,7 @@ final class InboundReader {
         // ask the friend to re-key, nor repair anything. Held in arrival
         // order behind it. (One that DOES read — the friend's real session,
         // while the held frame is a forgery — proceeds below.)
+        if (ended) return true;
         if (!preKey &&
             _reads.peersWithHeldMessages.contains(msg.senderId) &&
             _failed.classify(error) != DecryptionFailureKind.duplicate) {
@@ -383,6 +408,15 @@ final class InboundReader {
     if (origin != null) {
       _relay.noteFriend(msg.senderId, origin, relays: parsed.relays);
     }
+    if (ended) {
+      return _fromEnded(
+        msg.senderId,
+        origin ?? 1,
+        plaintext,
+        receivedAt: receivedAt,
+        learnedUnder: _frameIdentity(msg.encryptedContent!, sessionIdentity),
+      );
+    }
     final link = _box.friends;
     switch (parsed.type) {
       // The friend's device handed us its queue — a hand-back over our own
@@ -397,15 +431,22 @@ final class InboundReader {
       // the only place it can reach us from (decision 88).
       case E2eEnvelope.typeQueueHandoff when link != null:
         final device = msg.originDeviceId ?? 1;
+        // It waited while that friendship ended and another began: the queue it
+        // names went with the first.
+        if (_ofEnded(msg.senderId, rid)) {
+          e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
+            'peer': msg.senderId,
+            'device': device,
+            'why': 'ended_friendship',
+          });
+          return true;
+        }
         // An account we asked over the box answers from the session our
         // request built: its accept counts as asked (slice (f), E15f).
         if (preKey &&
             !newIdentity &&
             !link.awaitingFriendRekeyFrom(msg.senderId, device) &&
-            !(link
-                    .contactOf(msg.senderId)
-                    ?.isBoxRequest(ContactState.pendingOut) ??
-                false)) {
+            !_asked(msg.senderId)) {
           e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
             'peer': msg.senderId,
             'device': device,
@@ -460,7 +501,11 @@ final class InboundReader {
       // chat's timer (E15k). A friendship the server knows keeps the
       // server's events for both.
       case E2eEnvelope.typeGoodbye:
-        return _friendshipEnd.takeGoodbye(msg.senderId, block: false);
+        return _friendshipEnd.takeGoodbye(
+          msg.senderId,
+          block: false,
+          onQueue: rid,
+        );
       case E2eEnvelope.typeTimer:
         return _friendshipNews.takeTimer(msg.senderId, plaintext, receivedAt);
       // A friend's new photo (decision 138): its reference, taken only from
@@ -526,6 +571,41 @@ final class InboundReader {
     }
   }
 
+  /// What [user]'s [device] sent before it knew that our friendship ended,
+  /// read after we asked it again. A handoff says that it lists us still: it is
+  /// no answer to our request, and is told of the end where it says it can be
+  /// reached (`FriendshipEnd.tellEnded`), offered again until the box took
+  /// that, as long as the box could have brought it. The rest is the chat that
+  /// went.
+  Future<bool> _fromEnded(
+    int user,
+    int device,
+    String plaintext, {
+    required DateTime receivedAt,
+    required String? learnedUnder,
+  }) async {
+    final address = E2eEnvelope.parse(plaintext).type ==
+            E2eEnvelope.typeQueueHandoff
+        ? E2eEnvelope.parseQueueHandoff(plaintext)
+        : null;
+    // The gate writes to no address learned under another key than the pinned.
+    if (address == null || learnedUnder != _signal.accountAnchorSync(user)) {
+      e2eFlowLog('BOX_DROPPED', {'peer': user, 'reason': 'ended_friendship'});
+      return true;
+    }
+    final told = await _friendshipEnd.tellEnded(
+      user,
+      ContactOutbound(
+        peerDeviceId: device,
+        sid: address.sid,
+        sealPub: address.sealPub,
+        idk: learnedUnder,
+      ),
+    );
+    return told ||
+        DateTime.now().toUtc().difference(receivedAt) > kBoxRedeliveryWindow;
+  }
+
   /// Reads a friend's frame from our public request queue (item 5, E20c):
   /// only its `queue_handoff` is taken. Same end as any read ([_endRead]);
   /// everything refused here is FINISHED, because anyone can fill a request
@@ -534,10 +614,16 @@ final class InboundReader {
     BoxInboxEntry entry,
     String signal,
     ContactRecord? peer,
-  ) async => _endRead(
-    entry.localId,
-    finished: await _readRequest(entry, signal, peer),
-  );
+  ) async {
+    final finished = await _readRequest(entry, signal, peer);
+    // The accept opens a kept request again, from this row.
+    if (finished &&
+        !_chains.stale &&
+        _friendshipStart.keptRequest(entry.peerUserId, entry.localId)) {
+      return true;
+    }
+    return _endRead(entry.localId, finished: finished);
+  }
 
   Future<bool> _readRequest(
     BoxInboxEntry entry,
@@ -546,7 +632,7 @@ final class InboundReader {
   ) async {
     // A first contact's request carries its claim outside Signal (E15c).
     if (entry.carriedClaim != null) {
-      return _friendshipStart.readRequest(entry, signal, peer);
+      return _friendshipStart.readRequest(entry, signal);
     }
     final link = _box.friends;
     if (link == null || !_signal.isE2EReady) return false;
@@ -649,6 +735,22 @@ final class InboundReader {
     }
     link.friendRekeyAnswered(user, device);
     _relay.noteFriendIn(user, device, plaintext);
+    if (_asked(user) && !_friendshipStart.acceptsSiblings(user, plaintext)) {
+      if (await _waitsForYes(entry)) return false;
+      refused('no_accept');
+      return true;
+    }
+    // One that came before the yes and waited for it ([_waitsForYes]).
+    if (_box.firstContact?.firstContact.cameBefore(entry) ?? false) {
+      if (link.contactOf(user)!.outbound.any((o) => o.peerDeviceId == device)) {
+        refused('overtaken');
+        return true;
+      }
+      // A later one of this device is read next, and counts. This one is
+      // offered again, for when that one cannot be read: anyone can put one
+      // there in their name.
+      if (_handoffsOf(entry).last.localId != entry.localId) return false;
+    }
     return _takeHandoff(
       link,
       user,
@@ -658,11 +760,51 @@ final class InboundReader {
     );
   }
 
+  /// Whether [entry], a handoff on our request queue of somebody we asked,
+  /// stays in the journal. It is no yes: one of their devices hands us a queue
+  /// because another just accepted, or because it still lists us from before.
+  /// But that queue may be the only way to write to them once their yes is
+  /// known here, so it is offered again then (`FriendshipStart`), as long as
+  /// the box could have brought that yes. The older ones of this device go.
+  ///
+  /// Not of somebody this device took out ([ContactStoreEnded.tookOut]): the
+  /// queue may be of that friendship, and the box takes a message for a dead
+  /// queue like any other, so what we write would be lost. Their next handoff
+  /// brings the way to them.
+  Future<bool> _waitsForYes(BoxInboxEntry entry) async {
+    final contacts = _box.firstContact?.firstContact;
+    if (contacts == null ||
+        contacts.tookOut(entry.peerUserId) ||
+        DateTime.now().toUtc().difference(entry.receivedAt) >
+            kBoxRedeliveryWindow) {
+      return false;
+    }
+    for (final older in _handoffsOf(entry)) {
+      if (older.localId == entry.localId) break;
+      await contacts.dismiss(older);
+      if (_chains.stale) break;
+      await _reads.removeRawReplay(older.localId);
+    }
+    return true;
+  }
+
+  /// The handoffs of [entry]'s device on our request queue that are not
+  /// finished, [entry] among them, in the order they came.
+  List<BoxInboxEntry> _handoffsOf(BoxInboxEntry entry) =>
+      _box.firstContact?.firstContact.handoffs(
+        entry.peerUserId,
+        entry.senderDeviceId,
+      ) ??
+      [entry];
+
   /// Stores friend [userId]'s [device] address from its handoff
   /// ([BoxFriendLink.takeFriendHandoff]: store, ack, hand ours back). Once
   /// stored, the friend may be covered now: this connect's lookup of its
   /// list runs (traps: a peer covered mid-session fails every box send until
   /// the next connect otherwise), and the composer notice is re-read.
+  ///
+  /// From an account we asked it is the accept: it came on a queue only that
+  /// could name, or it names the queue another device of ours offered.
   Future<bool> _takeHandoff(
     BoxFriendLink link,
     int userId,
@@ -679,11 +821,10 @@ final class InboundReader {
       });
       return true;
     }
-    // The first handoff of an account we asked over the box is its accept:
-    // the record becomes a friend before the handoff is taken (E15d/E15e).
-    // A handoff learned under a foreign identity is refused BEFORE it can
-    // befriend a pendingOut request (the store refuses it again, with the
-    // same rule, once the record is a friend).
+    // The accept of our request: the record becomes a friend before the handoff
+    // is taken (E15d/E15e). One learned under a foreign identity is refused
+    // BEFORE it can befriend a pendingOut request (the store refuses it again,
+    // with the same rule, once the record is a friend).
     final anchor = _signal.accountAnchorSync(userId);
     if (learnedUnder != null && anchor != null && learnedUnder != anchor) {
       e2eFlowLog('BOX_FRIEND_HANDOFF_REFUSED', {
@@ -693,7 +834,8 @@ final class InboundReader {
       });
       return true;
     }
-    if (!await _friendshipStart.takeFirstHandoff(userId, plaintext)) {
+    if (_asked(userId) &&
+        !await _friendshipStart.takeAccept(userId, plaintext)) {
       return false;
     }
     switch (await link.takeFriendHandoff(

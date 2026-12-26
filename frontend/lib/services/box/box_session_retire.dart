@@ -59,12 +59,15 @@ extension BoxSessionRetire on BoxSession {
   }
 
   /// Deletes the queues an ended device life of this install still owes
-  /// ([_oweDeletes]); a delete the box does not confirm stays owed for the
-  /// next ready box.
+  /// ([_oweDeletes]), and those of friendships that ended
+  /// ([BoxFirstContact.letQueuesGo], which first takes in what an older build
+  /// left on its records); a delete the box does not confirm stays owed for
+  /// the next ready box.
   Future<void> _deleteOwedQueues() async {
     if (_deletingOwed || _disposed || _revoked || !_store.isOpen) return;
     _deletingOwed = true;
     try {
+      await firstContact.letQueuesGo();
       final owed = await _store.owedQueueDeletes();
       if (owed.isEmpty) return;
       final gone = <String>[];

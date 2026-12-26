@@ -6,6 +6,7 @@ import '../../utils/e2e_envelope.dart';
 import '../../utils/e2e_persistent_diag.dart';
 import '../box/box_first_contact.dart';
 import '../box/box_frame.dart';
+import '../box/box_wire.dart' show boxQueueName;
 import '../contacts/contact_record.dart';
 import '../contacts/contact_store.dart';
 import '../device_list/device_list_cache.dart';
@@ -32,8 +33,8 @@ import 'signal_port.dart';
 /// * A stranger's request is KEPT undecrypted (E15c): a PreKey decrypt pins
 ///   whatever identity key the frame brings. The accept looks the handle up
 ///   once (decision 53), checks the kept frame's key against the one the
-///   server serves, and only then decrypts it (E15d). A friend's, a blocked or
-///   a former contact's request is refused.
+///   server serves, and only then decrypts it (E15d). A friend's waits for the
+///   goodbye that explains it; a blocked or a former contact's is refused.
 /// * Both asking at once is an accept (E15f). It is noted ([crossing]) before
 ///   the first await: a request of ours that fails meanwhile waits for it. That
 ///   note is the only state here, cleared by the read that made it, by no
@@ -271,8 +272,9 @@ final class FriendshipStart {
   Future<bool> _befriendServed(
     BoxFirstContactLink link,
     FirstContactPeer peer,
-    Map<int, _OfferedQueue> offered,
-  ) async {
+    Map<int, _OfferedQueue> offered, {
+    String? accepted,
+  }) async {
     await _profile.refreshIfStale();
     if (_chains.stale) return false;
     final me = link.firstContact.ownProfile;
@@ -284,6 +286,7 @@ final class FriendshipStart {
       avatar: theirs,
       addresses: peer.addresses,
       bundles: peer.servedBundles,
+      offered: accepted,
     )) {
       return false;
     }
@@ -326,13 +329,14 @@ final class FriendshipStart {
 
   /// Ends [userId]'s box request here. A record still holding a queue of
   /// ours — our own earlier request lapsed into theirs — is hidden at once
-  /// and its queue deleted now; one the box did not confirm deleted stays
-  /// hidden for the next expiry pass (the record holds its only auth key).
+  /// and its queue deleted now, or owed when the box did not confirm it.
   /// An unverified one counts as taken out, like a declined one: an older copy
   /// of the contacts holds no kept frame, so it could only bring back a
   /// request nobody can ever accept.
   Future<bool> _dropBoxRequest(BoxFirstContactLink link, int userId) async {
+    final record = link.firstContact.contactOf(userId);
     if (!await link.firstContact.decline(userId)) return false;
+    if (record != null) await _dropKeptReplays(record);
     // The contact below may be another account's by now, its queue in use.
     if (_chains.stale) return false;
     if (link.firstContact.contactOf(userId)?.queues.isNotEmpty ?? false) {
@@ -349,33 +353,55 @@ final class FriendshipStart {
     onMade?.call(userId, outgoing: outgoing);
     _chats.refreshChats();
     _lists.refresh();
+    // A device of theirs may have handed us its queue before the yes was known
+    // here; the way to it is read now (`InboundReader`).
+    _box.firstContact?.offerAgain(userId);
     _outbox.kick(userId);
     changed.raise();
   }
 
-  /// A `pendingOut` record over the box — the requester's, or a sibling's
-  /// copy of it — becomes a friend on the first `queue_handoff` its account
-  /// hands us (E15d, E15e), before the handoff is taken. True when [userId]
-  /// is a friend now or was one; false: the store could not take it yet.
-  Future<bool> takeFirstHandoff(int userId, String plaintext) async {
+  /// Whether the `queue_handoff` [plaintext], from our public request queue,
+  /// names the queue another device of ours offered [userId] in its request:
+  /// who knows that one has opened the request, by accepting.
+  bool acceptsSiblings(int userId, String plaintext) =>
+      _siblingsOffer(userId, plaintext) != null;
+
+  /// The queue our other device offered [userId], when [plaintext] names it.
+  String? _siblingsOffer(int userId, String plaintext) {
+    final offered = _box.friends?.contactOf(userId)?.boxOrigin?.offered;
+    return E2eEnvelope.tookQueues(plaintext).contains(offered) ? offered : null;
+  }
+
+  /// The queue this device offers in its own request to [userId], by name.
+  String? _ownOffer(int userId) {
+    final queue = _box.friends?.contactOf(userId)?.queues.firstOrNull;
+    return queue == null ? null : boxQueueName(queue.sid);
+  }
+
+  /// Our request to [userId] is accepted: the `queue_handoff` [plaintext] came
+  /// on the queue it offered (E15d), and only who opened it, by accepting,
+  /// knows that queue, or it names the one our other device offered
+  /// ([acceptsSiblings]). The record becomes a friend before the handoff is
+  /// taken. False: the store could not take it yet.
+  ///
+  /// The queue is the caller's to check: whoever still lists us as a friend
+  /// hands us queues too, and that is nobody's yes.
+  Future<bool> takeAccept(int userId, String plaintext) async {
     final link = _box.firstContact;
-    final record = _box.friends?.contactOf(userId);
-    if (link == null ||
-        record == null ||
-        !record.isBoxRequest(ContactState.pendingOut)) {
-      return true;
-    }
+    if (link == null) return false;
     final theirs = E2eEnvelope.profileOf(plaintext);
+    final offered = _siblingsOffer(userId, plaintext) ?? _ownOffer(userId);
     if (!await link.firstContact.befriend(
       userId,
       avatar: theirs?.avatar,
+      offered: offered,
     )) {
       return false;
     }
     final photo = theirs?.avatar;
     if (photo != null) _box.profilePhotos?.fetch(photo);
     link.firstContactFriend(userId);
-    await _news.friendMade(userId);
+    await _news.friendMade(userId, offered: offered);
     _afterBoxFriendship(userId, outgoing: true);
     return true;
   }
@@ -385,11 +411,7 @@ final class FriendshipStart {
   /// A claim-bearing frame from our request queue: a first contact's
   /// request. True: finished, as everything refused is; false: the frame is
   /// offered again.
-  Future<bool> readRequest(
-    BoxInboxEntry entry,
-    String signal,
-    ContactRecord? peer,
-  ) async {
+  Future<bool> readRequest(BoxInboxEntry entry, String signal) async {
     final link = _box.firstContact;
     if (link == null || !_signal.isE2EReady) return false;
     final user = entry.peerUserId;
@@ -411,19 +433,30 @@ final class FriendshipStart {
     // Our own request still shown to us (decision 54): theirs is its accept
     // (E15f). One that lapsed is not an ask any more: theirs is a new
     // request, kept like any other.
-    final now = DateTime.now().toUtc();
-    if (peer != null &&
-        peer.isBoxRequest(ContactState.pendingOut) &&
-        BoxFirstContact.shownPending(peer, now)) {
+    // The record as it is NOW: another read may have ended the friendship since
+    // this one was queued.
+    final standing = link.firstContact.contactOf(user);
+    final asked =
+        standing != null &&
+        standing.isBoxRequest(ContactState.pendingOut) &&
+        BoxFirstContact.shownPending(standing, DateTime.now().toUtc());
+    // Only the device that asked can tell it from an old request that came
+    // late, for the friendship it began was here: what waited was sorted when
+    // that ended ([dropAnswered]). Another device of ours, which offered no
+    // queue, hears of the accept from the one that asked, or from them
+    // ([acceptsSiblings]).
+    if (asked && standing.queues.isNotEmpty) {
       return _takeCrossedRequest(link, entry, signal);
     }
-    if (peer != null &&
-        !peer.isBoxRequest(ContactState.pendingIn) &&
-        !peer.isBoxRequest(ContactState.pendingOut)) {
+    if (asked ||
+        standing != null &&
+            !standing.isBoxRequest(ContactState.pendingIn) &&
+            !standing.isBoxRequest(ContactState.pendingOut)) {
+      if (await link.firstContact.waits(entry)) return false;
       // A friend, a blocked account, a request the server carries — or a
       // `former` contact, whose queues an unauthenticated frame must never
       // turn into a request (E15c: no record here, or one we asked).
-      refused(peer.state.name);
+      refused(standing.state.name);
       return true;
     }
     final kept = await link.firstContact.keep(
@@ -432,6 +465,7 @@ final class FriendshipStart {
       signal: signal,
       claim: claim,
       localId: entry.localId,
+      receivedAt: entry.receivedAt,
     );
     friendFlowLog('BOX_FIRST_CONTACT_KEPT', user, {
       'device': device,
@@ -440,6 +474,72 @@ final class FriendshipStart {
     if (kept) contactsChanged.raise();
     return true;
   }
+
+  /// The friendship with [user] is about to end, and requests of theirs wait
+  /// ([BoxFirstContact.waits]), for both had asked at once. One that came before
+  /// the friendship began here, or that offers the queue it has, counts as
+  /// answered by it and goes. Left there it would show an invitation nobody
+  /// sent once the friendship is over, or pass for their yes to one of ours.
+  ///
+  /// So one that came later is opened, under the key pinned for them alone. What
+  /// it says stays for the accept ([keptRequest]). The queue alone would not do:
+  /// theirs may be another by now. Done BEFORE the end, while the record still
+  /// names those queues: a kill in between leaves a friendship whose end is read
+  /// again. [ofTheirs]: this runs in a read of theirs, which would wait for
+  /// itself in their chain.
+  Future<void> dropAnswered(int user, {required bool ofTheirs}) async {
+    final contacts = _box.firstContact?.firstContact;
+    if (contacts == null || !_signal.isE2EReady) return;
+    for (final entry in contacts.waiting(user)) {
+      final signal = entry.signal!;
+      if (await _keys.friendFrameIdentity(user, signal) !=
+          FriendFrameIdentity.matches) {
+        continue;
+      }
+      Future<void> goes() async {
+        friendFlowLog('BOX_FIRST_CONTACT_REFUSED', user, {
+          'device': entry.senderDeviceId,
+          'why': 'accepted_before',
+        });
+        await contacts.dismiss(entry);
+        if (!_chains.stale) await _keys.removeRawReplay(entry.localId);
+      }
+
+      if (contacts.cameBefore(entry)) {
+        await goes();
+        continue;
+      }
+      Future<ReadStep<String>> open() => _chains.step(
+        () => _keys.decrypt(
+          user,
+          signal,
+          messageId: entry.localId,
+          deviceId: entry.senderDeviceId,
+        ),
+      );
+      switch (await (ofTheirs ? open() : _chains.run(user, open))) {
+        case ReadOutlived():
+          return;
+        case StepFailed():
+          // The accept opens it again, and tells what is wrong with it.
+          break;
+        case StepDone(:final value):
+          final offered = E2eEnvelope.parseFriendRequest(value)?.sid;
+          final ours = contacts.contactOf(user)?.outbound ?? const [];
+          if (ours.any((o) => o.sid == offered)) await goes();
+      }
+    }
+  }
+
+  /// Whether the request delivered under [localId] is one [user]'s record
+  /// keeps: its replay row is then the accept's.
+  bool keptRequest(int user, int localId) =>
+      _box.firstContact?.firstContact
+          .contactOf(user)
+          ?.boxOrigin
+          ?.kept
+          .any((k) => k.localId == localId) ??
+      false;
 
   /// E15f: a request from an account we asked over the box is its accept. Its
   /// PreKey identity must be the anchor our own search pinned, so it is
@@ -513,9 +613,11 @@ final class FriendshipStart {
       return true;
     }
     final theirs = offered.profile?.avatar;
+    final asked = _ownOffer(user);
     if (!await link.firstContact.befriend(
       user,
       avatar: theirs,
+      offered: asked,
     )) {
       return false;
     }
@@ -529,7 +631,7 @@ final class FriendshipStart {
       learnedUnder: preKeyIdentityOf(signal) ?? sessionIdentity,
     );
     link.firstContactFriend(user);
-    await _news.friendMade(user);
+    await _news.friendMade(user, offered: asked);
     _afterBoxFriendship(user, outgoing: true);
     return true;
   }
@@ -567,6 +669,17 @@ final class FriendshipStart {
     final userId = peer.userId;
     final record = link.firstContact.contactOf(userId);
     if (record?.state == ContactState.friend) return true;
+    final offered = E2eEnvelope.offeredQueue(plaintext);
+    // The sibling was off for a while and read a yes we have gone past since,
+    // by removing them (#381). Nothing it carries is taken, their key neither.
+    // Any other name counts, one never heard of here too, and so does none: we
+    // accepted THEIR request there, or it is a build that names none.
+    if (type == E2eEnvelope.typeFriendAccepted &&
+        offered != null &&
+        link.firstContact.isOver(userId, offered)) {
+      friendFlowLog('BOX_SIBLING_COPY_REFUSED', userId, {'why': 'over'});
+      return true;
+    }
     final VerifiedDeviceList list;
     try {
       // An own device relays the server's answer: the anchor is staged
@@ -601,6 +714,7 @@ final class FriendshipStart {
         profile: peer.profile,
         addresses: peer.addresses,
         bundles: peer.servedBundles,
+        offered: offered,
       )) {
         contactsChanged.raise();
       }
@@ -610,7 +724,7 @@ final class FriendshipStart {
     // opened as there; with none, the pass covers the account's devices.
     final asksUs =
         record != null && record.isBoxRequest(ContactState.pendingIn);
-    final offered = asksUs
+    final theirs = asksUs
         ? (await _openKept(record, list)).offered
         : const <int, _OfferedQueue>{};
     if (!asksUs &&
@@ -623,7 +737,9 @@ final class FriendshipStart {
       // A request the server carries, a blocked account: not ours to make.
       return true;
     }
-    if (!await _befriendServed(link, peer, offered)) return false;
+    if (!await _befriendServed(link, peer, theirs, accepted: offered)) {
+      return false;
+    }
     if (record != null) await _dropKeptReplays(record);
     if (_chains.stale) return false;
     _afterBoxFriendship(userId, outgoing: false);

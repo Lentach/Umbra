@@ -201,7 +201,13 @@ class BoxSession
       : [
           ...?_store.byUserId(friend)?.outbound,
           ..._friends.requestAddresses(friend),
+          for (final (user, to) in _parting)
+            if (user == friend) to,
         ];
+
+  /// The addresses of the sends under way in [whileParting]. In no record: one
+  /// that a kill left behind would be written to again.
+  final List<(int, ContactOutbound)> _parting = [];
 
   /// The friend whose address [sid] is, or null: a sibling or own self-queue
   /// is no friend address, and its writes are never gated.
@@ -920,13 +926,13 @@ class BoxSession
       // The one store may be open for another account by now.
       if (_store.userId != owner) return;
     }
-    // A queue the box did not delete keeps its record — the record is the
-    // only holder of that queue's auth key — hidden, and the next expiry
-    // pass deletes it.
+    // A queue the box did not delete is owed: the record is the only holder of
+    // its auth key, and goes once the owed row has it.
     if (deleted) {
       await firstContact.forget([userId]);
     } else {
       await firstContact.drop([userId]);
+      await firstContact.letQueuesGo(userId);
     }
   }
 
@@ -934,8 +940,8 @@ class BoxSession
   Future<void> endBoxFriendship(int userId, {required bool block}) async {
     if (_disposed) return;
     // Each queue the box confirmed deleted leaves the record
-    // (`retireInbound`); one it did not stays, since the record holds its
-    // only auth key, and the next expiry pass deletes it (review).
+    // (`retireInbound`); one it did not is owed below, since the record holds
+    // its only auth key.
     final owner = _store.userId;
     for (final queue in [...?_store.byUserId(userId)?.queues]) {
       await _keys.retireInbound(userId, queue);
@@ -950,11 +956,8 @@ class BoxSession
       if (current == null) return null;
       final origin = current.boxOrigin;
       // Nothing the friendship held stays but an undeleted queue: no
-      // address, no chat, no request kept. The origin mark keeps a box-made
-      // record out of every server list's sweep (E15g); a friendship from
-      // before the box has none (the server lists its block), and a queue
-      // left on it keeps it out of the sweep (`onBoxRoute`). An unfriend
-      // that left a queue is `former` until the queue is gone.
+      // address, no chat, no request kept. An unfriend that left a queue is
+      // `former` for the moment until the owed row has it.
       return ContactRecord(
         userId: userId,
         username: current.username,
@@ -962,9 +965,33 @@ class BoxSession
         avatar: current.avatar,
         state: block ? ContactState.blocked : ContactState.former,
         queues: current.queues,
-        boxOrigin: origin == null ? null : ContactBoxOrigin(at: origin.at),
+        // The name is for the mark, which a block gets only once it is lifted.
+        boxOrigin: origin == null
+            ? null
+            : ContactBoxOrigin(at: origin.at, offered: origin.offered),
       );
     });
+    await firstContact.letQueuesGo(userId);
+  }
+
+  @override
+  Future<T> whileParting<T>(
+    int userId,
+    ContactOutbound to,
+    Future<T> Function() send,
+  ) async {
+    final entry = (userId, to);
+    _parting.add(entry);
+    try {
+      return await send();
+    } finally {
+      _parting.remove(entry);
+    }
+  }
+
+  @override
+  void offerAgain(int userId, {bool requests = false}) {
+    if (!_disposed) _inbox.offerAgain(userId, requests: requests);
   }
 
   @override

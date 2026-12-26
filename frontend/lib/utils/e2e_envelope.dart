@@ -145,6 +145,10 @@ class E2eEnvelope {
   static const String _keySid = 'sid';
   static const String _keySealPub = 'sealPub';
 
+  /// In a handoff into a request queue, the queues of the reader's account its
+  /// sender holds, by name ([buildQueueHandoff]).
+  static const String _keyTook = 'took';
+
   /// A device's account device list, carried to a friend's LIVE device
   /// inside E2E over a normal queue (metadata-privacy slice (e), E50b):
   /// `{t, auth}`, where `auth` is the authorization record exactly as
@@ -186,6 +190,10 @@ class E2eEnvelope {
   static const String typeFriendRequestSent = 'friend_request_sent';
   static const String typeFriendAccepted = 'friend_accepted';
   static const String _keyPeer = 'peer';
+
+  /// Beside [_keyPeer], the queue our request offers, by name
+  /// ([buildFriendRelay]).
+  static const String _keyOffered = 'offered';
 
   /// `{t, to}`: this account declined `to`'s request (E15e; decision 54: the
   /// requester is told nothing, only our siblings are).
@@ -549,16 +557,21 @@ class E2eEnvelope {
 
   /// A [typeQueueHandoff] envelope handing over the queue [sid] and the key
   /// its seal layer expects; an accept (slice (f), E15d) carries the
-  /// accepter's [profile] too (decision 55).
+  /// accepter's [profile] too (decision 55). [took]: the queues of the
+  /// account handed to that the sender holds, by name (`boxQueueName`), only
+  /// into a request queue: there nothing else tells the accept of a request
+  /// from the handoff of somebody who does not know of its end (#381).
   static Map<String, dynamic> buildQueueHandoff({
     required String sid,
     required String sealPub,
     E2eProfile? profile,
+    List<String> took = const [],
   }) => {
     _keyType: typeQueueHandoff,
     _keySid: sid,
     _keySealPub: sealPub,
     if (profile != null) _keyProfile: _profileJson(profile),
+    if (took.isNotEmpty) _keyTook: took,
   };
 
   /// A [typeFriendRequest] envelope (E15b): our queue [sid]/[sealPub] for
@@ -656,11 +669,39 @@ class E2eEnvelope {
 
   /// A sibling copy of a first contact (E15e): [type] is
   /// [typeFriendRequestSent] or [typeFriendAccepted], [peer] the search
-  /// answer for the other account.
+  /// answer for the other account. [offered]: the queue our request offers,
+  /// by name (`boxQueueName`); with [typeFriendAccepted] that of the request
+  /// they accepted, and none when it was theirs and we accepted.
   static Map<String, dynamic> buildFriendRelay(
     String type,
-    Map<String, dynamic> peer,
-  ) => {_keyType: type, _keyPeer: peer};
+    Map<String, dynamic> peer, {
+    String? offered,
+  }) => {_keyType: type, _keyPeer: peer, _keyOffered: ?offered};
+
+  /// The queue a [buildFriendRelay] copy says our request offers, or offered;
+  /// null from a build that does not say it.
+  static String? offeredQueue(String jsonStr) {
+    final envelope = _object(jsonStr);
+    final type = envelope?[_keyType];
+    final offered = envelope?[_keyOffered];
+    return (type == typeFriendRequestSent || type == typeFriendAccepted) &&
+            offered is String &&
+            _boxId32.hasMatch(offered)
+        ? offered
+        : null;
+  }
+
+  /// The queues of ours a [typeQueueHandoff] says its sender holds; empty from
+  /// a build that does not say it.
+  static Set<String> tookQueues(String jsonStr) {
+    final envelope = _object(jsonStr);
+    return {
+      if (envelope?[_keyType] == typeQueueHandoff)
+        if (envelope?[_keyTook] case final List<Object?> took)
+          for (final name in took)
+            if (name is String && _boxId32.hasMatch(name)) name,
+    };
+  }
 
   /// The search answer a [typeFriendRequestSent] or [typeFriendAccepted]
   /// envelope relays; null for any other type. Checked by its reader.

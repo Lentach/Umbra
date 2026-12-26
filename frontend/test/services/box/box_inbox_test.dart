@@ -886,10 +886,11 @@ void main() {
       expectDropped();
     });
 
-    test('a claim-bearing request from a FRIEND is dropped', () async {
+    test('a claim-bearing request from a FRIEND is journaled: their goodbye '
+        'may be on its way (#381)', () async {
       await record(99, ContactState.friend);
       await pushFrom(99);
-      expectDropped();
+      expect(store.pendingInbox, journaledFrom(99));
     });
 
     test(

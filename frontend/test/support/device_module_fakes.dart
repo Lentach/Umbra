@@ -250,6 +250,20 @@ class DeviceFirstContactLink extends Fake implements BoxFirstContactLink {
   /// Runs when our queues for a friend are to go.
   void Function()? onEnd;
 
+  /// Runs when what waited of somebody is to be read again.
+  void Function({required bool requests})? onOfferAgain;
+
+  @override
+  void offerAgain(int userId, {bool requests = false}) =>
+      onOfferAgain?.call(requests: requests);
+
+  @override
+  Future<T> whileParting<T>(
+    int userId,
+    ContactOutbound to,
+    Future<T> Function() send,
+  ) => send();
+
   @override
   Future<void> endBoxFriendship(int userId, {required bool block}) async =>
       onEnd?.call();

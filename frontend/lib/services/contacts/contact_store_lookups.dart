@@ -6,23 +6,58 @@ part of 'contact_store.dart';
 /// (`contact_store_ended.dart`); a build before it reads the row without it
 /// and drops it with its next write.
 class _LookupBook {
-  const _LookupBook(this.at, {this.ended = const {}});
+  const _LookupBook(this.at, {this.ended = const {}, this.over = const {}});
 
   static const _LookupBook empty = _LookupBook({});
 
   final Map<int, DateTime> at;
   final Map<int, DateTime> ended;
 
-  _LookupBook withLookups(Map<int, DateTime> at) =>
-      _LookupBook(at, ended: ended);
+  /// Beside a mark of [ended], and gone with it: the requests of ours that a
+  /// friendship which ended had begun with ([ContactStoreEnded.isOver]), the
+  /// newest [mostOver] of a person, oldest first.
+  final Map<int, List<String>> over;
 
-  _LookupBook withEnded(Map<int, DateTime> ended) =>
-      _LookupBook(at, ended: ended);
+  static const int mostOver = 4;
+
+  _LookupBook withLookups(Map<int, DateTime> at) =>
+      _LookupBook(at, ended: ended, over: over);
+
+  _LookupBook withEnded(Map<int, DateTime> ended) => _LookupBook(
+    at,
+    ended: ended,
+    over: {
+      for (final MapEntry(:key, :value) in over.entries)
+        if (ended.containsKey(key)) key: value,
+    },
+  );
+
+  /// With [name] of [userId], a person marked in [ended].
+  _LookupBook withOver(int userId, String name) {
+    final names = [
+      for (final n in over[userId] ?? const <String>[])
+        if (n != name) n,
+      name,
+    ];
+    return _LookupBook(
+      at,
+      ended: ended,
+      over: {
+        ...over,
+        userId: names.sublist(max(0, names.length - mostOver)),
+      },
+    );
+  }
 
   String encode() => jsonEncode({
     'v': ContactStore.friendLookupVersion,
     'f': _stampsToJson(at),
     if (ended.isNotEmpty) 'end': _stampsToJson(ended),
+    if (over.isNotEmpty)
+      'over': {
+        for (final MapEntry(key: id, value: names) in over.entries)
+          '$id': names,
+      },
   });
 
   static Map<String, int> _stampsToJson(Map<int, DateTime> stamps) => {
@@ -40,6 +75,16 @@ class _LookupBook {
           id: DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
   };
 
+  static Map<int, List<String>> _namesFromJson(Object? raw) => {
+    if (raw is Map<String, dynamic>)
+      for (final MapEntry(:key, :value) in raw.entries)
+        if ((int.tryParse(key), value) case (
+          final int id,
+          final List<dynamic> names,
+        ))
+          id: [...names.whereType<String>()],
+  };
+
   /// Null = a newer build's row (off limits). Absent or unreadable reads
   /// [empty]: every friend is then asked once more, which costs one lookup and
   /// never withholds one, and nobody counts as taken out.
@@ -53,6 +98,7 @@ class _LookupBook {
       return _LookupBook(
         _stampsFromJson(decoded['f']),
         ended: _stampsFromJson(decoded['end']),
+        over: _namesFromJson(decoded['over']),
       );
     } on Object {
       return empty;

@@ -383,6 +383,7 @@ class ContactBoxOrigin {
     this.addresses = const [],
     this.kept = const [],
     this.bundles = const {},
+    this.offered,
   });
 
   /// Null for a shape this build cannot read.
@@ -408,20 +409,32 @@ class ContactBoxOrigin {
               ))
                 deviceId: bundle,
         },
+        offered: json[offeredKey] is String ? json[offeredKey] as String : null,
       );
     }
     return null;
   }
 
   static const String keptKey = 'kept';
+  static const String offeredKey = 'offered';
 
   final DateTime at;
   final List<ContactOutbound> addresses;
   final List<KeptRequest> kept;
   final Map<int, Map<String, dynamic>> bundles;
 
+  /// The queue ANOTHER device of ours offered in its request to this account,
+  /// by name (`boxQueueName`): who names it back has accepted (#381). Of a
+  /// friend it is the request of ours the friendship began with, whichever
+  /// device asked, for the end to note it (`ContactStoreEnded.isOver`). This
+  /// device's own: the server's copy of the contacts does not carry it
+  /// ([ContactRecord.toBackupJson]). A build before it drops it, and this device
+  /// then hears of the accept from the one that asked.
+  final String? offered;
+
   Map<String, dynamic> toJson() => {
     'at': at.millisecondsSinceEpoch,
+    offeredKey: ?offered,
     if (addresses.isNotEmpty) 'addr': [for (final a in addresses) a.toJson()],
     if (kept.isNotEmpty) keptKey: [for (final k in kept) k.toJson()],
     if (bundles.isNotEmpty)
@@ -439,6 +452,7 @@ class ContactBoxOrigin {
     addresses: addresses ?? this.addresses,
     kept: kept ?? this.kept,
     bundles: bundles ?? this.bundles,
+    offered: offered,
   );
 }
 
@@ -765,6 +779,11 @@ class ContactRecord {
   bool get onBoxRoute =>
       boxOrigin != null || queues.isNotEmpty || outbound.isNotEmpty;
 
+  /// Whether [rid] is one of this device's queues for this contact now. No
+  /// queue serves two friendships, so a frame that came on another one is of
+  /// a friendship that ended.
+  bool holdsQueue(String rid) => queues.any((q) => q.rid == rid);
+
   /// Whether this is a request pending over the box in [state] (`pendingIn` or
   /// `pendingOut`): no request the server carries.
   bool isBoxRequest(ContactState state) =>
@@ -821,7 +840,9 @@ class ContactRecord {
       ];
     }
     if (boxOrigin case final origin?) {
-      json['box'] = origin.toJson()..remove(ContactBoxOrigin.keptKey);
+      json['box'] = origin.toJson()
+        ..remove(ContactBoxOrigin.keptKey)
+        ..remove(ContactBoxOrigin.offeredKey);
     }
     return json;
   }

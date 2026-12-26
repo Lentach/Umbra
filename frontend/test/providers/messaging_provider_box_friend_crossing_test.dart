@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
 import '../support/chat_seed.dart';
+import '../support/contact_seed.dart';
 import '../support/verify_pinned.dart';
 
 /// Metadata-privacy item 5 on REAL Signal, BOTH sides: two friends' devices,
@@ -353,6 +354,7 @@ class _Side {
     username: 'p$peerId',
     tag: '0000',
     state: ContactState.friend,
+    queues: [contactQueue('friend-rid')],
     legacy: ContactLegacy(conversationId: chat),
   );
 

@@ -41,6 +41,25 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
   final List<String> steps;
   final Map<int, ContactRecord> held;
 
+  /// Whether the box makes no queue.
+  bool noQueue = false;
+
+  /// When the last request kept came.
+  DateTime? cameAt;
+
+  @override
+  Future<bool> keep({
+    required int userId,
+    required int deviceId,
+    required String signal,
+    required FirstContactClaim claim,
+    int? localId,
+    DateTime? receivedAt,
+  }) async {
+    cameAt = receivedAt;
+    return true;
+  }
+
   void _put(int user, ContactState state) =>
       held[user] = contactRecord(user, 'bob', state, box: true);
 
@@ -62,11 +81,18 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
     required FirstContactClaim profile,
     required List<ContactOutbound> addresses,
     Map<int, Map<String, dynamic>> bundles = const {},
+    String? offered,
   }) async {
     steps.add('kept as asked');
     _put(userId, ContactState.pendingOut);
     return true;
   }
+
+  @override
+  bool isOver(int userId, String name) => false;
+
+  @override
+  bool cameBefore(BoxInboxEntry entry) => false;
 
   @override
   Future<bool> befriend(
@@ -75,6 +101,7 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
     ProfilePhotoRef? avatar,
     List<ContactOutbound>? addresses,
     Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
   }) async {
     steps.add('kept as a friend');
     _put(userId, ContactState.friend);
@@ -83,8 +110,9 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
 
   @override
   Future<ContactQueue?> firstContactQueue(int userId) async {
+    if (noQueue) return null;
     steps.add('our queue');
-    return ContactQueue(
+    final queue = ContactQueue(
       rid: 'rid',
       sid: _boxId,
       nid: 'nid',
@@ -92,6 +120,8 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
       sealPriv: '',
       sealPub: _boxId,
     );
+    held[userId] = held[userId]!.copyWith(queues: [queue]);
+    return queue;
   }
 
   @override
@@ -118,6 +148,10 @@ class _Contacts extends Fake implements BoxFirstContactLink, BoxFirstContact {
 
   @override
   void firstContactFriend(int userId) => steps.add('handoffs');
+
+  @override
+  void offerAgain(int userId, {bool requests = false}) =>
+      steps.add('what waited to be read');
 
   @override
   Future<void> retireFirstContact(int userId) async =>
@@ -297,10 +331,10 @@ void main() {
 
   test('their yes to our request: the friend is kept, then the friends lists '
       'hear of it, whoever waits for the answer, the chats, the device lists, '
-      'what waited to go out, and the screen last', () async {
+      'what they sent before, what waited to go out, and the screen last', () async {
     contacts._put(_bob, ContactState.pendingOut);
 
-    expect(await start.takeFirstHandoff(_bob, '{}'), isTrue);
+    expect(await start.takeAccept(_bob, '{}'), isTrue);
 
     expect(steps, [
       'kept as a friend',
@@ -309,6 +343,7 @@ void main() {
       'the answer',
       'chats',
       'device lists',
+      'what waited to be read',
       'what waited',
       'screen',
     ]);
@@ -320,11 +355,51 @@ void main() {
 
     expect(steps, [
       'kept as asked',
-      'to our device 3',
       'our queue',
+      'to our device 3',
       'to their device 4',
       'to their device 5',
       'friends lists',
+      'what waited to be read',
+    ]);
+  });
+
+  test('their request is kept by the day it came, however long it waited', () async {
+    final came = DateTime.now().toUtc().subtract(const Duration(days: 20));
+
+    expect(
+      await start.readRequest(
+        BoxInboxEntry(
+          rid: 'request-rid',
+          id: 'm1',
+          localId: 1,
+          peerUserId: _bob,
+          senderDeviceId: 4,
+          signal: '3:AQID',
+          carriedClaim: BoxFirstContact.encodeClaim(
+            (username: 'bob', tag: '0002'),
+          ),
+          receivedAt: came,
+          acked: true,
+        ),
+        '3:AQID',
+      ),
+      isTrue,
+    );
+
+    expect(contacts.cameAt, came);
+  });
+
+  test('a request of ours without a queue goes to nobody, and what waited of '
+      'them is read again', () async {
+    contacts.noQueue = true;
+
+    expect(await requests.send(bobServed), FirstContactSend.failed);
+
+    expect(steps, [
+      'kept as asked',
+      'our queue gone',
+      'what waited to be read',
     ]);
   });
 
@@ -353,7 +428,6 @@ void main() {
           acked: true,
         ),
         '3:AQID',
-        contacts.contactOf(_bob),
       ),
     );
     box.hold!.complete();

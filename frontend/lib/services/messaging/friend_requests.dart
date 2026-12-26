@@ -4,6 +4,7 @@ import '../../utils/e2e_envelope.dart';
 import '../box/box_first_contact.dart';
 import '../box/box_frame.dart';
 import '../box/box_friends.dart';
+import '../box/box_wire.dart' show boxQueueName;
 import '../contacts/contact_record.dart';
 import '../device_list/device_list_cache.dart';
 import 'account_scope.dart';
@@ -147,6 +148,11 @@ final class FriendRequests {
       bundles: peer.servedBundles,
     );
     if (!asked) return FirstContactSend.failed;
+    final queue = await link.firstContactQueue(userId);
+    if (queue == null) {
+      if (fresh) await _retireUnansweredRequest(link, friends, userId);
+      return FirstContactSend.failed;
+    }
     // Our own devices first, all of them (E15e, decision 16): a sibling
     // that never learns of the request never hands the account a queue,
     // and then the account can never write to us over the box. Nothing has
@@ -158,6 +164,7 @@ final class FriendRequests {
         E2eEnvelope.buildFriendRelay(
           E2eEnvelope.typeFriendRequestSent,
           peer.toSiblingJson(),
+          offered: boxQueueName(queue.sid),
         ),
       ),
       peer: userId,
@@ -165,11 +172,6 @@ final class FriendRequests {
     if (!relayed) {
       if (fresh) await _retireUnansweredRequest(link, friends, userId);
       contactsChanged.raise();
-      return FirstContactSend.failed;
-    }
-    final queue = await link.firstContactQueue(userId);
-    if (queue == null) {
-      if (fresh) await _retireUnansweredRequest(link, friends, userId);
       return FirstContactSend.failed;
     }
     final request = jsonEncode(
@@ -214,6 +216,9 @@ final class FriendRequests {
       'delivered': delivered,
     });
     contactsChanged.raise();
+    // What the journal holds under the key this request took can be read now:
+    // a frame of the friendship that ended says that they still list us.
+    link.offerAgain(userId);
     return FirstContactSend.sent;
   }
 
@@ -231,6 +236,8 @@ final class FriendRequests {
       return;
     }
     await link.retireFirstContact(userId);
+    // One of theirs that waited for our queue is an invitation now.
+    link.offerAgain(userId, requests: true);
   }
 
   /// One claim-bearing PreKey frame for [device] (E15b): a FRESH session
