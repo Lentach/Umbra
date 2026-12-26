@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart' show sha256;
 
+import '../../utils/e2e_envelope.dart';
 import '../encryption/content_kv.dart';
 import 'signal_port.dart';
 
@@ -15,6 +16,7 @@ class KeptAction {
     required this.peer,
     required DateTime at,
     required this.ttl,
+    required this.identity,
     required this.jsons,
     required this.copyJsons,
     this.note = const {},
@@ -40,7 +42,9 @@ class KeptAction {
         'note': final Map<String, dynamic> note,
       },
     }) {
-      final siblings = (entry[_bodyKey] as Map<String, dynamic>)['own'];
+      final body = entry[_bodyKey] as Map<String, dynamic>;
+      final siblings = body['own'];
+      final identity = body['idk'];
       final ttl = entry['ttl'];
       return KeptAction(
           key: key,
@@ -48,6 +52,7 @@ class KeptAction {
           peer: peer,
           at: DateTime.fromMillisecondsSinceEpoch(at, isUtc: true),
           ttl: ttl is int ? ttl : null,
+          identity: identity is String ? identity : null,
           jsons: [...jsons.whereType<String>()],
           copyJsons: [...copies.whereType<String>()],
           note: note,
@@ -77,6 +82,7 @@ class KeptAction {
       'cp': copyJsons,
       'to': peerDevices.toList(),
       'own': ?siblings?.toList(),
+      'idk': ?identity,
       'got': reached,
       'out': out,
       'note': note,
@@ -93,6 +99,15 @@ class KeptAction {
 
   /// How many seconds after [at] its message is gone; null = it stays.
   final int? ttl;
+
+  /// The friend's account identity when the person tapped (base64); null = not
+  /// known: none was pinned, or a build that did not write it kept this.
+  final String? identity;
+
+  /// Whether it brings the friend words of ours: an edit does, whole.
+  late final bool hasWords = jsons.any(
+    (json) => E2eEnvelope.parseAction(json)?.type == E2eEnvelope.typeEdit,
+  );
 
   static const Duration _life = Duration(days: 30);
 
@@ -111,9 +126,9 @@ class KeptAction {
   final List<String> jsons;
   final List<String> copyJsons;
 
-  /// Whether a device of the friend took it. Until then it goes to every
-  /// device the friend has by the time it goes, and from then on to
-  /// [peerDevices], those that still lack it.
+  /// Whether a device of the friend took it, or none is to get it any more
+  /// that has not. Until then it goes to every device the friend has by the
+  /// time it goes, and from then on to [peerDevices], those that still lack it.
   bool reached = false;
   Set<int> peerDevices = const {};
 

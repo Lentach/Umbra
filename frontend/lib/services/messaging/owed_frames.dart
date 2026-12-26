@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 
 import '../../utils/e2e_envelope.dart';
 import '../box/box_outbox.dart';
+import '../contacts/contact_record.dart';
 import 'account_scope.dart';
 import 'box_link_slot.dart';
 import 'flow_log.dart';
@@ -60,6 +61,10 @@ abstract interface class OwedFrames {
 
   /// The kept actions of [conversationId] go, a running one too.
   void dropChat(int conversationId);
+
+  /// [friend]'s account identity is another one now: an edit made under the one
+  /// before ends here ([OwedFrameLadder]'s `onEnded`).
+  void keyMoved(int friend);
 
   /// Every owed frame, sent again now: the box is ready again.
   void retryNow();
@@ -170,8 +175,11 @@ class _Owed {
   /// The last try had a connection, and nothing of it can have arrived.
   bool refused = false;
 
-  bool get owesNothing =>
-      (action?.reached ?? true) && peerDevices.isEmpty && siblings.isEmpty;
+  bool get owesNothing => switch (action) {
+    // Our own devices are looked up at its first try.
+    final kept? when !kept.reached || kept.siblings == null => false,
+    _ => peerDevices.isEmpty && siblings.isEmpty,
+  };
 }
 
 /// [OwedFrames] on [FrameSender]: it knows frames and devices, never rows.
@@ -182,11 +190,13 @@ final class OwedFrameLadder implements OwedFrames {
     required FrameSender frames,
     KeptActions? kept,
     void Function(KeptAction action)? onRead,
+    void Function(KeptAction action)? onEnded,
   }) : _account = account,
        _box = box,
        _frames = frames,
        _kept = kept,
-       _onRead = onRead;
+       _onRead = onRead,
+       _onEnded = onEnded;
 
   final AccountView _account;
   final BoxLinkSource _box;
@@ -198,6 +208,11 @@ final class OwedFrameLadder implements OwedFrames {
   /// Told each action an earlier start left: the app may have ended before
   /// its row was written.
   final void Function(KeptAction action)? _onRead;
+
+  /// Told each action that stood and can never go, with nothing of it sent: its
+  /// row is to be undone, and the person told. The device has forgotten it by
+  /// then: a look at the device meanwhile would find it and tell it again.
+  final void Function(KeptAction action)? _onEnded;
 
   /// What is owed, by key (an action's per chat, type and target; a
   /// message's per wire id): the frames still owed, sent again until taken
@@ -273,8 +288,9 @@ final class OwedFrameLadder implements OwedFrames {
         if (_retries.containsKey(action.key)) continue;
         final retry = _Owed.kept(action, seq: nextSeq(), owner: own);
         _retries[action.key] = retry;
-        _schedule(action.key, retry);
-        _onRead?.call(action);
+        final ended = _endedByKey(action.key, retry);
+        if (!ended) _schedule(action.key, retry);
+        if (!ended || action.out) _onRead?.call(action);
       }
     } on Object catch (e) {
       // The next box ready reads again.
@@ -303,7 +319,10 @@ final class OwedFrameLadder implements OwedFrames {
     }
     await _retry(action.key, fresh: true);
     // The line may have gone under the try.
-    return _cameTo(action, never: retry.refused && _onBox);
+    return _cameTo(
+      action,
+      never: retry.refused && (_onBox || _forAnotherKey(retry)),
+    );
   }
 
   @override
@@ -334,6 +353,55 @@ final class OwedFrameLadder implements OwedFrames {
   bool get _onBox => _box.firstContact?.boxReady ?? true;
 
   bool _holdsStill(String key, _Owed retry) => identical(_retries[key], retry);
+
+  // ---------- The key it was made under ----------
+
+  /// Whether [retry] is an edit made under another identity of the friend than
+  /// the one pinned now. It carries the whole text of a past message, and a key
+  /// the person took later gets nothing written before it (decision 156). An
+  /// edit that does not name its identity is one: nobody can say it is the same.
+  bool _forAnotherKey(_Owed retry) {
+    final action = retry.action;
+    if (action == null || !action.hasWords) return false;
+    final now = _frames.identityOf(retry.peer);
+    return now != null && now != action.identity;
+  }
+
+  /// Ends [retry] for the friend when it is [_forAnotherKey]. True = nothing
+  /// of it is left to do. One that may have reached the friend under his old
+  /// key stands, as after any answer that never came, and our own devices still
+  /// get their copy.
+  bool _endedByKey(String key, _Owed retry) {
+    if (!_forAnotherKey(retry)) return false;
+    final action = retry.action!;
+    if (action.out) {
+      action.reached = true;
+      retry.peerDevices.clear();
+      if (!retry.owesNothing) return false;
+      drop(key);
+      return true;
+    }
+    if (!action.stood) {
+      // Whoever sends it waits for this try, and undoes it.
+      retry.refused = true;
+      return true;
+    }
+    drop(key);
+    _onEnded?.call(action);
+    return true;
+  }
+
+  @override
+  void keyMoved(int friend) {
+    for (final MapEntry(:key, :value) in _retries.entries.toList()) {
+      if (value.peer != friend || !_forAnotherKey(value)) continue;
+      if (value.running == null) {
+        _endedByKey(key, value);
+      } else {
+        value.again = true;
+      }
+    }
+  }
 
   /// [retry]'s kept action, as it stands now, onto the device.
   Future<void> _write(_Owed retry) async {
@@ -483,6 +551,7 @@ final class OwedFrameLadder implements OwedFrames {
       drop(key);
       return;
     }
+    if (_endedByKey(key, retry)) return;
     if (!_onBox) return;
     try {
       if (!fresh && !await _asOnDevice(key, retry)) return;
@@ -543,14 +612,42 @@ final class OwedFrameLadder implements OwedFrames {
     retry.siblings
       ..clear()
       ..addAll([for (final s in siblings) s.peerDeviceId]);
-    if (retry.owesNothing) return;
     if (toOurs) action.siblings = {...retry.siblings};
+    if (retry.owesNothing) return;
+    var left = action?.out ?? false;
     if (action != null && !action.out) {
       // Before the first frame: the app may end before the answer.
       action.out = true;
       await _write(retry);
       if (gone()) return;
     }
+    try {
+      await _handOver(
+        retry,
+        route,
+        targets: targets,
+        siblings: siblings,
+        gone: gone,
+        onLeft: () => left = true,
+      );
+    } finally {
+      // Nothing was sealed (the gate was closed), or every answer was a clear
+      // no: nobody can have it.
+      action?.out = left;
+    }
+  }
+
+  /// Seals and hands over what [_resend] found. [onLeft]: a device took a frame
+  /// or may have.
+  Future<void> _handOver(
+    _Owed retry,
+    BoxRoute route, {
+    required List<ContactOutbound> targets,
+    required List<ContactOutbound> siblings,
+    required bool Function() gone,
+    required void Function() onLeft,
+  }) async {
+    final action = retry.action;
     final left = <(bool, int)>{};
     final got = <(bool, int)>{};
     String envelope(String json) => action == null
@@ -561,6 +658,13 @@ final class OwedFrameLadder implements OwedFrames {
     for (var n = 0; n < retry.jsons.length; n++) {
       // A newer one took its place under the first: never an older wish after.
       if (n > 0 && gone()) return;
+      // In one step with the permit the seal takes. The next try ends it.
+      if (targets.isNotEmpty && _forAnotherKey(retry)) {
+        retry
+          ..refused = false
+          ..again = true;
+        return;
+      }
       final sealed = await _frames.seal(
         (
           outbox: route.outbox,
@@ -579,8 +683,8 @@ final class OwedFrameLadder implements OwedFrames {
         if (sealed.failure == SealFailure.calmHeld) retry.refused = false;
         return;
       }
-      // What came until now is in this try.
-      if (retry.early) retry.again = false;
+      // What came until now is in this try, but for another key.
+      if (retry.early) retry.again = _forAnotherKey(retry);
       retry.early = false;
       final answers = await _frames.deliver(
         route.outbox,
@@ -603,6 +707,7 @@ final class OwedFrameLadder implements OwedFrames {
       if (answers.contains(BoxSendOutcome.taken) ||
           answers.contains(BoxSendOutcome.unknown)) {
         retry.refused = false;
+        onLeft();
       }
       e2eFlowLog('BOX_ACTION_RETRY', {
         'frames': sealed.frames.length,
