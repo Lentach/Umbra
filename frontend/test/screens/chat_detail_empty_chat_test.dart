@@ -136,7 +136,7 @@ void main() {
     await openChat(tester);
     expect(said(tester), isEmpty);
 
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 900));
     expect(said(tester), isEmpty);
     await tester.pump(const Duration(milliseconds: 200));
     expect(said(tester), [words.chatLoading]);

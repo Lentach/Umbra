@@ -566,7 +566,7 @@ const CHAT_ROWS = [
   cr('CR113', 'a chat not read yet says that it is empty',
     '      _ when widget.read => l10n.noMessagesYet,\n', '      _ => l10n.noMessagesYet,\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
   cr('CR114', 'the word that it loads comes at once',
-    '_quiet = Duration(milliseconds: 500)', '_quiet = Duration.zero', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
+    '_quiet = Duration(seconds: 1)', '_quiet = Duration.zero', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
   cr('CR115', 'an empty chat without a connection says that it waits for one',
     '      _ when widget.read => l10n.noMessagesYet,\n      _ when _offline => l10n.chatLoadOffline,\n', '      _ when _offline => l10n.chatLoadOffline,\n      _ when widget.read => l10n.noMessagesYet,\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
   cr('CR116', 'the line is back and the chat goes quiet again',

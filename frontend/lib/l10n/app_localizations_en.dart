@@ -931,7 +931,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatLoadOffline =>
-      'No connection. The chat loads when it is back.';
+      'No connection.\nThe chat loads when it is back.';
 
   @override
   String get cantMessageThisUser => 'You can\'t message this user';

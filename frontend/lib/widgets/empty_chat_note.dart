@@ -12,9 +12,8 @@ import '../theme/rpg_theme.dart';
 /// read ([read]). Until then the note says why there is nothing to see: the
 /// messages open with the encryption, which starts when the server answers.
 ///
-/// The first half second of a wait says nothing: on an everyday line the
-/// messages are there by then, and a word that comes and goes reads like a
-/// fault.
+/// The first second of a wait says nothing: on an everyday line the messages
+/// are there by then, and a word that comes and goes reads like a fault.
 class EmptyChatNote extends StatefulWidget {
   const EmptyChatNote({required this.read, required this.color, super.key});
 
@@ -29,7 +28,7 @@ class EmptyChatNote extends StatefulWidget {
 enum _Wait { quiet, loading, long }
 
 class _EmptyChatNoteState extends State<EmptyChatNote> {
-  static const Duration _quiet = Duration(milliseconds: 500);
+  static const Duration _quiet = Duration(seconds: 1);
   static const Duration _long = Duration(seconds: 20);
 
   _Wait _wait = _Wait.quiet;

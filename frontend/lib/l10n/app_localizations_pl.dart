@@ -944,7 +944,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get chatLoadOffline =>
-      'Brak połączenia. Czat wczyta się, gdy połączenie wróci.';
+      'Brak połączenia.\nCzat wczyta się, gdy połączenie wróci.';
 
   @override
   String get cantMessageThisUser => 'Nie możesz pisać do tego użytkownika';

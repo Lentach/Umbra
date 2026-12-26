@@ -1628,7 +1628,7 @@ abstract class AppLocalizations {
   /// **'Brak wiadomości'**
   String get noMessagesYet;
 
-  /// In a chat with no message on screen, while the ones kept on this device are not read yet (#456). Never shown for the first half second.
+  /// In a chat with no message on screen, while the ones kept on this device are not read yet (#456). Never shown for the first second.
   ///
   /// In pl, this message translates to:
   /// **'Wczytuję wiadomości…'**
@@ -1643,7 +1643,7 @@ abstract class AppLocalizations {
   /// The same while the server cannot be reached: the kept messages open only once it answers.
   ///
   /// In pl, this message translates to:
-  /// **'Brak połączenia. Czat wczyta się, gdy połączenie wróci.'**
+  /// **'Brak połączenia.\nCzat wczyta się, gdy połączenie wróci.'**
   String get chatLoadOffline;
 
   /// No description provided for @cantMessageThisUser.
