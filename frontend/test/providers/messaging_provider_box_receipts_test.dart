@@ -440,7 +440,8 @@ void main() {
       provider.messages.where((m) => m.id == id).firstOrNull;
 
   /// A fresh app on the same disk.
-  Future<void> restart() async {
+  /// [open]: with Bob's chat opened, as the app shows it.
+  Future<void> restart({bool open = true}) async {
     provider.dispose();
     final service = EncryptionService();
     await service.initialize(
@@ -455,7 +456,7 @@ void main() {
     conversations = newConversations();
     await store.settled;
     provider = newProvider()..refreshBoxDeviceLists();
-    provider.getMessages(10);
+    if (open) provider.getMessages(10);
     await pump(120);
   }
 
@@ -1512,6 +1513,9 @@ void main() {
       provider.sendMessage('late ack');
       await pump();
       final wire = (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+      outbox.silent = false;
+      // The chat is not opened again: no row of it says which one it is.
+      await restart(open: false);
       final filed = encryption.dropHold = Completer<void>();
       unawaited(bobDoes(receipt(E2eReceiptKind.delivered, ['$wire'])));
       await pump();
@@ -1522,7 +1526,7 @@ void main() {
       encryption.dropHold = null;
       filed.complete();
       await pump(120);
-      expect(provider.messages, isEmpty);
+      expect(conversations.lastMessages[10], isNull);
       expect(await encryption.store.localMessageRecords(10), isEmpty);
       await restart();
       expect(provider.messages, isEmpty);

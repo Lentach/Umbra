@@ -2544,7 +2544,7 @@ const TELL_TRUTH = [
   {
     id: 'WD17', pr: '479-1b', file: KEPT_SENDS, what: 'a reply that is being saved keeps the words of a deleted quote',
     find: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => _alone(own, () async {\n    for (',
-    replace: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => Future(() async {\n    for (', tests: KEPT_SENDS_TESTS,
+    replace: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => ((int _, Future<void> Function() write) => write())(own, () async {\n    for (', tests: KEPT_SENDS_TESTS,
   },
   {
     id: 'WD18', pr: '479-1b', file: 'frontend/lib/models/message_model.dart', what: 'a stored quote names another message after a start',

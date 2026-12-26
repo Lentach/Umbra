@@ -1210,6 +1210,8 @@ void main() {
         'not take it back', () async {
       final first = (await lost())['ta'];
       box.refuse.add(4);
+      // Two tries in one millisecond could not be told apart.
+      await Future<void>.delayed(const Duration(milliseconds: 5));
       await outbox.retry('t1');
       await settle();
       expect((await encryption.store.boxUnsent(own, chat))['t1']!['ta'], first);
