@@ -181,19 +181,15 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Shows the geometry of the attachment [tempId] on its optimistic row.
-  void _applyMediaPreview(String tempId, MediaPreviewMetadata preview) {
-    if (!_timeline.replaceFirst(
-      (m) => m.tempId == tempId,
-      (m) => m.copyWith(
-        mediaWidth: preview.width,
-        mediaHeight: preview.height,
-        mediaThumbHash: preview.thumbHash,
-      ),
-    )) {
-      return;
-    }
-    notifyListeners();
-  }
+  void _applyMediaPreview(String tempId, MediaPreviewMetadata preview) =>
+      _outbox.changeRow(
+        tempId,
+        (m) => m.copyWith(
+          mediaWidth: preview.width,
+          mediaHeight: preview.height,
+          mediaThumbHash: preview.thumbHash,
+        ),
+      );
 
   Future<void> sendVoiceMessage({
     required int recipientId,

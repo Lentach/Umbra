@@ -24,8 +24,19 @@ extension MessagingActions on MessagingProvider {
   void clearChatHistory(int conversationId) =>
       _clearChatLocally(conversationId);
 
-  void deleteMessage(int messageId, {required bool forEveryone}) {
+  /// [tempId]: the one of an own unsent row. It may have gone out while the
+  /// person was asked; its sent row is deleted then.
+  void deleteMessage(
+    int messageId, {
+    required bool forEveryone,
+    String? tempId,
+  }) {
     if (_outbox.withdraw(messageId)) return;
+    if (messageId < 0 && tempId != null) {
+      final sent = _timeline.rowWhere((m) => m.tempId == tempId && m.id > 0);
+      if (sent != null) deleteMessage(sent.id, forEveryone: forEveryone);
+      return;
+    }
     if (!isLocalMessageId(messageId)) return;
     // "For me" is this device's copy, "for everyone" goes over the box
     // (item 4).

@@ -786,6 +786,47 @@ void main() {
         wireId: wireId,
       );
 
+  test('a reply that did not go out forgets the words of a message deleted '
+      'here (#479)', () async {
+    bob([1]);
+    await pump();
+    final original = quotable(kFirstLocalMessageId + 5, wireId: 'wire-00000005');
+    provider
+      ..seedMessagesForTest(10, [original])
+      ..setReplyingTo(original);
+    outbox.refuse.add(1);
+    provider.sendMessage('an answer');
+    await pump();
+    expect('${await encryption.store.boxUnsent(1, 10)}', contains('original words'));
+
+    provider.deleteMessage(original.id, forEveryone: false);
+    await pump();
+
+    expect(
+      '${await encryption.store.boxUnsent(1, 10)}',
+      allOf(contains('an answer'), isNot(contains('original words'))),
+    );
+  });
+
+  test('deleting a message that went out while the person was asked deletes '
+      'it as a sent one (#479)', () async {
+    bob([1]);
+    provider.sendMessage('too late');
+    final asked = provider.messages.single;
+    expect(asked.id, isNegative);
+    await pump();
+    expect(provider.messages.single.id, isPositive);
+
+    provider.deleteMessage(
+      asked.id,
+      forEveryone: false,
+      tempId: asked.tempId,
+    );
+    await pump();
+    expect(provider.messages, isEmpty);
+    expect(await encryption.store.localMessageRecords(10), isEmpty);
+  });
+
   test(
     'a reply goes over the box quoting the original by wire id and sender, '
     'with its type and snippet, in the peer frame AND the sent copy — never '

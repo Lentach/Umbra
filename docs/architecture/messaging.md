@@ -56,7 +56,7 @@ Order of writes for a text message [map; the marked lines lead]:
 5. Seal for every target device (each seal moves that device's ratchet), the mark of the try in the kept copy (`ta`, #479: a last look whether it was deleted), wire `send`.
 6. On "taken": plaintext record written, read back as proof, only then the kept copy is dropped (`M/box_send.dart:465-474`; since PR 2.3-2 `BoxMessageOutbox._sendOverBox`) [lead].
 
-**The order on the screen** (`OpenChatTimeline`, #479): above, what went or came, each added at the end of those and sorted by time when the chat is opened, red rows by the moment they turned red; below, ours still on their way (clock or waiting) in the order the pump sends them. Every change of an unsent row (`changeUnsent`, `removeUnsent`, `putRow`) reaches the warm caches as well: its chat may have been left.
+**The order on the screen** (`OpenChatTimeline`, #479): above, what went or came, each added at the end of those and sorted by time when the chat is opened, red rows by the moment they turned red; below, ours still on their way (clock or waiting) in the order the pump sends them. Every change of an unsent row goes through `MessageOutbox` (`_change`, for the shell `changeRow`) and reaches the warm caches as well (`Timeline.changeUnsent`, `removeUnsent`, `putRow`): its chat may have been left.
 
 Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer); a RAM-only timer ladder for frames some device did not take. A retry always seals again; nothing keeps a ciphertext. The receiver drops a repeat by `(sender, wire id)`.
 

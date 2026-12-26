@@ -380,6 +380,7 @@ class MessageModel {
     bool? waitingToSend,
     DateTime? standsAt,
     DateTime? triedAt,
+    bool clearTriedAt = false,
     DateTime? createdAt,
   }) {
     return MessageModel(
@@ -419,7 +420,7 @@ class MessageModel {
       editedAt: clearEditedAt ? null : editedAt ?? this.editedAt,
       waitingToSend: waitingToSend ?? this.waitingToSend,
       standsAt: standsAt ?? this.standsAt,
-      triedAt: triedAt ?? this.triedAt,
+      triedAt: clearTriedAt ? null : triedAt ?? this.triedAt,
     );
   }
 }

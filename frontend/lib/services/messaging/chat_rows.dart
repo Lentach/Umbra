@@ -84,7 +84,11 @@ abstract interface class ChatRows {
   /// finished: a `rcpt d` is honoured whatever the switch says (the arrival
   /// tick is for everyone); with the switch off a `rcpt r` is ignored, and a
   /// malformed one is dropped whole.
-  Future<bool> takeReceipt(int conversationId, String plaintext);
+  Future<bool> takeReceipt(
+    int conversationId,
+    String plaintext, {
+    int? device,
+  });
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -339,15 +343,17 @@ final class BoxChatRows implements ChatRows {
        _signals = signals,
        _chains = chains,
        _outbox = outbox {
-    _outbox.confirmedAgain = (conversationId, own, wireId, to) => unawaited(
-      _confirm(
-        conversationId,
-        own,
-        wireId,
-        to,
-        kept: () => _keptSends(own, conversationId),
-      ),
-    );
+    _outbox.confirmedAgain = (conversationId, own, wireId, to, device) =>
+        unawaited(
+          _confirm(
+            conversationId,
+            own,
+            wireId,
+            to,
+            kept: () => _keptSends(own, conversationId),
+            device: device,
+          ),
+        );
   }
 
   final AccountView _account;
@@ -444,7 +450,11 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  Future<bool> takeReceipt(int conversationId, String plaintext) async {
+  Future<bool> takeReceipt(
+    int conversationId,
+    String plaintext, {
+    int? device,
+  }) async {
     void dropped(String why) => e2eFlowLog('BOX_SIGNAL_DROPPED', {
       't': E2eEnvelope.typeReceipt,
       'why': why,
@@ -459,7 +469,7 @@ final class BoxChatRows implements ChatRows {
       dropped('switch_off');
       return true;
     }
-    await _moveForward(conversationId, own, receipt);
+    await _moveForward(conversationId, own, receipt, device);
     return true;
   }
 
@@ -473,6 +483,7 @@ final class BoxChatRows implements ChatRows {
     int conversationId,
     int own,
     E2eReceipt receipt,
+    int? device,
   ) async {
     final to = switch (receipt.kind) {
       E2eReceiptKind.delivered => MessageDeliveryStatus.delivered,
@@ -481,7 +492,14 @@ final class BoxChatRows implements ChatRows {
     // Read once, and only when a wire id is not held here.
     late final kept = _keptSends(own, conversationId);
     for (final wireId in receipt.wireIds) {
-      await _confirm(conversationId, own, wireId, to, kept: () => kept);
+      await _confirm(
+        conversationId,
+        own,
+        wireId,
+        to,
+        kept: () => kept,
+        device: device,
+      );
     }
   }
 
@@ -497,6 +515,7 @@ final class BoxChatRows implements ChatRows {
     String wireId,
     MessageDeliveryStatus to, {
     required Future<Map<String, Map<String, dynamic>>> Function() kept,
+    required int? device,
   }) async {
     final target = await held((
       senderId: own,
@@ -509,6 +528,7 @@ final class BoxChatRows implements ChatRows {
         wireId,
         to,
         kept: await kept(),
+        device: device,
       );
       return;
     }

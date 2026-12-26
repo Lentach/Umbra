@@ -100,7 +100,11 @@ class VoiceMessageContent extends StatelessWidget {
           wireId: message.wireId,
           mayHaveArrived: message.triedAt != null,
           onDeleteForMe: () =>
-              messaging.deleteMessage(message.id, forEveryone: false),
+              messaging.deleteMessage(
+                message.id,
+                forEveryone: false,
+                tempId: message.tempId,
+              ),
           onDeleteForEveryone: () =>
               messaging.deleteMessage(message.id, forEveryone: true),
         );

@@ -83,6 +83,18 @@ final class KeptSends {
     ),
   );
 
+  /// Whether the storage takes an entry and gives it back now. An entry that
+  /// can not be read looks like one that is gone.
+  Future<bool> works(int own) async {
+    const probe = 'probe';
+    final kept = await save(own, probe, {
+      'c': -1,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    });
+    await drop(own, probe);
+    return kept;
+  }
+
   Future<void> drop(int own, String tempId) =>
       _alone(own, () async => _rows.dropBoxUnsent(own, tempId));
 

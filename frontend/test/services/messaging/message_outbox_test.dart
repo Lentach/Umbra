@@ -30,6 +30,7 @@ import 'package:fireplace/services/messaging/timeline.dart';
 import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_persistent_diag.dart';
+import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -74,6 +75,17 @@ class _OutboxEncryption extends ScriptedSendEncryption {
 
   /// A full storage: a kept copy is never written.
   bool refuseKept = false;
+
+  /// The padlock is closed: no kept copy can be read, and none written so that
+  /// it could be.
+  bool sealed = false;
+
+  @override
+  Future<Map<String, Map<String, dynamic>>> boxUnsent(
+    int userId,
+    int conversationId,
+  ) async =>
+      sealed ? const {} : await super.boxUnsent(userId, conversationId);
 
   @override
   void cacheDecryption(int messageId, MessageModel msg) {
@@ -272,8 +284,14 @@ void main() {
   /// Chat 10's warm cache: what its opening shows first.
   late List<MessageModel> Function() cache;
 
+  /// The chat's last message in the chat list.
+  late MessageModel? Function() last;
+
   /// The chat on screen is left.
   late void Function() showNothing;
+
+  /// Stores [sent], as another tab of the app does.
+  late Future<void> Function(MessageModel sent) storeSent;
 
   /// The person views [chat] (null: none).
   late void Function(int? chat) view;
@@ -346,6 +364,13 @@ void main() {
       owed: signal,
     );
     final owed = OwedFrameLadder(account: account, box: links, frames: frames);
+    final records = BoxStoredRecords(
+      account: account,
+      signal: signal,
+      rows: signal,
+      chats: chats,
+    );
+    storeSent = records.persist;
     outbox = BoxMessageOutbox(
       account: account,
       signal: signal,
@@ -357,12 +382,7 @@ void main() {
       owed: owed,
       signals: signals,
       api: ApiService(baseUrl: 'http://localhost:3000'),
-      records: BoxStoredRecords(
-        account: account,
-        signal: signal,
-        rows: signal,
-        chats: chats,
-      ),
+      records: records,
       sendTimer: (peer, seconds, at, {required refused}) async =>
           refuseTimer = refused,
       mediaCrypto: crypto,
@@ -380,6 +400,7 @@ void main() {
     };
     cached = (id) => timeline.cached(chat).where((m) => m.id == id).firstOrNull;
     cache = () => timeline.cached(chat);
+    last = () => chats.lastMessage(chat);
     showNothing = () => timeline.reset(TimelineReset.chatClosed);
     view = (c) => chats.activeConversationIdOverride = c;
     signInAs = (user) {
@@ -516,6 +537,8 @@ void main() {
       'mediaBodies': {'t1'},
       'goneQuotes': {(senderId: bob, wireId: 'wire-t1')},
       'confirmedMeanwhile': {'t1'},
+      'confirmed': {(own, bob)},
+      'rowsHeld': {'t1'},
       'retrySlot': 't1',
     };
 
@@ -540,6 +563,7 @@ void main() {
           'kept',
           'mediaBodies',
           'confirmedMeanwhile',
+          'rowsHeld',
         }),
         true,
       ),
@@ -1063,6 +1087,7 @@ void main() {
     Future<void> confirm(
       String tempId, {
       MessageDeliveryStatus as = MessageDeliveryStatus.delivered,
+      int? by,
     }) async {
       final kept = await encryption.store.boxUnsent(own, chat);
       await outbox.promoteConfirmed(
@@ -1071,6 +1096,7 @@ void main() {
         kept[tempId]!['w'] as String,
         as,
         kept: kept,
+        device: by,
       );
       await settle();
     }
@@ -1091,6 +1117,20 @@ void main() {
         (await encryption.store.boxUnsent(own, chat))['t2'],
         isNot(contains('ta')),
       );
+    });
+
+    test('says so already while the answer is awaited: deleted now, he may '
+        'have it all the same', () async {
+      showChat([pending('t1')]);
+      box.refuse.add(4);
+      final answer = box.hold = Completer<void>();
+      final running = send('t1');
+      await settle();
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sending);
+      expect(rowOf('t1').triedAt, isNotNull);
+      answer.complete();
+      await running;
+      expect(rowOf('t1').triedAt, isNull, reason: 'refused: he has not');
     });
 
     test('keeps the time of the first one: a second one that is refused does '
@@ -1116,8 +1156,9 @@ void main() {
       expect(record[PlaintextRecordCodec.createdAtKey], tried);
     });
 
-    test('confirmed: his other device gets it once under the same wire id, '
-        'with the time of the try', () {
+    test('confirmed by one device: his other one alone gets it, under the same '
+        'wire id, with the time of the try; also when there was no route at '
+        'first', () {
       inFakeTime((clock) {
         encryption.lists[bob] = enrolledList([4, 5]);
         encryption.sessions.add((bob, 5));
@@ -1128,21 +1169,72 @@ void main() {
           final kept = await lost();
           wire = kept['w'] as String;
           tried = kept['ta'] as int;
-          await confirm('t1');
+          encryption.unverifiable.add(bob);
+          refreshLists();
+          await confirm('t1', by: 4);
         }());
-        clock.elapse(const Duration(seconds: 1));
-        expect(box.delivered, isEmpty, reason: 'nothing at once');
+        clock.elapse(const Duration(seconds: 40));
+        expect(box.delivered, isEmpty, reason: 'his list can not be verified');
+        expect(outbox.stateForTest()['confirmed'], {(own, bob)});
 
+        encryption.unverifiable.clear();
+        refreshLists();
+        clock.elapse(const Duration(seconds: 1));
+        outbox.kickAll();
         clock.elapse(const Duration(seconds: 31));
 
+        expect(outbox.stateForTest()['confirmed'], isEmpty);
         final frames = [
           for (final (to, frame) in box.delivered)
             (to.peerDeviceId, jsonDecode(utf8.decode(frame.signal)) as Map),
         ];
-        expect({for (final (device, _) in frames) device}, {4, 5});
+        expect([for (final (device, _) in frames) device], [5]);
         expect({for (final (_, e) in frames) e['msgId']}, {wire});
         expect({for (final (_, e) in frames) e['ts']}, {tried});
       });
+    });
+
+    test('confirmed: it is the last message of the chat only when none is '
+        'newer', () async {
+      await lost();
+      await confirm('t1');
+      expect(last()?.content, 'hi');
+
+      showChat([pending('t2', id: -102, text: 'older')]);
+      box.unanswered.add(4);
+      await send('t2', text: 'older');
+      box.unanswered.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      showChat([rowOf('t2'), pending('t3', id: -103, text: 'newer')]);
+      expect(await send('t3', text: 'newer'), isTrue);
+      await confirm('t2');
+      expect(last()?.content, 'newer');
+    });
+
+    test('deleted while a confirmation is being stored: nothing comes back', () async {
+      await lost();
+      final proof = encryption.recordHold = Completer<void>();
+      final confirming = confirm('t1');
+      await settle();
+      expect(outbox.withdraw(-101), isTrue);
+      proof.complete();
+      await confirming;
+      expect([for (final m in rows()) m.content], ['from Bob']);
+      expect(await encryption.store.localMessageRecords(chat), isEmpty);
+      expect(await encryption.store.boxUnsent(own, chat), isEmpty);
+    });
+
+    test('a Retry tapped while a confirmation fails to be stored: the row is '
+        'red again, not left with the clock', () async {
+      await lost();
+      encryption.recordsUnproven = true;
+      final proof = encryption.recordHold = Completer<void>();
+      final confirming = confirm('t1');
+      await settle();
+      await outbox.retry('t1');
+      proof.complete();
+      await confirming;
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.failed);
     });
 
     test('confirmed while it waits in line again: it is a sent one, and the '
@@ -1161,7 +1253,7 @@ void main() {
     test('a confirmation that comes during a try is offered again when that '
         'try ends, the furthest one', () async {
       final offered = <MessageDeliveryStatus>[];
-      outbox.confirmedAgain = (_, _, _, status) => offered.add(status);
+      outbox.confirmedAgain = (_, _, _, status, _) => offered.add(status);
       showChat([pending('t1')]);
       final answer = box.hold = Completer<void>();
       final running = send('t1');
@@ -1276,6 +1368,44 @@ void main() {
       expect(outbox.busy, isFalse);
     });
 
+    test('sent by another tab meanwhile: it goes no second time, and stands '
+        'here as sent', () async {
+      showChat([pending('t1')]);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      final running = send('t1');
+      await settle();
+      final wire = (await encryption.store.boxUnsent(own, chat))['t1']!['w'];
+      final record = MessageModel(
+        id: kFirstLocalMessageId + 9,
+        content: 'hi',
+        senderId: own,
+        senderUsername: '',
+        conversationId: chat,
+        createdAt: DateTime.now(),
+        wireId: wire! as String,
+      );
+      await storeSent(record);
+      await encryption.store.dropBoxUnsent(own, 't1');
+      lookup.complete();
+      expect(await running, isFalse);
+      expect(box.delivered, isEmpty);
+      expect([for (final m in rows()) m.wireId], [wire]);
+    });
+
+    test('a copy that can not be read just now is no delete: the message '
+        'goes', () async {
+      showChat([pending('t1')]);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      final running = send('t1');
+      await settle();
+      encryption.sealed = true;
+      lookup.complete();
+      expect(await running, isTrue);
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
+    });
+
     test('a copy the storage never took is no delete: the message goes', () async {
       encryption.refuseKept = true;
       showChat([pending('t1')]);
@@ -1360,6 +1490,29 @@ void main() {
       expect(cache().single.deliveryStatus, MessageDeliveryStatus.failed);
     });
 
+    test('keeps the photo whose upload was refused: red, and Retry sends it', () async {
+      showChat([
+        pending('m1', text: '').copyWith(messageType: MessageType.image),
+      ]);
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      final upload = box.uploadHold = Completer<void>();
+      final running = sendImage();
+      await settle();
+      leave();
+      outbox.changeRow('m1', (m) => m.copyWith(mediaWidth: 40));
+      upload.complete();
+      expect(await running, isFalse);
+
+      final shown = await outbox.unsentRows(chat);
+      expect(shown.single.deliveryStatus, MessageDeliveryStatus.failed);
+      expect(shown.single.mediaWidth, 40, reason: 'read after it was left');
+      showChat(shown);
+      box.uploadAnswer = null;
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(await outbox.unsentRows(chat), isEmpty);
+    });
+
     test('a waiting photo goes once when the line opens, and stands in the '
         'chat opened again before it', () async {
       box.gateClosed = true;
@@ -1419,6 +1572,27 @@ void main() {
     }, () => MockClient((_) => page.future));
     expect(
       utf8.decode(box.delivered.single.$2.signal),
+      allOf(contains('wire-quoted-1'), isNot(contains('4711'))),
+    );
+  });
+
+  test('a reply whose quoted message is deleted for everyone while its answer '
+      'is awaited is stored without its words (#479)', () async {
+    showChat([replyWith('yes')]);
+    final answer = box.hold = Completer<void>();
+    final running = outbox.send(
+      recipientId: bob,
+      content: 'yes',
+      tempId: 't1',
+      effectiveReplyToId: 7,
+    );
+    await settle();
+    outbox.quoteGone(chat, quoted);
+    answer.complete();
+    expect(await running, isTrue);
+    expect(rows().single.replyTo?.content, isEmpty);
+    expect(
+      '${await encryption.store.localMessageRecords(chat)}',
       allOf(contains('wire-quoted-1'), isNot(contains('4711'))),
     );
   });

@@ -253,12 +253,12 @@ void main() {
     expect(provider.messages, isEmpty, reason: 'no red row comes back');
   });
 
-  test('UNFRIEND while a send fetches a preview whose row is held nowhere '
-      '(left the chat, the history wiped): no kept copy afterwards', () async {
+  test('UNFRIEND while a send fetches a preview whose row no chat holds '
+      '(left it, its cache cold): no kept copy afterwards', () async {
     await sendWithHeldPreview(() async {
       provider
         ..clearMessages()
-        ..onLocalHistoryWiped();
+        ..seedCacheForTest(10, const []);
       await h.pump();
       expect(provider.messages, isEmpty);
       expect(provider.cachedMessagesFor(10), isEmpty);
