@@ -2531,8 +2531,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// nothing can: the contact store is open and holds no address of his, or the
   /// lists of this connect are read and leave no way to him. A message is red
   /// then, and the person sends it again (decision 25; no other place says so
-  /// for the line). Null while that can not be known, or the gate is shut: what
-  /// ends either kicks.
+  /// for the line). Null while that can not be known, the gate is shut, or the
+  /// address of his new key is still to come: what ends each kicks.
   Future<bool?> _wayTo(int friend, BoxOutbox outbox) async {
     final addresses = outbox.addressesFor(friend);
     if (addresses.isEmpty) {
@@ -2542,13 +2542,20 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
     try {
       final way = await _frames.route(friend, outbox, addresses, look: true);
-      if (way == null) return false;
+      if (way == null) {
+        return _awaitsNewAddress(friend, addresses.values) ? null : false;
+      }
     } on Object {
       return null;
     }
     // The state may have moved during the look.
     return (_gateFor(friend) ?? false) ? true : null;
   }
+
+  /// Whether [friend] has a new key whose address did not come yet: all that is
+  /// [held] of his is no live device's, and was learned under the key he left.
+  bool _awaitsNewAddress(int friend, Iterable<ContactOutbound> held) =>
+      _gateFor(friend) == null && _frames.permitFor(friend, to: held) == null;
 
   /// Whether what waits for [friend] may go over the connection as it is now:
   /// nothing without one, and nothing before what the box held when it came up

@@ -1677,6 +1677,26 @@ void main() {
       );
     });
 
+    test('S4b: the same as the app meets it: his new list is signed by his new '
+        'key and fits only once that is accepted. What waited for the line '
+        'waits on then: his new address is on its way (E154a)', () async {
+      bool waits() => b.reader.messages
+          .singleWhere((m) => m.content == 'while the line waits')
+          .waitingToSend;
+      b.enc
+        ..namedAfterDrop = const [2]
+        ..servedListFails = true
+        ..onDeviceListInvalidated = b.reader.onDeviceListInvalidated;
+      final (_, outbox) = await lineOfAnotherNumber();
+      expect(waits(), isTrue);
+
+      b.enc.servedListFails = false;
+      await acceptAndReoffer(b);
+
+      expect(waits(), isTrue, reason: 'nobody has to tap');
+      expect(outbox.delivered, isEmpty);
+    });
+
     test('S2: the tap on a frame from a number the FRESH list does not name '
         'either: the bar turns red, nothing of the frame is read, the pinned '
         'key stands, what waited goes to the queue of that key; a new start '

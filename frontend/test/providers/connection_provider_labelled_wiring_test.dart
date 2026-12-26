@@ -18,14 +18,32 @@ void main() {
   // A test over a real session takes its wires from there too: one the app
   // added beside it would be missing in every such test, and nobody would see.
   test('what the messaging side is asked and told is wired in one place', () {
-    final from = app.indexOf('wireMessagingToBox(');
-    final beside = app.substring(from, app.indexOf('messaging.boxLinks', from));
+    // Every callback a session has, against every assignment of the app.
+    final session = [
+      read('lib/services/box/box_session.dart'),
+      read('lib/services/box/box_session_wiring.dart'),
+    ].join();
+    final wires = {
+      for (final m in RegExp(
+        r'Function\([^)]*\)\?\s+(\w+);|\bset (\w+)\(',
+      ).allMatches(session))
+        m[1] ?? m[2]!,
+    };
+    expect(wires, containsAll(['consumer', 'onCaughtUp', 'encryptForFriend']));
+    final provider = [
+      app,
+      for (final part in Directory('lib/providers/connection').listSync())
+        read(part.path),
+    ].join();
+    final assigned = {
+      for (final m in RegExp(r'\.(\w+)\s*=[^=>]').allMatches(provider)) m[1]!,
+    };
     expect(
-      [for (final wire in RegExp(r'\.\.(\w+)\s*=').allMatches(beside)) wire[1]],
+      wires.intersection(assigned),
       // They need the encryption, the friends and the chats.
-      ['friendAnswered', 'onFirstContactsChanged'],
+      {'friendAnswered', 'onFirstContactsChanged'},
     );
-    expect(app, isNot(contains(RegExp(r'(_box[!?]?|session)\.\w+\s*=[^=]'))));
+    expect('wireMessagingToBox('.allMatches(app), hasLength(1));
   });
 
   test('the end of the labelling kicks the send pump in the app wiring', () {

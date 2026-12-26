@@ -2692,6 +2692,17 @@ void main() {
       ),
       ('his list is not looked up', () => tab.lists.reset(), () => refreshLists()),
       (
+        'he has a new key and a new device, whose address is on its way',
+        () {
+          box.staleAddresses.add('sid-4');
+          encryption
+            ..lists[bob] = enrolledList([5])
+            ..sessions.add((bob, 5));
+          refreshLists();
+        },
+        () => box.addresses[bob] = {5: boxAddress(5)},
+      ),
+      (
         'there is no session with him',
         () => encryption.sessions.clear(),
         () => encryption.sessions.add((bob, 4)),
@@ -2701,6 +2712,7 @@ void main() {
           'key is asked for', () async {
         await twoWait();
         lose();
+        await settle();
         outbox.kick(bob);
         await settle();
         expect(told(rows()), [('A', 'waits'), ('B', 'waits')]);
