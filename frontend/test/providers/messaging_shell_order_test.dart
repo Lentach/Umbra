@@ -238,23 +238,25 @@ void main() {
     });
   });
 
-  group('two red ones the friend has (#479)', () {
-    /// A and B went out together, their answers were lost: both are red.
-    Future<void> bothRed() async {
+  group('red ones the friend has (#479, #511)', () {
+    const texts = ['A', 'B', 'C'];
+
+    /// All were written before one was answered, and no answer came.
+    Future<void> allRed() async {
       final answers = shell.box.hold = Completer<void>();
-      shell.messaging.sendMessage('A');
-      await shell.settle();
-      shell.messaging.sendMessage('B');
-      await shell.settle();
+      for (final text in texts) {
+        shell.messaging.sendMessage(text);
+        await shell.settle();
+      }
       shell.box
         ..unanswered.add(1)
         ..hold = null;
       answers.complete();
-      for (var kicks = 0; kicks < 7; kicks++) {
+      for (var kicks = 0; kicks < 10; kicks++) {
         await shell.settle(40);
         shell.messaging.kickSendPumps();
       }
-      for (final text in ['A', 'B']) {
+      for (final text in texts) {
         expect(rowOf(text).deliveryStatus, MessageDeliveryStatus.failed);
         expect(rowOf(text).waitingToSend, isFalse);
       }
@@ -278,16 +280,16 @@ void main() {
         },
       ),
     ]) {
-      test('the receipt of the later one comes first$name: neither changes its '
+      test('the receipt of the last one comes first$name: none changes its '
           'place, then or when the chat is opened again', () async {
-        await bothRed();
+        await allRed();
         final wires = {
           for (final (i, text) in shell.sentTo(bob).indexed)
             text: shell.wireIdsTo(bob)[i]!,
         };
         await before();
-        expect(shown(), ['A', 'B']);
-        for (final text in ['B', 'A']) {
+        expect(shown(), texts);
+        for (final text in ['C', 'A', 'B']) {
           await shell.offer(
             shell.inboundReceipt(
               E2eReceiptKind.delivered,
@@ -296,9 +298,9 @@ void main() {
             ),
           );
           expect(rowOf(text).deliveryStatus, MessageDeliveryStatus.delivered);
-          expect(shown(), ['A', 'B'], reason: 'the receipt of $text');
+          expect(shown(), texts, reason: 'the receipt of $text');
           await openAnew();
-          expect(shown(), ['A', 'B'], reason: '$text read from the device');
+          expect(shown(), texts, reason: '$text read from the device');
         }
       });
     }
