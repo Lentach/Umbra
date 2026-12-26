@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show debugPrint, kIsWeb, visibleForTesting;
 
@@ -628,6 +629,11 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// ([BoxLine.reading]): it looks again once that is ([caughtUp]).
   final Set<(int, int)> _tooEarly = {};
 
+  /// What stood in a friend's line, by tempId, when nothing but the inbox held
+  /// it up, with the time its own timer ends (ms). The storage destroys its copy
+  /// then; the message goes all the same, for the connection works (C8).
+  final Map<String, ({_Waiter waiter, int endsAt})> _heldByInbox = {};
+
   /// tempIds the pump is sending now: they may not be queued again.
   final Set<String> _pumpOwned = {};
 
@@ -1022,6 +1028,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         _boxMediaBodies.clear();
         _confirmedMeanwhile.clear();
         _rowsHeld.clear();
+        _heldByInbox.clear();
         _previews.clear();
         _cancelDelayedRetryIfAny();
       case OutboxReset.reconnect:
@@ -1045,6 +1052,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         _pumping.clear();
         _pumpAgain.clear();
         _tooEarly.clear();
+        _heldByInbox.clear();
         _pumpOwned.clear();
         _ramWaiting.clear();
         _sendNeverGoes.clear();
@@ -1109,6 +1117,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     'rowsHeld': {..._rowsHeld.keys},
     'promoting': {..._promoting.keys},
     'tooEarly': {..._tooEarly},
+    'heldByInbox': {..._heldByInbox.keys},
     'previews': {..._previews.keys},
     'mediaBodies': {..._boxMediaBodies.keys},
     'retrySlot': _delayedRetryTempId,
@@ -1126,6 +1135,10 @@ final class BoxMessageOutbox implements MessageOutbox {
     _pumping.add((own, friend));
     _pumpAgain.add((own, friend));
     _tooEarly.add((own, friend));
+    _heldByInbox[tempId] = (
+      waiter: (tempId: tempId, conversationId: 0, order: 0, record: null),
+      endsAt: 0,
+    );
     _previews[tempId] = null;
     _pumpOwned.add(tempId);
     _ramWaiting[tempId] = (conversationId: 0, at: 0);
@@ -2582,8 +2595,13 @@ final class BoxMessageOutbox implements MessageOutbox {
     while (_account.isLive(own)) {
       final outbox = _boxLinks.outbox;
       if (!_signal.isE2EReady || outbox == null) return;
-      if (!_lineOpenFor(own, friend)) return;
       final gate = _gateFor(friend);
+      if (!_lineOpenFor(own, friend)) {
+        if (_line == BoxLine.reading && gate != false) {
+          await _holdByInbox(own, friend);
+        }
+        return;
+      }
       if (gate == false) return;
       if (gate ?? false) {
         await _sendOwedTimer(own, friend);
@@ -2613,7 +2631,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       }
       switch (await _sendWaiter(own, friend, next)) {
         case _WaiterResult.sent:
-          continue;
+          _heldByInbox.remove(next.tempId);
         case _WaiterResult.never:
           await _endWaiting(own, next);
         case _WaiterResult.passing:
@@ -2632,11 +2650,30 @@ final class BoxMessageOutbox implements MessageOutbox {
     await sendTimer(friend, conv.disappearingTimer, DateTime.now());
   }
 
+  /// Nothing but the inbox holds up [friend]'s line now: what has a timer is
+  /// remembered, before the storage destroys its copy.
+  Future<void> _holdByInbox(int own, int friend) async {
+    final line = await _lineOf(own, friend);
+    if (!_account.isLive(own)) return;
+    for (final w in line) {
+      final record = w.record;
+      if (record == null) continue;
+      final endsAt = _keptOf(w.conversationId, record, seen: true).endsAt;
+      if (endsAt != null) _heldByInbox[w.tempId] = (waiter: w, endsAt: endsAt);
+    }
+  }
+
   /// The friend's waiting messages, oldest first: the record's `at` (or the
-  /// place it was given when it joined the end), then its tempId.
+  /// place it was given when it joined the end), then its tempId. One that the
+  /// inbox alone held up when its timer ran out is still among them, as long as
+  /// an inbox may take ([kBoxCatchUpLimit]).
   Future<List<_Waiter>> _lineOf(int own, int friend) async {
     if (!_rows.isWired) return const [];
     final records = await _kept.waiting(own);
+    final now = clock.now().millisecondsSinceEpoch;
+    _heldByInbox.removeWhere(
+      (_, held) => held.endsAt + kBoxCatchUpLimit.inMilliseconds < now,
+    );
     return [
       for (final MapEntry(:key, :value) in records.entries)
         if (_chats.peerOf(value['c'] as int, own: own) == friend)
@@ -2654,6 +2691,11 @@ final class BoxMessageOutbox implements MessageOutbox {
             order: value.at,
             record: null,
           ),
+      for (final (:waiter, :endsAt) in _heldByInbox.values)
+        if (endsAt <= now &&
+            !records.containsKey(waiter.tempId) &&
+            _chats.peerOf(waiter.conversationId, own: own) == friend)
+          waiter,
     ]..sort(_byWaitingOrder);
   }
 
@@ -2897,7 +2939,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// then joins the END of the line instead of overtaking.
   Future<bool> _friendQueueBusy(int own, int friend, int conversationId) async {
     if (_pumping.contains((own, friend))) return true;
-    if (_ramWaiting.values.any((w) => w.conversationId == conversationId)) {
+    if (_ramWaiting.values.any((w) => w.conversationId == conversationId) ||
+        _heldByInbox.values.any(
+          (held) => held.waiter.conversationId == conversationId,
+        )) {
       return true;
     }
     final waiting = await _kept.waiting(own);
@@ -3071,6 +3116,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       _keptIn[tempId] ??= _keptOf(w.conversationId, record, seen: true);
     }
     _ramWaiting.remove(tempId);
+    _heldByInbox.remove(tempId);
     _setRowWaiting(tempId, waiting: false);
     await _kept.setWaiting(own, tempId, waiting: false);
   }
@@ -3097,6 +3143,9 @@ final class BoxMessageOutbox implements MessageOutbox {
       for (final c in [..._chats.all])
         if (conv_helpers.getOtherUserId(c, own) == friend) c.id,
     };
+    _heldByInbox.removeWhere(
+      (_, held) => ids.contains(held.waiter.conversationId),
+    );
     final ended = <String>{};
     for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
       if (ids.contains(value.conversationId)) {
@@ -3186,6 +3235,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       _userDeletedTempIds.add(tempId);
       _cancelDelayedRetry(tempId);
       _ramWaiting.remove(tempId);
+      _heldByInbox.remove(tempId);
       _sendNeverGoes.remove(tempId);
       _identityRefusedSendTempIds.remove(tempId);
       _keptIn.remove(tempId);
@@ -3817,6 +3867,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       }
       _keptIn.remove(tempId);
       _ramWaiting.remove(tempId);
+      _heldByInbox.remove(tempId);
       _rowsHeld.remove(tempId);
       await _kept.drop(own, tempId);
       if (own != _account.userId || await _deletedWhileStored(tempId, localId)) {

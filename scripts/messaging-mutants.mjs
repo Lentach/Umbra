@@ -165,7 +165,7 @@ const LR_ARMS = {
     `${LR_P}_boxTempIds.clear();\n`,
     `${LR_P}_keptIn.clear();\n`,
     `${LR_P}_boxMediaBodies.clear();\n`,
-    { text: `${LR_P}_confirmedMeanwhile.clear();\n${LR_P}_rowsHeld.clear();\n${LR_P}_previews.clear();\n` },
+    { text: `${LR_P}_confirmedMeanwhile.clear();\n${LR_P}_rowsHeld.clear();\n${LR_P}_heldByInbox.clear();\n${LR_P}_previews.clear();\n` },
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
   reconnect: [
@@ -182,7 +182,7 @@ const LR_ARMS = {
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     `${LR_P}_pumping.clear();\n`,
     `${LR_P}_pumpAgain.clear();\n`,
-    { text: `${LR_P}_tooEarly.clear();\n` },
+    { text: `${LR_P}_tooEarly.clear();\n${LR_P}_heldByInbox.clear();\n` },
     `${LR_P}_pumpOwned.clear();\n`,
     `${LR_P}_ramWaiting.clear();\n`,
     `${LR_P}_sendNeverGoes.clear();\n`,
@@ -2667,6 +2667,14 @@ const LINE_WAITS = [
     '      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {\n', '      if (now.difference(looked) > kBoxCatchUpAsleep) {\n', LINE_TESTS, SESSION_LINE),
   line('LT46', 'what waited for his new key turns red when that is accepted, before his new address is here',
     '        return _awaitsNewAddress(friend, addresses.values) ? null : false;\n', '        return false;\n'),
+  line('LT47', 'a message whose timer runs out while only the inbox holds it up is never sent',
+    '          await _holdByInbox(own, friend);\n', ''),
+  line('LT48', 'a message behind a shut gate goes after its own timer ran out',
+    '        if (_line == BoxLine.reading && gate != false) {\n', '        if (_line == BoxLine.reading) {\n'),
+  line('LT49', 'a message whose timer ran out behind an inbox goes any time later',
+    '      (_, held) => held.endsAt + kBoxCatchUpLimit.inMilliseconds < now,\n', '      (_, held) => false,\n'),
+  line('LT50', 'a new message passes one whose timer ran out behind the inbox',
+    '        _heldByInbox.values.any(\n          (held) => held.waiter.conversationId == conversationId,\n        )) {\n', '        false) {\n'),
   line('LT45', 'the app wires the messaging side beside the one place: no test over a real session has it',
     '            // Slice (f): a pending request that expired left the store.\n', '            ..onReadsIdle = messaging.onBoxReadsIdle\n            // Slice (f): a pending request that expired left the store.\n', WIRING_TESTS, CP),
 ];
@@ -2920,7 +2928,7 @@ const MUTANTS = [
     id: 'M17', pr: '2.0-2', file: OBX,
     what: 'sign-out does not clear the pump state',
     find:
-      '        _pumping.clear();\n        _pumpAgain.clear();\n        _tooEarly.clear();\n        _pumpOwned.clear();\n' +
+      '        _pumping.clear();\n        _pumpAgain.clear();\n        _tooEarly.clear();\n        _heldByInbox.clear();\n        _pumpOwned.clear();\n' +
       '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _previews.clear();\n        _userDeletedTempIds.clear();\n' +
       '        _timerOwed.clear();\n        _boxResendDue.clear();\n        _boxSentSeq.clear();\n',
     replace: '',
@@ -4363,8 +4371,8 @@ const MUTANTS = [
   },
   {
     id: 'Y03', pr: '380', file: OBX, what: 'a purged chat\'s kept send is not marked deleted: a pump that read it first still sends it',
-    find: '      _userDeletedTempIds.add(tempId);\n      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
-    replace: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
+    find: '      _userDeletedTempIds.add(tempId);\n      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _heldByInbox.remove(tempId);\n      _sendNeverGoes',
+    replace: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _heldByInbox.remove(tempId);\n      _sendNeverGoes',
     tests: [...KEPT_PURGE, ...MO],
   },
   {
@@ -4401,8 +4409,8 @@ const MUTANTS = [
   },
   {
     id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s waiting attachment stays in the outbox\'s RAM line',
-    find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
-    replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
+    find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _heldByInbox.remove(tempId);\n      _sendNeverGoes',
+    replace: '      _cancelDelayedRetry(tempId);\n      _heldByInbox.remove(tempId);\n      _sendNeverGoes',
     tests: MO,
   },
   // PR 2.4-0: the read chains.

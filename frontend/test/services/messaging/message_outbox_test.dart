@@ -616,10 +616,15 @@ void main() {
       rows().singleWhere((m) => m.tempId == tempId);
 
   /// A send kept on the device (decision 104) that waits in line for Bob.
-  Future<void> keepWaiting(String tempId, {String text = 'waits'}) async {
+  Future<void> keepWaiting(
+    String tempId, {
+    String text = 'waits',
+    int? ttl,
+  }) async {
     await encryption.store.saveBoxUnsent(own, tempId, {
       'c': chat,
       'at': DateTime.now().millisecondsSinceEpoch,
+      'ttl': ?ttl,
       'w': 'wire-$tempId',
       'type': 'TEXT',
       'content': text,
@@ -722,6 +727,7 @@ void main() {
       'rowsHeld': {'t1'},
       'promoting': {'t1'},
       'tooEarly': {(own, bob)},
+      'heldByInbox': {'t1'},
       'previews': {'t1'},
       'retrySlot': 't1',
     };
@@ -753,6 +759,7 @@ void main() {
           'mediaBodies',
           'confirmedMeanwhile',
           'rowsHeld',
+          'heldByInbox',
           'previews',
         }),
         true,
@@ -2490,6 +2497,77 @@ void main() {
       box.line = BoxLine.reading;
       showChat([pending('t1')]);
       expect(await send('t1'), isTrue);
+    });
+
+    // The storage destroys a copy whose own timer ran out at its next look.
+    for (final (name, held, later, goes) in [
+      ('nothing but the inbox held up goes', () {}, Duration.zero, true),
+      (
+        'the inbox held up goes no more after the longest wait for one',
+        () {},
+        kBoxCatchUpLimit + const Duration(seconds: 5),
+        false,
+      ),
+      ('a shut gate held up as well ends', () => box.gateClosed = true, Duration.zero, false),
+      ('had no connection ends', () => box.line = BoxLine.down, Duration.zero, false),
+    ]) {
+      test('a message whose own timer ran out meanwhile, which $name', () async {
+        await keepWaiting(first, text: 'A', ttl: 1);
+        await keepWaiting(second, text: 'B');
+        showChat(await outbox.unsentRows(chat));
+        box.line = BoxLine.reading;
+        held();
+        outbox.kick(bob);
+        await settle();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        expect(box.delivered, isEmpty);
+
+        box
+          ..gateClosed = false
+          ..line = BoxLine.open;
+        await withClock(Clock.fixed(DateTime.now().add(later)), () async {
+          outbox
+            ..caughtUp()
+            ..kick(bob);
+          await settle(80);
+        });
+        expect(wordsIn(box), [if (goes) 'A', 'B']);
+        outbox.kick(bob);
+        await settle(80);
+        expect(box.delivered, hasLength(goes ? 2 : 1), reason: 'once');
+      });
+    }
+
+    test('a new message does not pass one whose timer ran out behind the '
+        'inbox', () async {
+      await keepWaiting(first, text: 'A', ttl: 1);
+      showChat([
+        ...await outbox.unsentRows(chat),
+        pending(second, id: -102, text: 'B'),
+      ]);
+      box.line = BoxLine.reading;
+      outbox.kick(bob);
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(await send(second, text: 'B'), isFalse);
+      box.line = BoxLine.open;
+      outbox.caughtUp();
+      await settle(80);
+      expect(wordsIn(box), ['A', 'B']);
+    });
+
+    test('one deleted while the inbox is read is gone, its timer over or not', () async {
+      await keepWaiting(first, text: 'A', ttl: 1);
+      showChat(await outbox.unsentRows(chat));
+      box.line = BoxLine.reading;
+      outbox.kick(bob);
+      await settle();
+      expect(outbox.withdraw(rowOf(first).id), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      box.line = BoxLine.open;
+      outbox.caughtUp();
+      await settle(80);
+      expect(box.delivered, isEmpty);
     });
 
     for (final (name, now, goes) in [
