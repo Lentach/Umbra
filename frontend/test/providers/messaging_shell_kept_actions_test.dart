@@ -310,15 +310,14 @@ void main() {
     }
 
     /// No edit went, the message is again as he has it, and the chat says so.
-    Future<void> undone() async {
+    /// [listed]: what the chat list shows; null = it was not filled since the
+    /// start.
+    Future<void> undone({String? listed = 'one'}) async {
       expect(toBob(E2eEnvelope.typeEdit), isEmpty);
       expect(toBob(E2eEnvelope.typeEdit, device: 7), isEmpty);
       expect(row(wire).content, 'one');
       expect(row(wire).editedAt, isNull);
-      expect(
-        shell.conversations.lastMessages[chat]?.content,
-        isNot(anyOf('two', 'three')),
-      );
+      expect(shell.conversations.lastMessages[chat]?.content, listed);
       expect(said, [BoxActionFailure.edit]);
       expect(await kept(), isEmpty);
     }
@@ -355,8 +354,41 @@ void main() {
       shell.encryption.anchors[bob] = 'KEY-2';
       await shell.openChat(chat);
       await lineBack();
-      await undone();
+      await undone(listed: null);
     });
+
+    test(
+      'our other device edited the message later: that edit stands',
+      () async {
+        await edited();
+        shell.alsoOn([MessagingShell.siblingDevice]);
+        shell.encryption.sessions.add((alice, MessagingShell.siblingDevice));
+        final later = DateTime.now().toUtc().add(const Duration(minutes: 1));
+        await shell.offer(
+          shell.inboundOf(
+            E2eEnvelope.buildAction(
+              E2eEnvelope.typeEdit,
+              targetSender: alice,
+              targetWire: wire,
+              sentAt: later,
+              content: 'three',
+              sentTo: bob,
+            ),
+            from: alice,
+            device: MessagingShell.siblingDevice,
+            deliveredAt: later,
+          ),
+        );
+        await shell.settle(80);
+        expect(row(wire).content, 'three');
+        shell.encryption.anchors[bob] = 'KEY-2';
+        shell.messaging.kickSendPump(bob);
+        await shell.settle(80);
+        expect(row(wire).content, 'three');
+        expect(said, [BoxActionFailure.edit]);
+        expect(await kept(), isEmpty);
+      },
+    );
 
     test('the person takes the new key with the app open: it ends at once, '
         'also without a line', () async {

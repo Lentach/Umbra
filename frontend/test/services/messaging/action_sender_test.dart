@@ -53,6 +53,29 @@ class _GatedBox extends ShellBox {
   }
 }
 
+/// Signal, whose every seal waits for [hold] while that is set.
+class _SlowSeal extends ScriptedSendEncryption {
+  _SlowSeal(super.store);
+
+  Completer<void>? hold;
+
+  @override
+  Future<String> encrypt(
+    int recipientId,
+    String plaintext, {
+    int deviceId = 1,
+    bool Function(String? remoteIdentity)? admit,
+  }) async {
+    await hold?.future;
+    return super.encrypt(
+      recipientId,
+      plaintext,
+      deviceId: deviceId,
+      admit: admit,
+    );
+  }
+}
+
 /// Whether the box connection is there.
 class _Line extends Fake implements BoxFirstContactLink {
   @override
@@ -95,7 +118,7 @@ void main() {
 
   /// While set, every lookup of a list waits for it.
   Completer<void>? lookupHeld;
-  late ScriptedSendEncryption encryption;
+  late _SlowSeal encryption;
   late EncryptionService service;
 
   /// The shell is gone.
@@ -136,7 +159,7 @@ void main() {
       checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
     );
     await service.markBoxListsReady(DateTime.now().millisecondsSinceEpoch);
-    encryption = ScriptedSendEncryption(service);
+    encryption = _SlowSeal(service);
     encryption.lists
       ..[own] = enrolledList([1, sibling])
       ..[bob] = enrolledList([4, 5]);
@@ -1088,35 +1111,106 @@ void main() {
         await endedUnsent();
       });
 
-      test('the same on its first try: it fails as one that is refused, and '
-          'its sender undoes it', () async {
-        line.boxReady = true;
-        lookupHeld = Completer();
-        lookups
-          ..reset()
-          ..refresh();
-        final undone = <Object?>[];
-        final sent = actions.send(
-          chat,
-          E2eEnvelope.typeEdit,
-          target,
-          sentAt: wholeMsNow(),
-          content: 'two',
-          was: {'content': 'one'},
-          undo: undone.add,
-        );
-        await settle();
+      /// The new key is taken now, with the app open.
+      Future<void> taken() async {
         encryption.anchors[bob] = later;
-        lookupHeld!.complete();
-        expect(await sent, ActionDelivery.failed);
+        owed.keyMoved(bob);
         await settle();
-        expect(undone, [
-          {'content': 'one'},
-        ]);
-        expect(framesTo(4), isEmpty);
+      }
+
+      for (final (answer, devices) in [
+        ('refused it', () => box.refuse),
+        ('was full', () => box.full),
+      ]) {
+        test('every device $answer before: nobody can have it, so it ends and '
+            'does not stand', () async {
+          await edit('two');
+          devices().addAll({4, 5});
+          await lineBack();
+          expect(ended, isEmpty);
+          await taken();
+          expect(ended, hasLength(1));
+          expect(await stored(), isEmpty);
+        });
+      }
+
+      test('it is taken before the box answered, and the answer is a no: it '
+          'ends then, not at the next try', () async {
+        await edit('two');
+        box.refuse.addAll({4, 5});
+        final answer = box.gate = Completer<void>();
+        await lineBack();
+        expect(box.held, 2);
+        await taken();
+        expect(ended, isEmpty, reason: 'the friend may still get it');
+        answer.complete();
+        await settle();
+        expect(ended, hasLength(1));
+        expect(await stored(), isEmpty);
+      });
+
+      test('it is taken while the edit is being sealed: the box lets nothing '
+          'out, and it ends then', () async {
+        await edit('two');
+        final sealing = encryption.hold = Completer<void>();
+        await lineBack();
+        await taken();
+        box.gateClosed = true;
+        sealing.complete();
+        await settle();
+        box.gateClosed = false;
+        await endedUnsent();
+      });
+
+      test('nothing is left to do for one that may have arrived: its row is '
+          'still shown it at the next start', () async {
+        line.boxReady = true;
+        box.unanswered.addAll({4, 5});
+        await edit('two');
+        encryption.anchors[bob] = later;
+        closeTheApp();
+        await lineBack();
+        expect(read, hasLength(1));
         expect(ended, isEmpty);
         expect(await stored(), isEmpty);
       });
+
+      for (final lineGoes in [false, true]) {
+        test(
+          'the same on its first try${lineGoes ? ', and the line goes' : ''}: '
+          'it fails as one that is refused, and '
+          'its sender undoes it',
+          () async {
+            line.boxReady = true;
+            lookupHeld = Completer();
+            lookups
+              ..reset()
+              ..refresh();
+            final undone = <Object?>[];
+            final sent = actions.send(
+              chat,
+              E2eEnvelope.typeEdit,
+              target,
+              sentAt: wholeMsNow(),
+              content: 'two',
+              was: {'content': 'one'},
+              undo: undone.add,
+            );
+            await settle();
+            encryption.anchors[bob] = later;
+            line.boxReady = !lineGoes;
+            lookupHeld!.complete();
+            expect(await sent, ActionDelivery.failed);
+            await settle();
+            expect(undone, [
+              {'content': 'one'},
+            ]);
+            expect(framesTo(4), isEmpty);
+            expect(ended, isEmpty);
+            expect(await stored(), isEmpty);
+          },
+        );
+      }
 
       test('an edit kept by a build that did not write the key down ends: '
           'nobody can say that it is the same', () async {

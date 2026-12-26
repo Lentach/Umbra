@@ -210,7 +210,8 @@ final class OwedFrameLadder implements OwedFrames {
   final void Function(KeptAction action)? _onRead;
 
   /// Told each action that stood and can never go, with nothing of it sent: its
-  /// row is to be undone, and the person told.
+  /// row is to be undone, and the person told. The device has forgotten it by
+  /// then: a look at the device meanwhile would find it and tell it again.
   final void Function(KeptAction action)? _onEnded;
 
   /// What is owed, by key (an action's per chat, type and target; a
@@ -613,7 +614,7 @@ final class OwedFrameLadder implements OwedFrames {
       ..addAll([for (final s in siblings) s.peerDeviceId]);
     if (toOurs) action.siblings = {...retry.siblings};
     if (retry.owesNothing) return;
-    var handed = action?.out ?? false;
+    var left = action?.out ?? false;
     if (action != null && !action.out) {
       // Before the first frame: the app may end before the answer.
       action.out = true;
@@ -627,23 +628,24 @@ final class OwedFrameLadder implements OwedFrames {
         targets: targets,
         siblings: siblings,
         gone: gone,
-        onHanded: () => handed = true,
+        onLeft: () => left = true,
       );
     } finally {
-      // Nothing was sealed (the gate was closed): no frame can have left.
-      action?.out = handed;
+      // Nothing was sealed (the gate was closed), or every answer was a clear
+      // no: nobody can have it.
+      action?.out = left;
     }
   }
 
-  /// Seals and hands over what [_resend] found: [onHanded] just before the
-  /// first frame goes to the box.
+  /// Seals and hands over what [_resend] found. [onLeft]: a device took a frame
+  /// or may have.
   Future<void> _handOver(
     _Owed retry,
     BoxRoute route, {
     required List<ContactOutbound> targets,
     required List<ContactOutbound> siblings,
     required bool Function() gone,
-    required void Function() onHanded,
+    required void Function() onLeft,
   }) async {
     final action = retry.action;
     final left = <(bool, int)>{};
@@ -681,10 +683,9 @@ final class OwedFrameLadder implements OwedFrames {
         if (sealed.failure == SealFailure.calmHeld) retry.refused = false;
         return;
       }
-      // What came until now is in this try.
-      if (retry.early) retry.again = false;
+      // What came until now is in this try, but for another key.
+      if (retry.early) retry.again = _forAnotherKey(retry);
       retry.early = false;
-      onHanded();
       final answers = await _frames.deliver(
         route.outbox,
         retry.peer,
@@ -706,6 +707,7 @@ final class OwedFrameLadder implements OwedFrames {
       if (answers.contains(BoxSendOutcome.taken) ||
           answers.contains(BoxSendOutcome.unknown)) {
         retry.refused = false;
+        onLeft();
       }
       e2eFlowLog('BOX_ACTION_RETRY', {
         'frames': sealed.frames.length,
