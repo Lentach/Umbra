@@ -51,7 +51,7 @@ mixin _ComposerCore on State<ChatInputBar> {
   /// back to a box that has it. Never both at once, see [showSoftKeyboard].
   void _focusBox() {
     if (_focusNode.hasFocus) {
-      showSoftKeyboard();
+      showSoftKeyboard(context);
     } else {
       _focusNode.requestFocus();
     }

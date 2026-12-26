@@ -7,7 +7,6 @@ import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:fireplace/utils/web_focus_guard.dart';
-import 'package:fireplace/utils/web_ios_webkit_stub.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -119,20 +118,29 @@ void main() {
     }
   });
 
-  testWidgets('on the iPhone a reply in a chat not typed in yet connects the '
-      'message box before it asks for the keyboard', (tester) async {
-    isIOSWebKitForTest = true;
-    addTearDown(() => isIOSWebKitForTest = false);
+  testWidgets('a reply connects the message box before it asks for the '
+      'keyboard, and brings the keyboard back to a box that has the focus', (
+    tester,
+  ) async {
     await pumpComposer(tester);
+    List<String> asked() => [
+      for (final call in tester.testTextInput.log) call.method,
+    ];
     tester.testTextInput.log.clear();
 
     messaging.setReplyingTo(messaging.messages.single);
     await tester.pump();
+    // On the web a show before the first setClient locks the box (#479).
+    expect(asked(), contains('TextInput.show'));
+    expect(asked().first, 'TextInput.setClient');
 
-    // A show before the first setClient locks the box on the web (#479).
-    final asked = [for (final call in tester.testTextInput.log) call.method];
-    expect(asked, contains('TextInput.show'));
-    expect(asked.first, 'TextInput.setClient');
+    // Android's back key: the keyboard goes, the focus stays.
+    tester.testTextInput
+      ..hide()
+      ..log.clear();
+    messaging.setReplyingTo(messaging.messages.single);
+    await tester.pump();
+    expect(asked(), contains('TextInput.show'));
   });
 
   testWidgets('switching chats while editing: the other chat starts with an '
