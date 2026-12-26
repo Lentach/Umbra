@@ -11,7 +11,8 @@ import '../../services/messaging/send_wait_reason.dart';
 import '../../theme/rpg_theme.dart';
 
 /// The row under an own message whose send failed: the red "Retry" button,
-/// and, when THIS row was refused for a changed key, the line saying so.
+/// and, when THIS row was refused for a changed key or may have reached the
+/// friend without an answer, the line saying so.
 /// A row that merely WAITS to be sent ([MessageModel.waitingToSend], status
 /// still failed) is drawn calm instead: a clock and grey words by the reason
 /// (`MessagingProvider.sendWaitReason`), no Retry, nothing red.
@@ -70,9 +71,14 @@ class FailedSendRetry extends StatelessWidget {
     final reason = context.select<MessagingProvider, SendWaitReason>(
       (p) => p.sendWaitReason(message),
     );
-    final text = reason == SendWaitReason.calmLineUntapped
-        ? l10n.messageWaitingTapCalmLine
-        : l10n.messageWaitingToSend;
+    final why = switch (reason) {
+      SendWaitReason.calmLineUntapped => l10n.messageWaitingTapCalmLine,
+      SendWaitReason.onlyWhileOpen => l10n.messageWaitingOnlyWhileOpen,
+      SendWaitReason.other => l10n.messageWaitingToSend,
+    };
+    final text = message.triedAt == null
+        ? why
+        : '$why. ${l10n.messageMayHaveArrived}';
     // The timestamp's own colour: muted, and legible on the bubble fill.
     final color = RpgTheme.messageBubbleMetaColor(
       context,
@@ -122,6 +128,11 @@ class FailedSendRetry extends StatelessWidget {
     // "Retry" alone is a trap here: while the anchor is stale every attempt
     // fails the same way, so the row has to name the remedy.
     final refused = _mayNameTheRefusal(context);
+    final note = refused
+        ? AppLocalizations.of(context).messageSendBlockedKeysChanged
+        : message.triedAt != null
+        ? AppLocalizations.of(context).messageMayHaveArrived
+        : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: isMine
@@ -129,11 +140,11 @@ class FailedSendRetry extends StatelessWidget {
           : CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 4),
-        if (refused)
+        if (note != null)
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
             child: Text(
-              AppLocalizations.of(context).messageSendBlockedKeysChanged,
+              note,
               textAlign: isMine ? TextAlign.end : TextAlign.start,
               // The bubble's OWN text color, not `colorScheme.error`:
               // painted on the sent-bubble fill, error red lands on a
@@ -144,7 +155,7 @@ class FailedSendRetry extends StatelessWidget {
               style: RpgTheme.bodyFont(
                 fontSize: 12,
                 color: textColor,
-                fontWeight: FontWeight.w600,
+                fontWeight: refused ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
           ),

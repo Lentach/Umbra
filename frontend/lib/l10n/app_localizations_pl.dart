@@ -547,6 +547,17 @@ class AppLocalizationsPl extends AppLocalizations {
       'Czeka: dotknij linii o nowym urządzeniu';
 
   @override
+  String get messageWaitingOnlyWhileOpen =>
+      'Czeka na wysłanie. Nie zamykaj Umbry';
+
+  @override
+  String get messageMayHaveArrived => 'Znajomy mógł ją już dostać.';
+
+  @override
+  String get messageDeleteMayHaveArrived =>
+      'Znajomy mógł już dostać tę wiadomość. Usuniesz ją tylko na tym urządzeniu.';
+
+  @override
   String get messageWaitingToSend => 'Czeka na wysłanie';
 
   @override

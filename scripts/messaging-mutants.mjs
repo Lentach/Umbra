@@ -162,12 +162,14 @@ const LR_ARMS = {
     `${LR_P}_sendNeverGoes.clear();\n`,
     `${LR_P}_sendTokenByTempId.clear();\n`,
     `${LR_P}_boxTempIds.clear();\n`,
-    `${LR_P}_boxUnsentTempIds.clear();\n`,
+    `${LR_P}_keptIn.clear();\n`,
     `${LR_P}_boxMediaBodies.clear();\n`,
+    { text: `${LR_P}_confirmedMeanwhile.clear();\n${LR_P}_rowsHeld.clear();\n` },
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
   reconnect: [
-    `${LR_P}_emittedSendTempIds.clear();\n`,
+    { text: '        // One whose send still runs keeps its latch, or a second try would\n        // seal the message again.\n' },
+    `${LR_P}_emittedSendTempIds.removeWhere((tempId) => !${LR_M}_isRunning(tempId));\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
     LR_KEEP_BOXED,
@@ -188,9 +190,10 @@ const LR_ARMS = {
     `${LR_P}_boxSentSeq.clear();\n`,
     `${LR_P}_sendTokenByTempId.clear();\n`,
     `${LR_P}_boxTempIds.clear();\n`,
-    `${LR_P}_boxUnsentTempIds.clear();\n`,
+    `${LR_P}_keptIn.clear();\n`,
+    { text: `${LR_P}_goneQuotes.clear();\n${LR_P}_confirmedMeanwhile.clear();\n${LR_P}_confirmed.clear();\n${LR_P}_rowsHeld.clear();\n` },
     { text: `        // A message nobody sent must not wait on this device for the next\n        // sign-in (decision 104).\n        final signedOut = ${LR_M}_account.userId;\n        if (signedOut != null) {\n` },
-    `          ${LR_STORE}clearBoxUnsent(signedOut)?.ignore();\n`,
+    '          _kept.clear(signedOut).ignore();\n',
     { text: '        }\n' },
     `${LR_P}_boxMediaBodies.clear();\n`,
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
@@ -1238,19 +1241,19 @@ const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 
 const SIGN_OUT_CELLS = '        _emittedSendTempIds.clear();\n        _identityRefusedSendTempIds.clear();\n        _pumping.clear();\n';
 const SEND_OUTLIVED = [
   so('SO01', 'a message is sealed by the account signed in when its waits are over',
-    '    if (_outlived(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
+    '    if (_abandoned(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
   so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
-    '      if (_outlived(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
+    '      if (_abandoned(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
   so('SO04', 'an attachment that was encrypted over a sign-out is uploaded',
-    '      if (_outlived(tempId)) return false;\n      // After the hold', '      // After the hold'),
+    '      if (_abandoned(tempId)) return false;\n      // After the hold', '      // After the hold'),
   so('SO05', "an uploaded attachment is filed as the next account's own",
-    '    if (_outlived(tempId)) return false;\n    final Uint8List id;\n', '    final Uint8List id;\n'),
+    '    if (_abandoned(tempId)) return false;\n    final Uint8List id;\n', '    final Uint8List id;\n'),
   so('SO06', 'the encrypted file of a signed-out account is held for a retry',
-    '    if (!_outlived(tempId)) _boxMediaBodies[tempId] = body;\n', '    _boxMediaBodies[tempId] = body;\n'),
+    '    if (!_abandoned(tempId)) _boxMediaBodies[tempId] = body;\n', '    _boxMediaBodies[tempId] = body;\n'),
   so('SO07', "a send of a signed-out account joins the next account's line",
-    '    if (_outlived(tempId)) return;\n    final own = _account.userId;\n', '    final own = _account.userId;\n'),
+    '    if (_abandoned(tempId)) return;\n    final own = _account.userId;\n', '    final own = _account.userId;\n'),
   so('SO08', 'the plaintext recording of a stopped voice note stays on the device',
-    '      if (_outlived(tempId)) await _deleteRecording(tempId, plainVoice);\n', ''),
+    '      if (_abandoned(tempId)) await _deleteRecording(tempId, plainVoice);\n', ''),
   so('SO09', 'a voice note tried again does not say whose it is while its recording is read',
     '        final noted = _noteRunningSend(tempId, message.conversationId);\n', '        const noted = false;\n'),
   so('SO10', 'a sign-out forgets whose sends are running',
@@ -1264,11 +1267,11 @@ const SEND_OUTLIVED = [
   so('SO12', 'an attachment may reach the outbox without saying when it started',
     '      _runningSends.containsKey(tempId),\n', '      true,\n'),
   so('SO14', "a voice note whose recording was deleted over a sign-out is kept as the next account's unsent one",
-    '    if (_outlived(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
+    '    if (_abandoned(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
   so('SO15', "a stopped text uses up the next account's one try at a full device",
-    '      // gets.\n      if (_outlived(tempId)) return false;\n', '      // gets.\n'),
+    '      // gets.\n      if (_abandoned(tempId)) return false;\n', '      // gets.\n'),
   so('SO16', "a stopped attachment uses up the next account's one try at a full device",
-    '      // The route spends the one try a full device gets.\n      if (_outlived(tempId)) return false;\n', ''),
+    '      // The route spends the one try a full device gets.\n      if (_abandoned(tempId)) return false;\n', ''),
   so('SO23', 'the plaintext recording of a voice note stopped while it is tried again stays on the device',
     '    final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;\n', '    final plainVoice = recording;\n'),
   so('SO19', 'a recording that was being stopped over a sign-in is sent by the account signed in now',
@@ -2197,7 +2200,274 @@ const READER = [
     '      createdAt: sentAt == null || sentAt.isAfter(receivedAt)\n          ? receivedAt\n          : sentAt,\n      encryptedContent: msg.encryptedContent,\n      originDeviceId: device,', '      createdAt: sentAt ?? receivedAt,\n      encryptedContent: msg.encryptedContent,\n      originDeviceId: device,'),
 ];
 
+const KEPT_SENDS = 'frontend/lib/services/messaging/kept_sends.dart';
+const KEPT_SENDS_TESTS = ['test/services/messaging/kept_sends_test.dart'];
+/** What a row and an answer say (#479, the first of the two repairs of the sending). */
+const TELL_TRUTH = [
+  {
+    id: 'TR01', pr: '479-1', file: OBX, what: 'a row that waits flashes red first',
+    find: '    // One change: a row that waits was never red.\n    if (_change(',
+    replace: '    _markMessageFailed(tempId, \'\');\n    if (_change(', tests: MO,
+  },
+  {
+    id: 'TR02', pr: '479-1', file: OBX, what: 'a try of the pump that failed flashes red',
+    find: '          _pumpOwned.contains(tempId) && !_sendNeverGoes.contains(tempId),\n',
+    replace: '          false,\n', tests: MO,
+  },
+  {
+    id: 'TR03', pr: '479-1', file: OBX, what: 'a message deleted while its preview loads goes out',
+    find: '    if (_userDeletedTempIds.contains(tempId)) return true;\n    final begun',
+    replace: '    final begun', tests: MO,
+  },
+  {
+    id: 'TR04', pr: '479-1', file: OBX, what: 'one deleted in another tab goes out',
+    find: '    if (there || !couldBeGone) return (marked: marked);\n',
+    replace: '    if (0 == 0) return (marked: marked);\n', tests: MO,
+  },
+  {
+    id: 'TR06', pr: '479-1', file: OBX, what: 'a copy whose timer ran out counts as deleted',
+    find: '        (endsAt == null || endsAt > DateTime.now().millisecondsSinceEpoch);\n    if (!there',
+    replace: '        (0 == 0);\n    if (!there', tests: MO,
+  },
+  {
+    id: 'TR07', pr: '479-1', file: OBX, what: 'the late answer brings a cleared chat its message back',
+    find: '      if (_userDeletedTempIds.contains(tempId)) return true;\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR08', pr: '479-1', file: OBX, what: 'one deleted while its record is stored stays stored',
+    find: '    await _rows.purgeLocalPlaintext([localId]);\n    return true;\n',
+    replace: '    return true;\n', tests: MO,
+  },
+  {
+    id: 'TR09', pr: '479-1', file: OBX, what: 'a try whose answer is lost leaves no mark',
+    find: '        return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};\n',
+    replace: '        return null;\n', tests: MO,
+  },
+  {
+    id: 'TR10', pr: '479-1', file: OBX, what: 'a refused try says the friend may have it',
+    find: '          _changeKept(tempId, (e) => {...e}..remove(KeptSends.triedAt));\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR11', pr: '479-1', file: OBX, what: 'a Retry takes the mark of the first try away',
+    find: '          triedAt: row?.triedAt,\n',
+    replace: '          triedAt: null,\n', tests: MO,
+  },
+  {
+    id: 'TR12', pr: '479-1', file: OBX, what: 'a confirmed message takes the time of the tap',
+    find: '      final createdAt = wireId != null && triedAt != null\n',
+    replace: '      final createdAt = wireId == \'\' && triedAt != null\n', tests: MO,
+  },
+  {
+    id: 'TR13', pr: '479-1', file: OBX, what: 'a confirmation during a try is thrown away',
+    find: '    confirmedAgain?.call(\n      held.chat,\n',
+    replace: '    if (0 == 0) return;\n    confirmedAgain?.call(\n      held.chat,\n', tests: MO,
+  },
+  {
+    id: 'TR14', pr: '479-1', file: OBX, what: 'of two confirmations during a try the last one counts, not the furthest',
+    find: '        status: held != null && held.status.index > status.index\n            ? held.status\n            : status,\n',
+    replace: '        status: status,\n', tests: MO,
+  },
+  {
+    id: 'TR15', pr: '479-1', file: OBX, what: 'the other devices are never told of a confirmed message',
+    find: '      await _oweOthers(own, friend);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR16', pr: '479-1', file: OBX, what: 'the line stands still behind a confirmed message',
+    find: '        final friend = _chats.peerOf(conversationId, own: own);\n        if (friend != null) kick(friend);\n      }\n    }\n  }\n\n  /// Messages of ours',
+    replace: '      }\n    }\n  }\n\n  /// Messages of ours', tests: MO,
+  },
+  {
+    id: 'TR17', pr: '479-1', file: OBX, what: 'a photo that waits is lost once its chat is left',
+    find: '      _timeline.rowWhere((m) => m.tempId == tempId) ?? _rowsHeld[tempId];',
+    replace: '      _timeline.rowWhere((m) => m.tempId == tempId);', tests: MO,
+  },
+  {
+    id: 'TR18', pr: '479-1', file: OBX, what: 'a photo only this process holds is missing in its chat opened again',
+    find: '        if (row.conversationId == conversationId &&\n            !entries.containsKey(tempId) &&\n',
+    replace: '        if (row.conversationId == -7 &&\n            !entries.containsKey(tempId) &&\n', tests: MO,
+  },
+  {
+    id: 'TR19', pr: '479-1', file: OBX, what: 'a waiting reply carries the words of a deleted message to the friend',
+    find: '      final quoted = _quotesGone(replyTo) ? replyTo!.withoutWords : replyTo;\n',
+    replace: '      final quoted = replyTo;\n', tests: MO,
+  },
+  {
+    id: 'TR20', pr: '479-1', file: OBX, what: 'the kept copy of a reply keeps the words of a deleted message',
+    find: '          return _quotesGone(quote) && quote.content.isNotEmpty\n',
+    replace: '          return false\n', tests: MO,
+  },
+  {
+    id: 'TR21', pr: '479-1', file: OBX, what: 'a red row stands where it was written once the app was restarted',
+    find: '            : time(KeptSends.redAt),\n',
+    replace: '            : null,\n', tests: MO,
+  },
+  {
+    id: 'TR22', pr: '479-1', file: OBX, what: 'the line does not go in the order shown after a Retry',
+    find: '        queuedAt: place?.millisecondsSinceEpoch,\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR23', pr: '479-1', file: TIMELINE, what: 'a message that arrives stands below ours that wait',
+    find: '    if (!row.isOnItsWay) {\n      rows.insert(_endOfSettled(rows), row);\n      return;\n    }',
+    replace: '    if (!row.isOnItsWay) {\n      rows.add(row);\n      return;\n    }', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'TR24', pr: '479-1', file: TIMELINE, what: 'one that turns red jumps up to the time it was written',
+    find: '        rows.removeAt(at);\n        _join(rows, now);\n',
+    replace: '        rows[at] = now.copyWith(standsAt: now.createdAt);\n        rows.sort(_byPlace);\n', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'TR25', pr: '479-1', file: TIMELINE, what: 'a chat that was left keeps the unsent row of a sent message',
+    find: '        if (at != -1) {\n          cached!.removeAt(at);\n          _join(cached, msg);\n        }\n',
+    replace: '', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'TR26', pr: '479-1', file: TIMELINE, what: 'a change of an unsent row does not reach a chat that was left',
+    find: '    var held = false;\n    for (final rows in [_rows, ..._cache.values]) {\n      final at',
+    replace: '    var held = false;\n    for (final rows in [_rows]) {\n      final at', tests: TIMELINE_TESTS,
+  },
+  {
+    id: 'TR27', pr: '479-1', file: KEPT_SENDS, what: 'a change of a kept copy brings a deleted one back',
+    find: '    final run = _tail.then((_) => _lock(\'fireplace-kept-sends-$own\', write));',
+    replace: '    final run = write();', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'TR28', pr: '479-1', file: OBX, what: 'a refused try takes the mark of an earlier one away',
+    find: '      marked = false;\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR29', pr: '479-1', file: OBX, what: 'an unsent row stays beside its stored message',
+    find: '    for (final tempId in {...gone, ...heldTempIds.where(went)}) {\n',
+    replace: '    for (final tempId in gone) {\n', tests: MO,
+  },
+  {
+    id: 'TR30', pr: '479-1', file: ROWS_FILE, what: 'nobody takes the confirmation that came during a try',
+    find: 'wireId, to, by) =>\n        unawaited(\n',
+    replace: 'wireId, to, by) =>\n        0 == 0 ? null : unawaited(\n', tests: RECEIPTS,
+  },
+  {
+    id: 'TR31', pr: '479-1', file: OBX, what: 'a message deleted while its answer is awaited says nothing of the friend',
+    find: '    _change(tempId, (m) => m.copyWith(triedAt: m.triedAt ?? sentAt));\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR32', pr: '479-1', file: OBX, what: 'a photo that turned red in a closed chat is gone',
+    find: '    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);\n',
+    replace: '    _rowsHeld.remove(tempId);\n', tests: MO,
+  },
+  {
+    id: 'TR33', pr: '479-1', file: OBX, what: 'one deleted while a confirmation is stored comes back',
+    find: '      if (own != _account.userId || await _deletedWhileStored(tempId, localId)) {\n',
+    replace: '      if (own != _account.userId) {\n', tests: MO,
+  },
+  {
+    id: 'TR34', pr: '479-1', file: OBX, what: 'a copy that can not be read counts as deleted',
+    find: '      there = !works || await mark();\n',
+    replace: '      there = await mark();\n', tests: MO,
+  },
+  {
+    id: 'TR35', pr: '479-1', file: OBX, what: 'the device that confirmed gets it again',
+    find: '        ..removeAll(by);\n',
+    replace: ';\n', tests: MO,
+  },
+  {
+    id: 'TR36', pr: '479-1', file: OBX, what: 'without a route at first the other devices are forgotten',
+    find: '      (_confirmed[(own, friend)] ??= []).insertAll(0, due);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR37', pr: '479-1', file: OBX, what: 'a Retry turned away by a confirmation keeps the clock',
+    find: '            _markMessageFailed(tempId, \'Could not send. Try again.\');\n          }\n        }\n',
+    replace: '          }\n        }\n', tests: MO,
+  },
+  {
+    id: 'TR38', pr: '479-1', file: OBX, what: 'a confirmed message is the last one of its chat though newer ones are there',
+    find: '      if (last == null || !last.createdAt.isAfter(shown.createdAt)) {\n',
+    replace: '      if (true) {\n', tests: MO,
+  },
+  {
+    id: 'TR39', pr: '479-1', file: OBX, what: 'a message another tab has sent vanishes here',
+    find: '    if (sent != null) _showSent(sent);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR40', pr: '479-1', file: ROWS_FILE, what: 'the outbox does not hear that a quoted message is gone',
+    find: '    _outbox.quoteGone(conversationId, wire);\n',
+    replace: '', tests: [`${T}messaging_provider_box_send_test.dart`],
+  },
+  {
+    id: 'TR42', pr: '479-1', file: OBX, what: 'the words of a quote deleted while the answer is awaited are stored',
+    find: '    var row = sent;\n    while (true) {\n',
+    replace: '    var row = sent;\n    while (true) {\n      _rows.cacheDecryption(row.id, row);\n      await _records.persist(row, writtenHere: true, sealedFor: sealedFor);\n      if (0 == 0) return row;\n', tests: MO,
+  },
+  {
+    id: 'TR43', pr: '479-1', file: OBX, what: 'a red photo comes back after its chat was purged',
+    find: '      if (conversationIds.contains(value.conversationId)) gone.add(key);\n    }\n    for (final m in [\n',
+    replace: '    }\n    for (final m in [\n', tests: MO,
+  },
+  {
+    id: 'TR44', pr: '479-1', file: OBX, what: 'a waiting photo whose file is up turns red once its row is let go',
+    find: '        _ramWaiting.remove(tempId);\n        await _kept.setWaiting(own, tempId, waiting: true, queuedAt: w.order);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR45', pr: '479-1', file: OBX, what: 'a row held in RAM keeps the words of a deleted quote',
+    find: '      _rowsHeld[tempId] = _quotedAsLeft(_rowsHeld[tempId]!);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR46', pr: '479-1', file: OBX, what: 'one failed read counts as a delete',
+    find: '      there = !works || await mark();\n',
+    replace: '      there = !works;\n', tests: MO,
+  },
+  {
+    id: 'TR47', pr: '479-1', file: OBX, what: 'a message deleted while the storage is asked whether it works goes out',
+    find: '    if (_abandoned(tempId)) return null;\n    if (there || !couldBeGone)',
+    replace: '    if (there || !couldBeGone)', tests: MO,
+  },
+  {
+    id: 'TR48', pr: '479-1', file: OBX, what: 'a new friendship is told a message of the one before',
+    find: '    _confirmed.remove((own, friend));\n    _signalSender.forgetPeer(friend);',
+    replace: '    _signalSender.forgetPeer(friend);', tests: MO,
+  },
+  {
+    id: 'TR49', pr: '479-1', file: OBX, what: 'a new key of the friend is told a message written before it',
+    find: '      if (confirmedBy != identity) continue;\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR50', pr: '479-1', file: OBX, what: 'a text on its way shows red when its chat is opened again',
+    find: '        status: _isRunning(tempId)\n',
+    replace: '        status: _boxInFlight.contains(tempId)\n', tests: MO,
+  },
+  {
+    id: 'TR51', pr: '479-1', file: OBX, what: 'a text the storage did not take is gone with its chat left',
+    find: '    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);\n',
+    replace: '    if (_keptIn.containsKey(tempId)) _rowsHeld.remove(tempId);\n', tests: MO,
+  },
+  {
+    id: 'TR52', pr: '479-1', file: 'frontend/lib/widgets/dialogs/message_delete_dialog.dart', what: '"for me" deletes here what went out while the dialog was open',
+    find: '      final went = now.id != asked.id;\n',
+    replace: '      final went = false;\n', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+  {
+    id: 'TR53', pr: '479-1', file: 'frontend/lib/widgets/dialogs/message_delete_dialog.dart', what: '"for me" deletes unsaid what was tried while the dialog was open',
+    find: '(now.triedAt == null || asked.triedAt != null)',
+    replace: '(0 == 0)', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+  {
+    id: 'TR54', pr: '479-1', file: OBX, what: 'with a nearly full storage a message vanishes unsent',
+    find: '        kept.seen &&\n',
+    replace: '        (0 == 0) &&\n', tests: MO,
+  },
+];
+
 const MUTANTS = [
+  ...TELL_TRUTH,
   {
     id: 'M01', pr: 'phase 0', file: OBX,
     what: 'the duplicate-send latch never blocks',
@@ -2380,16 +2650,16 @@ const MUTANTS = [
   {
     id: 'M08', pr: '2.0-2', file: OBX,
     what: 'sign-out no longer destroys the kept unsent copies (decision 104)',
-    find: '          _rows.clearBoxUnsent(signedOut)?.ignore();\n',
+    find: '          _kept.clear(signedOut).ignore();\n',
     replace: '',
     tests: [...RESETS, `${T}messaging_provider_box_send_test.dart`],
   },
   {
     id: 'M09', pr: '2.0-5', file: OBX,
-    what: 'a same-account reconnect keeps the duplicate-send latch',
-    find: '      case OutboxReset.reconnect:\n        _emittedSendTempIds.clear();\n',
-    replace: '      case OutboxReset.reconnect:\n',
-    tests: DEFECTS,
+    what: 'a same-account reconnect clears the duplicate-send latch of a send that runs',
+    find: '        _emittedSendTempIds.removeWhere((tempId) => !_isRunning(tempId));\n',
+    replace: '        _emittedSendTempIds.clear();\n',
+    tests: MO,
   },
   {
     id: 'M10', pr: 'phase 0', file: OBX,
@@ -2534,14 +2804,14 @@ const MUTANTS = [
   },
   {
     id: 'N04', pr: '2.0-4', file: OBX, what: 'a send settled: the warm cache is written before the sent row is shown and notified',
-    find: '      _showSent(sent);\n',
-    replace: '      _updateCacheIfWarm(sent.conversationId);\n      _showSent(sent);\n',
+    find: '      _showSent(_quotedAsLeft(stored));\n',
+    replace: '      _updateCacheIfWarm(sent.conversationId);\n      _showSent(_quotedAsLeft(stored));\n',
     tests: NOTIFY,
   },
   {
     id: 'N05', pr: '2.0-4', file: OBX, what: 'a failed send does not notify',
-    find: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    changed.raise();\n  }\n\n  bool _isTimeoutError',
-    replace: '      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n  }\n\n  bool _isTimeoutError',
+    find: '    if (held) changed.raise();\n    return held;\n',
+    replace: '    return held;\n',
     tests: NOTIFY,
   },
   {
@@ -2588,8 +2858,8 @@ const MUTANTS = [
   },
   {
     id: 'N13', pr: '2.0-4', file: ROWS_FILE, what: 'a receipt received moves no row',
-    find: '            : row.copyWith(deliveryStatus: to),\n',
-    replace: '            : null,\n',
+    find: '          : row.copyWith(deliveryStatus: to),\n',
+    replace: '          : null,\n',
     tests: NOTIFY,
   },
   {
@@ -2606,8 +2876,8 @@ const MUTANTS = [
   },
   {
     id: 'N16', pr: '2.0-4', file: OBX, what: 'deleting a failed unsent row does not notify',
-    find: '      _updateCacheIfWarm(unsent.conversationId);\n      changed.raise();\n      return true;',
-    replace: '      _updateCacheIfWarm(unsent.conversationId);\n      return true;',
+    find: '    _kept.drop(owner, tempId).ignore();\n    changed.raise();\n',
+    replace: '    _kept.drop(owner, tempId).ignore();\n',
     tests: NOTIFY,
   },
   {
@@ -2690,8 +2960,8 @@ const MUTANTS = [
   },
   {
     id: 'U04', pr: '2.0-5', file: OBX, what: 'a fresh connect does not cancel the 4 s retry',
-    find: '        _boxMediaBodies.clear();\n        _cancelDelayedRetryIfAny();\n      case OutboxReset.reconnect:\n',
-    replace: '        _boxMediaBodies.clear();\n      case OutboxReset.reconnect:\n', tests: UNRUN,
+    find: '        _rowsHeld.clear();\n        _cancelDelayedRetryIfAny();\n      case OutboxReset.reconnect:\n',
+    replace: '        _rowsHeld.clear();\n      case OutboxReset.reconnect:\n', tests: UNRUN,
   },
   {
     id: 'U05', pr: '2.0-5', file: OBX, what: 'a same-account reconnect does not cancel the 4 s retry',
@@ -2737,26 +3007,28 @@ const MUTANTS = [
   // (decision 104) promotes it (`_promoteConfirmedUnsent`).
   {
     id: 'F101', pr: 'F1', file: ROWS_FILE, what: 'a receipt for a send kept red is dropped as before (no promotion)',
-    find: '        await _outbox.promoteConfirmed(\n', replace: '        if (false) await _outbox.promoteConfirmed(\n', tests: RECEIPTS,
+    find: '      await _outbox.promoteConfirmed(\n',
+    replace: '      if (false) await _outbox.promoteConfirmed(\n', tests: RECEIPTS,
   },
   {
     id: 'F102', pr: 'F1', file: OBX, what: 'a send waiting in line is promoted by a receipt too',
-    find: '        _pumpOwned.contains(tempId) ||\n        EncryptionService.boxUnsentWaits(match.value)) {\n',
-    replace: '        _pumpOwned.contains(tempId)) {\n', tests: RECEIPTS,
+    find: '        (EncryptionService.boxUnsentWaits(match.value) &&\n            match.value[KeptSends.triedAt] is! int)) {\n',
+    replace: '        false) {\n', tests: RECEIPTS,
   },
   {
     id: 'F103', pr: 'F1', file: OBX, what: 'a promoted send keeps its kept copy (red again after a restart)',
-    find: '      await _rows.dropBoxUnsent(own, tempId);\n      if (own != _account.userId) return;\n',
-    replace: '      if (own != _account.userId) return;\n', tests: RECEIPTS,
+    find: '      _rowsHeld.remove(tempId);\n      await _kept.drop(own, tempId);\n',
+    replace: '      _rowsHeld.remove(tempId);\n', tests: RECEIPTS,
   },
   {
     id: 'F104', pr: 'F1', file: TIMELINE, what: "the chat's warm cache keeps the red row of a promoted send",
-    find: '      if (at != -1) cached[at] = sent;\n', replace: '', tests: [...RECEIPTS, ...TIMELINE_TESTS],
+    find: '    for (final rows in [_rows, ?_cache[sent.conversationId]]) {\n',
+    replace: '    for (final rows in [_rows]) {\n', tests: [...RECEIPTS, ...TIMELINE_TESTS],
   },
   {
     id: 'F105', pr: 'F1', file: OBX, what: 'a send that is running (a Retry) is promoted too',
-    find: '        _boxInFlight.contains(tempId) ||\n        _emittedSendTempIds.contains(tempId) ||\n        _pumpOwned.contains(tempId) ||\n',
-    replace: '', tests: RECEIPTS,
+    find: '    if (_isRunning(tempId)) {\n      final held = _confirmedMeanwhile[tempId];',
+    replace: '    if (false) {\n      final held = _confirmedMeanwhile[tempId];', tests: RECEIPTS,
   },
   // F3 of the release-1 drive: a send made before E2E is ready (an offline
   // cold start) is kept on the device before it fails (decision 104).
@@ -2781,8 +3053,8 @@ const MUTANTS = [
   },
   {
     id: 'P05', pr: '2.1-0', file: OBX, what: 'a send stored after another account signed in still shows its row',
-    find: '      if (_account.userId != ownUserId) return true;\n      _showSent(sent);\n',
-    replace: '      _showSent(sent);\n', tests: [`${T}messaging_provider_box_send_test.dart`],
+    find: '      if (_account.userId != ownUserId) return true;\n      if (await _deletedWhileStored(tempId, localId)) return true;\n',
+    replace: '      if (await _deletedWhileStored(tempId, localId)) return true;\n', tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
     id: 'P06', pr: '2.1-0', file: ACCOUNT, what: 'a pump goes on after its account signed out',
@@ -2824,8 +3096,8 @@ const MUTANTS = [
   },
   {
     id: 'T07', pr: '2.1-1', file: TIMELINE, what: 'a merge reuses the list where it made a new one',
-    find: '    _rows = [..._rows, ...missing]..sort(_byTimeThenId);\n',
-    replace: '    _rows = (_rows..addAll(missing))..sort(_byTimeThenId);\n', tests: TIMELINE_TESTS,
+    find: '    _rows = [..._rows, ...missing]..sort(_byPlace);\n',
+    replace: '    _rows = (_rows..addAll(missing))..sort(_byPlace);\n', tests: TIMELINE_TESTS,
   },
   {
     id: 'T08', pr: '2.1-1', file: TIMELINE, what: 'a cache snapshot aliases the live rows',
@@ -2854,7 +3126,8 @@ const MUTANTS = [
   },
   {
     id: 'T13', pr: '2.1-1', file: TIMELINE, what: 'a promoted send leaves the red row in the open rows',
-    find: '    if (shown != -1) _rows[shown] = sent;\n', replace: '', tests: TIMELINE_TESTS,
+    find: '    for (final rows in [_rows, ?_cache[sent.conversationId]]) {\n',
+    replace: '    for (final rows in [?_cache[sent.conversationId]]) {\n', tests: TIMELINE_TESTS,
   },
   {
     id: 'T14', pr: '2.1-1', file: TIMELINE, what: 'a changed row is not put into the unsaved rows',
@@ -3655,8 +3928,8 @@ const MUTANTS = [
   },
   {
     id: 'K18', pr: '2.3-2', file: OBX, what: 'a receipt promotes a send waiting in line',
-    find: '        _pumpOwned.contains(tempId) ||\n        EncryptionService.boxUnsentWaits(match.value)) {\n',
-    replace: '        _pumpOwned.contains(tempId)) {\n', tests: MO,
+    find: '        (EncryptionService.boxUnsentWaits(match.value) &&\n            match.value[KeptSends.triedAt] is! int)) {\n',
+    replace: '        false) {\n', tests: MO,
   },
   {
     id: 'K21', pr: '2.3-2', file: OBX, what: "our own message shown leaves the friend's typing dots",
@@ -3685,23 +3958,24 @@ const MUTANTS = [
   },
   {
     id: 'K11', pr: '2.3-2', file: OBX, what: 'withdrawing an unsent row does not mark it deleted (a pump that read it seals it)',
-    find: '      _userDeletedTempIds.add(unsent.tempId!);\n', replace: '', tests: MO,
+    find: '    for (final tempId in tempIds) {\n      _userDeletedTempIds.add(tempId);\n',
+    replace: '    for (final tempId in tempIds) {\n', tests: MO,
   },
   {
     id: 'K12', pr: '2.3-2', file: OBX, what: 'a failed send notifies only when its row is shown',
-    find: '    _timeline.replaceFirst(\n      (m) => m.tempId == tempId,\n      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    );\n    changed.raise();\n',
-    replace: '    if (_timeline.replaceFirst(\n      (m) => m.tempId == tempId,\n      (m) => m.copyWith(deliveryStatus: MessageDeliveryStatus.failed),\n    )) {\n      changed.raise();\n    }\n',
+    find: '    if (!told) changed.raise();\n',
+    replace: '',
     tests: MO,
   },
   {
     id: 'K13', pr: '2.3-2', file: OBX, what: 'the waiting flip of a row not shown notifies',
-    find: '      (m) => m.copyWith(deliveryStatus: status, waitingToSend: waiting),\n    )) {\n      return;\n    }\n',
-    replace: '      (m) => m.copyWith(deliveryStatus: status, waitingToSend: waiting),\n    )) {}\n',
+    find: '    if (held) changed.raise();\n    return held;\n',
+    replace: '    changed.raise();\n    return held;\n',
     tests: MO,
   },
   {
     id: 'K16', pr: '2.3-2', file: OBX, what: 'the encrypted attachment is not held for its retry (a Retry cannot upload it)',
-    find: '    if (!_outlived(tempId)) _boxMediaBodies[tempId] = body;\n', replace: '', tests: MO,
+    find: '    if (!_abandoned(tempId)) _boxMediaBodies[tempId] = body;\n', replace: '', tests: MO,
   },
   {
     id: 'K19', pr: '2.3-2', file: OBX, what: 'an ended friendship keeps its re-send mark',
@@ -3714,13 +3988,13 @@ const MUTANTS = [
   },
   {
     id: 'K23', pr: '2.3-2', file: OBX, what: 'a chat opened while its send runs shows the send failed',
-    find: '        status: _boxInFlight.contains(tempId)\n            ? MessageDeliveryStatus.sending\n            : MessageDeliveryStatus.failed,\n',
+    find: '        status: _isRunning(tempId)\n            ? MessageDeliveryStatus.sending\n            : MessageDeliveryStatus.failed,\n',
     replace: '        status: MessageDeliveryStatus.failed,\n', tests: MO,
   },
   {
     id: 'K24', pr: '2.3-2', file: OBX, what: "a chat opened drops a running send's kept copy",
-    find: '      if (heldTempIds.contains(tempId) ||\n          _boxInFlight.contains(tempId) ||\n',
-    replace: '      if (heldTempIds.contains(tempId) ||\n', tests: MO,
+    find: '        !_boxInFlight.contains(tempId) &&\n        sentWires.contains(',
+    replace: '        sentWires.contains(', tests: MO,
   },
   {
     id: 'K26', pr: '2.3-2', file: TIMELINE, what: 'every row shown before its local id gets the same id',
@@ -3732,8 +4006,8 @@ const MUTANTS = [
     // their kept copies number themselves apart from the send sites, which
     // start again at -1 in a fresh provider (release-3 design §3, K26's line).
     id: 'K30', pr: '2.3-2', file: OBX, what: 'rows brought back from kept copies count apart from the send sites',
-    find: '        id: _timeline.nextRowId(),\n        status: _boxInFlight.contains(tempId)\n',
-    replace: '        id: -_boxUnsentTempIds.length,\n        status: _boxInFlight.contains(tempId)\n',
+    find: '        id: _timeline.nextRowId(),\n        status: _isRunning(tempId)\n',
+    replace: '        id: -_keptIn.length,\n        status: _isRunning(tempId)\n',
     tests: SEND_TESTS,
   },
   {
@@ -3741,15 +4015,9 @@ const MUTANTS = [
     find: "      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {\n", replace: "      e2eFlowLog('SEND_DUPLICATE', {\n", tests: MO,
   },
   {
-    id: 'D03', pr: '2.3-2', file: OBX, what: "a pump's send stays in flight until the pump's own end (the in-flight window closed)",
-    find: '    } finally {\n      _boxInFlight.remove(tempId);\n    }\n  }\n\n  /// Our own message [sent]',
-    replace: '    } finally {\n      if (!_pumpOwned.contains(tempId)) _boxInFlight.remove(tempId);\n    }\n  }\n\n  /// Our own message [sent]',
-    tests: MO,
-  },
-  {
     id: 'D09', pr: '2.3-2', file: OBX, what: 'a sent row is shown before its record is stored',
-    find: '      _rows.cacheDecryption(localId, sent);\n      await _records.persist(\n        sent,\n        writtenHere: true,\n        sealedFor: sealedFor,\n',
-    replace: '      _rows.cacheDecryption(localId, sent);\n      _showSent(sent);\n      await _records.persist(\n        sent,\n        writtenHere: true,\n        sealedFor: sealedFor,\n',
+    find: '      final stored = await _storeSent(sent, sealedFor: sealedFor);\n',
+    replace: '      _showSent(sent);\n      final stored = await _storeSent(sent, sealedFor: sealedFor);\n',
     tests: MO,
   },
   // The shell's calls into the outbox, one per reset site (delete and swap).
@@ -3764,7 +4032,7 @@ const MUTANTS = [
   },
   {
     id: 'KR3', pr: '2.3-2', file: MP, what: 'a same-account reconnect does not reset the outbox',
-    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...DEFECTS],
+    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...SEND_TESTS],
   },
   {
     id: 'KR4', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a fresh connect',
@@ -3772,7 +4040,7 @@ const MUTANTS = [
   },
   {
     id: 'KR13', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a disconnect',
-    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: DEFECTS,
+    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: SEND_TESTS,
   },
   {
     id: 'KR5', pr: '2.3-2', file: MP, what: 'a disconnect does not reset the outbox',
@@ -3833,8 +4101,8 @@ const MUTANTS = [
   },
   {
     id: 'Y02', pr: '380', file: OBX, what: 'the drop of one chat\'s kept sends takes every chat\'s',
-    find: '      final entries = await _rows.boxUnsent(own, conversationId);\n      if (entries == null || own != _account.userId) continue;\n',
-    replace: '      await _rows.clearBoxUnsent(own);\n      final entries = await _rows.boxUnsent(own, conversationId);\n      if (entries == null || own != _account.userId) continue;\n',
+    find: '      final entries = await _kept.of(own, conversationId);\n      if (own != _account.userId) continue;\n',
+    replace: '      await _kept.clear(own);\n      final entries = await _kept.of(own, conversationId);\n      if (own != _account.userId) continue;\n',
     tests: [...KEPT_PURGE, ...MO],
   },
   {

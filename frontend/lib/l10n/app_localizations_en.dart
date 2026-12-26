@@ -544,6 +544,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Waiting: tap the line about the new device';
 
   @override
+  String get messageWaitingOnlyWhileOpen => 'Waiting to send. Keep Umbra open';
+
+  @override
+  String get messageMayHaveArrived => 'Your friend may already have it.';
+
+  @override
+  String get messageDeleteMayHaveArrived =>
+      'Your friend may already have this message. You delete it on this device only.';
+
+  @override
   String get messageWaitingToSend => 'Waiting to send';
 
   @override

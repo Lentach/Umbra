@@ -1,17 +1,25 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/send_wait_reason.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/conversation_tile.dart';
+import 'package:fireplace/widgets/dialogs/message_delete_dialog.dart';
 import 'package:fireplace/widgets/message/chat_message_bubble.dart';
 import 'package:fireplace/widgets/message/image_message_content.dart';
 import 'package:fireplace/widgets/message/message_context_menu_bubble_highlight.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../support/box_send_harness.dart';
@@ -61,6 +69,7 @@ void main() {
       child: SizedBox(
         width: width,
         child: ChatMessageBubble(
+          key: ValueKey(message.id),
           message: message,
           isMine: true,
           peerRefusedIdentity: true,
@@ -144,6 +153,124 @@ void main() {
     await pumpRow(tester, row, locale: const Locale('pl'));
     expect(find.text(pl.messageWaitingToSend), findsOneWidget);
     expect(pl.messageWaitingToSend, 'Czeka na wysłanie');
+  });
+
+  testWidgets('one that may have reached the friend says so, waiting or red; '
+      'deleting it says it too (#479)', (tester) async {
+    final waiting = (await waitingRow(tester)).copyWith(
+      triedAt: DateTime(2026, 12, 26, 8),
+    );
+    h.provider.clearCalmHoldForTest(2);
+
+    await pumpRow(tester, waiting, locale: const Locale('pl'));
+    expect(
+      find.text('Czeka na wysłanie. Znajomy mógł ją już dostać.'),
+      findsOneWidget,
+    );
+
+    final red = waiting.copyWith(waitingToSend: false);
+    h.provider.seedMessagesForTest(10, [red]);
+    await pumpRow(tester, red);
+    expect(find.text(l10n.messageMayHaveArrived), findsOneWidget);
+    expect(retry, findsOneWidget);
+
+    await tester.longPress(find.byType(ChatMessageBubble));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.messageActionDelete).last);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.messageDeleteMayHaveArrived), findsOneWidget);
+  });
+
+  testWidgets('Delete in the menu still asks when the message went out while '
+      'the menu was open (#479)', (tester) async {
+    final box = Completer<void>();
+    h.outbox.beforeDeliver = (_) => box.future;
+    await tester.runAsync(() async {
+      h.provider.sendMessage('hello');
+      await h.pump();
+    });
+    await pumpRow(tester, h.provider.messages.single);
+    await tester.longPress(find.byType(ChatMessageBubble));
+    await tester.pumpAndSettle();
+
+    box.complete();
+    await tester.runAsync(h.pump);
+    expect(h.provider.messages.single.id, isPositive);
+    await pumpRow(tester, h.provider.messages.single);
+    await tester.tap(find.text(l10n.messageActionDelete).last);
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.messageDeleteForEveryone), findsOneWidget);
+  });
+
+  testWidgets('"for me" asks again when the message was tried or went out while '
+      'the person was asked, and deletes nothing unsaid (#479)', (tester) async {
+    final page = Completer<http.Response>();
+    final box = Completer<void>();
+    h.outbox.beforeDeliver = (_) => box.future;
+    await tester.runAsync(
+      () => http.runWithClient(() async {
+        h.provider.sendMessage('https://example.com/a');
+        await h.pump();
+      }, () => MockClient((_) => page.future)),
+    );
+    final asked = h.provider.messages.single;
+    expect(asked.triedAt, isNull);
+    await pumpRow(tester, asked);
+    unawaited(
+      askToDeleteMessage(
+        tester.element(find.byType(ChatMessageBubble)),
+        h.provider,
+        asked,
+        isMine: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final forMe = find.text(l10n.messageDeleteForMe);
+    final forEveryone = find.text(l10n.messageDeleteForEveryone);
+    final warning = find.text(l10n.messageDeleteMayHaveArrived);
+    expect(warning, findsNothing);
+
+    page.complete(http.Response('', 404));
+    await tester.runAsync(h.pump);
+    await tester.tap(forMe);
+    await tester.pumpAndSettle();
+    expect(warning, findsOneWidget, reason: 'its bytes are out');
+    expect(forEveryone, findsNothing);
+    expect(h.provider.messages, hasLength(1));
+
+    box.complete();
+    await tester.runAsync(h.pump);
+    expect(h.provider.messages.single.id, isPositive);
+    await tester.tap(forMe);
+    await tester.pumpAndSettle();
+    expect(warning, findsNothing);
+    expect(forEveryone, findsOneWidget, reason: 'he has it');
+    expect(h.provider.messages, hasLength(1));
+
+    await tester.tap(forMe);
+    await tester.runAsync(h.pump);
+    await tester.pumpAndSettle();
+    expect(h.provider.messages, isEmpty);
+    expect(forMe, findsNothing);
+  });
+
+  testWidgets('a photo only this process holds asks to keep the app open '
+      '(#479)', (tester) async {
+    h.provider.seedCalmHoldForTest(2, CalmHoldState.waiting);
+    await tester.runAsync(() async {
+      await h.provider.sendImageMessage(
+        XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
+        2,
+      );
+      await h.pump();
+    });
+    final row = h.provider.messages.single;
+    expect(row.waitingToSend, isTrue);
+    h.provider.clearCalmHoldForTest(2);
+    expect(h.provider.sendWaitReason(row), SendWaitReason.onlyWhileOpen);
+    await pumpRow(tester, row, locale: const Locale('pl'));
+    expect(find.text('Czeka na wysłanie. Nie zamykaj Umbry'), findsOneWidget);
   });
 
   testWidgets('the text follows the reason while the row is on screen', (

@@ -5,10 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/messaging_shell.dart';
 
-/// Shell tests, step 2.0-5 of the messaging refactor, that pin what the
-/// provider does TODAY in two places that look like defects. Unlike the other
-/// shell tests they are NOT byte-identical through the refactor: the
-/// behavioural PR that fixes a defect changes its test here.
+/// Shell tests, step 2.0-5 of the messaging refactor: two places that looked
+/// like defects. The second pins what the provider does TODAY; the behavioural
+/// PR that fixes it changes its test here, as #479 did with the first.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -26,13 +25,12 @@ void main() {
 
   tearDown(() => shell.dispose());
 
-  test('pins a suspected defect: a same-account reconnect clears the '
-      'duplicate-send latch while the send is still running, so a Retry '
-      'seals and delivers the same message a second time', () async {
-    // The behavioural PR that fixes this (the latch must survive a reconnect
-    // while its send runs) will change this test.
-    // Suspected harm: one message is sealed twice (the Double Ratchet moves
-    // twice) and the friend's devices are handed it twice.
+  test('a chat left and opened again while its message is on its way, then a '
+      'reconnect: the row shows the clock, and a Retry seals and delivers '
+      'nothing a second time (#479)', () async {
+    // It was red then, and the Retry sealed it twice (the Double Ratchet moves
+    // twice) and handed it to the friend's devices twice. The latch under the
+    // missing button is held in message_outbox_test.dart.
     final messaging = shell.messaging;
     // The send is kept on the device and has not reached the box yet.
     final held = shell.encryption.afterKeepHold = Completer<void>();
@@ -40,28 +38,27 @@ void main() {
     await shell.settle();
     expect(shell.encryption.encryptCalls, isEmpty);
 
-    // The person leaves the chat and opens it again: the kept copy comes
-    // back as a red row, since no box send is running for it yet.
     shell.leaveChat();
     await shell.openChat(chat);
-    final row = messaging.messages.singleWhere((m) => m.content == 'twice?');
-    expect(row.deliveryStatus, MessageDeliveryStatus.failed);
+    MessageModel row() =>
+        messaging.messages.singleWhere((m) => m.content == 'twice?');
+    expect(row().deliveryStatus, MessageDeliveryStatus.sending);
 
-    // The socket comes back (and with it the lists), then Retry is tapped
-    // on the red row while the first attempt still runs.
+    // The socket comes back, and with it the lists.
     shell
       ..reconnect()
       ..refreshDeviceLists();
     await shell.settle();
     shell.encryption.afterKeepHold = null;
-    unawaited(messaging.retryFailedMessage(row.tempId!));
+    expect(row().deliveryStatus, MessageDeliveryStatus.sending);
+    unawaited(messaging.retryFailedMessage(row().tempId!));
     await shell.settle(80);
     held.complete();
     await shell.settle(80);
 
-    // Both attempts ran: two seals, two frames, under one wire id.
-    expect(shell.encryption.encryptCalls, hasLength(2));
-    expect(shell.sentTo(bob), ['twice?', 'twice?']);
+    expect(shell.encryption.encryptCalls, hasLength(1));
+    expect(shell.sentTo(bob), ['twice?']);
+    expect(row().deliveryStatus, MessageDeliveryStatus.sent);
     expect(await shell.encryption.store.boxUnsent(alice, chat), isEmpty);
   });
 

@@ -84,7 +84,11 @@ abstract interface class ChatRows {
   /// finished: a `rcpt d` is honoured whatever the switch says (the arrival
   /// tick is for everyone); with the switch off a `rcpt r` is ignored, and a
   /// malformed one is dropped whole.
-  Future<bool> takeReceipt(int conversationId, String plaintext);
+  Future<bool> takeReceipt(
+    int conversationId,
+    String plaintext, {
+    int? device,
+  });
 
   /// Every reply of the open chat quotes its message as it is held now.
   void reEnrichQuotes();
@@ -338,7 +342,19 @@ final class BoxChatRows implements ChatRows {
        _records = records,
        _signals = signals,
        _chains = chains,
-       _outbox = outbox;
+       _outbox = outbox {
+    _outbox.confirmedAgain = (conversationId, own, wireId, to, by) =>
+        unawaited(
+          _confirm(
+            conversationId,
+            own,
+            wireId,
+            to,
+            kept: () => _keptSends(own, conversationId),
+            by: by,
+          ),
+        );
+  }
 
   final AccountView _account;
   final MessageRows _rows;
@@ -434,7 +450,11 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  Future<bool> takeReceipt(int conversationId, String plaintext) async {
+  Future<bool> takeReceipt(
+    int conversationId,
+    String plaintext, {
+    int? device,
+  }) async {
     void dropped(String why) => e2eFlowLog('BOX_SIGNAL_DROPPED', {
       't': E2eEnvelope.typeReceipt,
       'why': why,
@@ -449,7 +469,7 @@ final class BoxChatRows implements ChatRows {
       dropped('switch_off');
       return true;
     }
-    await _moveForward(conversationId, own, receipt);
+    await _moveForward(conversationId, own, receipt, device);
     return true;
   }
 
@@ -463,36 +483,62 @@ final class BoxChatRows implements ChatRows {
     int conversationId,
     int own,
     E2eReceipt receipt,
+    int? device,
   ) async {
     final to = switch (receipt.kind) {
       E2eReceiptKind.delivered => MessageDeliveryStatus.delivered,
       E2eReceiptKind.read => MessageDeliveryStatus.read,
     };
-    Map<String, Map<String, dynamic>>? kept;
+    // Read once, and only when a wire id is not held here.
+    late final kept = _keptSends(own, conversationId);
     for (final wireId in receipt.wireIds) {
-      final target = await held((
-        senderId: own,
-        wireId: wireId,
-      ), conversationId);
-      if (target == null) {
-        kept ??= await _rows.boxUnsent(own, conversationId) ?? const {};
-        await _outbox.promoteConfirmed(
-          conversationId,
-          own,
-          wireId,
-          to,
-          kept: kept,
-        );
-        continue;
-      }
-      await update(
-        target,
-        (row) =>
-            _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
-            ? null
-            : row.copyWith(deliveryStatus: to),
+      await _confirm(
+        conversationId,
+        own,
+        wireId,
+        to,
+        kept: () => kept,
+        by: {?device},
       );
     }
+  }
+
+  Future<Map<String, Map<String, dynamic>>> _keptSends(
+    int own,
+    int conversationId,
+  ) async => await _rows.boxUnsent(own, conversationId) ?? const {};
+
+  /// [_moveForward] for the one message [wireId].
+  Future<void> _confirm(
+    int conversationId,
+    int own,
+    String wireId,
+    MessageDeliveryStatus to, {
+    required Future<Map<String, Map<String, dynamic>>> Function() kept,
+    required Set<int> by,
+  }) async {
+    final target = await held((
+      senderId: own,
+      wireId: wireId,
+    ), conversationId);
+    if (target == null) {
+      await _outbox.promoteConfirmed(
+        conversationId,
+        own,
+        wireId,
+        to,
+        kept: await kept(),
+        by: by,
+      );
+      return;
+    }
+    await update(
+      target,
+      (row) =>
+          _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
+          ? null
+          : row.copyWith(deliveryStatus: to),
+    );
   }
 
   @override
@@ -732,20 +778,10 @@ final class BoxChatRows implements ChatRows {
         r.senderId == wire.senderId &&
         r.wireId == wire.wireId &&
         (r.id != 0 || r.content.isNotEmpty);
-    MessageModel cleared(MessageModel m) {
-      final r = m.replyTo!;
-      return m.copyWith(
-        replyTo: ReplyToPreview(
-          id: 0,
-          content: '',
-          senderUsername: r.senderUsername,
-          messageType: r.messageType,
-          wireId: r.wireId,
-          senderId: r.senderId,
-          quotedDisappears: r.quotedDisappears,
-        ),
-      );
-    }
+    MessageModel cleared(MessageModel m) =>
+        m.copyWith(replyTo: m.replyTo!.withoutWords);
+
+    _outbox.quoteGone(conversationId, wire);
 
     final shown = _timeline.patchWhere(
       conversationId,

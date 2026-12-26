@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -80,6 +82,8 @@ class ChatMessageBubble extends StatelessWidget {
     final bubbleSize = renderBox.size;
     final themePreference = context.read<SettingsProvider>().themePreference;
     final l10n = AppLocalizations.of(context);
+    // A message that goes out while the menu is open gets another bubble.
+    final above = Navigator.of(context, rootNavigator: true).context;
     openMessageContextMenu(
       context: context,
       message: message,
@@ -105,18 +109,9 @@ class ChatMessageBubble extends StatelessWidget {
           ? () => messaging.beginEditMessage(message)
           : null,
       onPin: () => messaging.pinMessage(message.conversationId, message.id),
-      onDelete: () {
-        showMessageDeleteDialog(
-          context: context,
-          isMine: isMine,
-          messageId: message.id,
-          wireId: message.wireId,
-          onDeleteForMe: () =>
-              messaging.deleteMessage(message.id, forEveryone: false),
-          onDeleteForEveryone: () =>
-              messaging.deleteMessage(message.id, forEveryone: true),
-        );
-      },
+      onDelete: () => unawaited(
+        askToDeleteMessage(above, messaging, message, isMine: isMine),
+      ),
       onReaction: (emoji, alreadyReacted) {
         toggleReaction(
           context,
