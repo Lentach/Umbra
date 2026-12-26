@@ -612,6 +612,10 @@ class ChatInputBarState extends State<ChatInputBar>
                                     // caused the send-button keyboard bounce.
                                     groupId: _composerTapRegionGroup,
                                     onTapOutside: _handleComposerTapOutside,
+                                    // Every tap, the second of a quick pair too:
+                                    // each has a late mousedown of its own (#479).
+                                    onTap: keepFocusAfterMessageBoxTap,
+                                    onTapAlwaysCalled: true,
                                     // Android IME rich-content insertion (Phase 4);
                                     // other platforms never emit commitContent.
                                     contentInsertionConfiguration:

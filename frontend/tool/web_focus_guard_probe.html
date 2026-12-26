@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Focus guard probe</title>
+  <script>
+    // The guard is there for iOS WebKit only.
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' });
+  </script>
+</head>
+<body>
+  <script src="/build/focus_guard_probe/probe.js"></script>
+</body>
+</html>
