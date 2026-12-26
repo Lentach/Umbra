@@ -434,6 +434,7 @@ class MessagingProvider extends ChangeNotifier {
       open: () => _encryptionProvider!.encryptionService.contentKv,
     ),
     onRead: _showKept,
+    onEnded: (action) => _outbox.holding(() => _undoKeptEdit(action)).ignore(),
   );
 
   /// Box message actions on their way out, and the failures the chat screen

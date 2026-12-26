@@ -34,6 +34,13 @@ class SendEncryption extends EncryptionProvider {
   /// Signal sessions this device holds, as (user, device).
   final Set<(int, int)> sessions = {};
 
+  /// The account identity pinned for a user; one not named here is the store's.
+  final Map<int, String> anchors = {};
+
+  @override
+  String? accountAnchorSync(int peerId) =>
+      anchors[peerId] ?? super.accountAnchorSync(peerId);
+
   /// When false the E2E layer is not ready: no send can encrypt.
   bool ready = true;
 

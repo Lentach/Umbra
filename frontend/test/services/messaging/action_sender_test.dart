@@ -108,6 +108,9 @@ void main() {
   /// Each action an earlier start left, as it was read.
   late List<KeptAction> read;
 
+  /// Each action that stood and ended with nothing of it sent.
+  late List<KeptAction> ended;
+
   /// The own actions that wait on the device, as they are stored.
   late Future<Map<String, Map<String, dynamic>>> Function() stored;
 
@@ -148,6 +151,7 @@ void main() {
     holds = _Holds();
     lookupHeld = null;
     read = [];
+    ended = [];
     stored = () => service.boxUnsent(own, chat);
     final links = BoxLinkHolder()
       ..attach(BoxLinks(outbox: box, firstContact: line), alive: null);
@@ -173,6 +177,7 @@ void main() {
         frames: frames,
         kept: KeptActions(rows: signal, open: () => service.contentKv),
         onRead: read.add,
+        onEnded: ended.add,
       );
       final sender = ActionSender(
         account: account,
@@ -934,6 +939,7 @@ void main() {
           peer: bob,
           at: wholeMsNow(),
           ttl: null,
+          identity: null,
           jsons: const ['{}'],
           copyJsons: const ['{}'],
         ),
@@ -1029,6 +1035,163 @@ void main() {
         encryption.lists[own] = enrolledList([1, sibling]);
         await react('A');
         expect(await back(E2eEnvelope.typeReact, null), isFalse);
+      });
+    });
+
+    group("the friend's key is another one than when the person tapped:", () {
+      const first = 'KEY-1';
+      const later = 'KEY-2';
+
+      setUp(() => encryption.anchors[bob] = first);
+
+      /// It reached no device of the friend, waits no longer, and its row is to
+      /// be undone.
+      Future<void> endedUnsent() async {
+        expect(framesTo(4), isEmpty);
+        expect(framesTo(5), isEmpty);
+        expect(ended.map(ActionSender.friendHas), [
+          {'content': 'one'},
+        ]);
+        expect(await stored(), isEmpty);
+        ended.clear();
+        encryption.anchors[bob] = first;
+        await lineBack();
+        expect(framesTo(4), isEmpty);
+        expect(ended, isEmpty);
+      }
+
+      test('the new key has to be confirmed first, and the line is back before '
+          'that: nothing left then, and the edit ends with the yes', () async {
+        await edit('two');
+        box.gateClosed = true;
+        await lineBack();
+        expect(ended, isEmpty);
+        encryption.anchors[bob] = later;
+        box.gateClosed = false;
+        owed.keyMoved(bob);
+        await settle();
+        await endedUnsent();
+      });
+
+      test('it is confirmed while the edit is on its way to the box', () async {
+        await edit('two');
+        lookupHeld = Completer();
+        lookups
+          ..reset()
+          ..refresh();
+        line.boxReady = true;
+        owed.retryNow();
+        await settle();
+        encryption.anchors[bob] = later;
+        lookupHeld!.complete();
+        await settle();
+        await endedUnsent();
+      });
+
+      test('the same on its first try: it fails as one that is refused, and '
+          'its sender undoes it', () async {
+        line.boxReady = true;
+        lookupHeld = Completer();
+        lookups
+          ..reset()
+          ..refresh();
+        final undone = <Object?>[];
+        final sent = actions.send(
+          chat,
+          E2eEnvelope.typeEdit,
+          target,
+          sentAt: wholeMsNow(),
+          content: 'two',
+          was: {'content': 'one'},
+          undo: undone.add,
+        );
+        await settle();
+        encryption.anchors[bob] = later;
+        lookupHeld!.complete();
+        expect(await sent, ActionDelivery.failed);
+        await settle();
+        expect(undone, [
+          {'content': 'one'},
+        ]);
+        expect(framesTo(4), isEmpty);
+        expect(ended, isEmpty);
+        expect(await stored(), isEmpty);
+      });
+
+      test('an edit kept by a build that did not write the key down ends: '
+          'nobody can say that it is the same', () async {
+        await edit('two');
+        final MapEntry(key: name, value: entry) =
+            (await stored()).entries.single;
+        (entry['act'] as Map<String, dynamic>).remove('idk');
+        await service.saveBoxUnsent(own, name, entry);
+        closeTheApp();
+        await lineBack();
+        await endedUnsent();
+      });
+
+      test('one device has it, the other is owed it: that one gets nothing '
+          'under the new key, and the edit stands', () async {
+        line.boxReady = true;
+        box.unanswered.add(5);
+        expect(await edit('two'), isTrue);
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+        encryption.anchors[bob] = later;
+        await lineBack();
+        expect(box.delivered, isEmpty);
+        expect(ended, isEmpty);
+        expect(await stored(), isEmpty);
+      });
+
+      test('a frame of it got no answer: the friend may have it, so it stands; '
+          'the new key gets nothing, our own device its copy', () async {
+        box.siblings[sibling] = address(own, sibling);
+        encryption.lists[own] = enrolledList([1, sibling]);
+        line.boxReady = true;
+        box.unanswered.addAll({4, 5, sibling});
+        expect(await edit('two'), isTrue);
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+        encryption.anchors[bob] = later;
+        closeTheApp();
+        await lineBack();
+        expect(framesTo(4), isEmpty);
+        expect(framesTo(5), isEmpty);
+        expect(framesTo(sibling).single['content'], 'two');
+        expect(ended, isEmpty);
+        expect(await stored(), isEmpty);
+      });
+
+      test('an edit that took the place of one the friend may have: our own '
+          'device gets it, the new key does not', () async {
+        box.siblings[sibling] = address(own, sibling);
+        encryption.lists[own] = enrolledList([1, sibling]);
+        line.boxReady = true;
+        box.unanswered.addAll({4, 5, sibling});
+        await edit('two');
+        line.boxReady = false;
+        await edit('three', second: 1);
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+        encryption.anchors[bob] = later;
+        await lineBack();
+        expect(framesTo(4), isEmpty);
+        expect(framesTo(5), isEmpty);
+        expect(framesTo(sibling).single['content'], 'three');
+        expect(ended, isEmpty);
+        expect(await stored(), isEmpty);
+      });
+
+      test('a reaction has no words of ours: it goes', () async {
+        await react('A');
+        encryption.anchors[bob] = later;
+        await lineBack();
+        expect(framesTo(4), hasLength(1));
+        expect(ended, isEmpty);
       });
     });
 

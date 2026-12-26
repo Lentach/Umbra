@@ -295,6 +295,90 @@ void main() {
     expect(row(wire).reactions['A'], contains(alice));
   });
 
+  group("the friend's key is another one than when the person edited", () {
+    late String wire;
+
+    /// Our 'one', edited to [words] under Bob's first key, without a line.
+    Future<void> edited([String words = 'two']) async {
+      wire = await sent('one');
+      shell.encryption.anchors[bob] = 'KEY-1';
+      shell.messaging.editMessage(row(wire).id, words);
+      await shell.settle(80);
+      expect(row(wire).content, words);
+      expect(said, [BoxActionFailure.waits]);
+      said.clear();
+    }
+
+    /// No edit went, the message is again as he has it, and the chat says so.
+    Future<void> undone() async {
+      expect(toBob(E2eEnvelope.typeEdit), isEmpty);
+      expect(toBob(E2eEnvelope.typeEdit, device: 7), isEmpty);
+      expect(row(wire).content, 'one');
+      expect(row(wire).editedAt, isNull);
+      expect(
+        shell.conversations.lastMessages[chat]?.content,
+        isNot(anyOf('two', 'three')),
+      );
+      expect(said, [BoxActionFailure.edit]);
+      expect(await kept(), isEmpty);
+    }
+
+    test('it does not get the edit; the message is as it was, now and after '
+        'a restart', () async {
+      await edited();
+      shell.encryption.anchors[bob] = 'KEY-2';
+      await lineBack();
+      await undone();
+
+      await open(again: true);
+      shell.encryption.anchors[bob] = 'KEY-2';
+      await shell.openChat(chat);
+      await lineBack();
+      expect(row(wire).content, 'one');
+      expect(said, isEmpty);
+    });
+
+    test('of two edits that waited none goes, and the message has the words '
+        'from before both', () async {
+      await edited();
+      shell.messaging.editMessage(row(wire).id, 'three');
+      await shell.settle(80);
+      said.clear();
+      shell.encryption.anchors[bob] = 'KEY-2';
+      await lineBack();
+      await undone();
+    });
+
+    test('the app was closed in between: the same', () async {
+      await edited();
+      await open(again: true);
+      shell.encryption.anchors[bob] = 'KEY-2';
+      await shell.openChat(chat);
+      await lineBack();
+      await undone();
+    });
+
+    test('the person takes the new key with the app open: it ends at once, '
+        'also without a line', () async {
+      await edited();
+      shell.encryption.anchors[bob] = 'KEY-2';
+      shell.messaging.kickSendPump(bob);
+      await shell.settle(80);
+      await undone();
+    });
+
+    test('the same key: it goes', () async {
+      await edited();
+      await open(again: true);
+      shell.encryption.anchors[bob] = 'KEY-1';
+      await shell.openChat(chat);
+      await lineBack();
+      expect(toBob(E2eEnvelope.typeEdit), hasLength(1));
+      expect(row(wire).content, 'two');
+      expect(said, isEmpty);
+    });
+  });
+
   test('the first look at the lists fails and the next one does not: what '
       'waits goes then, not minutes later', () async {
     final wire = await sent('one');
