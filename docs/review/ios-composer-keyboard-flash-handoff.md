@@ -216,7 +216,7 @@ cd C:\Users\Lentach\Desktop\Fireplace ; git pull ; .\deploy-web.ps1   # build on
 - flutter/flutter #179208 — white space after keyboard dismissal (Android web).
 - flutter/flutter #178431 — keyboard dismissal doesn't restore viewport height.
 - flutter/flutter #50382 — app doesn't reclaim space when keyboard dismissed.
-- MDN VisualViewport API; Chrome `interactive-widget` (Android-only).
+- MDN VisualViewport API; Chrome `interactive-widget` (Android only until iOS 27.3, which obeys it).
 - Search Flutter engine `text_editing` host-element positioning on iOS; flutter/flutter issues
   for "iOS keyboard scroll input into view" / "visualViewport" / "text field position web".
 

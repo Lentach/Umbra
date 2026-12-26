@@ -83,7 +83,7 @@ needs Docker with the staging image and Chrome. What each one plays: `docs/archi
   a leg or it never runs; `frontend-test-counts` then fails on the short sum. Emptying a listed
   dir fails its leg (`loading test/<dir> (failed)`: git drops empty dirs) — remove it from the leg.
 - `frontend-test-counts` — sums the 4 leg logs and checks them against root `CLAUDE.md`.
-- `session-lock` — Web Lock probe in headless Chrome.
+- `session-lock` — in headless Chrome: the Web Lock probe and the probe of the iPhone's focus guard.
 - `e2e-wire` — full-stack harness against a real backend + Postgres.
 - `e2e-isolated-probes` — the opt-in reset, enrolled-lock, encryption-proof and box round-trip
   probes on their own stack.
