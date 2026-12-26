@@ -110,6 +110,37 @@ void main() {
     });
   }
 
+  test('a store that opens again right before the wipe, and a row that lands '
+      'right after it, do not stand in the way of the next person', () async {
+    final page = await open();
+    await page.signIn(erased);
+
+    late ContentKv messages;
+    await erase(
+      page,
+      before: () async {
+        messages = await page.messages;
+        await page.keys.read(key: 'e2e_${erased}_any');
+      },
+      after: (round) async {
+        await messages
+            .setString('e2e_${erased}_decrypted_2', 'one more')
+            .catchError((Object _) => false); // it has forgotten its keys
+        if (round > 1) return;
+        await page.keys.write(
+          key: 'e2e_${erased}_session_2',
+          value: 'one more',
+        );
+      },
+    );
+    final identity = await page.signIn(next);
+    await page.write(next, 'a message of the next person');
+
+    final again = await open();
+    expect(await again.signIn(next), identity);
+    expect(await again.read(next), 'a message of the next person');
+  });
+
   test(
     'a tab that starts while everything is being erased starts once more',
     () async {

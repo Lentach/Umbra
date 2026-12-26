@@ -741,12 +741,15 @@ void main() {
           ..boots()
           ..site = () async => false;
 
-        settle(async, other.lock.beforeErase());
+        settle(async, other.lock.forgetKeysForErase());
         async.elapse(const Duration(minutes: 1));
         expect((here.revoked, here.restarts), (1, 0));
 
         here.site = () async => true;
         async.elapse(const Duration(seconds: 6));
+        expect(here.restarts, 1);
+        // A second call would cut off the page that is on its way.
+        async.elapse(const Duration(minutes: 1));
         expect((here.revoked, here.restarts), (1, 1));
       });
     });
