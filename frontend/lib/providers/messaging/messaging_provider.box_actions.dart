@@ -107,40 +107,6 @@ extension MessagingBoxActions on MessagingProvider {
     _ => null,
   };
 
-  /// [row] with the words [was] again, as [_editOverBox] handed them to
-  /// [_actions].
-  static MessageModel _unedited(MessageModel row, Object? was) => row.copyWith(
-    content: (was! as Map<String, Object?>)['content']! as String,
-    editedAt: _editTime(was),
-    clearEditedAt: _editTime(was) == null,
-  );
-
-  /// [edit] waited and will never go: the friend has another key than the one
-  /// it was made under. The message has the words again that the friend has,
-  /// unless it was edited since, and the chat says that the edit did not go.
-  Future<void> _undoKeptEdit(KeptAction edit) async {
-    final own = _account.userId;
-    final target = E2eEnvelope.parseAction(edit.jsons.first)!;
-    final wire = (senderId: target.targetSender, wireId: target.targetWire);
-    final found = await _chatRows.held(wire, edit.conversationId);
-    if (found == null || own != _account.userId || isMessageExpired(found)) {
-      return;
-    }
-    await _chatRows.update(
-      found,
-      (row) => row.editedAt?.isAtSameMomentAs(edit.at) ?? false
-          ? _unedited(row, ActionSender.friendHas(edit))
-          : null,
-    );
-    _reportEditFailed(found);
-  }
-
-  void _reportEditFailed(MessageModel message) => _actions.reportFailure(
-    editWindowOver(message)
-        ? BoxActionFailure.editTooLate
-        : BoxActionFailure.edit,
-  );
-
   /// Sends the edit of our box message [original] to [content], shown
   /// optimistically at [at] by `editMessage` (E19c): kept in the record once
   /// ANY device took it (the rest are retried, E19l) or it waits for a
@@ -207,7 +173,11 @@ extension MessagingBoxActions on MessagingProvider {
         // Read from its record, the row never held this edit: it is right as
         // it is, and the chat list, which showed the edit, takes it.
         if (lastEdit != at) return row;
-        return _unedited(row, undone);
+        return row.copyWith(
+          content: (undone! as Map<String, Object?>)['content']! as String,
+          editedAt: _editTime(undone),
+          clearEditedAt: _editTime(undone) == null,
+        );
       });
     }
     _conversationsProvider?.editSettled(
@@ -215,7 +185,11 @@ extension MessagingBoxActions on MessagingProvider {
       tryAgain: !sent && !isMessageExpired(original),
     );
     if (sent || !there) return;
-    _reportEditFailed(original);
+    _actions.reportFailure(
+      editWindowOver(original)
+          ? BoxActionFailure.editTooLate
+          : BoxActionFailure.edit,
+    );
   }
 
   /// Delete-for-everyone of our box message [messageId] (E19c): nothing is
