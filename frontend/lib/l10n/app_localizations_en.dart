@@ -547,6 +547,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get messageTimeRanOutUnsent => 'Time ran out, not sent';
 
   @override
+  String get messageTimeRanOut => 'Time ran out';
+
+  @override
   String get messageWaitingOnlyWhileOpen => 'Waiting to send. Keep Umbra open';
 
   @override

@@ -620,6 +620,16 @@ void main() {
   MessageModel rowOf(String tempId) =>
       rows().singleWhere((m) => m.tempId == tempId);
 
+  /// The chat with Bob is left and opened again: its warm cache shows first.
+  void openAnew() {
+    final now = DateTime.now();
+    tab.timeline
+      ..cacheChat(chat, now)
+      ..reset(TimelineReset.chatClosed)
+      ..showCached(chat, now)
+      ..openChat(chat, tab.timeline.rows, now);
+  }
+
   /// A send kept on the device (decision 104) that waits in line for Bob.
   Future<void> keepWaiting(
     String tempId, {
@@ -713,7 +723,6 @@ void main() {
       'pumping': {(own, bob)},
       'pumpAgain': {(own, bob)},
       'joined': {(own, bob)},
-      'ranOut': {'t1'},
       'leftHere': {'t1'},
       'pumpOwned': {'t1'},
       'places': {'t1'},
@@ -764,7 +773,6 @@ void main() {
           'mediaBodies',
           'confirmedMeanwhile',
           'rowsHeld',
-          'ranOut',
           'leftHere',
           'previews',
         }),
@@ -2305,7 +2313,7 @@ void main() {
       box.refuse.add(1);
       final answer = box.hold = Completer<void>();
       final retrying = outbox.retry('v1');
-      await settle();
+      await settle(120);
       final kept = await encryption.store.boxUnsent(own, chat);
       final wire = kept['v1']!['w'] as String;
       expect(
@@ -2624,9 +2632,9 @@ void main() {
         clock.elapse(const Duration(seconds: 30));
         box.line = BoxLine.down;
         clock.elapse(kBoxCatchUpLimit);
-        expect(outbox.ranOut(first), isFalse);
+        expect(rowOf(first).ranOut, isFalse);
         clock.elapse(const Duration(minutes: 1));
-        expect(outbox.ranOut(first), isTrue);
+        expect(rowOf(first).ranOut, isTrue);
         expect(outbox.busy, isFalse);
       });
     });
@@ -3196,23 +3204,29 @@ void main() {
     });
 
     // The network takes both away, and chance says which is told first.
-    for (final (name, fate) in [
-      ('waits, for the connection broke with it', BoxLine.down),
-      ('waits, for there is another one already', BoxLine.reading),
-      ('is red, for the connection stands', null),
+    for (final (name, falls) in [
+      ('waits, for the connection breaks with it', true),
+      ('is red, for the connection stands', false),
     ]) {
-      test('whose upload breaks off $name', () {
+      test('whose upload breaks off $name; so does the text behind it', () {
         inFakeTime((clock) {
           box.uploadAnswer = const BoxUnknown(BoxUnknownReason.offline);
-          showChat([photo()]);
+          final up = box.uploadHold = Completer<void>();
+          showChat([photo(), pending(third, id: -103, text: 'C')]);
           final said = <bool?>[];
           sendImage().then(said.add).ignore();
+          unawaited(send(third, text: 'C'));
+          clock.elapse(const Duration(seconds: 1));
+          up.complete();
           clock.elapse(const Duration(seconds: 1));
           expect(box.uploads, hasLength(1));
-          if (fate != null) box.line = fate;
+          if (falls) box.line = BoxLine.down;
           clock.elapse(const Duration(seconds: 5));
-          expect(said, [if (fate == null) false else null]);
-          expect(rowOf('m1').waitingToSend, fate != null);
+          expect(said, [if (falls) null else false]);
+          expect(told(rows()), [
+            ('', falls ? 'waits' : 'failed'),
+            ('C', falls ? 'waits' : 'sent'),
+          ]);
 
           box
             ..uploadAnswer = null
@@ -3221,7 +3235,37 @@ void main() {
             ..caughtUp()
             ..kickAll();
           clock.elapse(const Duration(seconds: 5));
-          expect(box.delivered, hasLength(fate == null ? 0 : 1));
+          expect(wordsIn(box), [if (falls) '', 'C']);
+        });
+      });
+    }
+
+    // The upload has a connection of its own: a phone that leaves the house
+    // hears late that the old one is gone.
+    for (final reason in [BoxUnknownReason.offline, BoxUnknownReason.timeout]) {
+      test('whose upload is told of the break (${reason.name}) after the next '
+          'connection has read its inbox goes again by itself', () {
+        inFakeTime((clock) {
+          final up = box.uploadHold = Completer<void>();
+          photoWithWords();
+          unawaited(sendImage());
+          unawaited(sendWords());
+          unawaited(send(third, text: 'C'));
+          clock.elapse(const Duration(seconds: 1));
+          box.line = BoxLine.reading;
+          outbox.kickAll();
+          clock.elapse(const Duration(seconds: 2));
+          box.line = BoxLine.open;
+          outbox.caughtUp();
+          clock.elapse(const Duration(seconds: 1));
+
+          box
+            ..uploadHold = null
+            ..uploadAnswers.add(BoxUnknown(reason));
+          up.complete();
+          clock.elapse(const Duration(seconds: 5));
+          expect(box.uploads, hasLength(2));
+          expect(wordsIn(box), ['', 'words', 'C']);
         });
       });
     }
@@ -3378,20 +3422,157 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 1100));
       expect(await encryption.store.boxUnsent(own, chat), isEmpty);
       expect(box.delivered, isEmpty);
+      final again = await outbox.unsentRows(chat);
+      expect([for (final m in again) m.content], ['', 'C'], reason: 'reopened');
       up.complete();
       expect(await Future.wait(sends), [true, true]);
       expect(wordsIn(box), ['', 'C']);
     });
 
-    test('one that waits for a connection ends with its timer', () async {
+    MessageModel underTimer(MessageModel row) =>
+        row.copyWith(disappearAfterSeconds: 60);
+
+    test('that waits for a connection ends with its own timer, its words with it: '
+        'its bytes are gone, and it never goes', () {
+      inFakeTime((clock) {
+        box.line = BoxLine.down;
+        showChat([
+          underTimer(photo()),
+          underTimer(pending(words, id: -102, text: 'words')),
+        ]);
+        unawaited(sendImage());
+        unawaited(sendWords());
+        clock.elapse(const Duration(seconds: 50));
+        expect(told(rows()), [('', 'waits'), ('words', 'waits')]);
+        expect(rowOf('m1').ranOut, isFalse);
+        clock.elapse(const Duration(seconds: 11));
+        expect(rowOf('m1').ranOut, isTrue);
+        expect(rowOf(words).ranOut, isTrue);
+        expect(outbox.busy, isFalse);
+
+        box.line = BoxLine.open;
+        outbox
+          ..caughtUp()
+          ..kickAll();
+        clock.elapse(const Duration(seconds: 10));
+        expect(box.uploads, isEmpty);
+        expect(box.delivered, isEmpty);
+        List<MessageModel>? again;
+        outbox.unsentRows(chat).then((rows) => again = rows).ignore();
+        clock.elapse(const Duration(seconds: 1));
+        expect(again, isEmpty);
+      });
+    });
+
+    test('that goes up over a working line is not ended by its own timer, nor '
+        'are the words and the text behind it', () {
+      inFakeTime((clock) {
+        box.line = BoxLine.down;
+        showChat([
+          underTimer(photo()),
+          underTimer(pending(words, id: -102, text: 'words')),
+          underTimer(pending(third, id: -103, text: 'C')),
+        ]);
+        unawaited(sendImage());
+        unawaited(sendWords());
+        unawaited(send(third, text: 'C'));
+        clock.elapse(const Duration(seconds: 55));
+        final up = box.uploadHold = Completer<void>();
+        box.line = BoxLine.open;
+        outbox
+          ..caughtUp()
+          ..kickAll();
+        clock.elapse(const Duration(seconds: 1));
+        expect(told(rows()), [
+          ('', 'sending'),
+          ('words', 'sending'),
+          ('C', 'sending'),
+        ]);
+        clock.elapse(const Duration(seconds: 6));
+        up.complete();
+        clock.elapse(const Duration(seconds: 1));
+        expect(wordsIn(box), ['', 'words', 'C']);
+      });
+    });
+
+    test('whose own timer runs out while the box answers takes its words '
+        'along', () {
+      inFakeTime((clock) {
+        box.offline.add(4);
+        showChat([
+          underTimer(photo()),
+          underTimer(pending(words, id: -102, text: 'words')),
+        ]);
+        unawaited(sendImage());
+        unawaited(sendWords());
+        clock.elapse(const Duration(seconds: 1));
+        expect(told(rows()), [('', 'waits'), ('words', 'waits')]);
+
+        box.offline.clear();
+        final answer = box.hold = Completer<void>();
+        clock.elapse(const Duration(seconds: 65));
+        answer.complete();
+        clock.elapse(const Duration(seconds: 1));
+        expect(told(rows()), [('', 'sent'), ('words', 'sent')]);
+      });
+    });
+
+    test('that only the inbox holds up goes although its own timer ran out, but '
+        'not after the longest wait for one', () {
+      for (final (late, goes) in [
+        (const Duration(minutes: 1), true),
+        (kBoxCatchUpLimit + const Duration(minutes: 2), false),
+      ]) {
+        inFakeTime((clock) {
+          box.line = BoxLine.down;
+          showChat([underTimer(photo())]);
+          unawaited(sendImage());
+          clock.elapse(const Duration(seconds: 1));
+          box.line = BoxLine.reading;
+          outbox.kickAll();
+          clock.elapse(const Duration(seconds: 50) + late);
+          box.line = BoxLine.open;
+          outbox.caughtUp();
+          clock.elapse(const Duration(seconds: 1));
+          expect(box.delivered, hasLength(goes ? 1 : 0));
+          expect(rowOf('m1').ranOut, !goes);
+        });
+      }
+    });
+
+    test('whose words are sent again after it do not pass it', () {
+      inFakeTime((clock) {
+        box.uploadAnswers.add(const BoxRefused(BoxCode.quotaExceeded));
+        photoWithWords();
+        unawaited(sendImage());
+        unawaited(sendWords());
+        clock.elapse(const Duration(seconds: 1));
+        expect(told(rows()).take(2), [('', 'failed'), ('words', 'failed')]);
+
+        final up = box.uploadHold = Completer<void>();
+        unawaited(outbox.retry('m1'));
+        unawaited(outbox.retry(words));
+        clock.elapse(const Duration(seconds: 20));
+        expect(box.delivered, isEmpty);
+        up.complete();
+        clock.elapse(const Duration(seconds: 1));
+        expect(wordsIn(box), ['', 'words']);
+      });
+    });
+
+    test('one that waits for a connection ends with its timer, and is gone when '
+        'its chat is opened again', () async {
       box.line = BoxLine.down;
       showChat([endsInASecond()]);
       expect(await send(third, text: 'C'), isNull);
-      expect(outbox.ranOut(third), isFalse);
+      expect(rowOf(third).ranOut, isFalse);
       raises = 0;
       await Future<void>.delayed(const Duration(milliseconds: 1100));
-      expect(outbox.ranOut(third), isTrue, reason: 'its row says so');
+      expect(rowOf(third).ranOut, isTrue, reason: 'its row says so');
       expect(raises, 1, reason: 'in that moment');
+      openAnew();
+      expect(rows(), isEmpty);
+      expect(await outbox.unsentRows(chat), isEmpty);
       box.line = BoxLine.open;
       outbox
         ..kickAll()
@@ -3441,6 +3622,48 @@ void main() {
         expect(encryption.encryptCalls, isEmpty);
       });
     }
+
+    MessageModel endsInASecond(MessageModel row) => row.copyWith(
+      createdAt: DateTime.now().subtract(const Duration(seconds: 4)),
+      disappearAfterSeconds: 5,
+    );
+
+    test('a red picture keeps its file as long as it is on screen: "Retry" sends '
+        'it once there is a way', () async {
+      final photo = pending('m1', text: '');
+      showChat([endsInASecond(photo.copyWith(messageType: MessageType.image))]);
+      final his = box.addresses[bob]!;
+      box.addresses[bob] = {};
+      expect(await sendImage(), isFalse);
+      expect(box.uploads, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(await outbox.unsentRows(chat), hasLength(1), reason: 'read again');
+
+      box.addresses[bob] = his;
+      await outbox.retry('m1');
+      await settle(80);
+      expect(box.uploads, hasLength(1));
+      expect(box.delivered, hasLength(1));
+    });
+
+    test('a red one is gone at the next opening once its own time is over', () async {
+      showChat([
+        endsInASecond(
+          pending('m1', text: '').copyWith(messageType: MessageType.image),
+        ),
+        endsInASecond(pending(first, id: -102, text: 'A')),
+      ]);
+      box.addresses[bob] = {};
+      final sends = [sendImage(), send(first, text: 'A')];
+      expect(await Future.wait(sends), [false, false]);
+      openAnew();
+      expect(rows(), hasLength(2));
+      expect(await outbox.unsentRows(chat), hasLength(2));
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      openAnew();
+      expect(rows(), isEmpty);
+      expect(await outbox.unsentRows(chat), isEmpty);
+    });
 
     test('one that turns red while its chat is closed stands at the time it '
         'turned red when that is opened', () async {

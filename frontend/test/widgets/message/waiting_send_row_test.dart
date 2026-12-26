@@ -168,6 +168,17 @@ void main() {
       findsOneWidget,
     );
 
+    // Its own timer ran out then: nobody knows that it was not sent.
+    await pumpRow(
+      tester,
+      waiting.copyWith(ranOut: true),
+      locale: const Locale('pl'),
+    );
+    expect(
+      find.text('Czas minął. Znajomy mógł ją już dostać.'),
+      findsOneWidget,
+    );
+
     final red = waiting.copyWith(waitingToSend: false);
     h.provider.seedMessagesForTest(10, [red]);
     await pumpRow(tester, red);

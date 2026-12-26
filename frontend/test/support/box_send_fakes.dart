@@ -343,6 +343,9 @@ class ScriptedSendOutbox extends SendOutbox {
   /// When set, the media route answers this instead of storing the body.
   BoxResult<BoxMediaRef>? uploadAnswer;
 
+  /// What it answers next, one each, before that.
+  final List<BoxResult<BoxMediaRef>> uploadAnswers = [];
+
   /// When set, every `POST /box/media` waits for it: an upload in flight.
   Completer<void>? uploadHold;
 
@@ -382,7 +385,9 @@ class ScriptedSendOutbox extends SendOutbox {
   ) async {
     uploads.add((to, framed));
     await uploadHold?.future;
-    final answer = uploadAnswer;
+    final answer = uploadAnswers.isEmpty
+        ? uploadAnswer
+        : uploadAnswers.removeAt(0);
     if (answer != null) return answer;
     final id = Uint8List(kBoxMediaIdBytes)..[0] = media.length + 1;
     media[boxB64(id)] = framed;

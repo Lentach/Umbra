@@ -286,6 +286,74 @@ void main() {
       expect([for (final m in t.cached(chat)) m.content], ['1', 'W', '2']);
     });
 
+    MessageModel ends(MessageModel m) => m.copyWith(
+      ranOut: true,
+      standsAt: t0.add(const Duration(seconds: 60)),
+    );
+
+    test('one whose time ran out unsent stands where that was, above what comes '
+        'later; a resume keeps it, leaving the chat does not', () {
+      const waits = MessageDeliveryStatus.failed;
+      t.openChat(chat, [ours('A', status: waits, waiting: true)], t0);
+      t.changeUnsent('temp_1_65_1', ends);
+      show(ours('B', id: 9, second: 70, status: MessageDeliveryStatus.sent));
+      expect(shown(), ['A', 'B']);
+
+      t
+        ..cacheChat(chat, t0)
+        ..showCached(chat, t0);
+      expect(shown(), ['A', 'B'], reason: 'the app came back to it');
+      t
+        ..reset(TimelineReset.chatClosed)
+        ..showCached(chat, t0);
+      expect(shown(), ['B']);
+    });
+
+    test('a red one whose own time is over stays on screen, also after a resume; '
+        'it is not there when its chat is opened, nor kept for that', () {
+      t.openChat(chat, [
+        ours('A', status: MessageDeliveryStatus.failed)
+            .copyWith(disappearAfterSeconds: 30),
+        ours('B', id: 9, second: 1, status: MessageDeliveryStatus.sent),
+      ], t0);
+      final later = t0.add(const Duration(seconds: 31));
+      t
+        ..cacheChat(chat, later)
+        ..expire(later)
+        ..showCached(chat, later);
+      expect(shown(), ['A', 'B']);
+
+      t
+        ..reset(TimelineReset.chatClosed)
+        ..showCached(chat, t0);
+      expect(shown(), ['A', 'B'], reason: 'its time is not over');
+      t.showCached(chat, later);
+      expect(shown(), ['B']);
+      expect(t.cached(chat), hasLength(2));
+      t.expire(later);
+      expect(t.cached(chat), hasLength(1));
+    });
+
+    for (final (name, leave) in [
+      ('left', () => t.reset(TimelineReset.chatClosed)),
+      ('changed for another one', () => t.openChat(chat + 1, const [], t0)),
+    ]) {
+      test('one whose time ran out after its chat was $name is not there when '
+          'that is opened', () {
+        t
+          ..openChat(chat, [
+            ours('A', status: MessageDeliveryStatus.failed, waiting: true),
+            ours('B', id: 9, second: 1, status: MessageDeliveryStatus.sent),
+          ], t0)
+          ..cacheChat(chat, t0);
+        leave();
+        t
+          ..changeUnsent('temp_1_65_1', ends)
+          ..showCached(chat, t0);
+        expect(shown(), ['B']);
+      });
+    }
+
     for (final order in ['BA', 'AB']) {
       test('two red ones confirmed, ${order[0]} first: neither moves by '
           'itself', () {

@@ -202,10 +202,6 @@ abstract interface class MessageOutbox {
   /// Whether a message of ours to [friend] stands in the line.
   bool inLine(int friend);
 
-  /// Whether [tempId] waited until its own timer ran out: it is never sent, and
-  /// its row is gone when its chat is opened again.
-  bool ranOut(String? tempId);
-
   /// Whether something runs or waits that a restart would cut or lose: a send
   /// from its start (reading the file included) to its end, an attachment
   /// that only this process holds, or work under [holding].
@@ -399,6 +395,20 @@ final class _Place {
   /// although its own timer ran out behind another one.
   bool waits;
 
+  /// When its own timer runs out (ms), which counts from the writing, for a
+  /// file as for a text. Null without one.
+  int? get endsAt => switch ((file, record)) {
+    (_File(:final at, :final ttl?), _) =>
+      at.millisecondsSinceEpoch + ttl * 1000,
+    (null, {'at': final int at, 'ttl': final int ttl}) => at + ttl * 1000,
+    _ => null,
+  };
+
+  bool get timeIsUp {
+    final endsAt = this.endsAt;
+    return endsAt != null && endsAt <= clock.now().millisecondsSinceEpoch;
+  }
+
   /// Its copy is written, or the storage did not take it.
   Future<void> kept = Future<void>.value();
 
@@ -533,7 +543,7 @@ typedef ConfirmedAgain =
 
 /// A kept copy as this process knows it: its chat, when its own timer destroys
 /// it (ms), and whether it was seen in the storage.
-typedef _Kept = ({int chat, int? endsAt, bool seen});
+typedef _Kept = ({int chat, int? endsAt, bool seen, String? under});
 
 /// A message of ours the friend confirmed although no box answer said so, his
 /// devices that did, and his identity then.
@@ -674,7 +684,8 @@ enum _ResendResult {
 /// an anchor move, the journal judged, box / E2E ready, a finished list
 /// refresh, conversations loaded, a new waiting message); a missed kick is
 /// healed by the next, and one that comes before the inbox of a new connection
-/// is read is made good then ([MessageOutbox.caughtUp]). The pump has no timer.
+/// is read is made good then ([MessageOutbox.caughtUp]). Only a box that takes
+/// none now is asked again by a timer ([kBoxBusyWait]).
 /// One tab of the app sends to a friend at a time ([_inTurn]).
 /// All of its state is keyed by (account, friend) so a switch of account
 /// never shares it.
@@ -761,9 +772,6 @@ final class BoxMessageOutbox implements MessageOutbox {
   final Set<(int, int)> _pumping = {};
   final Set<(int, int)> _pumpAgain = {};
   final Set<(int, int)> _joined = {};
-
-  /// Messages whose own timer ran out while they waited ([ranOut]).
-  final Set<String> _ranOutUnsent = {};
 
   /// Messages that left the line here, sent or red: a storage that does not
   /// take that shows them as waiting for ever, and they are not taken from it
@@ -1122,9 +1130,6 @@ final class BoxMessageOutbox implements MessageOutbox {
   bool inLine(int friend) => _places.values.any((p) => p.friend == friend);
 
   @override
-  bool ranOut(String? tempId) => _ranOutUnsent.contains(tempId);
-
-  @override
   bool get busy =>
       _held > 0 ||
       _runningSends.isNotEmpty ||
@@ -1230,7 +1235,6 @@ final class BoxMessageOutbox implements MessageOutbox {
         _boxMediaBodies.removeWhere((tempId, _) => gone(tempId));
         _confirmedMeanwhile.clear();
         _rowsHeld.removeWhere((tempId, _) => gone(tempId));
-        _ranOutUnsent.clear();
         _previews.clear();
       case OutboxReset.reconnect:
         // One whose send still runs keeps its latch, or a second try would
@@ -1260,7 +1264,6 @@ final class BoxMessageOutbox implements MessageOutbox {
         _pumpOwned.clear();
         _leaveLine(all: true);
         _leftHere.clear();
-        _ranOutUnsent.clear();
         _sendNeverGoes.clear();
         _previews.clear();
         _userDeletedTempIds.clear();
@@ -1337,7 +1340,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     'pumping': {..._pumping},
     'pumpAgain': {..._pumpAgain},
     'joined': {..._joined},
-    'ranOut': {..._ranOutUnsent},
     'leftHere': {..._leftHere},
     'pumpOwned': {..._pumpOwned},
     'places': {..._places.keys},
@@ -1374,7 +1376,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     _pumping.add((own, friend));
     _pumpAgain.add((own, friend));
     _joined.add((own, friend));
-    _ranOutUnsent.add(tempId);
     _leftHere.add(tempId);
     _tooEarly.add((own, friend));
     _previews[tempId] = null;
@@ -1410,7 +1411,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     );
     _confirmed[(own, friend)] = [];
     _promoting[tempId] = 10;
-    _keptIn[tempId] = (chat: 0, endsAt: null, seen: true);
+    _keptIn[tempId] = (chat: 0, endsAt: null, seen: true, under: null);
     _goneQuotes.add((senderId: friend, wireId: 'wire-$tempId'));
     _confirmedMeanwhile[tempId] = (
       chat: 0,
@@ -1448,7 +1449,10 @@ final class BoxMessageOutbox implements MessageOutbox {
       return;
     }
     final now = DateTime.now();
-    final (record, file) = _sentAgain(row, tempId, now);
+    // Words tapped again after their picture still go behind it, not past it.
+    final under = _keptIn[tempId]?.under;
+    final behind = _places.containsKey(under) ? under : null;
+    final (record, file) = _sentAgain(row, tempId, now, behind: behind);
     if (record == null && file == null) return;
     _showSending(tempId);
     await _join(
@@ -1458,6 +1462,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         friend: friend,
         chat: row.conversationId,
         order: now.millisecondsSinceEpoch,
+        behind: behind,
         tapped: _tappedOn(own, friend),
         record: record,
         file: file,
@@ -1471,8 +1476,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   (Map<String, dynamic>?, _File?) _sentAgain(
     MessageModel row,
     String tempId,
-    DateTime now,
-  ) {
+    DateTime now, {
+    String? behind,
+  }) {
     final type = row.messageType.name.toUpperCase();
     final url = row.mediaUrl;
     final uploaded = isBoxMediaUrl(url);
@@ -1495,6 +1501,7 @@ final class BoxMessageOutbox implements MessageOutbox {
             triedAt: row.triedAt,
             replyToId: row.replyToMessageId,
             replyTo: row.replyTo,
+            behind: behind,
             media: uploaded
                 ? {
                     'mediaUrl': url,
@@ -2189,10 +2196,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     final _Place(:tempId, :own, :friend) = place;
     final file = place.file!;
     final recording = file.recording;
-    if (place.waits) {
-      place.waits = false;
-      _setRow(tempId, status: MessageDeliveryStatus.sending, waiting: false);
-    }
+    final connection = _connection;
     bool? up;
     try {
       up = await _uploadOf(place, file);
@@ -2215,16 +2219,16 @@ final class BoxMessageOutbox implements MessageOutbox {
       return;
     }
     if (up == false) await _endWaiting(place);
-    if (up == null) {
-      // The other files as well, and the words under them.
-      _wait(
-        _placesOf(
-          own,
-          friend,
-        ).where((place) => place.file != null || place.behind != null),
-      );
-    } else {
+    if (up != null) {
       _look(own, friend);
+    } else if (_connection != connection) {
+      // The upload has a connection of its own and may hear late of the break:
+      // the wake-ups of the next one met a file on its way, and are used up.
+      _startPump(own, friend);
+    } else {
+      // No connection, the gate shut, no way to him known: the end of that wakes
+      // the line.
+      _wait(_placesOf(own, friend));
     }
   }
 
@@ -2240,13 +2244,13 @@ final class BoxMessageOutbox implements MessageOutbox {
     final _Place(:tempId, :friend) = place;
     final outbox = _boxLinks.outbox;
     if (outbox == null) return null;
-    if (file.replyToId != null && _boxQuoteOf(file.replyTo) == null) {
-      e2eFlowLog('BOX_MEDIA_NO_QUOTE', {'tempId': tempId});
-      return false;
-    }
-    final way = await _wayTo(friend, outbox);
-    if (way != true) return way;
+    final named = file.replyToId == null || _boxQuoteOf(file.replyTo) != null;
+    if (!named) e2eFlowLog('BOX_MEDIA_NO_QUOTE', {'tempId': tempId});
+    final way = named ? await _wayTo(friend, outbox) : false;
+    if (way == null) return null;
+    // Held before it turns red as well: Retry has nothing else to send.
     final body = await _bodyOf(place, file);
+    if (!way) return false;
     final route = await _frames.route(
       friend,
       outbox,
@@ -2260,6 +2264,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     final to = route.targets.first;
     final permit = _frames.permitFor(friend, to: [to]);
     if (permit == null) return null;
+    _goOn(_placesOf(place.own, friend));
     final framed = frameMediaToRung(body.ciphertext);
     final connection = _connection;
     final answer = switch (outbox) {
@@ -2292,9 +2297,9 @@ final class BoxMessageOutbox implements MessageOutbox {
         });
         if (reason == BoxUnknownReason.offline && _line != BoxLine.down) {
           await Future<void>.delayed(kBreakToldLate);
-          if (_connection != connection) return null;
         }
-        return _line == BoxLine.down ? null : false;
+        final stands = _line != BoxLine.down && _connection == connection;
+        return stands ? false : null;
     }
     _boxMediaBodies.remove(tempId);
     final url = boxMediaUrl(boxB64(id));
@@ -2586,8 +2591,12 @@ final class BoxMessageOutbox implements MessageOutbox {
       _putUpNext(places, files);
       final next = _nextOf(places);
       if (next == null) {
-        // The end of a file, or of the wait for it, looks again.
-        if (places.isNotEmpty) return !places.any((place) => place.onItsWay);
+        if (places.isNotEmpty) {
+          // The end of a file, or of the wait for it, looks again.
+          if (places.any((place) => place.onItsWay)) return false;
+          _noteInbox(places);
+          return true;
+        }
         // Nothing waits, so nothing can be overtaken: the rows the friend
         // never confirmed go again, once per address change.
         final since = open ? _boxResendDue.remove(friend) : null;
@@ -2597,12 +2606,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         return false;
       }
       if (!_mayGo(next)) {
-        // The gate is open: nothing but the inbox holds them up.
-        if (_line == BoxLine.reading) {
-          for (final place in places) {
-            place.heldByInbox = true;
-          }
-        }
+        _noteInbox(places);
         return true;
       }
       final way = await _wayTo(friend, outbox);
@@ -2624,6 +2628,15 @@ final class BoxMessageOutbox implements MessageOutbox {
       }
     }
     return false;
+  }
+
+  /// The gate is open and [places] do not go: while the inbox is read, nothing
+  /// else holds them up.
+  void _noteInbox(List<_Place> places) {
+    if (_line != BoxLine.reading) return;
+    for (final place in places) {
+      place.heldByInbox = true;
+    }
   }
 
   /// The box is asked for [place] again after [kBoxBusyWait], then after twice
@@ -2735,20 +2748,18 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
     final line = <_Place>[];
     for (final place in _placesOf(own, friend)) {
-      final kept = _keptIn[place.tempId];
+      if (_leftLine(place)) continue;
+      if (_isOver(place)) {
+        _endsUnsent(place);
+        continue;
+      }
       if (stored.containsKey(place.tempId) ||
           place.record == null ||
           _places.containsKey(place.behind) ||
-          !(kept?.seen ?? false)) {
+          !(_keptIn[place.tempId]?.seen ?? false) ||
+          // The storage destroyed its copy in time.
+          place.timeIsUp) {
         line.add(place);
-        continue;
-      }
-      if (_ranOut(kept)) {
-        if (_outlivesItsTimer(place, kept!.endsAt!)) {
-          line.add(place);
-        } else {
-          _endsUnsent(place);
-        }
         continue;
       }
       switch (await _elsewhere(place.tempId)) {
@@ -2803,18 +2814,15 @@ final class BoxMessageOutbox implements MessageOutbox {
     _endInTime(place);
   }
 
-  /// Whether the timer of the message [kept] is a copy of ran out: the storage
-  /// destroys it then, at its next look.
-  static bool _ranOut(_Kept? kept) {
-    final endsAt = kept?.endsAt;
-    return endsAt != null && endsAt <= clock.now().millisecondsSinceEpoch;
-  }
-
-  /// Whether [place], whose own timer ended it at [endsAt], goes all the same
-  /// (C8): the connection works. It shows the clock, for the ones before it take
-  /// their time; or nothing but the inbox held it up, as long as one may.
-  static bool _outlivesItsTimer(_Place place, int endsAt) =>
-      !place.waits || _inboxMayTake(place, endsAt) > 0;
+  /// Whether the own timer of [place] ended it. Not one that shows the clock,
+  /// for the ones before it take their time, nor one that nothing but the inbox
+  /// held up, as long as that may take: the connection works (C8). Words under a
+  /// picture end with that.
+  bool _isOver(_Place place) =>
+      place.waits &&
+      place.timeIsUp &&
+      !_places.containsKey(place.behind) &&
+      _inboxMayTake(place, place.endsAt!) <= 0;
 
   /// How long (ms) [place], ended at [endsAt], is still kept for the inbox.
   static int _inboxMayTake(_Place place, int endsAt) => place.heldByInbox
@@ -2825,11 +2833,14 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   /// [place] says that it waits from now on, and stops in the moment its own
   /// timer runs out, or the time an inbox may take after that, not at the next
-  /// look. An attachment that is not up has no copy whose time could run out: it
-  /// goes whenever it can.
+  /// look.
   void _endInTime(_Place place) {
-    final endsAt = _keptIn[place.tempId]?.endsAt;
-    if (endsAt == null || place.ends != null) return;
+    final endsAt = place.endsAt;
+    if (endsAt == null ||
+        place.ends != null ||
+        _places.containsKey(place.behind)) {
+      return;
+    }
     final left = endsAt - clock.now().millisecondsSinceEpoch;
     // A browser fires a timer of more than 24 days at once.
     final wait = (left > 0 ? left : _inboxMayTake(place, endsAt)).clamp(
@@ -2839,8 +2850,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     place.ends = Timer(Duration(milliseconds: wait), () {
       place.ends = null;
       if (_leftLine(place) || !place.waits) return;
-      if (_ranOut(_keptIn[place.tempId]) &&
-          !_outlivesItsTimer(place, endsAt)) {
+      if (_isOver(place)) {
         _endsUnsent(place);
       } else {
         _endInTime(place);
@@ -2848,14 +2858,19 @@ final class BoxMessageOutbox implements MessageOutbox {
     });
   }
 
-  /// [place] waited until its own timer ran out: it is never sent, and its row
-  /// says so until the chat is opened again.
+  /// [place] waited until its own timer ran out: it is never sent, with the
+  /// words under it. Nothing of it stays but the row on screen, which says so
+  /// until its chat is left.
   void _endsUnsent(_Place place) {
-    for (final ended in [place, ..._wordsUnder(place.tempId)]) {
-      _ranOutUnsent.add(ended.tempId);
-      _leave(ended, taken: false);
-      _sendTokenByTempId.remove(ended.tempId);
-      _keptIn.remove(ended.tempId);
+    final ended = [
+      place.tempId,
+      for (final words in _wordsUnder(place.tempId)) words.tempId,
+    ];
+    _forgetKept(ended);
+    final now = clock.now();
+    for (final tempId in ended) {
+      _kept.drop(place.own, tempId).ignore();
+      _change(tempId, (m) => m.copyWith(ranOut: true, standsAt: now));
     }
     changed.raise();
   }
@@ -2913,14 +2928,25 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
     _pumpOwned.add(tempId);
     _boxInFlight.add(tempId);
-    if (place.waits) {
+    _goOn([place, ..._wordsUnder(tempId)]);
+    return true;
+  }
+
+  /// [places] are on their way: each shows the clock, and its own timer does not
+  /// end it (C8).
+  void _goOn(Iterable<_Place> places) {
+    for (final place in places) {
+      if (!place.waits) continue;
       place
         ..waits = false
         ..ends?.cancel()
         ..ends = null;
-      _setRow(tempId, status: MessageDeliveryStatus.sending, waiting: false);
+      _setRow(
+        place.tempId,
+        status: MessageDeliveryStatus.sending,
+        waiting: false,
+      );
     }
-    return true;
   }
 
   /// Whether unsent [tempId] ([wire]) went out after all: its record is stored,
@@ -3551,6 +3577,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       chat: conversationId,
       endsAt: ttl is int ? (entry['at']! as int) + ttl * 1000 : null,
       seen: seen,
+      under: entry[KeptSends.under] as String?,
     );
   }
 
@@ -3692,6 +3719,20 @@ final class BoxMessageOutbox implements MessageOutbox {
         _withdraw(tempId, conversationId, wireId: wire);
       }
     }
+    // A red one that only this process has ends by its own timer as well, once
+    // it is off the screen: until then "Retry" needs its file.
+    final now = DateTime.now();
+    final over = [
+      for (final MapEntry(key: tempId, value: row) in _rowsHeld.entries)
+        if (isUnsentOver(row, now) &&
+            _timeline.rowWhere((m) => m.tempId == tempId) == null)
+          tempId,
+    ];
+    for (final tempId in over) {
+      final recording = _boxMediaBodies[tempId]?.recording;
+      _deleteRecording(tempId, recording).ignore();
+    }
+    _forgetKept(over);
     return [
       for (final MapEntry(key: tempId, value: entry) in entries.entries)
         if (!_userDeletedTempIds.contains(tempId))

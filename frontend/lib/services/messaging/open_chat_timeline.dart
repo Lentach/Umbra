@@ -145,9 +145,16 @@ final class OpenChatTimeline implements Timeline {
   bool showCached(int conversationId, DateTime now) {
     final cached = _cache[conversationId];
     if (cached == null || cached.isEmpty) return false;
-    _rows = List.from(cached.where((m) => !isMessageExpired(m, now)));
+    _rows = List.from(cached.where((m) => !_isOver(conversationId, m, now)));
     return true;
   }
+
+  /// Whether the warm cache of [conversationId] ends [m]. An unsent one stays on
+  /// screen after its time, a resume included, and is not there when its chat is
+  /// opened again.
+  bool _isOver(int conversationId, MessageModel m, DateTime now) =>
+      isMessageExpired(m, now) ||
+      conversationId != _openConversationId && isUnsentOver(m, now);
 
   @override
   void merge(Iterable<MessageModel> missing) {
@@ -357,7 +364,7 @@ final class OpenChatTimeline implements Timeline {
       final list = _cache[cid];
       if (list == null) continue;
       final before = list.length;
-      list.removeWhere((m) => isMessageExpired(m, now));
+      list.removeWhere((m) => _isOver(cid, m, now));
       if (list.length != before) hadExpiredInCache = true;
       if (list.isEmpty) _cache.remove(cid);
     }

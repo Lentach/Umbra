@@ -550,6 +550,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get messageTimeRanOutUnsent => 'Czas minął, nie wysłano';
 
   @override
+  String get messageTimeRanOut => 'Czas minął';
+
+  @override
   String get messageWaitingOnlyWhileOpen =>
       'Czeka na wysłanie. Nie zamykaj Umbry';
 

@@ -169,6 +169,11 @@ class MessageModel {
   /// from the box: the friend may already have it, with this time.
   final DateTime? triedAt;
 
+  /// An own message that waited until its own timer ran out: it is never sent,
+  /// its row says so where it stood then, and is gone when its chat is opened
+  /// again.
+  final bool ranOut;
+
   /// The time this row is sorted by.
   DateTime get place => standsAt ?? createdAt;
 
@@ -176,6 +181,7 @@ class MessageModel {
   bool get isOnItsWay =>
       id < 0 &&
       tempId != null &&
+      !ranOut &&
       (waitingToSend || deliveryStatus == MessageDeliveryStatus.sending);
 
   /// True when this row is a SELF-SYNC copy: our own account sent it, but a
@@ -269,6 +275,7 @@ class MessageModel {
     this.waitingToSend = false,
     this.standsAt,
     this.triedAt,
+    this.ranOut = false,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
@@ -390,6 +397,7 @@ class MessageModel {
     DateTime? standsAt,
     DateTime? triedAt,
     bool clearTriedAt = false,
+    bool? ranOut,
     DateTime? createdAt,
   }) {
     return MessageModel(
@@ -431,6 +439,7 @@ class MessageModel {
       waitingToSend: waitingToSend ?? this.waitingToSend,
       standsAt: standsAt ?? this.standsAt,
       triedAt: clearTriedAt ? null : triedAt ?? this.triedAt,
+      ranOut: ranOut ?? this.ranOut,
     );
   }
 }

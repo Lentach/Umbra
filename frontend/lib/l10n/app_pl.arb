@@ -200,6 +200,8 @@
   "@messageWaitingTapCalmLine": {"description": "Under an own message that waits to be sent while the friend's new-device line (the calm line, decision 152) is still untapped. Calm on purpose: grey, a clock, no Retry; the app sends it by itself after the tap. Also the row's screen-reader label."},
   "messageTimeRanOutUnsent": "Czas minął, nie wysłano",
   "@messageTimeRanOutUnsent": {"description": "Under an own message with a disappearing timer that ran out while it waited to be sent: it is not sent any more. Grey, a clock."},
+  "messageTimeRanOut": "Czas minął",
+  "@messageTimeRanOut": {"description": "The same for one that was tried without an answer; messageMayHaveArrived follows it, so it must not say that it was not sent."},
   "messageWaitingOnlyWhileOpen": "Czeka na wysłanie. Nie zamykaj Umbry",
   "@messageWaitingOnlyWhileOpen": {"description": "Under an own photo, video or voice note that waits to be sent and is not on the server yet: closing the app loses it. Grey, a clock."},
   "messageMayHaveArrived": "Znajomy mógł ją już dostać.",

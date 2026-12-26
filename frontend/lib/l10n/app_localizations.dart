@@ -1034,6 +1034,12 @@ abstract class AppLocalizations {
   /// **'Czas minął, nie wysłano'**
   String get messageTimeRanOutUnsent;
 
+  /// The same for one that was tried without an answer; messageMayHaveArrived follows it, so it must not say that it was not sent.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czas minął'**
+  String get messageTimeRanOut;
+
   /// Under an own photo, video or voice note that waits to be sent and is not on the server yet: closing the app loses it. Grey, a clock.
   ///
   /// In pl, this message translates to:

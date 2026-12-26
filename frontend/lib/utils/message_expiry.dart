@@ -20,6 +20,17 @@ bool isMessageExpired(MessageModel message, [DateTime? now]) {
   return false;
 }
 
+/// Whether own [message] did not go out and its own timer, which counts from the
+/// writing then, is over. Not one that is on its way: the line ends that.
+bool isUnsentOver(MessageModel message, DateTime now) {
+  if (message.ranOut) return true;
+  final ttl = message.disappearAfterSeconds;
+  return ttl != null &&
+      message.deliveryStatus == MessageDeliveryStatus.failed &&
+      !message.waitingToSend &&
+      !message.createdAt.add(Duration(seconds: ttl)).isAfter(now);
+}
+
 /// Delay between a message expiring and its plaintext being DESTROYED.
 ///
 /// Covers the server's own lag plus error in the server-time estimate. The

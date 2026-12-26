@@ -91,8 +91,9 @@ abstract interface class Timeline implements TimelineRead {
   );
 
   /// The rows become a NEW list of the warm cache of [conversationId] without
-  /// what expired at [now]. False, and nothing changes, when the cache is cold
-  /// or empty.
+  /// what expired at [now], and in a chat that was not open without an unsent
+  /// message whose own time is over (`isUnsentOver`). False, and nothing
+  /// changes, when the cache is cold or empty.
   bool showCached(int conversationId, DateTime now);
 
   /// The rows become a NEW list: the rows held and [missing], in the order of
@@ -175,7 +176,8 @@ abstract interface class Timeline implements TimelineRead {
   void dropCache(int conversationId);
 
   /// What expired at [now] leaves the warm caches (an emptied cache goes) and
-  /// the open rows. False, and nothing changes, when nothing had expired.
+  /// the open rows, those not open what [showCached] would not show. False, and
+  /// nothing changes, when nothing had expired.
   bool expire(DateTime now);
 
   /// [id] was deleted here: a later read of its record must not show it.

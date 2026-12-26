@@ -628,7 +628,7 @@ extension MessagingSend on MessagingProvider {
   SendWaitReason sendWaitReason(MessageModel row) {
     final own = _account.userId;
     if (own == null) return SendWaitReason.other;
-    if (_outbox.ranOut(row.tempId)) return SendWaitReason.timeRanOut;
+    if (row.ranOut) return SendWaitReason.timeRanOut;
     final friend = _friendOfConversation(row.conversationId, own);
     if (friend != null && hasCalmHold(friend)) {
       return SendWaitReason.calmLineUntapped;
