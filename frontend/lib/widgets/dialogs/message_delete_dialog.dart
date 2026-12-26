@@ -19,7 +19,7 @@ Future<void> askToDeleteMessage(
   MessageModel message, {
   required bool isMine,
 }) {
-  final asked = messaging.rowNow(message);
+  final asked = _rowNow(messaging, message);
   return showMessageDeleteDialog(
     context: context,
     isMine: isMine,
@@ -27,7 +27,7 @@ Future<void> askToDeleteMessage(
     wireId: asked.wireId,
     mayHaveArrived: asked.triedAt != null,
     onDeleteForMe: () {
-      final now = messaging.rowNow(asked);
+      final now = _rowNow(messaging, asked);
       final went = now.id != asked.id;
       if (!went && (now.triedAt == null || asked.triedAt != null)) {
         messaging.deleteMessage(asked.id, forEveryone: false);
@@ -39,6 +39,17 @@ Future<void> askToDeleteMessage(
         messaging.deleteMessage(asked.id, forEveryone: true),
   );
 }
+
+/// [row] as its chat holds it now: an unsent one may have been tried or have
+/// gone out since it was drawn. [row] itself once the chat holds it no more.
+MessageModel _rowNow(MessagingProvider messaging, MessageModel row) =>
+    messaging.messages
+        .where(
+          (m) =>
+              m.id == row.id || (row.tempId != null && m.tempId == row.tempId),
+        )
+        .firstOrNull ??
+    row;
 
 Future<void> showMessageDeleteDialog({
   required BuildContext context,
