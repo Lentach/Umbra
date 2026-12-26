@@ -61,7 +61,7 @@ Branch `fix/action-panel-transitions` off master. Version bump to **0.0.94**. Al
 ## 5. Constraints (inviolable)
 
 - E2E send dispatch is a trust boundary: `_send()` → `sendMessage`/`editMessage`/`sendImage`, trim/empty guard, staged image-then-caption ordering. Do not touch.
-- NEVER remove the DOM focus guard (§2). NEVER reintroduce: global scroll-lock (`21d98d7`), DOM pin pre-arm on pointer-down (0.0.69), cosmetic focus mask (0.0.70), `interactive-widget` changes for iOS reasons. See flash-handoff §3/§7.
+- NEVER remove the DOM focus guard (§2). NEVER reintroduce: global scroll-lock (`21d98d7`), DOM pin pre-arm on pointer-down (0.0.69), cosmetic focus mask (0.0.70), `interactive-widget` in `index.html` (iOS obeys it since 27.3 and hides the message box, #479). See flash-handoff §3/§7.
 - The 0.0.93 Android panel-tap dismissal (keyboard drops, panel stays; iOS gated off) is device-confirmed and must not regress. Contract in `frontend/CLAUDE.md` §7.
 - Frontend builds on the PC only (`.\deploy-web.ps1` from repo root — verify it targets the OVH VPS post-migration; the server cannot compile Flutter web). Version = bump PATCH from current `frontend/pubspec.yaml` on master (0.0.95 at write time). Feature branch + PR; NEVER merge to master without the user's explicit OK. Never uninstall / clear site data on a device (wipes E2E keys).
 - One agent per working tree: if another session is active in `C:/Users/Lentach/Desktop/fireplace`, work in a git worktree.
