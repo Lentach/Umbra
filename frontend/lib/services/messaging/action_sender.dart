@@ -131,6 +131,7 @@ final class ActionSender {
     if (outbox == null || peer == null) return failed('no_box');
     final addresses = outbox.addressesFor(peer);
     if (addresses.isEmpty) return failed('no_route');
+    final identity = _frames.identityOf(peer);
     await _owed.loadKept();
     if (own != _account.userId) return failed('signed_out');
 
@@ -171,6 +172,7 @@ final class ActionSender {
       ttl: endsAt == null
           ? null
           : max(1, (endsAt.difference(sentAt).inMilliseconds / 1000).ceil()),
+      identity: identity,
       jsons: [for (final e in emojis) build(e)],
       copyJsons: [for (final e in emojis) build(e, to: peer)],
       note: {
@@ -210,6 +212,10 @@ final class ActionSender {
   }
 
   static const String _was = 'was';
+
+  /// What the friend has instead of [action], which waited and never went: what
+  /// the message had before the first one of its kind that waited.
+  static Object? friendHas(KeptAction action) => action.note[_was];
 
   /// The reactions the friend may have beside the one it takes the place of.
   static const String _may = 'may';
