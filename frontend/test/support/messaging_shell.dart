@@ -652,8 +652,12 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
 
   // PR 2.5-2
   @override
-  Future<void> endBoxFriendship(int userId, {required bool block}) async =>
-      ended.add((userId, block));
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactRecord? began,
+    ContactName? name,
+  }) async => ended.add((userId, block));
 
   @override
   void offerAgain(int userId, {bool requests = false}) =>
@@ -1244,8 +1248,11 @@ class MessagingShell {
 
   // PR 2.5-2
   /// `FriendsProvider` ends the friendship with [id] over the box.
-  Future<void> endFriendship(int id, {required bool block}) =>
-      _provider.endBoxFriendship(id, block: block);
+  Future<void> endFriendship(
+    int id, {
+    required bool block,
+    ContactName? name,
+  }) => _provider.endBoxFriendship(id, block: block, name: name);
 
   // PR 2.5-2
   /// The chat list set the timer of the chat with [id].

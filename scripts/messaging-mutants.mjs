@@ -339,6 +339,57 @@ const DEVICE_MODULES = [
 const CR_TESTS = ['test/services/messaging/chat_rows_test.dart'];
 const ROWS_FILE = 'frontend/lib/services/messaging/chat_rows.dart';
 const cr = (id, what, find, replace, tests = CR_TESTS, file = ROWS_FILE) => ({ id, pr: '2.4-2', file, what, find, replace, tests });
+// Removing and blocking beside each other, on a slow line (#468).
+const RB_FC = ['test/providers/messaging_provider_box_first_contact_test.dart'];
+const RB_FP = ['test/providers/friends_provider_test.dart'];
+const RB_UC = ['test/screens/user_card_screen_test.dart'];
+const RB_SH = ['test/providers/messaging_shell_friendship_test.dart'];
+const rb = (id, what, file, tests, find, replace) => ({ id, pr: '468', file, what, find, replace, tests });
+const REMOVE_BLOCK = [
+  rb('RB01', 'two ends of one person run side by side', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '      if (before != null) await before;\n', ''),
+  rb('RB02', 'an end that waited runs for the next account', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '      if (!_isLiveFor(account)) return true;\n      return await _end(', '      return await _end('),
+  rb('RB03', 'a removal takes a block back', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '    if (record?.state == ContactState.blocked) return true;\n', ''),
+  rb('RB04', 'a block of one removed before it is dropped and reported as done', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '      return !block ||\n          end == null ||\n', '      return true ||\n          end == null ||\n'),
+  rb('RB05', 'an end that is over still counts as running', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '        _ends.remove(userId);\n', ''),
+  rb('RB06', 'a removal under a waiting block hides it', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '    final line => line.blocks > 0 ? ContactEnd.block : ContactEnd.remove,\n', '    _ => ContactEnd.remove,\n'),
+  rb('RB07', 'a removal ends the invitation that came meanwhile, and a block', 'frontend/lib/services/box/box_session.dart', RB_FC,
+    '              began != null && !current.sameContactAs(began))) {\n', '              false)) {\n'),
+  rb('RB08', 'a block of one who is gone by then writes nothing', 'frontend/lib/services/box/box_session.dart', RB_FC,
+    '        if (!block || who == null) return null;\n', '        if (who == null || current == null) return null;\n'),
+  rb('RB09', 'a friend made in this session cannot be removed: finer time in memory than on disk', 'frontend/lib/services/contacts/contact_record.dart', RB_FC,
+    '      boxOrigin?.at.millisecondsSinceEpoch ==\n          other.boxOrigin?.at.millisecondsSinceEpoch;\n', '      boxOrigin?.at == other.boxOrigin?.at;\n'),
+  rb('RB10', 'our other device ignores the block of one it removed', 'frontend/lib/services/messaging/friendship_end.dart', RB_FC,
+    '    final blocksAnyway = block && onQueue == null && name != null;\n', '    const blocksAnyway = false;\n'),
+  rb('RB11', 'the name in the copy of a block is not read', 'frontend/lib/services/messaging/sibling_reader.dart', RB_FC,
+    '            name: E2eEnvelope.goodbyeName(plaintext),\n', ''),
+  rb('RB12', 'the copy of a block says no name', 'frontend/lib/services/messaging/friendship_end.dart', RB_SH,
+    '          name: name ?? record?.name,\n', ''),
+  rb('RB13', 'blocking one who was removed tells nobody', 'frontend/lib/services/messaging/friendship_end.dart', RB_SH,
+    '    if (!(block && gone) && !(record?.onBoxRoute ?? false)) return;\n', '    if (!(record?.onBoxRoute ?? false)) return;\n'),
+  rb('RB14', 'the card goes from under its open question', 'frontend/lib/screens/user_card_screen.dart', RB_UC,
+    '    if (_ended && !_asking && friends.endingOf(userId) == null) {\n', '    if (_ended && friends.endingOf(userId) == null) {\n'),
+  rb('RB15', 'the card goes before the block that waits is done', 'frontend/lib/screens/user_card_screen.dart', RB_UC,
+    '    if (_ended && !_asking && friends.endingOf(userId) == null) {\n', '    if (_ended && !_asking) {\n'),
+  rb('RB16', 'a removal can be asked twice', 'frontend/lib/screens/user_card_screen.dart', RB_UC,
+    '                            onTap: ending == null\n', '                            onTap: ending != ContactEnd.block\n'),
+  rb('RB17', 'the block is not on offer during a removal', 'frontend/lib/screens/user_card_screen.dart', RB_UC,
+    '                            onTap: ending == ContactEnd.block\n', '                            onTap: ending != null\n'),
+  rb('RB18', 'the chat of one who is gone closes what lies over it', 'frontend/lib/screens/chat_detail_screen.dart', ['test/screens/chat_detail_auto_pop_test.dart'],
+    '        if (!closeOwnRoute(context)) return;\n', '        Navigator.pop(context);\n'),
+  rb('RB19', 'a removal on our other device takes the block here back', 'frontend/lib/services/box/box_session.dart', RB_FC,
+    '          (current.state == ContactState.blocked ||\n', '          (false ||\n'),
+  rb('RB20', 'the card closes what lies over it', 'frontend/lib/screens/user_card_screen.dart', RB_UC,
+    '      closeOwnRoute(context);\n', '      Navigator.pop(context);\n'),
+  rb('RB21', 'an end asked for while the contacts are closed counts as done', 'frontend/lib/providers/friends_provider.dart', RB_FP,
+    '    if (store == null) return false;\n    final record = store.byUserId(userId);\n', '    if (store == null) return true;\n    final record = store.byUserId(userId);\n'),
+];
+
 const CHAT_ROWS = [
   cr('CR01', 'an action finds a message by its wire id, whoever sent it',
     '        m.senderId == wire.senderId &&\n        m.wireId == wire.wireId &&\n        isLocal', '        m.wireId == wire.wireId &&\n        isLocal'),
@@ -1820,9 +1871,9 @@ const FRIENDSHIPS = [
   fe('FE02', "an account that is deleted says goodbye to each friend's first device only", FRIEND_END,
     'in addresses.entries) {', 'in addresses.entries.take(1)) {'),
   fe('FE03', 'our other devices hear of a removal where it was a block', FRIEND_END,
-    'E2eEnvelope.buildGoodbye(sentTo: user, block: block)', 'E2eEnvelope.buildGoodbye(sentTo: user)'),
+    '          sentTo: user,\n          block: block,\n          name: name ?? record?.name,\n', '          sentTo: user,\n'),
   fe('FE04', 'our other devices are not told whom', FRIEND_END,
-    'E2eEnvelope.buildGoodbye(sentTo: user, block: block)', 'E2eEnvelope.buildGoodbye(block: block)'),
+    '          sentTo: user,\n          block: block,\n          name: name ?? record?.name,\n', '          block: block,\n          name: name ?? record?.name,\n'),
   fe('FE05', "a goodbye wakes the friend's closed device", FRIEND_END,
     '                  mode: BoxSendMode.quiet,\n                  permit: sealed.permit,\n', '                  mode: null,\n                  permit: sealed.permit,\n'),
   fe('FE06', "the goodbye of a deleted account wakes the friend's closed device", FRIEND_END,
@@ -1833,8 +1884,8 @@ const FRIENDSHIPS = [
   fe('FE08', 'an account deleted right after the app was opened tells nobody', FRIEND_END,
     '            exemptJournal: true,\n', ''),
   fe('FE09', 'a block taken on our other device only removes the person here', FRIEND_END,
-    '    await link.endBoxFriendship(user, block: block);\n    if (_chains.stale) return false;\n',
-    '    await link.endBoxFriendship(user, block: false);\n    if (_chains.stale) return false;\n', FIRST_CONTACT),
+    '      block: block,\n      began: record,\n      name: name,\n    );\n    if (_chains.stale) return false;\n',
+    '      block: false,\n      began: record,\n      name: name,\n    );\n    if (_chains.stale) return false;\n', FIRST_CONTACT),
   fe('FE10', "the block in our other device's copy is not read", SIBLING_READ,
     'block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false', 'block: false', FIRST_CONTACT),
   fe('FE11', "a timer set on our other device is not read", SIBLING_READ,
@@ -2259,8 +2310,8 @@ const MUTANTS = [
   {
     id: 'Z16', pr: 'row 17', file: FRIEND_END,
     what: "a goodbye removes the new account's chat after a switch during the queue delete",
-    find: "    await link.endBoxFriendship(user, block: block);\n    if (_chains.stale) return false;\n",
-    replace: "    await link.endBoxFriendship(user, block: block);\n",
+    find: "      began: record,\n      name: name,\n    );\n    if (_chains.stale) return false;\n",
+    replace: "      began: record,\n      name: name,\n    );\n",
     tests: FIRST_CONTACT,
   },
   {
@@ -3904,7 +3955,7 @@ const MUTANTS = [
   { id: 'RC29', pr: '2.4-0', file: MP, what: 'a reconnect ends the ping animation', find: RECONNECT_END, replace: inReconnect('_alerts.clearPing();'), tests: READ_RESETS },
   cell('RC31', 'a dispose keeps the failed device-list lookup and its retry', '', '    _lists.reset(ListReset.dispose);', '    _owed.reset(SendReset.dispose);\n'),
   ...DEVICE_MODULES,
-  ...CHAT_ROWS,
+  ...REMOVE_BLOCK, ...CHAT_ROWS,
   ...WRITTEN_BACK,
   ...READS,
   ...OUTLIVED,

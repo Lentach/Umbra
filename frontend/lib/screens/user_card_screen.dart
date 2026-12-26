@@ -12,6 +12,7 @@ import '../l10n/app_localizations.dart';
 import '../services/profile/profile_photo_cache.dart';
 import '../services/profile/profile_photos.dart' show ProfilePhotoOutcome;
 import '../theme/rpg_theme.dart';
+import '../utils/close_own_route.dart';
 import '../utils/linkify.dart';
 import '../theme/glass_theme.dart';
 import '../widgets/dialogs/confirm_dialog.dart';
@@ -210,54 +211,54 @@ class _UserCardScreenState extends State<UserCardScreen> {
     await _runPhotoAction(actions.remove);
   }
 
-  Future<void> _removeContact() async {
-    final userId = widget.data.userId;
-    if (userId == null) return;
-    final l10n = AppLocalizations.of(context);
-    if (!await showConfirmDialog(
-      context: context,
-      title: l10n.removeFriendTitle,
-      message: l10n.removeFriendConfirm(widget.data.username),
-      confirmLabel: l10n.remove,
-    )) {
-      return;
-    }
-    if (!mounted) return;
-    final friends = context.read<FriendsProvider>();
-    final error = Theme.of(context).colorScheme.error;
-    if (!await friends.unfriend(userId)) {
-      if (mounted) {
-        showTopSnackBar(context, l10n.boxEndNotSynced, backgroundColor: error);
-      }
-      return;
-    }
-    if (!mounted) return;
-    Navigator.of(context).pop();
-  }
+  /// Whether a question of this card, whether to remove or to block, is open.
+  bool _asking = false;
 
-  Future<void> _blockContact() async {
+  /// Whether an end this card began is over: there is no contact to show.
+  bool _ended = false;
+
+  /// Asks, and ends the contact with a yes. The friends provider does one end
+  /// after the other, and each waits for the network. So a block stays on offer
+  /// while a removal runs, and the card outlives a removal that ends under an
+  /// open question, or before a block that waits (#468). It closes with the
+  /// last of them.
+  Future<void> _endContact(ContactEnd end) async {
     final userId = widget.data.userId;
     if (userId == null) return;
     final l10n = AppLocalizations.of(context);
-    if (!await showConfirmDialog(
-      context: context,
-      title: l10n.userCardBlockTitle(widget.data.handle),
-      message: l10n.userCardBlockConfirm,
-      confirmLabel: l10n.block,
-    )) {
-      return;
-    }
-    if (!mounted) return;
     final friends = context.read<FriendsProvider>();
     final error = Theme.of(context).colorScheme.error;
-    if (!await friends.blockUser(userId)) {
-      if (mounted) {
-        showTopSnackBar(context, l10n.boxEndNotSynced, backgroundColor: error);
-      }
-      return;
-    }
+    final block = end == ContactEnd.block;
+    _asking = true;
+    final yes = await showConfirmDialog(
+      context: context,
+      title: block
+          ? l10n.userCardBlockTitle(widget.data.handle)
+          : l10n.removeFriendTitle,
+      message: block
+          ? l10n.userCardBlockConfirm
+          : l10n.removeFriendConfirm(widget.data.username),
+      confirmLabel: block ? l10n.block : l10n.remove,
+    );
+    _asking = false;
     if (!mounted) return;
-    Navigator.of(context).pop();
+    if (yes) {
+      final done = block
+          ? await friends.blockUser(
+              userId,
+              name: (username: widget.data.username, tag: widget.data.tag),
+            )
+          : await friends.unfriend(userId);
+      if (!mounted) return;
+      if (!done) {
+        showTopSnackBar(context, l10n.boxEndNotSynced, backgroundColor: error);
+        return;
+      }
+      _ended = true;
+    }
+    if (_ended && !_asking && friends.endingOf(userId) == null) {
+      closeOwnRoute(context);
+    }
   }
 
   Future<void> _editAbout(String? currentAbout) async {
@@ -310,6 +311,13 @@ class _UserCardScreenState extends State<UserCardScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Absent for the own card in some routes, which has nobody to end.
+    final ending = context.select<FriendsProvider?, ContactEnd?>(
+      (f) => switch (widget.data.userId) {
+        null => null,
+        final id => f?.endingOf(id),
+      },
+    );
     final data = _effectiveData(context);
     final l10n = AppLocalizations.of(context);
     final photo = _cardPhotoOf(data);
@@ -464,13 +472,19 @@ class _UserCardScreenState extends State<UserCardScreen> {
                             icon: Icons.person_remove_outlined,
                             label: l10n.userCardRemoveContact,
                             danger: true,
-                            onTap: _removeContact,
+                            busy: ending == ContactEnd.remove,
+                            onTap: ending == null
+                                ? () => _endContact(ContactEnd.remove)
+                                : null,
                           ),
                           _ActionRow(
                             icon: Icons.block_outlined,
                             label: l10n.block,
                             danger: true,
-                            onTap: _blockContact,
+                            busy: ending == ContactEnd.block,
+                            onTap: ending == ContactEnd.block
+                                ? null
+                                : () => _endContact(ContactEnd.block),
                           ),
                         ],
                       ),
