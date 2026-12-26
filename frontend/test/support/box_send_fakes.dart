@@ -459,6 +459,9 @@ class ShellBox extends ScriptedSendOutbox
   @override
   BoxLine line = BoxLine.open;
 
+  @override
+  int connection = 1;
+
   /// Queue ids learned under another identity of the friend.
   final Set<String> staleAddresses = {};
 

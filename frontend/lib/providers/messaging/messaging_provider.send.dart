@@ -637,10 +637,6 @@ extension MessagingSend on MessagingProvider {
     int? effectiveExpiresIn,
     int? effectiveReplyToId,
     String messageType = 'TEXT',
-    String? mediaUrl,
-    int? mediaDuration,
-    String? mediaKey,
-    String? mediaIv,
   }) => _outbox.send(
     recipientId: recipientId,
     content: content,
@@ -648,13 +644,5 @@ extension MessagingSend on MessagingProvider {
     effectiveExpiresIn: effectiveExpiresIn,
     effectiveReplyToId: effectiveReplyToId,
     messageType: messageType,
-    mediaUrl: mediaUrl,
-    mediaDuration: mediaDuration,
-    mediaKey: mediaKey,
-    mediaIv: mediaIv,
   );
-
-  @visibleForTesting
-  void retrySendInPlaceForTest(String tempId) =>
-      _outbox.retryInPlaceForTest(tempId);
 }

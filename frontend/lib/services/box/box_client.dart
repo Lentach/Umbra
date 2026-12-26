@@ -316,6 +316,10 @@ class BoxClient {
   /// Whether a frame can leave now: the socket stands, its queues followed
   /// already ([BoxState.ready]) or not yet.
   bool get connected => _socket?.connected ?? false;
+
+  /// How many connections there were, this one included.
+  int get connection => _connection;
+  int _connection = 0;
   Stream<BoxDelivery> get deliveries => _deliveries.stream;
   Stream<BoxRefusal> get lostQueues => _lost.stream;
 
@@ -454,6 +458,7 @@ class BoxClient {
     socket
       ..onConnect(() {
         if (!identical(_socket, socket)) return;
+        _connection++;
         if (_subscribesHeld) {
           _heldConnection = socket;
           onHeldConnection?.call();

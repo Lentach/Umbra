@@ -941,6 +941,9 @@ class BoxSession
       ? BoxLine.open
       : BoxLine.reading;
 
+  @override
+  int get connection => _box.connection;
+
   /// What the box held for this device when its connection came up is read, or
   /// was given up on ([_watchCatchUp]).
   bool _inboxRead = false;

@@ -52,6 +52,9 @@ enum BoxLine {
 /// the one implementation; a stand-in outbox that is not one is always open.
 abstract interface class BoxLineOutbox {
   BoxLine get line;
+
+  /// The number of the connection there is, or was last: each has its own.
+  int get connection;
 }
 
 /// The send side of the box (metadata-privacy PR3.1 slice (c)): what the
