@@ -28,6 +28,10 @@ class FailedSendRetry extends StatelessWidget {
     super.key,
   });
 
+  /// Whether [message] has this line at all.
+  static bool shownFor(MessageModel message, {required bool isMine}) =>
+      isMine && message.deliveryStatus == MessageDeliveryStatus.failed;
+
   final MessageModel message;
   final bool isMine;
 
@@ -113,9 +117,7 @@ class FailedSendRetry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!isMine || message.deliveryStatus != MessageDeliveryStatus.failed) {
-      return const SizedBox.shrink();
-    }
+    if (!shownFor(message, isMine: isMine)) return const SizedBox.shrink();
     if (message.waitingToSend) return _buildWaiting(context);
     // "Retry" alone is a trap here: while the anchor is stale every attempt
     // fails the same way, so the row has to name the remedy.
@@ -160,6 +162,9 @@ class FailedSendRetry extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: Theme.of(context).colorScheme.error,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            // Flutter's 48 px left a hole between the words and this line.
+            minimumSize: const Size(0, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
       ],
