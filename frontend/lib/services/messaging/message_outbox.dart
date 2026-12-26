@@ -162,6 +162,10 @@ abstract interface class MessageOutbox {
   /// The shell's attachment send [tempId] ended (see [sendStarted]).
   void sendEnded(String tempId);
 
+  /// Whether a send runs right now, from its start (reading the file
+  /// included) to its end.
+  bool get sending;
+
   /// The chats [conversationIds] were purged from this device (clear chat,
   /// unfriend, block, goodbye): the sends kept for them (decision 104) go,
   /// waiting ones included, and so does everything this outbox holds for
@@ -695,6 +699,9 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   void sendEnded(String tempId) => _runningSends.remove(tempId);
+
+  @override
+  bool get sending => _runningSends.isNotEmpty;
 
   @override
   Future<void> dropKeptOfChats(Set<int> conversationIds) =>

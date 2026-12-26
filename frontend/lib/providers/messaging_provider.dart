@@ -1044,6 +1044,22 @@ class MessagingProvider extends ChangeNotifier {
   /// must check this instead of notifying a disposed ChangeNotifier.
   bool get isDisposed => _account.disposed;
 
+  /// Whether something the person has started still runs, so that a restart of
+  /// the app would cut it: a send, or an action ([_tracked]).
+  bool get hasUnfinishedWork => _actionsRunning > 0 || _outbox.sending;
+  int _actionsRunning = 0;
+
+  /// Runs an action of ours (an edit, a delete for everyone, a reaction, a
+  /// pin) and counts it until its row is settled in the store.
+  Future<T> _tracked<T>(Future<T> Function() action) async {
+    _actionsRunning++;
+    try {
+      return await action();
+    } finally {
+      _actionsRunning--;
+    }
+  }
+
   @override
   void dispose() {
     _account.dispose();

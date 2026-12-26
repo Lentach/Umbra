@@ -615,6 +615,45 @@ void main() {
     );
 
     test(
+      'a send and every action of ours count as unfinished until they are '
+      'over, also when nobody takes them',
+      () async {
+        final theirs = await fromBob('hi', wire: 'wire-bob-0121');
+        final ours = await mine('typo');
+        expect(provider.hasUnfinishedWork, isFalse);
+
+        Future<void> during(String what, void Function() start) async {
+          final gate = outbox.gate = Completer<void>();
+          start();
+          await pump();
+          expect(provider.hasUnfinishedWork, isTrue, reason: what);
+          outbox.gate = null;
+          gate.complete();
+          await pump();
+          expect(provider.hasUnfinishedWork, isFalse, reason: '$what is over');
+        }
+
+        await during('a text', () => provider.sendMessage('next'));
+        await during('an edit', () => provider.editMessage(ours.id, 'fixed'));
+        await during(
+          'a reaction',
+          () => provider.addReaction(theirs.id, '👍').ignore(),
+        );
+        await during(
+          'a reaction taken off',
+          () => provider.removeReaction(theirs.id, '👍').ignore(),
+        );
+        await during('a pin', () => provider.pinMessage(10, theirs.id));
+        await during('an unpin', () => provider.unpinMessage(10));
+        outbox.refuse.addAll([1, 2, 3]);
+        await during(
+          'a delete nobody takes',
+          () => provider.deleteMessage(ours.id, forEveryone: true),
+        );
+      },
+    );
+
+    test(
       'no action wakes a device: a reaction, an edit, a delete and a pin go '
       'quiet to every peer device and sibling, and so does a retry '
       '(decisions 91, 92: no card without a message)',

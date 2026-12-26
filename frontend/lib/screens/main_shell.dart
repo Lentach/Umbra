@@ -13,6 +13,7 @@ import '../constants/app_constants.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/conversations_provider.dart';
+import '../providers/messaging_provider.dart';
 import '../providers/passcode_provider.dart';
 import '../providers/friends_provider.dart';
 import 'chat_detail_screen.dart';
@@ -24,6 +25,7 @@ import '../utils/e2e_diag_log.dart';
 import '../utils/tab_visibility.dart';
 import '../utils/instant_opaque_route.dart';
 import '../utils/notification_nav_decision.dart';
+import '../services/backup/history_backup_service.dart';
 import '../services/unread_badge_sync.dart';
 import '../services/encryption/native_content_store.dart';
 import '../widgets/top_snackbar.dart';
@@ -64,6 +66,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     final conversations = _conversations = context
         .read<ConversationsProvider>();
     conversations.lockUp = () => _lockUp(passcode);
+    final messaging = context.read<MessagingProvider>();
+    passcode.unfinishedWork = () =>
+        messaging.hasUnfinishedWork || HistoryBackupService.working;
     passcode.addListener(_onPasscodeChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = context.read<AuthProvider>();
@@ -266,7 +271,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     _tabVisibilitySub?.cancel();
     _pageResumeSub?.cancel();
     _freezeReloadSub?.cancel();
-    _passcode?.removeListener(_onPasscodeChanged);
+    _passcode
+      ?..removeListener(_onPasscodeChanged)
+      ..unfinishedWork = null;
     _conversations?.lockUp = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
