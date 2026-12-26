@@ -44,10 +44,17 @@ mixin _ComposerCore on State<ChatInputBar> {
     // The tap that asks for it is somewhere else, on "Reply" for one: its late
     // mousedown would hit the view there.
     keepMessageBoxFocus();
-    if (!_focusNode.hasFocus) {
+    _focusBox();
+  }
+
+  /// Gives the box the focus, which brings the keyboard; or brings the keyboard
+  /// back to a box that has it. Never both at once, see [showSoftKeyboard].
+  void _focusBox() {
+    if (_focusNode.hasFocus) {
+      showSoftKeyboard();
+    } else {
       _focusNode.requestFocus();
     }
-    showSoftKeyboardIfHidden(context: context, hasFocus: true);
   }
 
   /// No other screen lies over this one. Several composers can be mounted, for

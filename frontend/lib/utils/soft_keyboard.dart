@@ -1,12 +1,17 @@
-import 'package:flutter/widgets.dart';
+import 'dart:async';
 
-import 'soft_keyboard_stub.dart'
-    if (dart.library.js_interop) 'soft_keyboard_web.dart' as impl;
+import 'package:flutter/services.dart';
 
-/// Best-effort: show the virtual keyboard when the field has focus but
-/// [MediaQuery.viewInsets] still report zero height.
-Future<void> showSoftKeyboardIfHidden({
-  required BuildContext context,
-  required bool hasFocus,
-}) =>
-    impl.showSoftKeyboardIfHidden(context: context, hasFocus: hasFocus);
+import 'web_ios_webkit.dart';
+
+/// Brings the keyboard back to a field that HAS the focus while the keyboard is
+/// away. iOS WebKit only; harmless when the keyboard is up.
+///
+/// Never in the same breath as `requestFocus`: a field connects itself only once
+/// the focus has come, and Flutter's web engine fails on a `TextInput.show`
+/// before the first connection of a session, but takes itself for editing from
+/// then on. No tap on the field opened the keyboard any more (#479).
+void showSoftKeyboard() {
+  if (!isIOSWebKit()) return;
+  unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+}

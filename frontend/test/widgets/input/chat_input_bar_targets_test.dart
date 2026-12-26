@@ -7,6 +7,7 @@ import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:fireplace/utils/web_focus_guard.dart';
+import 'package:fireplace/utils/web_ios_webkit_stub.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,6 +117,22 @@ void main() {
       field.unfocus();
       await tester.pump();
     }
+  });
+
+  testWidgets('on the iPhone a reply in a chat not typed in yet connects the '
+      'message box before it asks for the keyboard', (tester) async {
+    isIOSWebKitForTest = true;
+    addTearDown(() => isIOSWebKitForTest = false);
+    await pumpComposer(tester);
+    tester.testTextInput.log.clear();
+
+    messaging.setReplyingTo(messaging.messages.single);
+    await tester.pump();
+
+    // A show before the first setClient locks the box on the web (#479).
+    final asked = [for (final call in tester.testTextInput.log) call.method];
+    expect(asked, contains('TextInput.show'));
+    expect(asked.first, 'TextInput.setClient');
   });
 
   testWidgets('switching chats while editing: the other chat starts with an '

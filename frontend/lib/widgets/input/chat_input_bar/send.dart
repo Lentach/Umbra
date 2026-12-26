@@ -354,8 +354,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       if (!keepEmojiPanel) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_focusNode.canRequestFocus) return;
-          if (!_focusNode.hasFocus) _focusNode.requestFocus();
-          showSoftKeyboardIfHidden(context: context, hasFocus: true);
+          _focusBox();
         });
       }
       return;
@@ -369,8 +368,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     // non-iOS (the DOM focus guard covers iOS WebKit).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_focusNode.canRequestFocus) return;
-      if (!_focusNode.hasFocus) _focusNode.requestFocus();
-      showSoftKeyboardIfHidden(context: context, hasFocus: true);
+      _focusBox();
     });
   }
 
@@ -455,8 +453,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     if (keepEmojiPanel) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_focusNode.canRequestFocus) return;
-      if (!_focusNode.hasFocus) _focusNode.requestFocus();
-      showSoftKeyboardIfHidden(context: context, hasFocus: true);
+      _focusBox();
     });
   }
 
