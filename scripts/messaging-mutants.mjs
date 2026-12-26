@@ -2169,18 +2169,13 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR04', pr: '479-1', file: OBX, what: 'one deleted in another tab goes out',
-    find: '    if (there ||\n        !kept.seen ||',
-    replace: '    if (true ||\n        !kept.seen ||', tests: MO,
-  },
-  {
-    id: 'TR05', pr: '479-1', file: OBX, what: 'a copy the storage never took counts as deleted',
-    find: '        !kept.seen ||\n',
-    replace: '', tests: MO,
+    find: '    if (there || ranOut) return (marked: marked);\n',
+    replace: '    if (0 == 0) return (marked: marked);\n', tests: MO,
   },
   {
     id: 'TR06', pr: '479-1', file: OBX, what: 'a copy whose timer ran out counts as deleted',
-    find: '        (endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch) ||\n',
-    replace: '', tests: MO,
+    find: '    if (there || ranOut) return (marked: marked);\n',
+    replace: '    if (there) return (marked: marked);\n', tests: MO,
   },
   {
     id: 'TR07', pr: '479-1', file: OBX, what: 'the late answer brings a cleared chat its message back',
@@ -2194,8 +2189,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR09', pr: '479-1', file: OBX, what: 'a try whose answer is lost leaves no mark',
-    find: '      marked = true;\n      return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};\n',
-    replace: '      return null;\n', tests: MO,
+    find: '        return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};\n',
+    replace: '        return null;\n', tests: MO,
   },
   {
     id: 'TR10', pr: '479-1', file: OBX, what: 'a refused try says the friend may have it',
@@ -2219,8 +2214,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR14', pr: '479-1', file: OBX, what: 'of two confirmations during a try the last one counts, not the furthest',
-    find: '      if (held == null || status.index > held.status.index) {',
-    replace: '      if (true) {', tests: MO,
+    find: '        status: held != null && held.status.index > status.index\n            ? held.status\n            : status,\n',
+    replace: '        status: status,\n', tests: MO,
   },
   {
     id: 'TR15', pr: '479-1', file: OBX, what: 'the other devices are never told of a confirmed message',
@@ -2289,8 +2284,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR28', pr: '479-1', file: OBX, what: 'a refused try takes the mark of an earlier one away',
-    find: '      marked = m.triedAt == null;\n',
-    replace: '      marked = true;\n', tests: MO,
+    find: '      marked = false;\n',
+    replace: '', tests: MO,
   },
   {
     id: 'TR29', pr: '479-1', file: OBX, what: 'an unsent row stays beside its stored message',
@@ -2299,17 +2294,17 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR30', pr: '479-1', file: ROWS_FILE, what: 'nobody takes the confirmation that came during a try',
-    find: '    _outbox.confirmedAgain = (conversationId, own, wireId, to, device) =>\n        unawaited(\n',
-    replace: '    _outbox.confirmedAgain = (conversationId, own, wireId, to, device) =>\n        0 == 0 ? null : unawaited(\n', tests: RECEIPTS,
+    find: 'wireId, to, by) =>\n        unawaited(\n',
+    replace: 'wireId, to, by) =>\n        0 == 0 ? null : unawaited(\n', tests: RECEIPTS,
   },
   {
     id: 'TR31', pr: '479-1', file: OBX, what: 'a message deleted while its answer is awaited says nothing of the friend',
-    find: '      return marked ? m.copyWith(triedAt: sentAt) : m;\n',
-    replace: '      return m;\n', tests: MO,
+    find: '    _change(tempId, (m) => m.copyWith(triedAt: m.triedAt ?? sentAt));\n',
+    replace: '', tests: MO,
   },
   {
     id: 'TR32', pr: '479-1', file: OBX, what: 'a photo that turned red in a closed chat is gone',
-    find: '    if (_keptIn.containsKey(tempId)) _rowsHeld.remove(tempId);\n',
+    find: '    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);\n',
     replace: '    _rowsHeld.remove(tempId);\n', tests: MO,
   },
   {
@@ -2319,17 +2314,17 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR34', pr: '479-1', file: OBX, what: 'a copy that can not be read counts as deleted',
-    find: '        !await _kept.works(own)) {',
-    replace: '        false) {', tests: MO,
+    find: '      there = !works || await mark();\n',
+    replace: '      there = await mark();\n', tests: MO,
   },
   {
     id: 'TR35', pr: '479-1', file: OBX, what: 'the device that confirmed gets it again',
-    find: '        ..remove(device);\n',
-    replace: '        ..remove(-1);\n', tests: MO,
+    find: '        ..removeAll(by);\n',
+    replace: ';\n', tests: MO,
   },
   {
     id: 'TR36', pr: '479-1', file: OBX, what: 'without a route at first the other devices are forgotten',
-    find: '        (_confirmed[(own, friend)] ??= []).insertAll(0, due);\n',
+    find: '      (_confirmed[(own, friend)] ??= []).insertAll(0, due);\n',
     replace: '', tests: MO,
   },
   {
@@ -2339,7 +2334,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR38', pr: '479-1', file: OBX, what: 'a confirmed message is the last one of its chat though newer ones are there',
-    find: '      if (last == null || !last.createdAt.isAfter(stored.createdAt)) {\n',
+    find: '      if (last == null || !last.createdAt.isAfter(shown.createdAt)) {\n',
     replace: '      if (true) {\n', tests: MO,
   },
   {
@@ -2353,14 +2348,64 @@ const TELL_TRUTH = [
     replace: '', tests: [`${T}messaging_provider_box_send_test.dart`],
   },
   {
-    id: 'TR41', pr: '479-1', file: PART + 'actions.dart', what: 'deleting a message that went out meanwhile does nothing',
-    find: '      if (sent != null) deleteMessage(sent.id, forEveryone: forEveryone);\n',
-    replace: '', tests: [`${T}messaging_provider_box_send_test.dart`],
-  },
-  {
     id: 'TR42', pr: '479-1', file: OBX, what: 'the words of a quote deleted while the answer is awaited are stored',
     find: '    var row = sent;\n    while (true) {\n',
     replace: '    var row = sent;\n    while (true) {\n      _rows.cacheDecryption(row.id, row);\n      await _records.persist(row, writtenHere: true, sealedFor: sealedFor);\n      if (0 == 0) return row;\n', tests: MO,
+  },
+  {
+    id: 'TR43', pr: '479-1', file: OBX, what: 'a red photo comes back after its chat was purged',
+    find: '      if (conversationIds.contains(value.conversationId)) gone.add(key);\n    }\n    for (final m in [\n',
+    replace: '    }\n    for (final m in [\n', tests: MO,
+  },
+  {
+    id: 'TR44', pr: '479-1', file: OBX, what: 'a waiting photo whose file is up turns red once its row is let go',
+    find: '        _ramWaiting.remove(tempId);\n        await _kept.setWaiting(own, tempId, waiting: true, queuedAt: w.order);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR45', pr: '479-1', file: OBX, what: 'a row held in RAM keeps the words of a deleted quote',
+    find: '      _rowsHeld[tempId] = _quotedAsLeft(_rowsHeld[tempId]!);\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR46', pr: '479-1', file: OBX, what: 'one failed read counts as a delete',
+    find: '      there = !works || await mark();\n',
+    replace: '      there = !works;\n', tests: MO,
+  },
+  {
+    id: 'TR47', pr: '479-1', file: OBX, what: 'a message deleted while the storage is asked whether it works goes out',
+    find: '    if (_abandoned(tempId)) return null;\n    if (there || ranOut)',
+    replace: '    if (there || ranOut)', tests: MO,
+  },
+  {
+    id: 'TR48', pr: '479-1', file: OBX, what: 'a new friendship is told a message of the one before',
+    find: '    _confirmed.remove((own, friend));\n    _signalSender.forgetPeer(friend);',
+    replace: '    _signalSender.forgetPeer(friend);', tests: MO,
+  },
+  {
+    id: 'TR49', pr: '479-1', file: OBX, what: 'a new key of the friend is told a message written before it',
+    find: '      if (confirmedBy != identity) continue;\n',
+    replace: '', tests: MO,
+  },
+  {
+    id: 'TR50', pr: '479-1', file: OBX, what: 'a text on its way shows red when its chat is opened again',
+    find: '        status: _isRunning(tempId)\n',
+    replace: '        status: _boxInFlight.contains(tempId)\n', tests: MO,
+  },
+  {
+    id: 'TR51', pr: '479-1', file: OBX, what: 'a text the storage did not take is gone with its chat left',
+    find: '    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);\n',
+    replace: '    if (_keptIn.containsKey(tempId)) _rowsHeld.remove(tempId);\n', tests: MO,
+  },
+  {
+    id: 'TR52', pr: '479-1', file: 'frontend/lib/widgets/dialogs/message_delete_dialog.dart', what: '"for me" deletes here what went out while the dialog was open',
+    find: '      final went = now.id != asked.id;\n',
+    replace: '      final went = false;\n', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+  {
+    id: 'TR53', pr: '479-1', file: 'frontend/lib/widgets/dialogs/message_delete_dialog.dart', what: '"for me" deletes unsaid what was tried while the dialog was open',
+    find: '(now.triedAt == null || asked.triedAt != null)',
+    replace: '(0 == 0)', tests: ['test/widgets/message/waiting_send_row_test.dart'],
   },
 ];
 
@@ -2702,14 +2747,14 @@ const MUTANTS = [
   },
   {
     id: 'N04', pr: '2.0-4', file: OBX, what: 'a send settled: the warm cache is written before the sent row is shown and notified',
-    find: '      _showSent(stored);\n',
-    replace: '      _updateCacheIfWarm(sent.conversationId);\n      _showSent(stored);\n',
+    find: '      _showSent(_quotedAsLeft(stored));\n',
+    replace: '      _updateCacheIfWarm(sent.conversationId);\n      _showSent(_quotedAsLeft(stored));\n',
     tests: NOTIFY,
   },
   {
     id: 'N05', pr: '2.0-4', file: OBX, what: 'a failed send does not notify',
-    find: '    if (!told) changed.raise();\n  }\n\n  bool _isTimeoutError',
-    replace: '  }\n\n  bool _isTimeoutError',
+    find: '    if (held) changed.raise();\n    return held;\n',
+    replace: '    return held;\n',
     tests: NOTIFY,
   },
   {
@@ -3886,7 +3931,7 @@ const MUTANTS = [
   },
   {
     id: 'K23', pr: '2.3-2', file: OBX, what: 'a chat opened while its send runs shows the send failed',
-    find: '        status: _boxInFlight.contains(tempId)\n            ? MessageDeliveryStatus.sending\n            : MessageDeliveryStatus.failed,\n',
+    find: '        status: _isRunning(tempId)\n            ? MessageDeliveryStatus.sending\n            : MessageDeliveryStatus.failed,\n',
     replace: '        status: MessageDeliveryStatus.failed,\n', tests: MO,
   },
   {
@@ -3904,8 +3949,8 @@ const MUTANTS = [
     // their kept copies number themselves apart from the send sites, which
     // start again at -1 in a fresh provider (release-3 design §3, K26's line).
     id: 'K30', pr: '2.3-2', file: OBX, what: 'rows brought back from kept copies count apart from the send sites',
-    find: '        id: _timeline.nextRowId(),\n        status: _boxInFlight.contains(tempId)\n',
-    replace: '        id: -_boxUnsentTempIds.length,\n        status: _boxInFlight.contains(tempId)\n',
+    find: '        id: _timeline.nextRowId(),\n        status: _isRunning(tempId)\n',
+    replace: '        id: -_keptIn.length,\n        status: _isRunning(tempId)\n',
     tests: SEND_TESTS,
   },
   {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../l10n/app_localizations.dart';
@@ -92,23 +94,9 @@ class VoiceMessageContent extends StatelessWidget {
       onReply: () => messaging.setReplyingTo(message),
       goneWatch: messageGoneWatch(messaging, () => messaging.messages, message),
       onPin: () => messaging.pinMessage(message.conversationId, message.id),
-      onDelete: () {
-        showMessageDeleteDialog(
-          context: context,
-          isMine: isMine,
-          messageId: message.id,
-          wireId: message.wireId,
-          mayHaveArrived: message.triedAt != null,
-          onDeleteForMe: () =>
-              messaging.deleteMessage(
-                message.id,
-                forEveryone: false,
-                tempId: message.tempId,
-              ),
-          onDeleteForEveryone: () =>
-              messaging.deleteMessage(message.id, forEveryone: true),
-        );
-      },
+      onDelete: () => unawaited(
+        askToDeleteMessage(context, messaging, message, isMine: isMine),
+      ),
       onReaction: (emoji, alreadyReacted) {
         toggleReaction(
           context,

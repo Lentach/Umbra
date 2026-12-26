@@ -69,9 +69,15 @@ class _OutboxEncryption extends ScriptedSendEncryption {
     Map<String, Object?> entry,
   ) {
     log.add('keep');
-    if (refuseKept) return Future.value();
+    if (tempId == 'probe') probed = true;
+    if (refuseKept) return probeHold?.future ?? Future.value();
     return super.saveBoxUnsent(userId, tempId, entry);
   }
+
+  /// The storage was asked whether it works, and while set it answers that
+  /// once this completes (with [refuseKept]).
+  bool probed = false;
+  Completer<void>? probeHold;
 
   /// A full storage: a kept copy is never written.
   bool refuseKept = false;
@@ -80,12 +86,22 @@ class _OutboxEncryption extends ScriptedSendEncryption {
   /// it could be.
   bool sealed = false;
 
+  /// This many reads of a chat's kept copies fail: they answer with none.
+  int failingReads = 0;
+
   @override
   Future<Map<String, Map<String, dynamic>>> boxUnsent(
     int userId,
     int conversationId,
-  ) async =>
-      sealed ? const {} : await super.boxUnsent(userId, conversationId);
+  ) async => sealed || failingReads-- > 0
+      ? const {}
+      : await super.boxUnsent(userId, conversationId);
+
+  /// The friend's pinned identity.
+  String? anchor;
+
+  @override
+  String? accountAnchorSync(int peerId) => anchor;
 
   @override
   void cacheDecryption(int messageId, MessageModel msg) {
@@ -1031,12 +1047,9 @@ void main() {
       },
     );
 
-    test('pins a suspected defect (program §10 row 12): while the pump ends '
-        'the wait of a send whose stored record is unproven, the chat opened '
-        'shows that sent message red and waiting', () async {
-      // The behavioural PR that closes the in-flight window changes this
-      // test. Suspected harm: a message a peer device took shows as a red
-      // waiting row until the write lands.
+    test('while the pump ends the wait of a send whose stored record is '
+        'unproven, the chat opened shows it with the clock, not waiting '
+        '(program §10 row 12)', () async {
       encryption.recordsUnproven = true;
       await keepWaiting('w1', text: 'unproven');
       final write = encryption.waitEndHold = Completer<void>();
@@ -1047,8 +1060,8 @@ void main() {
 
       final shown = await outbox.unsentRows(chat);
 
-      expect(shown.single.deliveryStatus, MessageDeliveryStatus.failed);
-      expect(shown.single.waitingToSend, isTrue);
+      expect(shown.single.deliveryStatus, MessageDeliveryStatus.sending);
+      expect(shown.single.waitingToSend, isFalse);
       encryption.waitEndHold = null;
       write.complete();
       await settle();
@@ -1096,7 +1109,7 @@ void main() {
         kept[tempId]!['w'] as String,
         as,
         kept: kept,
-        device: by,
+        by: {?by},
       );
       await settle();
     }
@@ -1192,6 +1205,58 @@ void main() {
         expect({for (final (_, e) in frames) e['msgId']}, {wire});
         expect({for (final (_, e) in frames) e['ts']}, {tried});
       });
+    });
+
+    for (final (name, end) in [
+      ('the friendship ended', () => outbox.endFriend(bob, const [])),
+      ('he has a new key', () async => encryption.anchor = 'new'),
+    ]) {
+      test('confirmed, and before the others could be told $name: they get '
+          'nothing', () {
+        inFakeTime((clock) {
+          encryption.lists[bob] = enrolledList([4, 5]);
+          encryption.sessions.add((bob, 5));
+          box.addresses[bob] = {4: boxAddress(4), 5: boxAddress(5)};
+          unawaited(() async {
+            await lost();
+            encryption.unverifiable.add(bob);
+            refreshLists();
+            await confirm('t1', by: 4);
+            expect(outbox.stateForTest()['confirmed'], {(own, bob)});
+            await end();
+            encryption.unverifiable.clear();
+            refreshLists();
+            await settle();
+            outbox.kickAll();
+          }());
+          clock.elapse(const Duration(minutes: 1));
+          expect(box.delivered, isEmpty);
+        });
+      });
+    }
+
+    test('of another tab before this one: its mark stays when this one is '
+        'refused', () async {
+      showChat([pending('t1')]);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      box.refuse.add(4);
+      final running = send('t1');
+      await settle();
+      final kept = await encryption.store.boxUnsent(own, chat);
+      final earlier = DateTime.now().millisecondsSinceEpoch - 5000;
+      await encryption.store.saveBoxUnsent(own, 't1', {
+        ...kept['t1']!,
+        'ta': earlier,
+      });
+      lookup.complete();
+      await running;
+      await settle();
+      expect(
+        (await encryption.store.boxUnsent(own, chat))['t1']!['ta'],
+        earlier,
+      );
+      expect(rowOf('t1').triedAt?.millisecondsSinceEpoch, earlier);
     });
 
     test('confirmed: it is the last message of the chat only when none is '
@@ -1406,6 +1471,36 @@ void main() {
       expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
     });
 
+    test('a copy that could not be read once is asked for again', () async {
+      showChat([pending('t1')]);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      final running = send('t1');
+      await settle();
+      encryption.failingReads = 1;
+      lookup.complete();
+      expect(await running, isTrue);
+    });
+
+    test('while the storage is asked whether it works: none goes', () async {
+      showChat([pending('t1')]);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      final running = send('t1');
+      await settle();
+      final probe = encryption.probeHold = Completer<void>();
+      encryption
+        ..refuseKept = true
+        ..sealed = true;
+      lookup.complete();
+      await settle();
+      expect(encryption.probed, isTrue);
+      expect(outbox.withdraw(-101), isTrue);
+      probe.complete();
+      expect(await running, isFalse);
+      expect(box.delivered, isEmpty);
+    });
+
     test('a copy the storage never took is no delete: the message goes', () async {
       encryption.refuseKept = true;
       showChat([pending('t1')]);
@@ -1433,6 +1528,21 @@ void main() {
       expect(await running, isTrue);
     });
   });
+
+  const quoted = (senderId: bob, wireId: 'wire-quoted-1');
+
+  /// Reply [text], as t1, to a message of Bob's.
+  MessageModel replyWith(String text) => pending('t1', text: text).copyWith(
+    replyToMessageId: 7,
+    replyTo: const ReplyToPreview(
+      id: 7,
+      content: 'the code is 4711',
+      senderUsername: 'bob',
+      messageType: MessageType.text,
+      wireId: 'wire-quoted-1',
+      senderId: bob,
+    ),
+  );
 
   group('a chat that was left meanwhile (#479)', () {
     /// The person goes back to the chat list.
@@ -1513,6 +1623,103 @@ void main() {
       expect(await outbox.unsentRows(chat), isEmpty);
     });
 
+    test('a red photo is gone with its chat, and so is a waiting one of a '
+        'friend that was removed', () async {
+      MessageModel photo(String id, int row) =>
+          pending(id, id: row, text: '').copyWith(
+            messageType: MessageType.image,
+          );
+      showChat([photo('m1', -101)]);
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      await sendImage();
+      leave();
+      expect(await outbox.unsentRows(chat), hasLength(1));
+      await outbox.dropKeptOfChats({chat});
+      expect(await outbox.unsentRows(chat), isEmpty);
+
+      await build();
+      box.gateClosed = true;
+      showChat([photo('m1', -101)]);
+      await sendImage();
+      leave();
+      await outbox.endFriend(bob, const []);
+      await outbox.dropKeptOfChats({chat});
+      expect(await outbox.unsentRows(chat), isEmpty);
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+    });
+
+    test('a waiting photo whose file went up but whose message got no answer '
+        'goes on waiting, like a text, and goes by itself', () async {
+      box.gateClosed = true;
+      showChat([
+        pending('m1', text: '').copyWith(messageType: MessageType.image),
+      ]);
+      await sendImage();
+      leave();
+      box
+        ..gateClosed = false
+        ..unanswered.add(4);
+      outbox.kickAll();
+      await settle();
+      expect(outbox.waitsInMemory('m1'), isFalse, reason: 'it is kept now');
+      expect(
+        (await encryption.store.boxUnsentWaiting(own))['m1']!['mediaUrl'],
+        startsWith('box:'),
+      );
+
+      box.unanswered.clear();
+      outbox.kickAll();
+      await settle();
+      expect(box.uploads, hasLength(1));
+      expect(box.delivered, hasLength(2));
+      expect(await outbox.unsentRows(chat), isEmpty);
+      expect(await encryption.store.localMessageRecords(chat), hasLength(1));
+    });
+
+    test('a photo held for it forgets the words of the message it answers '
+        'once that is deleted', () async {
+      box.gateClosed = true;
+      showChat([replyWith('').copyWith(messageType: MessageType.image)]);
+      outbox.sendStarted('t1', chat);
+      await outbox.sendMedia(
+        recipientId: bob,
+        tempId: 't1',
+        messageType: 'IMAGE',
+        bytes: Uint8List.fromList([1]),
+        effectiveReplyToId: 7,
+      );
+      outbox.sendEnded('t1');
+      leave();
+      outbox.quoteGone(chat, quoted);
+      final shown = (await outbox.unsentRows(chat)).single;
+      expect(shown.replyTo?.wireId, 'wire-quoted-1');
+      expect(shown.replyTo?.content, isEmpty);
+    });
+
+    test('a text the storage did not take is still there, red', () async {
+      encryption.refuseKept = true;
+      box.refuse.add(4);
+      showChat([pending('t1')]);
+      await send('t1');
+      leave();
+      final shown = await outbox.unsentRows(chat);
+      expect(shown.single.deliveryStatus, MessageDeliveryStatus.failed);
+    });
+
+    test('a text on its way shows the clock, not red, when its chat is opened '
+        'again', () async {
+      showChat([pending('t1')]);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      final running = send('t1');
+      await settle();
+      leave();
+      final shown = await outbox.unsentRows(chat);
+      expect(shown.single.deliveryStatus, MessageDeliveryStatus.sending);
+      lookup.complete();
+      expect(await running, isTrue);
+    });
+
     test('a waiting photo goes once when the line opens, and stands in the '
         'chat opened again before it', () async {
       box.gateClosed = true;
@@ -1537,21 +1744,6 @@ void main() {
       expect(record['messageType'], 'IMAGE');
     });
   });
-
-  const quoted = (senderId: bob, wireId: 'wire-quoted-1');
-
-  /// Reply [text], as t1, to a message of Bob's.
-  MessageModel replyWith(String text) => pending('t1', text: text).copyWith(
-    replyToMessageId: 7,
-    replyTo: const ReplyToPreview(
-      id: 7,
-      content: 'the code is 4711',
-      senderUsername: 'bob',
-      messageType: MessageType.text,
-      wireId: 'wire-quoted-1',
-      senderId: bob,
-    ),
-  );
 
   test('a reply being sent right now goes without the words of a message '
       'deleted for everyone meanwhile (#479)', () async {

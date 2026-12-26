@@ -343,7 +343,7 @@ final class BoxChatRows implements ChatRows {
        _signals = signals,
        _chains = chains,
        _outbox = outbox {
-    _outbox.confirmedAgain = (conversationId, own, wireId, to, device) =>
+    _outbox.confirmedAgain = (conversationId, own, wireId, to, by) =>
         unawaited(
           _confirm(
             conversationId,
@@ -351,7 +351,7 @@ final class BoxChatRows implements ChatRows {
             wireId,
             to,
             kept: () => _keptSends(own, conversationId),
-            device: device,
+            by: by,
           ),
         );
   }
@@ -498,7 +498,7 @@ final class BoxChatRows implements ChatRows {
         wireId,
         to,
         kept: () => kept,
-        device: device,
+        by: {?device},
       );
     }
   }
@@ -515,7 +515,7 @@ final class BoxChatRows implements ChatRows {
     String wireId,
     MessageDeliveryStatus to, {
     required Future<Map<String, Map<String, dynamic>>> Function() kept,
-    required int? device,
+    required Set<int> by,
   }) async {
     final target = await held((
       senderId: own,
@@ -528,7 +528,7 @@ final class BoxChatRows implements ChatRows {
         wireId,
         to,
         kept: await kept(),
-        device: device,
+        by: by,
       );
       return;
     }

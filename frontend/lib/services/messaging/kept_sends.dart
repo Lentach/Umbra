@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../encryption/session_cross_context_lock.dart';
+import '../encryption_service.dart';
 import 'signal_port.dart';
 
 /// The sends of an account that have not gone out yet, as the device keeps
@@ -90,6 +91,9 @@ final class KeptSends {
     final kept = await save(own, probe, {
       'c': -1,
       'at': DateTime.now().millisecondsSinceEpoch,
+      // Of no chat, so nobody sends it; one that waits pushes no other entry
+      // out of a full family.
+      EncryptionService.boxUnsentWaitingKey: 1,
     });
     await drop(own, probe);
     return kept;

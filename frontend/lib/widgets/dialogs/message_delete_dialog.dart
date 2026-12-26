@@ -1,7 +1,45 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/message_model.dart';
+import '../../providers/messaging_provider.dart';
 import '../../utils/message_ids.dart';
 import '../glass/glass_dialog.dart';
+
+/// Asks how [message] is to be deleted, and does it.
+///
+/// The dialog says and offers what was true when it opened. An unsent message
+/// may be tried or go out while it is open: "for me" would then delete here
+/// what the friend has, unsaid. It asks again instead.
+Future<void> askToDeleteMessage(
+  BuildContext context,
+  MessagingProvider messaging,
+  MessageModel message, {
+  required bool isMine,
+}) {
+  final asked = messaging.rowNow(message);
+  // The bubble may be another one by then; the navigator stays.
+  final above = Navigator.of(context, rootNavigator: true).context;
+  return showMessageDeleteDialog(
+    context: context,
+    isMine: isMine,
+    messageId: asked.id,
+    wireId: asked.wireId,
+    mayHaveArrived: asked.triedAt != null,
+    onDeleteForMe: () {
+      final now = messaging.rowNow(asked);
+      final went = now.id != asked.id;
+      if (!went && (now.triedAt == null || asked.triedAt != null)) {
+        messaging.deleteMessage(asked.id, forEveryone: false);
+      } else if (above.mounted) {
+        unawaited(askToDeleteMessage(above, messaging, now, isMine: isMine));
+      }
+    },
+    onDeleteForEveryone: () =>
+        messaging.deleteMessage(asked.id, forEveryone: true),
+  );
+}
 
 Future<void> showMessageDeleteDialog({
   required BuildContext context,

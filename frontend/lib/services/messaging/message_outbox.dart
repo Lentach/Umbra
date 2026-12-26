@@ -205,7 +205,7 @@ abstract interface class MessageOutbox {
 
   /// A peer device confirmed [wireId] while this device holds it only as a
   /// kept send (F1 of the 0.2.128 baseline): it becomes our sent record at
-  /// [status]. [kept] is [conversationId]'s kept sends, [device] the one of the
+  /// [status]. [kept] is [conversationId]'s kept sends, [by] the devices of the
   /// friend that confirmed.
   Future<void> promoteConfirmed(
     int conversationId,
@@ -213,7 +213,7 @@ abstract interface class MessageOutbox {
     String wireId,
     MessageDeliveryStatus status, {
     required Map<String, Map<String, dynamic>> kept,
-    int? device,
+    Set<int> by = const {},
   });
 
   /// The kept sends of [conversationId] (decision 104), as the rows they
@@ -335,16 +335,16 @@ typedef ConfirmedAgain =
       int own,
       String wireId,
       MessageDeliveryStatus status,
-      int? device,
+      Set<int> by,
     );
 
 /// A kept copy as this process knows it: its chat, when its own timer destroys
 /// it (ms), and whether it was seen in the storage.
 typedef _Kept = ({int chat, int? endsAt, bool seen});
 
-/// A message of ours the friend confirmed although no box answer said so, and
-/// his device that did.
-typedef _Confirmed = ({MessageModel sent, int? device});
+/// A message of ours the friend confirmed although no box answer said so, his
+/// devices that did, and his identity then.
+typedef _Confirmed = ({MessageModel sent, Set<int> by, String? identity});
 
 /// One own row to send again: its record id, the record as it is now, and
 /// the friend devices whose address changed after it was sealed.
@@ -657,7 +657,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       int own,
       String wire,
       MessageDeliveryStatus status,
-      int? device,
+      Set<int> by,
     })
   >
   _confirmedMeanwhile = {};
@@ -813,6 +813,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final c in _chats.all) c.id,
     for (final s in _runningSends.values) ?s.chat,
     for (final w in _ramWaiting.values) w.conversationId,
+    for (final m in _rowsHeld.values) m.conversationId,
   });
 
   @override
@@ -834,14 +835,14 @@ final class BoxMessageOutbox implements MessageOutbox {
     String wireId,
     MessageDeliveryStatus status, {
     required Map<String, Map<String, dynamic>> kept,
-    int? device,
+    Set<int> by = const {},
   }) => _promoteConfirmedUnsent(
     conversationId,
     own,
     wireId,
     status,
     kept: kept,
-    device: device,
+    by: by,
   );
 
   @override
@@ -1004,7 +1005,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       own: own,
       wire: 'wire-$tempId',
       status: MessageDeliveryStatus.delivered,
-      device: 4,
+      by: {4},
     );
     _boxMediaBodies[tempId] = (
       ciphertext: Uint8List(0),
@@ -1840,7 +1841,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       // Another account signed in while the record was being stored.
       if (_account.userId != ownUserId) return true;
       if (await _deletedWhileStored(tempId, localId)) return true;
-      _showSent(stored);
+      _showSent(_quotedAsLeft(stored));
       return true;
     } finally {
       _boxInFlight.remove(tempId);
@@ -1852,15 +1853,18 @@ final class BoxMessageOutbox implements MessageOutbox {
   Future<MessageModel> _storeSent(MessageModel sent, {String? sealedFor}) async {
     var row = sent;
     while (true) {
-      if (_quotesGone(row.replyTo)) {
-        row = row.copyWith(replyTo: row.replyTo!.withoutWords);
-      }
+      row = _quotedAsLeft(row);
       _rows.cacheDecryption(row.id, row);
       await _records.persist(row, writtenHere: true, sealedFor: sealedFor);
       final quote = row.replyTo;
       if (!_quotesGone(quote) || quote!.content.isEmpty) return row;
     }
   }
+
+  /// [row] without the words of the message it quotes, once that was deleted.
+  MessageModel _quotedAsLeft(MessageModel row) => _quotesGone(row.replyTo)
+      ? row.copyWith(replyTo: row.replyTo!.withoutWords)
+      : row;
 
   /// Whether [tempId] was deleted while its record [localId] was being stored:
   /// the record goes again.
@@ -2449,6 +2453,12 @@ final class BoxMessageOutbox implements MessageOutbox {
       }
       if (_userDeletedTempIds.contains(tempId)) return _WaiterResult.sent;
       if (_sendNeverGoes.remove(tempId)) return _WaiterResult.never;
+      if (_keptIn[tempId]?.seen ?? false) {
+        // Its file is up and it has a kept copy: it waits like a text from now
+        // on, at the place it has.
+        _ramWaiting.remove(tempId);
+        await _kept.setWaiting(own, tempId, waiting: true, queuedAt: w.order);
+      }
       _setRowWaiting(tempId, waiting: true);
       return _WaiterResult.passing;
     } finally {
@@ -2685,6 +2695,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     final own = _account.userId;
     if (own == null) return;
     _boxResendDue.remove(friend);
+    _confirmed.remove((own, friend));
     _signalSender.forgetPeer(friend);
     final owedDropped = _rows.dropBoxOwedOfPeer(own, friend);
     if (owedDropped != null) unawaited(owedDropped);
@@ -2739,6 +2750,9 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
     for (final MapEntry(:key, :value) in _runningSends.entries) {
       if (conversationIds.contains(value.chat)) gone.add(key);
+    }
+    for (final MapEntry(:key, :value) in _rowsHeld.entries) {
+      if (conversationIds.contains(value.conversationId)) gone.add(key);
     }
     for (final m in [
       ..._timeline.rows,
@@ -3094,29 +3108,38 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (_abandoned(tempId)) return null;
     final own = _account.userId;
     final kept = _keptIn[tempId];
-    var marked = false;
     // The row says it from now on too: its bytes may be out while it is deleted.
-    _change(tempId, (m) {
-      marked = m.triedAt == null;
-      return marked ? m.copyWith(triedAt: sentAt) : m;
-    });
+    var marked = _rowOf(tempId)?.triedAt == null;
+    _change(tempId, (m) => m.copyWith(triedAt: m.triedAt ?? sentAt));
     // Of a chat that is not known here nothing is kept.
     if (own == null || kept == null) return (marked: marked);
-    final there = await _kept.change(own, kept.chat, tempId, (e) {
-      if (e[KeptSends.triedAt] is int) return null;
-      marked = true;
-      return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};
+    Future<bool> mark() => _kept.change(own, kept.chat, tempId, (e) {
+      final earlier = e[KeptSends.triedAt];
+      if (earlier is! int) {
+        return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};
+      }
+      // An earlier try, perhaps of another tab: this one is not the first.
+      marked = false;
+      _change(
+        tempId,
+        (m) => m.copyWith(
+          triedAt: DateTime.fromMillisecondsSinceEpoch(earlier),
+        ),
+      );
+      return null;
     });
-    if (_abandoned(tempId)) return null;
+    var there = await mark();
     final endsAt = kept.endsAt;
-    // A copy the storage never took or can not read now, or whose own timer ran
-    // out on the way, stops no message.
-    if (there ||
-        !kept.seen ||
-        (endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch) ||
-        !await _kept.works(own)) {
-      return (marked: marked);
+    // A copy whose own timer ran out on the way stops no message, nor one the
+    // storage never took or can not read now: asked again once it works.
+    final ranOut =
+        endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch;
+    if (!there && !ranOut) {
+      final works = await _kept.works(own);
+      there = !works || await mark();
     }
+    if (_abandoned(tempId)) return null;
+    if (there || ranOut) return (marked: marked);
     final sent = (await _records.rowsOf(kept.chat))
         .where((r) => r.senderId == own && r.wireId == wire)
         .firstOrNull;
@@ -3131,8 +3154,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// offered again. Nothing while an outer one still runs.
   void _tryEnded(String tempId) {
     if (_isRunning(tempId)) return;
-    // Its kept copy shows it from now on; an attachment without one is held on.
-    if (_keptIn.containsKey(tempId)) _rowsHeld.remove(tempId);
+    // Its kept copy shows it from now on. What has none is held on: an
+    // attachment that is not on the box, a text the storage did not take.
+    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);
     final held = _confirmedMeanwhile.remove(tempId);
     if (held == null || !_account.isLive(held.own)) return;
     confirmedAgain?.call(
@@ -3140,7 +3164,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       held.own,
       held.wire,
       held.status,
-      held.device,
+      held.by,
     );
   }
 
@@ -3160,6 +3184,9 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   void _quoteGone(int conversationId, WireKey wire) {
     _goneQuotes.add(wire);
+    for (final tempId in [..._rowsHeld.keys]) {
+      _rowsHeld[tempId] = _quotedAsLeft(_rowsHeld[tempId]!);
+    }
     final own = _account.userId;
     if (own == null || !_rows.isWired) return;
     unawaited(() async {
@@ -3221,12 +3248,10 @@ final class BoxMessageOutbox implements MessageOutbox {
         tempId,
         e,
         id: _timeline.nextRowId(),
-        status: _boxInFlight.contains(tempId)
+        status: _isRunning(tempId)
             ? MessageDeliveryStatus.sending
             : MessageDeliveryStatus.failed,
-        waiting:
-            EncryptionService.boxUnsentWaits(e) &&
-            !_boxInFlight.contains(tempId),
+        waiting: EncryptionService.boxUnsentWaits(e) && !_isRunning(tempId),
       );
     }
     return null;
@@ -3319,7 +3344,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     String wireId,
     MessageDeliveryStatus status, {
     required Map<String, Map<String, dynamic>> kept,
-    required int? device,
+    required Set<int> by,
   }) async {
     final outbox = _boxLinks.outbox;
     if (!_rows.isWired || outbox == null || own != _account.userId) return;
@@ -3329,15 +3354,15 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (_userDeletedTempIds.contains(tempId)) return;
     if (_isRunning(tempId)) {
       final held = _confirmedMeanwhile[tempId];
-      if (held == null || status.index > held.status.index) {
-        _confirmedMeanwhile[tempId] = (
-          chat: conversationId,
-          own: own,
-          wire: wireId,
-          status: status,
-          device: device,
-        );
-      }
+      _confirmedMeanwhile[tempId] = (
+        chat: conversationId,
+        own: own,
+        wire: wireId,
+        status: held != null && held.status.index > status.index
+            ? held.status
+            : status,
+        by: {...?held?.by, ...by},
+      );
       return;
     }
     if (_emittedSendTempIds.contains(tempId) ||
@@ -3385,15 +3410,20 @@ final class BoxMessageOutbox implements MessageOutbox {
         'tempId': tempId,
         'to': status.name,
       });
-      _timeline.promote(tempId, stored);
+      final shown = _quotedAsLeft(stored);
+      _timeline.promote(tempId, shown);
       final last = _chats.lastMessage(conversationId);
-      if (last == null || !last.createdAt.isAfter(stored.createdAt)) {
-        _chats.updateLastMessage(conversationId, stored);
+      if (last == null || !last.createdAt.isAfter(shown.createdAt)) {
+        _chats.updateLastMessage(conversationId, shown);
       }
       changed.raise();
       final friend = _chats.peerOf(conversationId, own: own);
       if (friend != null) {
-        (_confirmed[(own, friend)] ??= []).add((sent: stored, device: device));
+        (_confirmed[(own, friend)] ??= []).add((
+          sent: stored,
+          by: by,
+          identity: _signal.accountAnchorSync(friend),
+        ));
       }
     } finally {
       if (own == _account.userId) {
@@ -3416,12 +3446,12 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// Messages of ours that one device of [friend] confirmed although no box
   /// answer said so: every other device, his and ours, is owed them. One that
   /// has a message drops the repeat by its wire id. Without a route now they
-  /// wait for the next look of the pump.
+  /// wait for the next look of the pump, in this process.
   Future<void> _oweOthers(int own, int friend) async {
     final outbox = _boxLinks.outbox;
     final due = _confirmed.remove((own, friend));
     if (due == null || outbox == null) return;
-    final BoxRoute? route;
+    BoxRoute? route;
     try {
       route = await _frames.route(
         friend,
@@ -3433,15 +3463,18 @@ final class BoxMessageOutbox implements MessageOutbox {
         'peer': friend,
         'error': e.runtimeType.toString(),
       });
-      if (_account.isLive(own)) {
-        (_confirmed[(own, friend)] ??= []).insertAll(0, due);
-      }
+    }
+    if (!_account.isLive(own)) return;
+    if (route == null) {
+      (_confirmed[(own, friend)] ??= []).insertAll(0, due);
       return;
     }
-    if (route == null || !_account.isLive(own)) return;
-    for (final (:sent, :device) in due) {
+    final identity = _signal.accountAnchorSync(friend);
+    for (final (:sent, :by, identity: confirmedBy) in due) {
+      // His new key gets nothing written before it ([_pickBoxResend]'s rule).
+      if (confirmedBy != identity) continue;
       final peers = {for (final t in route.targets) t.peerDeviceId}
-        ..remove(device);
+        ..removeAll(by);
       final siblings = {for (final s in route.siblings) s.peerDeviceId};
       if (peers.isEmpty && siblings.isEmpty) continue;
       final quote = sent.replyTo;
