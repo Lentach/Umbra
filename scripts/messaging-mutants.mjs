@@ -151,7 +151,7 @@ const LR_STORE = '_rows.';
 const LR_P = `        ${LR_M}`;
 const ARM = (kind) => `      case OutboxReset.${kind}:\n`;
 /** The reconnect arm's wire-id cell: it keeps the ids of the sends that reached the box. */
-const LR_KEEP_BOXED = `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !${LR_M}_boxTempIds.contains(tempId),\n        );\n`;
+const LR_KEEP_BOXED = `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) =>\n              !${LR_M}_boxTempIds.contains(tempId) && !${LR_M}_keptIn.containsKey(tempId),\n        );\n`;
 /** The four arms as LR_FILE writes them: a string is a cell's statement, `{ text }` is not a cell. */
 const LR_ARMS = {
   freshConnect: [
@@ -171,7 +171,7 @@ const LR_ARMS = {
     { text: '        // One whose send still runs keeps its latch, or a second try would\n        // seal the message again.\n' },
     `${LR_P}_emittedSendTempIds.removeWhere((tempId) => !${LR_M}_isRunning(tempId));\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
-    { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
+    { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice. A kept one goes under the\n        // id its copy says: a reply may be named after it.\n" },
     LR_KEEP_BOXED,
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
@@ -473,7 +473,7 @@ const CHAT_ROWS = [
   cr('CR40', 'a copy that comes after the delete brings the message back',
     '    await _rows.addBoxTombstone(wire);\n', ''),
   cr('CR41', 'the delete is noted only after the message is gone',
-    '    await _rows.addBoxTombstone(wire);\n    final target = await held(wire, conversationId);\n    if (target != null) {\n      _timeline.releaseUnsaved(target.id);\n      // The local path of delete-for-me: purge (media copy included via\n      // `onBoxMediaDestroyed`) and drop the row.\n      deleteHere(target.id, conversationId);\n    }\n', '    final target = await held(wire, conversationId);\n    if (target != null) {\n      _timeline.releaseUnsaved(target.id);\n      deleteHere(target.id, conversationId);\n    }\n    await _rows.addBoxTombstone(wire);\n'),
+    '    await _rows.addBoxTombstone(wire);\n    // One of ours may still stand here unsent, or be on its way.\n    await _outbox.withdrawWire(conversationId, wire);\n    final target = await held(wire, conversationId);\n    if (target != null) {\n      _timeline.releaseUnsaved(target.id);\n      // The local path of delete-for-me: purge (media copy included via\n      // `onBoxMediaDestroyed`) and drop the row.\n      deleteHere(target.id, conversationId);\n    }\n', '    final target = await held(wire, conversationId);\n    if (target != null) {\n      _timeline.releaseUnsaved(target.id);\n      deleteHere(target.id, conversationId);\n    }\n    await _rows.addBoxTombstone(wire);\n'),
   cr('CR42', 'a message deleted before it was stored is stored after all',
     '      _timeline.releaseUnsaved(target.id);\n', ''),
   cr('CR43', 'the replies keep the words of a message this device never held',
@@ -2276,8 +2276,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR16', pr: '479-1', file: OBX, what: 'the line stands still behind a confirmed message',
-    find: '        final friend = _chats.peerOf(conversationId, own: own);\n        if (friend != null) kick(friend);\n      }\n    }\n  }\n\n  /// Messages of ours',
-    replace: '      }\n    }\n  }\n\n  /// Messages of ours', tests: MO,
+    find: '        final friend = _chats.peerOf(conversationId, own: own);\n        if (friend != null) kick(friend);\n      }\n      _tryEnded(tempId);\n    }\n  }\n\n  /// Messages of ours',
+    replace: '      }\n      _tryEnded(tempId);\n    }\n  }\n\n  /// Messages of ours', tests: MO,
   },
   {
     id: 'TR17', pr: '479-1', file: OBX, what: 'a photo that waits is lost once its chat is left',
@@ -2296,8 +2296,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR20', pr: '479-1', file: OBX, what: 'the kept copy of a reply keeps the words of a deleted message',
-    find: '          return _quotesGone(quote) && quote.content.isNotEmpty\n',
-    replace: '          return false\n', tests: MO,
+    find: '        return _quotesGone(quote) && quote.content.isNotEmpty\n',
+    replace: '        return false\n', tests: MO,
   },
   {
     id: 'TR21', pr: '479-1', file: OBX, what: 'a red row stands where it was written once the app was restarted',
@@ -2391,8 +2391,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR39', pr: '479-1', file: OBX, what: 'a message another tab has sent vanishes here',
-    find: '    if (sent != null) _showSent(sent);\n',
-    replace: '', tests: MO,
+    find: '    if (_timeline.removeUnsent(tempId)) changed.raise();\n    _showSent(sent);\n    return null;\n',
+    replace: '    if (_timeline.removeUnsent(tempId)) changed.raise();\n    return null;\n', tests: MO,
   },
   {
     id: 'TR40', pr: '479-1', file: ROWS_FILE, what: 'the outbox does not hear that a quoted message is gone',
@@ -2463,6 +2463,108 @@ const TELL_TRUTH = [
     id: 'TR54', pr: '479-1', file: OBX, what: 'with a nearly full storage a message vanishes unsent',
     find: '        kept.seen &&\n',
     replace: '        (0 == 0) &&\n', tests: MO,
+  },
+  // The second, small one: what is deleted stays deleted, and a tick that comes
+  // while a message is filed is not lost.
+  {
+    id: 'WD01', pr: '479-1b', file: 'frontend/lib/services/messaging/chat_rows.dart', what: 'a receipt that comes while the message is filed is painted over',
+    find: '    if (_outbox.confirmedWhileRunning(\n',
+    replace: '    if (false && _outbox.confirmedWhileRunning(\n', tests: RECEIPTS,
+  },
+  {
+    id: 'WD02', pr: '479-1b', file: OBX, what: 'a confirmation that files the message does not count as running',
+    find: '    _emittedSendTempIds.add(tempId);\n    _promoting[tempId] = conversationId;\n',
+    replace: '    _emittedSendTempIds.add(tempId);\n', tests: RECEIPTS,
+  },
+  {
+    id: 'WD03', pr: '479-1b', file: OBX, what: 'what came while a confirmation filed the message is not offered again',
+    find: '        if (friend != null) kick(friend);\n      }\n      _tryEnded(tempId);\n',
+    replace: '        if (friend != null) kick(friend);\n      }\n', tests: RECEIPTS,
+  },
+  {
+    id: 'WD04', pr: '479-1b', file: 'frontend/lib/services/messaging/chat_rows.dart', what: 'a message deleted on our other device stays here unsent',
+    find: '    await _outbox.withdrawWire(conversationId, wire);\n',
+    replace: '', tests: RECEIPTS,
+  },
+  {
+    id: 'WD05', pr: '479-1b', file: OBX, what: 'a Retry sends what another tab knows to be deleted',
+    find: '    if (own != null &&\n        await _deletedForEveryone(',
+    replace: '    if (own != null &&\n        own == -1 &&\n        await _deletedForEveryone(', tests: RECEIPTS,
+  },
+  {
+    id: 'WD06', pr: '479-1b', file: OBX, what: 'a receipt files what another tab knows to be deleted',
+    find: '      if (await _deletedForEveryone(tempId, (senderId: own, wireId: wireId))) {\n        return;\n      }\n',
+    replace: '', tests: RECEIPTS,
+  },
+  {
+    id: 'WD07', pr: '479-1b', file: OBX, what: 'a chat shows an unsent message that was deleted for everyone',
+    find: '        _withdraw(tempId, conversationId, wireId: wire);\n      }\n    }\n    return [',
+    replace: '      }\n    }\n    return [', tests: RECEIPTS,
+  },
+  {
+    id: 'WD08', pr: '479-1b', file: 'frontend/lib/providers/messaging_provider.dart', what: 'a reply is still written to an unsent message that was deleted',
+    find: '        (target.id < 0 && _outbox.isGone(target.tempId)) ||\n',
+    replace: '', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD09', pr: '479-1b', file: 'frontend/lib/services/messaging/chat_rows.dart', what: 'the replies keep the words of an unsent message that was deleted',
+    find: '    if (gone.wire case final wire?) {\n      firePurge(_clearQuotes(gone.conversationId, wire));\n    }\n',
+    replace: '', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD10', pr: '479-1b', file: 'frontend/lib/services/messaging/chat_rows.dart', what: 'the chat list keeps an unsent message that was deleted',
+    find: '    if (_chats.lastMessage(gone.conversationId)?.tempId == gone.tempId) {\n      showLastLeft([gone.conversationId]);\n    }\n',
+    replace: '', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD11', pr: '479-1b', file: 'frontend/lib/providers/messaging_provider.dart', what: 'a reply names no unsent message',
+    find: '          (rt.id < 0 && rt.tempId != null\n',
+    replace: '          (rt.id < 0 && rt.tempId == \'\'\n', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD12', pr: '479-1b', file: OBX, what: 'a reconnect gives a message a reply names another wire id',
+    find: '    _boxTempIds.add(tempId);\n    return _sendTokenFor(tempId);\n',
+    replace: '    return _sendTokenFor(tempId);\n', tests: MO,
+  },
+  {
+    id: 'WD13', pr: '479-1b', file: OBX, what: 'a send saved while its chat is cleared stays on the device',
+    find: '        if (_keptIn.containsKey(tempId) || _isRunning(tempId)) tempId,\n',
+    replace: '        if (tempId.isEmpty) tempId,\n', tests: KEPT_PURGE,
+  },
+  {
+    id: 'WD15', pr: '479-1b', file: OBX, what: 'what a confirmation files stays in a chat cleared meanwhile',
+    find: '    for (final MapEntry(:key, :value) in _promoting.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
+    replace: '', tests: RECEIPTS,
+  },
+  {
+    id: 'WD16', pr: '479-1b', file: OBX, what: 'the replies and the chat list are not told of a delete in another tab',
+    find: '      _withdraw(tempId, kept.chat, wireId: wire);\n      return null;\n',
+    replace: '      _forgetKept([tempId]);\n      _timeline.removeUnsent(tempId);\n      return null;\n', tests: MO,
+  },
+  {
+    id: 'WD17', pr: '479-1b', file: KEPT_SENDS, what: 'a reply that is being saved keeps the words of a deleted quote',
+    find: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => _alone(own, () async {\n    for (',
+    replace: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => ((int _, Future<void> Function() write) => write())(own, () async {\n    for (', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'WD18', pr: '479-1b', file: 'frontend/lib/models/message_model.dart', what: 'a stored quote names another message after a start',
+    find: '      id: id < 0 ? 0 : id,\n',
+    replace: '      id: id,\n', tests: ['test/models/reply_to_preview_test.dart'],
+  },
+  {
+    id: 'WD19', pr: '479-1b', file: OBX, what: 'a reconnect forgets the wire id of a kept send that never got a route',
+    find: '              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),\n',
+    replace: '              !_boxTempIds.contains(tempId),\n', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD20', pr: '479-1b', file: OBX, what: 'the reply bar keeps a message picked with the clock and deleted once it was sent',
+    find: '        _goneQuotes.contains((senderId: own, wireId: wire));\n  }\n\n  @override\n  String wireIdFor',
+    replace: '        false;\n  }\n\n  @override\n  String wireIdFor', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD14', pr: '479-1b', file: OBX, what: 'what came while a voice note was tried again is not offered again',
+    find: '          if (noted) _runningSends.remove(tempId);\n          _tryEnded(tempId);\n',
+    replace: '          if (noted) _runningSends.remove(tempId);\n', tests: MO,
   },
 ];
 
@@ -2664,7 +2766,7 @@ const MUTANTS = [
   {
     id: 'M10', pr: 'phase 0', file: OBX,
     what: 'a same-account reconnect drops every send token (a retry gets a new wire id)',
-    find: '        _sendTokenByTempId.removeWhere(\n          (tempId, _) => !_boxTempIds.contains(tempId),\n        );',
+    find: '        _sendTokenByTempId.removeWhere(\n          (tempId, _) =>\n              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),\n        );',
     replace: '        _sendTokenByTempId.clear();',
     tests: [`${T}messaging_provider_box_send_test.dart`],
   },
@@ -2876,8 +2978,8 @@ const MUTANTS = [
   },
   {
     id: 'N16', pr: '2.0-4', file: OBX, what: 'deleting a failed unsent row does not notify',
-    find: '    _kept.drop(owner, tempId).ignore();\n    changed.raise();\n',
-    replace: '    _kept.drop(owner, tempId).ignore();\n',
+    find: '      wire: wire == null ? null : (senderId: own, wireId: wire),\n    ));\n    changed.raise();\n',
+    replace: '      wire: wire == null ? null : (senderId: own, wireId: wire),\n    ));\n',
     tests: NOTIFY,
   },
   {
@@ -2908,8 +3010,8 @@ const MUTANTS = [
   },
   {
     id: 'O02', pr: '2.0-3', file: OBX, what: 'a same-account reconnect keeps the send tokens of the wrong sends (drops the box ones a retry needs)',
-    find: '          (tempId, _) => !_boxTempIds.contains(tempId),\n',
-    replace: '          (tempId, _) => _boxTempIds.contains(tempId),\n',
+    find: '              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),\n',
+    replace: '              _boxTempIds.contains(tempId) || _keptIn.containsKey(tempId),\n',
     tests: ORDER,
   },
   {
@@ -3027,8 +3129,8 @@ const MUTANTS = [
   },
   {
     id: 'F105', pr: 'F1', file: OBX, what: 'a send that is running (a Retry) is promoted too',
-    find: '    if (_isRunning(tempId)) {\n      final held = _confirmedMeanwhile[tempId];',
-    replace: '    if (false) {\n      final held = _confirmedMeanwhile[tempId];', tests: RECEIPTS,
+    find: '      ..._runningSends.keys,\n    }) {\n      if (_sendTokenByTempId',
+    replace: '    }.where((_) => false)) {\n      if (_sendTokenByTempId', tests: RECEIPTS,
   },
   // F3 of the release-1 drive: a send made before E2E is ready (an offline
   // cold start) is kept on the device before it fails (decision 104).
@@ -4119,13 +4221,16 @@ const MUTANTS = [
   },
   {
     id: 'Y06', pr: '380', file: OBX, what: "the drop does not look in a purged chat's warm cache",
-    find: '      for (final c in conversationIds) ..._timeline.cached(c),\n', replace: '',
+    // The rows held in RAM cover it since #479: both looks go.
+    find: '    for (final MapEntry(:key, :value) in _rowsHeld.entries) {\n      if (conversationIds.contains(value.conversationId)) gone.add(key);\n    }\n    for (final m in [\n      ..._timeline.rows,\n      for (final c in conversationIds) ..._timeline.cached(c),\n',
+    replace: '    for (final m in [\n      ..._timeline.rows,\n',
     tests: [...KEPT_PURGE, ...MO],
   },
   {
     id: 'Y07', pr: '380', file: OBX, what: 'the drop does not consult the sends running now',
-    find: '    for (final MapEntry(:key, :value) in _runningSends.entries) {\n      if (conversationIds.contains(value.chat)) gone.add(key);\n    }\n',
-    replace: '',
+    // As Y06: the rows held in RAM cover it.
+    find: '    for (final MapEntry(:key, :value) in _runningSends.entries) {\n      if (conversationIds.contains(value.chat)) gone.add(key);\n    }\n    for (final MapEntry(:key, :value) in _promoting.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n    for (final MapEntry(:key, :value) in _rowsHeld.entries) {\n      if (conversationIds.contains(value.conversationId)) gone.add(key);\n    }\n',
+    replace: '    for (final MapEntry(:key, :value) in _promoting.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
     tests: KEPT_PURGE,
   },
   {

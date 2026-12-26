@@ -67,6 +67,20 @@ final class KeptSends {
     return true;
   });
 
+  /// Every entry of [conversationId] becomes `change(entry)`, one that is still
+  /// being saved as well; a null answer leaves it as it is.
+  Future<void> changeEach(
+    int own,
+    int conversationId,
+    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,
+  ) => _alone(own, () async {
+    for (final MapEntry(key: tempId, value: entry)
+        in (await of(own, conversationId)).entries) {
+      final changed = change(entry);
+      if (changed != null) await _rows.saveBoxUnsent(own, tempId, changed);
+    }
+  });
+
   /// [tempId] waits to be sent, at [queuedAt] in the line when given, or no
   /// longer does.
   Future<void> setWaiting(

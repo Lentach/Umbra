@@ -19,6 +19,19 @@ class _HeldReadEncryption extends ScriptedSendEncryption {
   Completer<void>? afterRead;
   Completer<void>? readDone;
 
+  /// While set, the save of a kept send waits for it.
+  Completer<void>? saveHold;
+
+  @override
+  Future<void> saveBoxUnsent(
+    int userId,
+    String tempId,
+    Map<String, Object?> entry,
+  ) async {
+    await saveHold?.future;
+    return super.saveBoxUnsent(userId, tempId, entry);
+  }
+
   @override
   Future<Map<String, Map<String, dynamic>>> boxUnsentWaiting(int userId) async {
     final records = await super.boxUnsentWaiting(userId);
@@ -148,6 +161,26 @@ void main() {
       expect(await keptOf(11), ['temp_other_1_1']);
     },
   );
+
+  test('CLEAR THIS CHAT while a send is on its way into the storage: no kept '
+      'copy afterwards (#479)', () async {
+    final saved = encryption.saveHold = Completer<void>();
+    outbox.refuse.add(1);
+    provider.sendMessage('never mind');
+    await h.pump();
+    expect(await keptOf(10), isEmpty);
+
+    provider.clearChatHistory(10);
+    await h.pump();
+    encryption.saveHold = null;
+    saved.complete();
+    await h.pump(80);
+
+    expect(await keptOf(10), isEmpty);
+    expect(outbox.delivered, isEmpty);
+    await reopenChat();
+    expect(provider.messages, isEmpty, reason: 'no red row comes back');
+  });
 
   test('a pump that read the waiting row before the chat was cleared never '
       'sends it', () async {

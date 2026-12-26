@@ -682,7 +682,10 @@ class MessagingProvider extends ChangeNotifier {
   MessageModel? get replyingToMessage {
     final target = _replyingToMessage;
     if (target == null) return null;
-    final gone = _timeline.isDeleted(target.id) || isMessageExpired(target);
+    final gone =
+        _timeline.isDeleted(target.id) ||
+        (target.id < 0 && _outbox.isGone(target.tempId)) ||
+        isMessageExpired(target);
     return gone ? null : target;
   }
 
@@ -755,8 +758,13 @@ class MessagingProvider extends ChangeNotifier {
       ),
       senderUsername: rt.senderUsername,
       messageType: rt.messageType,
-      // What a box reply names the quoted message by (E18a).
-      wireId: rt.wireId,
+      // What a box reply names the quoted message by (E18a): one of ours that
+      // has not gone out by the id it will go under.
+      wireId:
+          rt.wireId ??
+          (rt.id < 0 && rt.tempId != null
+              ? _outbox.wireIdFor(rt.tempId!)
+              : null),
       senderId: rt.senderId,
       quotedDisappears:
           rt.disappearAfterSeconds != null || rt.expiresAt != null,

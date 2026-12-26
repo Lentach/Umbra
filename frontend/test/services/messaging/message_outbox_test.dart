@@ -539,6 +539,12 @@ void main() {
   Future<int> storedId() async =>
       (await encryption.store.localMessageRecords(chat)).keys.single;
 
+  test('a message a reply names keeps its wire id over a reconnect (#479)', () {
+    final named = outbox.wireIdFor('t1');
+    outbox.reset(OutboxReset.reconnect);
+    expect(outbox.wireIdFor('t1'), named);
+  });
+
   test('a reconnect while a text is on its way: a second try, even from a red '
       'row, does not seal it again (#479)', () async {
     MessageModel row(MessageDeliveryStatus status) => MessageModel(
@@ -596,6 +602,7 @@ void main() {
       'confirmedMeanwhile': {'t1'},
       'confirmed': {(own, bob)},
       'rowsHeld': {'t1'},
+      'promoting': {'t1'},
       'retrySlot': 't1',
     };
 
@@ -638,7 +645,13 @@ void main() {
       OutboxReset.signOut: (
         left({
           for (final key in filled.keys)
-            if (key != 'sendSeq' && key != 'inFlight' && key != 'running') key,
+            if (!const {
+              'sendSeq',
+              'inFlight',
+              'running',
+              'promoting',
+            }.contains(key))
+              key,
         }),
         false,
       ),
@@ -1197,6 +1210,8 @@ void main() {
         'not take it back', () async {
       final first = (await lost())['ta'];
       box.refuse.add(4);
+      // Two tries in one millisecond could not be told apart.
+      await Future<void>.delayed(const Duration(milliseconds: 5));
       await outbox.retry('t1');
       await settle();
       expect((await encryption.store.boxUnsent(own, chat))['t1']!['ta'], first);
@@ -1424,9 +1439,12 @@ void main() {
       await settle();
       expect(await encryption.store.boxUnsent(own, chat), hasLength(1));
       await encryption.store.dropBoxUnsent(own, 't1');
+      final gone = <String>[];
+      outbox.withdrawn = (one) => gone.add(one.tempId);
       lookup.complete();
       expect(await running, isFalse);
       expect(box.delivered, isEmpty);
+      expect(gone, ['t1'], reason: 'the replies and the chat list are told');
       await nothingIsLeft();
     });
 
@@ -2125,6 +2143,41 @@ void main() {
       expect(crypto.encrypted, isEmpty);
       await nothingLeft();
       expect(recording.existsSync(), isFalse);
+    });
+
+    test('a voice note tried again that Bob confirmed meanwhile: that is '
+        'offered again at its end', () async {
+      final recording = await recorded();
+      showChat([
+        media(
+          'v1',
+          MessageType.voice,
+          url: recording.path,
+          status: MessageDeliveryStatus.failed,
+        ),
+      ]);
+      final offered = <MessageDeliveryStatus>[];
+      outbox.confirmedAgain = (_, _, _, status, _) => offered.add(status);
+      box.refuse.add(1);
+      final answer = box.hold = Completer<void>();
+      final retrying = outbox.retry('v1');
+      await settle();
+      final kept = await encryption.store.boxUnsent(own, chat);
+      final wire = kept['v1']!['w'] as String;
+      expect(
+        outbox.confirmedWhileRunning(
+          chat,
+          own,
+          wire,
+          MessageDeliveryStatus.delivered,
+        ),
+        isTrue,
+      );
+      answer.complete();
+      await retrying;
+      await settle();
+
+      expect(offered, [MessageDeliveryStatus.delivered]);
     });
 
     test('a voice note that was being encrypted: its recording goes '

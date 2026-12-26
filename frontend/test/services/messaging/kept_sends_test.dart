@@ -92,4 +92,19 @@ void main() {
     });
     expect(await tab.change(5, 10, 't2', (e) => e), isFalse);
   });
+
+  test('a change of every copy of a chat reaches one still being saved', () async {
+    final saves = [
+      tab.save(5, 't1', {'c': 10}),
+      otherTab.save(5, 't2', {'c': 10}),
+      tab.save(5, 't3', {'c': 11}),
+    ];
+    await tab.changeEach(5, 10, (e) => {...e, 'reply': 'no words'});
+    await Future.wait(saves);
+    expect(storage.held, {
+      't1': {'c': 10, 'reply': 'no words'},
+      't2': {'c': 10, 'reply': 'no words'},
+      't3': {'c': 11},
+    });
+  });
 }

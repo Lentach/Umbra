@@ -32,8 +32,11 @@ class ReplyToPreview {
   });
 
   factory ReplyToPreview.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as int;
     return ReplyToPreview(
-      id: json['id'] as int,
+      // The id of a row that had not gone out counts from -1 again at every
+      // start: stored, it would name another message.
+      id: id < 0 ? 0 : id,
       content: json['content'] as String? ?? '',
       senderUsername: json['senderUsername'] as String? ?? '',
       messageType: MessageModel._parseMessageType(
