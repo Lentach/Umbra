@@ -164,14 +164,14 @@ void main() {
       provider
         ..beginEditMessage(rowIn(10))
         ..clearChatHistory(10);
-      expect(provider.editingMessage, isNull);
+      expect(conversations.editedIn(10), isNull);
     });
 
     test('an edit target in another chat survives', () {
       provider
         ..beginEditMessage(rowIn(11))
         ..clearChatHistory(10);
-      expect(provider.editingMessage?.conversationId, 11);
+      expect(conversations.editedIn(11)?.conversationId, 11);
     });
   });
 

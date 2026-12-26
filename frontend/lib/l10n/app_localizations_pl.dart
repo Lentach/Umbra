@@ -1791,6 +1791,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie udało się zapisać edycji. Spróbuj ponownie.';
 
   @override
+  String get snackbarBoxEditTooLate =>
+      'Nie zapisano: wiadomość można edytować tylko przez 15 minut.';
+
+  @override
   String get snackbarBoxDeleteFailed =>
       'Nie udało się usunąć wiadomości u wszystkich. Spróbuj ponownie.';
 

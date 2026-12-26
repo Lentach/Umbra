@@ -6,6 +6,10 @@ import 'message_ids.dart';
 /// Edit affordance.
 const Duration kMessageEditWindow = Duration(minutes: 15);
 
+/// True when [message] can be edited no more: every device would refuse it.
+bool editWindowOver(MessageModel message, [DateTime? now]) =>
+    (now ?? DateTime.now()).difference(message.createdAt) >= kMessageEditWindow;
+
 /// True when [message] may be edited by the current user from the context menu:
 /// own + TEXT + real plaintext + a server row or a box message with its wire
 /// id ([hasActionTarget], item 4) + a delivered state (never an
@@ -31,6 +35,5 @@ bool messageEditEligible(
     case MessageDeliveryStatus.failed:
       return false;
   }
-  final reference = now ?? DateTime.now();
-  return reference.difference(message.createdAt) < kMessageEditWindow;
+  return !editWindowOver(message, now);
 }

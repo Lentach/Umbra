@@ -690,6 +690,7 @@
   "snackbarBoxReactionFailed": "Couldn't send the reaction. Try again.",
   "snackbarBoxPinFailed": "Couldn't change the pin. Try again.",
   "snackbarBoxEditFailed": "Couldn't save the edit. Try again.",
+  "snackbarBoxEditTooLate": "Not saved: a message can be edited for 15 minutes only.",
   "snackbarBoxDeleteFailed": "Couldn't delete the message for everyone. Try again.",
   "snackbarPinnedMessageUnavailable": "Message is no longer available",
   "snackbarMessageCopied": "Message copied",

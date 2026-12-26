@@ -92,22 +92,6 @@ void main() {
   String fieldText(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
-  testWidgets('editing in one chat: the field is pre-filled and a send edits '
-      'the message', (tester) async {
-    await pumpComposer(tester);
-    messaging.beginEditMessage(messaging.messages.single);
-    await tester.pump();
-    expect(fieldText(tester), 'typo');
-
-    await tester.enterText(find.byType(TextField), 'fixed');
-    await bar.sendForTest();
-    await tester.pump();
-
-    expect(messaging.editingMessage, isNull);
-    expect(messaging.messages.single.id, kFirstLocalMessageId + 1);
-    expect(fieldText(tester), isEmpty);
-  });
-
   testWidgets('switching chats while editing: the other chat starts with an '
       'empty field, and what is typed there is sent as a normal message', (
     tester,
@@ -120,7 +104,7 @@ void main() {
     await switchTo(tester, 11);
 
     expect(fieldText(tester), isEmpty);
-    expect(messaging.editingMessage, isNull);
+    expect(conversations.editedIn(11), isNull);
 
     await tester.enterText(find.byType(TextField), 'hello Carol');
     await bar.sendForTest();

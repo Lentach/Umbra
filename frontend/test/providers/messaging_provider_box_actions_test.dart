@@ -1014,7 +1014,7 @@ void main() {
         slow.complete();
         await pump();
 
-        expect(failures, [BoxActionFailure.edit]);
+        expect(failures, isEmpty, reason: 'nothing is left to try again');
         expect(
           await recordOf(msg.id),
           isNull,
@@ -1119,6 +1119,35 @@ void main() {
         expect(row(msg.id)!.content, 'second');
       },
     );
+
+    test("a refused edit leaves the words of the person's other device, which "
+        'came while the chat was in no memory', () async {
+      final msg = await mine('typo');
+      final other = nowMs();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final slow = outbox.gate = Completer<void>();
+      provider
+        ..editMessage(msg.id, 'fixed')
+        ..clearMessages();
+      await pump();
+      await siblingDoes(
+        action(
+          'edit',
+          s: 1,
+          w: msg.wireId!,
+          at: other,
+          content: 'its words',
+          to: 2,
+        ),
+      );
+      expect((await recordOf(msg.id))?['content'], 'its words');
+
+      outbox.refuse.addAll([1, 2, 3]);
+      slow.complete();
+      await pump();
+      expect((await recordOf(msg.id))?['content'], 'its words');
+      expect(conversations.lastMessages[10]?.content, 'its words');
+    });
 
     test(
       'an older edit failing while a newer one is in flight reverts nothing: '

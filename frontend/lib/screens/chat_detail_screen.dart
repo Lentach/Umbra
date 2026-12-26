@@ -307,6 +307,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     showTopSnackBar(context, switch (failure) {
       BoxActionFailure.pin => l10n.snackbarBoxPinFailed,
       BoxActionFailure.edit => l10n.snackbarBoxEditFailed,
+      BoxActionFailure.editTooLate => l10n.snackbarBoxEditTooLate,
       BoxActionFailure.delete => l10n.snackbarBoxDeleteFailed,
     });
   }
