@@ -31,6 +31,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **The long-press replica of a jumbo emoji overflows ~13 px (pre-existing, not fixed)** — the overlay pins the replica to the live emote's height while the replica adds 16/10/16/8 padding: a debug build shows the overflow banner, release silently clips the time row (`2026-12-20-emoji-noto-animated.md`).
 - **The composer draws ☀️ and ❤️ monochrome: Inter has U+2600 and U+2764** — plain TextField text is Inter-primary, so the font fallback never runs for them; colour needs per-span emoji styling in the composer, which nobody has asked for (`2026-12-20-emoji-noto-animated.md`).
 - **dart2js has no `ByteData.getUint64`/`setUint64`: a VM test passes, the release web throws `UnsupportedError`** — 64-bit fields in web code are read and written as two 32-bit halves; only a release web drive shows it (`2026-12-16-baseline-f1-f2-fix.md`).
+- **iOS 27.3 is the first iOS that obeys `interactive-widget` in the viewport tag, and Flutter's engine replaces our whole tag at start** — what stands in `web/index.html` counts only until then; "iOS ignores it" in older texts is outdated (read, 2026-12-26).
+- **WebKit's file menu on the iPhone grows out of the web element under the finger, in a Flutter page the whole screen: a grey circle, the menu far away** — since iOS 27.3 a file input with a visible box is used instead; `display:none` (`file_picker`) falls back to the old way. The probe of August 2026 is outdated for 27.3 (read, 2026-12-26).
 
 ## Deploy / CI / release
 - **Migration 0034 (live since 0.2.127) has no down script, and its `box_media` UPDATE is not idempotent** — a backend ≤0.2.126 on the 0034 schema stores exact times and `seq` 0; before going forward again re-run 0034 by hand WITHOUT the `box_media` statement (each run adds a day to every medium) (`2026-12-15-rehearsal-0034-0035.md`).
@@ -372,6 +374,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **The first message of a day has the day's label in its box** — the middle of that node lies above the bubble: hold or swipe its lower part, or no menu opens (2026-12-26).
 - **An error text that is gone is no proof that the file came** — the tap itself takes the text away; ask the log for the request that got the file, and look at the picture (#460, 2026-12-25).
 - **Two chats beside each other need a window of 900 or more on both sides** — a lower one shows "Obróć urządzenie" (2026-12-25).
+- **A search answer has a one-time key for the first five searches of a device in an hour only (`SEARCH_OTP_BUDGET`)** — a drive that counts used keys needs fresh accounts; an invitation without one works all the same (2026-12-26).
+- **A line that stands for 2.5 s is judged by a row of pictures, never by one** — a single picture on a busy computer came seven seconds late and read as "the line is missing" (web 0.2.149).
 
 ## E2E / multi-device / recovery
 - **A search answer carries a one-time pre-key of each device: send from it once, never from one that was kept** — their device throws its half away with the first message, so a second request opens nowhere, for ever (`InvalidKeyIdException`, `BOX_REQUEST_FRAME_SKIPPED`), and a request without an answer may have arrived; `FriendsProvider._sendOverBox` takes the answer out, and what is kept (`ContactBoxOrigin.bundles`, the siblings' copy) has no one-time key (`2026-12-26-an-answer-invites-once.md`).
@@ -582,6 +586,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **What is sealed for somebody AFTER their contact record is gone can name them to the server** — `isBoxOnlyPeer` reads the record; without one `ensureSession` falls back to `fetchPreKeyBundle` with the account number, which decision 52 forbids for a friend made over the box; so whoever a goodbye is on its way to counts as one (`BoxSession.isParting`), and any other send of this kind needs the same (`2026-12-25-removal-always-reaches-them.md`).
 - **A goodbye, an accept and a queue handoff count by the QUEUE they came on (#381)** — so the end of a friendship is written on the device before the first of its queues is deleted; the other order lets an app that ends in between keep that friend for good (`2026-12-25-removal-always-reaches-them.md`).
 - **An end of a friendship waits for the network twice before it writes** — copies to our own devices, then the goodbyes, up to 15 s each; whatever is read before that wait (the record, the account) must be asked again after it (#468; `FriendshipEnd.end` asks for the account AND its box, for the same account signed in again is on another one) (`2026-12-25-removal-always-reaches-them.md`).
+- **`BoxClient` counts its 15 s from handing the frame to the browser, so on a slow line the queueing counts** — two or three messages pass it on a line that works, and a late "ok" is thrown away (#479, point 5; read, 2026-12-26).
 
 ## Auth
 - A 409 the client could not SPEAK created a duplicate account — `ApiException` carries the STATUS, `classifyAuthFailure` maps per door, registration signs in and tries the typed credentials on 409 BEFORE refusing (`2026-09-06-session-register-409-diagnosis.md`).
@@ -993,6 +998,9 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **OMP's bash runs `bash script` with its own `o2ctl`: a stand-in on PATH is not used** — play the service instead, one with that very name (`2026-12-24-iphone-runbook-and-renewal.md`).
 - **Joining lines with CRLF and then replacing every LF by CRLF leaves lone CRs** — git stops reading the file as text and shows every line as changed (`git ls-files --eol` says `w/-text`): replace `\r\r\n` by `\r\n` and look at `git diff --stat` before a commit (`2026-12-24-reader-leaves-the-shell.md`).
 - **OMP: `cmd &` in a bash call with a time limit ends its children when the limit comes** — servers and long tries need `timeout: 0` (2026-12-26).
+- **A `task` helper of OMP changes to a smaller model once it has read itself in ("prewalk"), also when Opus was set and confirmed** — for a review take the kind `reviewer`, and count the `model` fields in its record before saying who has read (`2026-12-26-an-answer-invites-once.md`).
+- **What the owner types into the overseer's window also reaches a helper that runs in that session** — the helper hands such words on, word for word, and decides nothing (`2026-12-26-overseer-fourteenth-shift.md`).
+- **A try runs when its LOG grows, not when its browser stands open** — 20 minutes went by at 0.2.149 between a finished build and the first try (`2026-12-26-overseer-fourteenth-shift.md`).
 
 ## Handoff / LATEST budget history
 - **2026-08-14, owner decision: per-entry WORD budgets (≤3900 total / ≤700 per entry) were REMOVED** — the shared banner counted as an "entry", so adding a genuinely new binding fact to it got the commit BLOCKED, and the cheapest escape was deleting evidence from a summary written minutes earlier; three sessions in a row burned time on the arithmetic instead of the handoff.
