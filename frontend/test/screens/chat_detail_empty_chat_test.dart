@@ -3,6 +3,8 @@
 // kept messages were read. They are read when the encryption has started, which
 // waits for the server: without a line, for as long as there is none.
 
+import 'dart:async';
+
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/connection_provider.dart';
@@ -28,13 +30,19 @@ const _currentUserJwt =
 class _Encryption extends EncryptionProvider {
   bool ready = false;
 
+  /// While set, a read of the kept messages waits for it.
+  Completer<void>? hold;
+
   @override
   bool get isE2EReady => ready;
 
   @override
   Future<Map<int, Map<String, dynamic>>> localMessageRecords(
     int conversationId,
-  ) async => {};
+  ) async {
+    await hold?.future;
+    return {};
+  }
 
   void start() {
     ready = true;
@@ -58,6 +66,7 @@ void main() {
   final words = lookupAppLocalizations(const Locale('en'));
   final empty = words.noMessagesYet;
   late _Connection connection;
+  late ValueNotifier<bool> shown;
 
   /// Every word the note can say, as the screen shows it now.
   List<String> said(WidgetTester tester) => [
@@ -75,6 +84,7 @@ void main() {
     bool ready = false,
   }) async {
     connection = _Connection();
+    shown = ValueNotifier(true);
     SharedPreferences.setMockInitialValues({});
     final conversations = ConversationsProvider()..setCurrentUserId(1);
     seedConversations(conversations, [
@@ -121,7 +131,12 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('en'),
           theme: RpgTheme.themeDataDarkGray,
-          home: const ChatDetailScreen(conversationId: 10),
+          home: ValueListenableBuilder(
+            valueListenable: shown,
+            builder: (_, open, _) => open
+                ? const ChatDetailScreen(conversationId: 10)
+                : const SizedBox(),
+          ),
         ),
       ),
     );
@@ -144,17 +159,57 @@ void main() {
     expect(said(tester), [words.chatLoadingLong]);
   });
 
-  testWidgets('without a connection it says so at once, and that it loads when '
-      'the line is back', (tester) async {
+  testWidgets('without a connection it says so, and that it loads when the '
+      'line is back', (tester) async {
     await openChat(tester);
 
     connection.line(lost: true);
     await tester.pump();
+    expect(said(tester), isEmpty);
+    await tester.pump(const Duration(milliseconds: 1100));
     expect(said(tester), [words.chatLoadOffline]);
 
     connection.line(lost: false);
     await tester.pump();
     expect(said(tester), [words.chatLoading]);
+  });
+
+  testWidgets('a chat found empty is not called empty when it is opened again, '
+      'from the first frame until its messages were read once more', (
+    tester,
+  ) async {
+    final (encryption, _) = await openChat(tester, ready: true);
+    expect(said(tester), [empty]);
+    shown.value = false;
+    await tester.pump();
+    await tester.pump();
+    final hold = encryption.hold = Completer<void>();
+
+    shown.value = true;
+    for (var frame = 0; frame < 4; frame++) {
+      await tester.pump();
+      expect(said(tester), isEmpty, reason: 'frame $frame');
+    }
+    hold.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(said(tester), [empty]);
+  });
+
+  testWidgets('a slow read once the encryption is ready is no matter of the '
+      'connection: it loads', (tester) async {
+    final (encryption, messaging) = await openChat(tester);
+    final hold = encryption.hold = Completer<void>();
+    encryption.start();
+    final read = messaging.rereadOpenChat();
+    connection.line(lost: true);
+
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(said(tester), [words.chatLoading]);
+    hold.complete();
+    await read;
+    await tester.pump();
+    expect(said(tester), [empty]);
   });
 
   testWidgets('a chat that keeps none, opened on a normal line, says only '

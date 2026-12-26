@@ -1855,8 +1855,9 @@ void main() {
       expect(raises, 1);
     });
 
-    test('make the chat one that was read, told once; before the encryption '
-        'is ready nothing was read (#456)', () async {
+    test('make the open chat one that was read, told once; before the '
+        'encryption is ready nothing was read (#456)', () async {
+      showChat([]);
       encryption.ready = false;
       begin();
       await rows.mergeStored(chat);
@@ -1870,38 +1871,49 @@ void main() {
       expect(rows.storedRead(chat), isTrue);
       expect(rows.storedRead(carolChat), isFalse);
       expect(raises, 1);
-      rows.reset(RowsReset.freshConnect);
-      expect(rows.storedRead(chat), isFalse);
     });
 
-    test('are unknown again when a chat that has some is opened anew without '
-        'them, not when it keeps none (#456)', () async {
-      await store(message(1));
-      view(chat);
-      await rows.mergeStored(chat);
-      await rows.mergeStored(carolChat);
-      timeline.openChat(chat, const [], base);
+    test('are known until the chat is left, not for the next opening, and a '
+        'resume keeps them known (#456)', () async {
+      Future<void> open() async {
+        timeline.openChat(chat, const [], base);
+        expect(rows.storedRead(chat), isFalse);
+        await rows.mergeStored(chat);
+        expect(rows.storedRead(chat), isTrue);
+      }
 
-      final read = rows.mergeStored(chat);
-      expect(rows.storedRead(chat), isFalse);
-      await read;
+      await open();
+      timeline.openChat(chat, const [], base);
       expect(rows.storedRead(chat), isTrue);
 
-      view(carolChat);
-      final again = rows.mergeStored(carolChat);
-      expect(rows.storedRead(carolChat), isTrue);
-      await again;
+      timeline.openChat(carolChat, const [], base);
+      expect(rows.storedRead(carolChat), isFalse);
+      await open();
+      for (final reset in [
+        TimelineReset.chatClosed,
+        TimelineReset.freshConnect,
+        TimelineReset.signOut,
+      ]) {
+        timeline.reset(reset);
+        await open();
+      }
     });
 
-    test('of the account signed in before say nothing of this one (#456)',
-        () async {
-      final hold = Completer<void>();
-      encryption.readHolds.add(hold);
-      final read = rows.mergeStored(chat);
-      account.userId = carol;
-      hold.complete();
-      await read;
+    test('of a chat left meanwhile, or of the account signed in before, say '
+        'nothing of the open one (#456)', () async {
+      Future<void> during(void Function() then) async {
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        timeline.openChat(chat, const [], base);
+        final read = rows.mergeStored(chat);
+        then();
+        hold.complete();
+        await read;
+      }
 
+      await during(() => timeline.openChat(carolChat, const [], base));
+      expect(rows.storedRead(carolChat), isFalse);
+      await during(() => account.userId = carol);
       expect(rows.storedRead(chat), isFalse);
     });
 

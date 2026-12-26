@@ -9,15 +9,22 @@ import '../theme/rpg_theme.dart';
 
 /// What stands in a chat that shows no message (#456). "No messages yet" is a
 /// statement about what this device keeps, so it is said only once that was
-/// read ([read]). Until then the note says why there is nothing to see: the
-/// messages open with the encryption, which starts when the server answers.
+/// read ([read]). Until then the note says why there is nothing to see. The
+/// messages open with the encryption, which starts when the server answers
+/// ([awaitsServer]); once it has, they are read without a connection.
 ///
 /// The first second of a wait says nothing: on an everyday line the messages
 /// are there by then, and a word that comes and goes reads like a fault.
 class EmptyChatNote extends StatefulWidget {
-  const EmptyChatNote({required this.read, required this.color, super.key});
+  const EmptyChatNote({
+    required this.read,
+    required this.awaitsServer,
+    required this.color,
+    super.key,
+  });
 
   final bool read;
+  final bool awaitsServer;
   final Color color;
 
   @override
@@ -81,8 +88,8 @@ class _EmptyChatNoteState extends State<EmptyChatNote> {
     final l10n = AppLocalizations.of(context);
     final words = switch (_wait) {
       _ when widget.read => l10n.noMessagesYet,
-      _ when _offline => l10n.chatLoadOffline,
       _Wait.quiet => null,
+      _ when _offline && widget.awaitsServer => l10n.chatLoadOffline,
       _Wait.loading => l10n.chatLoading,
       _Wait.long => l10n.chatLoadingLong,
     };

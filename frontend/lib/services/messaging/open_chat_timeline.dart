@@ -9,6 +9,7 @@ import 'timeline.dart';
 final class OpenChatTimeline implements Timeline {
   List<MessageModel> _rows = [];
   int _openConversationId = -1;
+  bool _storedRead = false;
 
   /// Per chat; survives leaving a chat and a reconnect, not a sign-out.
   final Map<int, List<MessageModel>> _cache = {};
@@ -33,6 +34,15 @@ final class OpenChatTimeline implements Timeline {
 
   @override
   int get openConversationId => _openConversationId;
+
+  @override
+  bool get storedRead => _storedRead;
+
+  @override
+  bool noteStoredRead(int conversationId) {
+    if (_storedRead || conversationId != _openConversationId) return false;
+    return _storedRead = true;
+  }
 
   @override
   MessageModel? rowById(int id) {
@@ -87,6 +97,7 @@ final class OpenChatTimeline implements Timeline {
     Iterable<MessageModel> rows,
     DateTime now,
   ) {
+    if (conversationId != _openConversationId) _storedRead = false;
     _openConversationId = conversationId;
     _rows = [
       for (final m in rows)
@@ -293,15 +304,18 @@ final class OpenChatTimeline implements Timeline {
       case TimelineReset.freshConnect:
         _rows = [];
         _deleted.clear();
+        _storedRead = false;
         _unsaved.clear();
       case TimelineReset.signOut:
         _rows = [];
         _cache.clear();
+        _storedRead = false;
         _deleted.clear();
         _unsaved.clear();
       case TimelineReset.chatClosed:
         _rows = [];
         _openConversationId = -1;
+        _storedRead = false;
       case TimelineReset.historyWiped:
         _rows = [];
         _cache.clear();

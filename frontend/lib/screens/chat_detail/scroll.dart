@@ -305,6 +305,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     required bool topInsetHandled,
     required List<MessageModel> messages,
     required bool storedRead,
+    required bool recordsOpen,
     required Color mutedColor,
     required Color messagesAreaBg,
     required UserModel? peer,
@@ -393,6 +394,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                       child: EmptyChatNote(
                         key: ValueKey(widget.conversationId),
                         read: storedRead,
+                        awaitsServer: !recordsOpen,
                         color: mutedColor,
                       ),
                     ),

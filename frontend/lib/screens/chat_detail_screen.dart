@@ -380,6 +380,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final auth = context.watch<AuthProvider>();
     final messages = _ownRows(messaging);
     final storedRead = messaging.storedRead(widget.conversationId);
+    final recordsOpen = context.select<EncryptionProvider, bool>(
+      (e) => e.isE2EReady,
+    );
     final contactName = _getContactName();
 
     if (messages.isNotEmpty && messages.length != _lastMessageCount) {
@@ -562,6 +565,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               topInsetHandled: true,
               messages: messages,
               storedRead: storedRead,
+              recordsOpen: recordsOpen,
               mutedColor: mutedColor,
               messagesAreaBg: messagesAreaBg,
               currentUserId: currentUserId,
@@ -593,6 +597,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                 topInsetHandled: hasInFlowTopBanner,
                 messages: messages,
                 storedRead: storedRead,
+                recordsOpen: recordsOpen,
                 mutedColor: mutedColor,
                 messagesAreaBg: messagesAreaBg,
                 currentUserId: currentUserId,

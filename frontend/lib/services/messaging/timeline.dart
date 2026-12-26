@@ -29,6 +29,17 @@ abstract interface class TimelineRead {
   /// conversation list names no active chat yet.
   int get openConversationId;
 
+  /// Whether the open chat's stored rows were read since it was opened
+  /// ([noteStoredRead]). Until then a chat without a row is not known to be an
+  /// empty one (#456). Opening another chat, leaving this one and every reset
+  /// that drops the rows unread forgets it; opening the open chat again (a
+  /// resume) keeps it.
+  bool get storedRead;
+
+  /// The stored rows of [conversationId] were read. True when that is news of
+  /// the open chat.
+  bool noteStoredRead(int conversationId);
+
   /// The first row of the open chat with [id].
   MessageModel? rowById(int id);
 
