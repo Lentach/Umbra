@@ -47,7 +47,7 @@ class _SwitchOutbox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
     BoxSendMode? mode,
     FriendPermit? permit,
   }) async => closed
-      ? BoxSendOutcome.notSent
+      ? BoxSendOutcome.failed
       : deliver(to, body, mode: mode);
 
   @override
@@ -318,11 +318,11 @@ void main() {
     final tempId = rowOf('one').tempId!;
     expect(rowOf('one').waitingToSend, isTrue);
 
-    // The gate opened but there is no connection (a passing failure) and
+    // The gate opened but the box refuses the write (a passing failure) and
     // the 4 s timer of an earlier failed attempt fires on the waiting row.
     outbox
       ..closed = false
-      ..offline.add(1);
+      ..refuse.add(1);
     provider.retrySendInPlaceForTest(tempId);
     await h.pump();
 
@@ -430,16 +430,16 @@ void main() {
     final tempId = provider.messages.single.tempId!;
     expect(provider.messages.single.waitingToSend, isTrue);
 
-    // The gate opens, the upload goes, the frames find no connection: passing.
-    outbox.offline.add(1);
+    // The gate opens, the upload goes, the box refuses the frames: passing.
+    outbox.refuse.add(1);
     await open();
     expect(outbox.uploads, hasLength(1));
     var row = provider.messages.single;
     expect(row.waitingToSend, isTrue, reason: 'passing failure: still waiting');
     expect(row.deliveryStatus, MessageDeliveryStatus.failed);
 
-    // The connection is back: the next kick sends it, never re-uploads.
-    outbox.offline.clear();
+    // The box takes frames again: the next kick sends it, never re-uploads.
+    outbox.refuse.clear();
     outbox.delivered.clear();
     provider.kickSendPump(2);
     await h.pump(80);
@@ -456,7 +456,7 @@ void main() {
       'overtake it, both stay waiting and go later, in order', () async {
     await typed('one');
     await typed('two');
-    outbox.offline.add(1); // there is no connection: a passing failure
+    outbox.refuse.add(1); // the box refuses the write: a passing failure
     outbox.closed = false;
     provider.kickSendPump(2);
     await h.pump(80);
@@ -465,7 +465,7 @@ void main() {
     expect(rowOf('one').waitingToSend, isTrue);
     expect(rowOf('two').waitingToSend, isTrue);
 
-    outbox.offline.clear();
+    outbox.refuse.clear();
     outbox.delivered.clear();
     provider.kickSendPump(2);
     await h.pump(80);

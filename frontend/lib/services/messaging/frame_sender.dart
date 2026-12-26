@@ -233,10 +233,6 @@ final class FrameSender {
     );
   }
 
-  /// The account identity pinned for [friend] now (base64); null when none is,
-  /// and while the encryption is not ready.
-  String? identityOf(int friend) => _signal.accountAnchorSync(friend);
-
   /// A permit to seal for friend [friend] (optionally toward [to]), from the
   /// box's gate; null while it is closed. A stand-in outbox that is not the
   /// box session has no gate and gives an open permit.
@@ -389,8 +385,8 @@ final class FrameSender {
   /// our own siblings', as [seal] builds them — all at once, each kept as
   /// [boxFrameMode] says for a [message] or an action, and applies the
   /// answers to the pause ([noteAnswers]). A delivery that threw is a frame
-  /// that never left: the frames other devices took still stand (E19l). The
-  /// answers, in [frames]' order.
+  /// not taken, as `deliver` answers a failed seal: the frames other devices
+  /// took still stand (E19l). The answers, in [frames]' order.
   Future<List<BoxSendOutcome>> deliver(
     BoxOutbox outbox,
     int peer,
@@ -406,7 +402,7 @@ final class FrameSender {
           frames[i],
           mode: boxFrameMode(message: message, toPeer: i < peerFrames),
           permit: i < peerFrames ? permit : null,
-        ).catchError((Object _) => BoxSendOutcome.notSent),
+        ).catchError((Object _) => BoxSendOutcome.failed),
     ]);
     noteAnswers(peer, frames, answers, peerFrames: peerFrames);
     return answers;
@@ -479,7 +475,6 @@ final class FrameSender {
           e2eFlowLog('BOX_DEVICE_FULL', {'user': user, 'device': device});
         }
       case BoxSendOutcome.failed:
-      case BoxSendOutcome.notSent:
       case BoxSendOutcome.unknown:
         break;
     }

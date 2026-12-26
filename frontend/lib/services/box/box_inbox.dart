@@ -110,22 +110,13 @@ class BoxInbox {
         _held.isEmpty &&
         // An ack without an answer holds back what comes after it.
         _ackTimer == null &&
-        readable &&
+        _store.isOpen &&
+        (judgeable?.call() ?? false) &&
         _now().difference(doneAt) >= quiet;
   }
 
-  /// Whether what comes can be read now: the contact store is open (it closes
-  /// behind the app's lock), and there is a reader that can judge.
-  bool get readable => _store.isOpen && (judgeable?.call() ?? false);
-
   /// The box answered a `subscribe`: what those queues held comes now.
-  void expectMore() => _doneAt = _movedAt = _now();
-
-  /// When something last came of it: a delivery, the end of a message's read,
-  /// the answer to a `subscribe`. An ack asked for again, or a message offered
-  /// again and refused, is no sign that more is coming.
-  DateTime? get movedAt => _movedAt;
-  DateTime? _movedAt;
+  void expectMore() => _doneAt = _now();
 
   Timer? _ackTimer;
 
@@ -140,10 +131,9 @@ class BoxInbox {
   }
 
   void start() {
-    _deliveries ??= _box.deliveries.listen((d) {
-      _movedAt = _now();
-      unawaited(_chain(() => _intake(d)));
-    });
+    _deliveries ??= _box.deliveries.listen(
+      (d) => _chain(() => _intake(d)),
+    );
   }
 
   /// Retries every held delivery, re-acks every journal row the box never
@@ -457,9 +447,7 @@ class BoxInbox {
       });
       finished = false;
     }
-    if (!finished) return;
-    await _store.markInboxConsumed(entry);
-    _movedAt = _now();
+    if (finished) await _store.markInboxConsumed(entry);
   }
 
   Future<BoxFrame?> _open(ContactQueue queue, BoxDelivery delivery) async {

@@ -151,8 +151,7 @@ abstract interface class Timeline implements TimelineRead {
   void replaceEverywhere(MessageModel updated);
 
   /// [sent] replaces the row of [tempId] in the open rows and in the warm cache
-  /// of its chat (the first of each), standing where its time belongs; once,
-  /// where it stands already.
+  /// of its chat (the first of each), standing where its time belongs.
   void promote(String tempId, MessageModel sent);
 
   /// In [conversationId], every row [where] names becomes `update(row)`: open

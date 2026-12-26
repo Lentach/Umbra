@@ -45,7 +45,7 @@ class _GateOutbox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
     Uint8List body, {
     BoxSendMode? mode,
     FriendPermit? permit,
-  }) async => closed ? BoxSendOutcome.notSent : deliver(to, body, mode: mode);
+  }) async => closed ? BoxSendOutcome.failed : deliver(to, body, mode: mode);
 
   @override
   Future<BoxResult<BoxMediaRef>> uploadMediaFriend(
@@ -65,7 +65,8 @@ class _Enc extends ScriptedSendEncryption {
   /// The pinned account identity of Bob (2); null: none pinned yet.
   String? anchor = 'idk-old';
 
-  /// Taken by the NEXT read of the waiting list and waited for there.
+  /// Taken by the NEXT read of the waiting list and waited for there: a send
+  /// parked between reading its route and sealing.
   Completer<void>? nextWaitingHold;
 
   @override
@@ -609,13 +610,8 @@ void main() {
       'address: it goes again to the new one (its number was taken before '
       'the route)', () async {
     await proof();
-    final looked = encryption.fetchHold = Completer<void>();
-    encryption
-      ..served[2] = enrolledList([1])
-      ..lists.remove(2);
-    provider
-      ..onDeviceListInvalidated(2)
-      ..sendMessage('racing');
+    final hold = encryption.nextWaitingHold = Completer<void>();
+    provider.sendMessage('racing');
     await h.pump(); // it read the old address and waits for the list
     outbox.closed = true;
     outbox.addresses[2] = {1: _newAddress};
@@ -623,10 +619,8 @@ void main() {
     await h.pump();
     expect(outbox.delivered, isEmpty, reason: 'the gate is closed: it waits');
 
-    // What the list wakes looks at the rows once this one is stored.
-    final woken = encryption.nextWaitingHold = Completer<void>();
     outbox.closed = false;
-    looked.complete();
+    hold.complete();
     await settle();
     expect(
       outbox.delivered.map((d) => d.$1.sid),
@@ -635,7 +629,7 @@ void main() {
     );
 
     outbox.delivered.clear();
-    woken.complete();
+    provider.kickSendPump(2);
     await settle();
     expect(sentWords(), ['racing']);
     expect(outbox.delivered.single.$1.sid, 'sid-new');

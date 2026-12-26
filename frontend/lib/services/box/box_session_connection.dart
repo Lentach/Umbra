@@ -148,10 +148,7 @@ extension BoxSessionConnection on BoxSession {
     _subscriptions
       ..add(
         _box.states.listen((state) {
-          _catchUpLook?.cancel();
-          _inboxRead = false;
           if (state != BoxState.ready || _revoked) return;
-          _watchCatchUp();
           if (_request == null) unawaited(_ensure());
           if (_self == null) unawaited(_ensureSelf());
           unawaited(_receive());
@@ -166,41 +163,6 @@ extension BoxSessionConnection on BoxSession {
       )
       ..add(_box.lostQueues.listen(_onLost));
     _box.connect();
-  }
-
-  /// The connection came up: tells [onCaughtUp] once what the box held for this
-  /// device is read, an empty inbox included. The box does not say when that is,
-  /// so it is looked for each second. A friend's new key or his receipt may be
-  /// the last thing in it, so it is given up on only when nothing came for
-  /// [kBoxCatchUpStill], or after [kBoxCatchUpLimit]: a lost ack, or somebody
-  /// who never stops writing, must not hold our own messages for good. Both
-  /// count only while it could be read: not asleep, and not behind the lock.
-  void _watchCatchUp() {
-    var since = _now();
-    var looked = since;
-    _catchUpLook = Timer.periodic(const Duration(seconds: 1), (look) {
-      final now = _now();
-      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {
-        since = now;
-      }
-      looked = now;
-      final moved = _inbox.movedAt;
-      final from = moved == null || moved.isBefore(since) ? since : moved;
-      final read = caughtUp ?? false;
-      if (!read &&
-          now.difference(from) < kBoxCatchUpStill &&
-          now.difference(since) < kBoxCatchUpLimit) {
-        return;
-      }
-      look.cancel();
-      _inboxRead = true;
-      if (!read) {
-        E2eDiagLog.add('BOX_CATCH_UP_GIVEN_UP', {
-          'afterS': now.difference(since).inSeconds,
-        });
-      }
-      onCaughtUp?.call();
-    });
   }
 
   /// Reconnects the box after [close] (the account reconnected); a box

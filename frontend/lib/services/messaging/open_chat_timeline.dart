@@ -265,8 +265,6 @@ final class OpenChatTimeline implements Timeline {
       final at = rows.indexWhere((m) => m.tempId == tempId);
       if (at == -1) continue;
       rows.removeAt(at);
-      // Read from the records already, while the unsent row still stood here.
-      if (rows.any((m) => m.id == sent.id)) continue;
       var to = _endOfSettled(rows);
       while (to > 0 && _byPlace(rows[to - 1], sent) > 0) {
         to--;
