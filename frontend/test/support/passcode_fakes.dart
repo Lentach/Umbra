@@ -42,6 +42,9 @@ class MemoryPasscodeStore implements PasscodeStore {
   @override
   Future<PasscodeRecord> load() async => record;
 
+  @override
+  Future<PasscodeRecord> loadFresh() => load();
+
   /// Mirrors `DevicePasscodeStore`: the flag lives in the non-secret store,
   /// so it is readable even when the credential is not.
   @override
@@ -129,6 +132,73 @@ class MemoryPasscodeStore implements PasscodeStore {
   );
 }
 
+/// What one tab sees of a [disk] that all tabs share, as SharedPreferences
+/// keeps it in the browser: read once, kept, written through. What another tab
+/// has written since is in [loadFresh] alone.
+class TabPasscodeStore implements PasscodeStore {
+  TabPasscodeStore(this.disk);
+
+  final MemoryPasscodeStore disk;
+  MemoryPasscodeStore? _kept;
+
+  MemoryPasscodeStore get _own =>
+      _kept ??= MemoryPasscodeStore()..record = disk.record;
+
+  Future<void> _write(Future<void> Function(PasscodeStore store) what) async {
+    await what(_own);
+    await what(disk);
+  }
+
+  @override
+  Future<PasscodeRecord> load() => _own.load();
+
+  @override
+  Future<PasscodeRecord> loadFresh() {
+    _kept = null;
+    return load();
+  }
+
+  @override
+  Future<bool> readEnabledFlag() => _own.readEnabledFlag();
+
+  @override
+  Future<void> saveCredential({
+    required PasscodeMode mode,
+    required Uint8List salt,
+    required Uint8List verifier,
+    required int iterations,
+  }) => _write(
+    (store) => store.saveCredential(
+      mode: mode,
+      salt: salt,
+      verifier: verifier,
+      iterations: iterations,
+    ),
+  );
+
+  @override
+  Future<void> clearCredential() => _write((store) => store.clearCredential());
+
+  @override
+  Future<void> saveAutoLockSeconds(int seconds) =>
+      _write((store) => store.saveAutoLockSeconds(seconds));
+
+  @override
+  Future<void> saveLastActiveAt(int? epochMs) =>
+      _write((store) => store.saveLastActiveAt(epochMs));
+
+  @override
+  Future<void> saveAttemptState({
+    required int failedAttempts,
+    required int? lockoutUntilMs,
+  }) => _write(
+    (store) => store.saveAttemptState(
+      failedAttempts: failedAttempts,
+      lockoutUntilMs: lockoutUntilMs,
+    ),
+  );
+}
+
 /// In-memory [LocalDataEraser]: records that the destructive path ran, and
 /// can report a partial failure so the UI's honesty about it is testable.
 class FakeLocalDataEraser implements LocalDataEraser {
@@ -166,19 +236,20 @@ class MemorySecureKv implements SecureKv {
 }
 
 /// Reversible keyed stand-in for AES-GCM: enough to prove that a wrong KEK
-/// fails to open, without needing the native webcrypto library.
+/// fails to open, without needing the native webcrypto library. The WHOLE key
+/// goes in front: with a part of it two keys could pass for one.
 class FakeContentSealer implements ContentSealer {
   @override
   Future<Uint8List?> seal(Uint8List key, Uint8List plaintext) async =>
-      Uint8List.fromList([...key.take(4), ...plaintext]);
+      Uint8List.fromList([...key, ...plaintext]);
 
   @override
   Future<Uint8List?> unseal(Uint8List key, Uint8List sealed) async {
-    if (sealed.length < 4) return null;
-    for (var i = 0; i < 4; i++) {
+    if (sealed.length < key.length) return null;
+    for (var i = 0; i < key.length; i++) {
       if (sealed[i] != key[i]) return null;
     }
-    return Uint8List.fromList(sealed.sublist(4));
+    return Uint8List.fromList(sealed.sublist(key.length));
   }
 }
 
@@ -187,11 +258,16 @@ class FakeContentSealer implements ContentSealer {
 /// payload (like the real signal). [web-only: retire with §7]
 class FakeLockSignalHub {
   final List<void Function()> _listeners = <void Function()>[];
+  final Map<void Function(), void Function()?> _onErase = {};
   int announcements = 0;
 
-  LockSignal open(void Function() onPeerLocked) {
+  LockSignal open(
+    void Function() onPeerLocked, {
+    void Function()? onPeerErases,
+  }) {
     final tab = _FakeTabSignal(this, onPeerLocked);
     _listeners.add(onPeerLocked);
+    _onErase[onPeerLocked] = onPeerErases;
     return tab;
   }
 }
@@ -207,6 +283,13 @@ class _FakeTabSignal implements LockSignal {
     _hub.announcements++;
     for (final listener in List<void Function()>.of(_hub._listeners)) {
       if (listener != _onPeerLocked) listener();
+    }
+  }
+
+  @override
+  void announceErase() {
+    for (final listener in List<void Function()>.of(_hub._listeners)) {
+      if (listener != _onPeerLocked) _hub._onErase[listener]?.call();
     }
   }
 

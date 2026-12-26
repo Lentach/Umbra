@@ -11,9 +11,20 @@ abstract interface class LockSignal {
   /// Tells the other tabs. Never reaches the sender itself.
   void announce();
 
+  /// Tells them that everything in this browser is being erased. A tab that
+  /// still runs an older version takes it for a lock.
+  void announceErase();
+
   /// Stops listening and releases the channel.
   void close();
 }
 
 /// Opens the signal; [onPeerLocked] runs when ANOTHER tab announced.
 typedef LockSignalOpener = LockSignal Function(void Function() onPeerLocked);
+
+/// The same for the lock's own channel, where an erase is announced as well.
+typedef PasscodeSignalOpener =
+    LockSignal Function(
+      void Function() onPeerLocked, {
+      void Function()? onPeerErases,
+    });
