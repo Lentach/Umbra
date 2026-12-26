@@ -972,7 +972,9 @@ final class BoxMessageOutbox implements MessageOutbox {
         _rowsHeld.clear();
         _cancelDelayedRetryIfAny();
       case OutboxReset.reconnect:
-        _emittedSendTempIds.clear();
+        // One whose send still runs keeps its latch, or a second try would
+        // seal the message again.
+        _emittedSendTempIds.removeWhere((tempId) => !_isRunning(tempId));
         _identityRefusedSendTempIds.clear();
         // A box send's retry must reuse its wire id, or a device the failed
         // attempt reached shows the message twice.
@@ -1060,7 +1062,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     required String tempId,
   }) {
     final unboxed = '$tempId-unboxed';
-    _emittedSendTempIds.add(tempId);
+    _emittedSendTempIds.addAll([tempId, unboxed]);
     _identityRefusedSendTempIds.add(tempId);
     _pumping.add((own, friend));
     _pumpAgain.add((own, friend));

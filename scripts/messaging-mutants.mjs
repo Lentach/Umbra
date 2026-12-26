@@ -168,7 +168,8 @@ const LR_ARMS = {
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
   reconnect: [
-    `${LR_P}_emittedSendTempIds.clear();\n`,
+    { text: '        // One whose send still runs keeps its latch, or a second try would\n        // seal the message again.\n' },
+    `${LR_P}_emittedSendTempIds.removeWhere((tempId) => !${LR_M}_isRunning(tempId));\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
     LR_KEEP_BOXED,
@@ -2295,8 +2296,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR20', pr: '479-1', file: OBX, what: 'the kept copy of a reply keeps the words of a deleted message',
-    find: '          return _quotesGone(quote) && quote.content.isNotEmpty\n',
-    replace: '          return false\n', tests: MO,
+    find: '        return _quotesGone(quote) && quote.content.isNotEmpty\n',
+    replace: '        return false\n', tests: MO,
   },
   {
     id: 'TR21', pr: '479-1', file: OBX, what: 'a red row stands where it was written once the app was restarted',
@@ -2390,8 +2391,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR39', pr: '479-1', file: OBX, what: 'a message another tab has sent vanishes here',
-    find: '    if (sent != null) _showSent(sent);\n',
-    replace: '', tests: MO,
+    find: '    if (_timeline.removeUnsent(tempId)) changed.raise();\n    _showSent(sent);\n    return null;\n',
+    replace: '    if (_timeline.removeUnsent(tempId)) changed.raise();\n    return null;\n', tests: MO,
   },
   {
     id: 'TR40', pr: '479-1', file: ROWS_FILE, what: 'the outbox does not hear that a quoted message is gone',
@@ -2747,10 +2748,10 @@ const MUTANTS = [
   },
   {
     id: 'M09', pr: '2.0-5', file: OBX,
-    what: 'a same-account reconnect keeps the duplicate-send latch',
-    find: '      case OutboxReset.reconnect:\n        _emittedSendTempIds.clear();\n',
-    replace: '      case OutboxReset.reconnect:\n',
-    tests: DEFECTS,
+    what: 'a same-account reconnect clears the duplicate-send latch of a send that runs',
+    find: '        _emittedSendTempIds.removeWhere((tempId) => !_isRunning(tempId));\n',
+    replace: '        _emittedSendTempIds.clear();\n',
+    tests: MO,
   },
   {
     id: 'M10', pr: 'phase 0', file: OBX,
@@ -4123,7 +4124,7 @@ const MUTANTS = [
   },
   {
     id: 'KR3', pr: '2.3-2', file: MP, what: 'a same-account reconnect does not reset the outbox',
-    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...DEFECTS],
+    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...SEND_TESTS],
   },
   {
     id: 'KR4', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a fresh connect',
@@ -4131,7 +4132,7 @@ const MUTANTS = [
   },
   {
     id: 'KR13', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a disconnect',
-    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: DEFECTS,
+    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: SEND_TESTS,
   },
   {
     id: 'KR5', pr: '2.3-2', file: MP, what: 'a disconnect does not reset the outbox',
@@ -4218,8 +4219,8 @@ const MUTANTS = [
   {
     id: 'Y07', pr: '380', file: OBX, what: 'the drop does not consult the sends running now',
     // As Y06: the rows held in RAM cover it.
-    find: '    for (final MapEntry(:key, :value) in _runningSends.entries) {\n      if (conversationIds.contains(value.chat)) gone.add(key);\n    }\n    for (final MapEntry(:key, :value) in _rowsHeld.entries) {\n      if (conversationIds.contains(value.conversationId)) gone.add(key);\n    }\n',
-    replace: '',
+    find: '    for (final MapEntry(:key, :value) in _runningSends.entries) {\n      if (conversationIds.contains(value.chat)) gone.add(key);\n    }\n    for (final MapEntry(:key, :value) in _promoting.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n    for (final MapEntry(:key, :value) in _rowsHeld.entries) {\n      if (conversationIds.contains(value.conversationId)) gone.add(key);\n    }\n',
+    replace: '    for (final MapEntry(:key, :value) in _promoting.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
     tests: KEPT_PURGE,
   },
   {

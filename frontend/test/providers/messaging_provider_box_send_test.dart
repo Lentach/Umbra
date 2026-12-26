@@ -649,6 +649,18 @@ void main() {
     },
   );
 
+  test('a same-user reconnect takes back the verdict that the keys '
+      'changed', () async {
+    bob([1]);
+    outbox.refuse.add(1);
+    final failed = await send('refused');
+    provider.markSendRefusedForIdentityForTest(failed.tempId!);
+    expect(provider.sendRefusedForIdentity(failed.tempId), isTrue);
+
+    provider.onConnect(true);
+    expect(provider.sendRefusedForIdentity(failed.tempId), isFalse);
+  });
+
   test(
     'a retry whose box route is gone stays failed and never reaches the '
     'server (no sendMessage): device 1 may already hold the message',
