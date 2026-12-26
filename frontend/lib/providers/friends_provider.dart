@@ -297,11 +297,12 @@ class FriendsProvider extends ChangeNotifier {
     }
     // An empty answer nobody claims (nobody is waiting) is a timed-out
     // lookup's, and must not read as "user not found". An unclaimed
-    // non-empty one is shown as before: the view hides a known contact,
-    // which is all a lookup ever names.
+    // non-empty one is shown as before: the view hides a known contact, and
+    // nobody has sent with the late answer of a send's second try.
     if (waiter == null && list.isEmpty) return;
-    // A search the page has given up since ([forgetSearch]).
-    if (waiter != null && !identical(waiter, _uiSearch)) return;
+    // A search the page has given up since ([forgetSearch]); its answer is as
+    // good when the same name is searched again.
+    if (waiter != null && waiter.handle != _uiSearch?.handle) return;
     final entries = [for (final u in list) u as Map<String, dynamic>];
     _searchResults = [for (final e in entries) UserModel.fromJson(e)];
     _searchEntries
@@ -348,8 +349,8 @@ class FriendsProvider extends ChangeNotifier {
   // ---------- Action Methods ----------
 
   /// Whether the UI's search is still owed an answer: false once it was
-  /// answered, timed out, or a new socket abandoned it. The screen's spinner
-  /// lives exactly this long.
+  /// answered, timed out, given up ([forgetSearch]), or a new socket abandoned
+  /// it. The screen's spinner lives exactly this long.
   bool get searchInFlight {
     final ui = _uiSearch;
     return ui != null && _searchWaiters.contains(ui);
@@ -526,8 +527,9 @@ class FriendsProvider extends ChangeNotifier {
       case FirstContactSend.sent:
         // The record is `pendingOut` in the store already: the getters show it.
         _clearSendAction(userId);
-        // Gone, not left empty: that reads as "nobody of that name".
-        if (_shown(userId) != null) forgetSearch();
+        // Gone, not left empty: that reads as "nobody of that name". A search
+        // for somebody else may be running by now, and goes on.
+        if (_shown(userId) != null) _searchResults = null;
         notifyListeners();
       case FirstContactSend.busy:
         _failSend(userId, reason: InvitationFailure.serversBusy);

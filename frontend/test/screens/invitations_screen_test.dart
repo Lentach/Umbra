@@ -833,30 +833,35 @@ void main() {
       expect(requests, [1, 2]);
     });
 
-    testWidgets('one that did not go out: the button stays, and the next tap '
-        'sends with a new answer', (tester) async {
-      await open(tester);
-      outcome = FirstContactSend.failed;
-      await search(tester, 'bob#0002');
-      await answer(tester);
-      await tapInvite(tester);
-      expect(find.text(l10n.invitationSendFailed), findsOneWidget);
-      expect(tester.widget<ElevatedButton>(row).enabled, isTrue);
+    for (final (end, says) in [
+      (FirstContactSend.failed, l10n.invitationSendFailed),
+      (FirstContactSend.busy, l10n.invitationSendServersBusy),
+    ]) {
+      testWidgets('one that did not go out (${end.name}): the button stays, '
+          'and the next tap sends with a new answer', (tester) async {
+        await open(tester);
+        outcome = end;
+        await search(tester, 'bob#0002');
+        await answer(tester);
+        await tapInvite(tester);
+        expect(find.text(says), findsOneWidget);
+        expect(tester.widget<ElevatedButton>(row).enabled, isTrue);
 
-      outcome = FirstContactSend.sent;
-      await tapInvite(tester);
-      expect(asked.last, {'handle': 'bob#0002'});
-      expect(
-        find.byKey(const Key('invitation-send-progress')),
-        findsOneWidget,
-      );
-      expect(requests, [1], reason: 'the used answer goes nowhere');
-      await answer(tester);
+        outcome = FirstContactSend.sent;
+        await tapInvite(tester);
+        expect(asked.last, {'handle': 'bob#0002'});
+        expect(
+          find.byKey(const Key('invitation-send-progress')),
+          findsOneWidget,
+        );
+        expect(requests, [1], reason: 'the used answer goes nowhere');
+        await answer(tester);
 
-      expect(requests, [1, 2]);
-      expect(row, findsNothing);
-      await tester.pump(const Duration(seconds: 5));
-    });
+        expect(requests, [1, 2]);
+        expect(row, findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     testWidgets('nobody answers the second try, or somebody else has the name '
         'by then: nothing is sent, and the button stays', (tester) async {

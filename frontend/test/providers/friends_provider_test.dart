@@ -391,6 +391,34 @@ void main() {
         }
       });
 
+      test('a search for somebody else still running when it was sent goes on',
+          () async {
+        final answer = Completer<FirstContactSend>();
+        final friends = searched(FirstContactSend.sent, [])
+          ..boxSendRequest = ((_) => answer.future)
+          ..sendFriendRequest(2)
+          ..searchUsers('user3#0003')
+          // The late answer of a second try that had timed out.
+          ..onSearchUsersResult([bob]);
+        answer.complete(FirstContactSend.sent);
+        await pumpEventQueue();
+        expect(friends.searchResults, isNull);
+
+        friends.onSearchUsersResult([user(3)]);
+        expect(friends.searchResults?.single.id, 3);
+      });
+
+      test('a name searched, given up and searched again takes the first '
+          'answer that comes', () {
+        final friends = provider()
+          ..searchUsers('user2#0002')
+          ..forgetSearch()
+          ..searchUsers('user2#0002')
+          ..onSearchUsersResult([bob]);
+
+        expect(friends.searchResults?.single.id, 2);
+      });
+
       test('the same person searched again while it ran is gone when it was '
           'sent', () async {
         final answer = Completer<FirstContactSend>();
