@@ -344,6 +344,7 @@ class MessageModel {
     String? mediaKey,
     String? mediaIv,
     DateTime? editedAt,
+    bool clearEditedAt = false,
     bool? waitingToSend,
     DateTime? createdAt,
   }) {
@@ -381,7 +382,7 @@ class MessageModel {
       wireId: wireId ?? this.wireId,
       mediaKey: mediaKey ?? this.mediaKey,
       mediaIv: mediaIv ?? this.mediaIv,
-      editedAt: editedAt ?? this.editedAt,
+      editedAt: clearEditedAt ? null : editedAt ?? this.editedAt,
       waitingToSend: waitingToSend ?? this.waitingToSend,
     );
   }

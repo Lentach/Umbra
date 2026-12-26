@@ -26,12 +26,9 @@ extension MessagingEvents on MessagingProvider {
     }
 
     _timeline.removeWhere((m) => m.conversationId == conversationId);
-    // An open reply or edit target of this chat quotes a row that is gone now.
+    // An open reply target of this chat quotes a row that is gone now.
     if (_replyingToMessage?.conversationId == conversationId) {
       _replyingToMessage = null;
-    }
-    if (_editingMessage?.conversationId == conversationId) {
-      _editingMessage = null;
     }
     _conversationsProvider
       ?..updateLastMessage(conversationId, null)
@@ -58,6 +55,9 @@ extension MessagingEvents on MessagingProvider {
       _timeline.reset(TimelineReset.chatClosed);
     }
     _timeline.removeWhere((m) => targets.contains(m.conversationId));
+    if (targets.contains(_replyingToMessage?.conversationId)) {
+      _replyingToMessage = null;
+    }
     targets.forEach(_timeline.dropCache);
     notifyListeners();
   }
