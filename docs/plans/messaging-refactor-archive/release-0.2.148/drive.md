@@ -2,7 +2,7 @@
 
 What changes for a person on the web:
 
-- **Whoever you remove always finds out, and nobody is a friend again without an accept** (#381; #463, #469): also when they have just set the app up on a new phone. Before, that phone went on listing you, and what they wrote to you vanished without a word. Only when something under a key not confirmed is held for that friend, the server sees one search of their name right after the removal (row 173).
+- **Whoever you remove finds out also when they have just set the app up on a new phone, and nobody is a friend again without an accept** (#381; #463, #469). Before, that phone went on listing you, and what they wrote to you vanished without a word. **Still open:** somebody who changes phones after the removal, or is away for more than 30 days; and it takes the new version on the side of the one who removes (Android has it with its next version). Only when something under a key not confirmed is held for that friend, the server sees one search of their name right after the removal (row 173).
 - **An edit keeps its words and a reply its quote when the line drops** (#471). An edit also survives a look into another chat; a reply does not. Only in memory: a reload ends both.
 
 A friend who still has an older version keeps the older version's behaviour on their side.
