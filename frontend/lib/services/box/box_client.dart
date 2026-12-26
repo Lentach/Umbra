@@ -403,7 +403,6 @@ class BoxClient {
   /// leaves: ask for the whole set again, over the connection that stands. A
   /// connection still coming up does so by itself.
   void takeOver() {
-    if (_state != BoxState.ready) return;
     _asked.clear();
     _askOwed();
   }

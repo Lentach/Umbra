@@ -335,6 +335,51 @@ void main() {
     });
   });
 
+  test('turned off and on again from the code screen: the restart that was '
+      'owed is not', () {
+    fakeAsync((async) {
+      final tab = _Tab(async, store, vaultStore)..withPasscode();
+      tab.site = () async => false;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(seconds: 61));
+      settle(async, tab.lock.evaluateOnForeground());
+      expect(tab.lock.state, PasscodeLockState.locked);
+      settle(async, tab.lock.disable(passcode: '123456'));
+      settle(
+        async,
+        tab.lock.enable(passcode: '123456', mode: PasscodeMode.digits6),
+      );
+      expect(tab.lock.state, PasscodeLockState.unlocked);
+
+      tab.site = () async => true;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(seconds: 30));
+      expect(tab.restarts, 0);
+    });
+  });
+
+  test('gone from the code screen to a window beside it: the page that is '
+      'still seen does not start anew; once hidden, it does', () {
+    fakeAsync((async) {
+      final tab = _Tab(async, store, vaultStore)..withPasscode();
+      tab.site = () async => false;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(seconds: 61));
+      settle(async, tab.lock.evaluateOnForeground());
+
+      tab
+        ..site = (() async => true)
+        ..hidden = false;
+      settle(async, tab.lock.noteBackgrounded());
+      async.elapse(const Duration(minutes: 5));
+      expect(tab.restarts, 0);
+
+      tab.hidden = true;
+      async.elapse(const Duration(minutes: 1));
+      expect(tab.restarts, 1);
+    });
+  });
+
   test('a window that is seen beside another one stays as it is; once it is '
       'hidden, it locks', () {
     fakeAsync((async) {

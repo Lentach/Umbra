@@ -12,10 +12,10 @@ void main() {
     final other = _Tab(browser)..inFront = false;
 
     other.tabs.leave();
-    front.tabs.takeOwed();
+    expect([front.asked, other.asked], [1, 0]);
 
+    front.tabs.takeOwed();
     expect(front.asked, 1);
-    expect(other.asked, 0);
   });
 
   test('a hidden or a locked tab leaves the queues alone; it asks once it is '

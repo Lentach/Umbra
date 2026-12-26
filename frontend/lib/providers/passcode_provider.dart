@@ -597,7 +597,6 @@ class PasscodeProvider extends ChangeNotifier {
       }
       await _clearAttemptState();
       _gate.open();
-      _relaunchOwed = false;
       _setState(PasscodeLockState.unlocked);
       await _storeDeparture();
       // Bring the E2E stack back if a re-lock revoked it and the process
@@ -716,22 +715,25 @@ class PasscodeProvider extends ChangeNotifier {
     }
   }
 
-  /// Step 3 of a lock that came while the app was away: owed until it happens,
-  /// or until the code opens the app in place (`restoreAfterPasscodeUnlock`).
+  /// A lock came while the app was away, and its step 3 is owed as long as the
+  /// page stays locked: the code opens the app in place
+  /// (`restoreAfterPasscodeUnlock`).
   bool _relaunchOwed = false;
 
-  /// Pays [_relaunchOwed] while nobody is here. Our site has to answer first;
-  /// until it does, the locked page stays and asks again. Never under the
-  /// fingers of somebody who is back at the code screen: it waits for their
-  /// next leaving ([noteBackgrounded]).
+  /// Pays [_relaunchOwed] while nobody is here. The page has to be hidden and
+  /// our site has to answer; until then the locked page stays and asks again.
+  /// Never under the fingers of somebody who is back at the code screen: it
+  /// waits for their next leaving ([noteBackgrounded]).
   Future<void> _relaunchWhileAway() async {
     _awayTimer?.cancel();
-    bool wanted() => _relaunchOwed && _leftAtMs != null;
+    bool wanted() =>
+        _relaunchOwed &&
+        _leftAtMs != null &&
+        _state == PasscodeLockState.locked;
     if (!wanted()) return;
-    final answers = await _siteAnswers();
+    final answers = _pageHidden() && await _siteAnswers();
     if (!wanted()) return;
     if (answers) {
-      _relaunchOwed = false;
       _relaunch();
     } else {
       _awayTimer = Timer(
