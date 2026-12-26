@@ -6,6 +6,11 @@
   <script>
     // The guard is there for iOS WebKit only.
     Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' });
+    // The guard looks a second back; the probe moves the clock instead of waiting.
+    const now = performance.now.bind(performance);
+    let skipped = 0;
+    performance.now = () => now() + skipped;
+    window.skipTime = (ms) => { skipped += ms; };
   </script>
 </head>
 <body>

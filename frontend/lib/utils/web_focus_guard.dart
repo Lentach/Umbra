@@ -1,5 +1,3 @@
-import 'dart:math' show Rectangle;
-
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart' show Rect;
 
@@ -17,7 +15,10 @@ void Function() _messageBoxTapImpl = impl.keepFocusAfterMessageBoxTap;
 // (scripts/verify-focus-guard-probe.mjs).
 void _register(String id, Rect r) => impl.registerFocusGuardRect(
   id,
-  Rectangle(r.left, r.top, r.width, r.height),
+  left: r.left,
+  top: r.top,
+  right: r.right,
+  bottom: r.bottom,
 );
 
 /// Installs the capture-phase touchstart/mousedown listener once (web/iOS only).
@@ -30,8 +31,8 @@ void registerFocusGuardRect(String id, Rect rect) => _registerImpl(id, rect);
 /// Removes the guard rect for [id].
 void unregisterFocusGuardRect(String id) => _unregisterImpl(id);
 
-/// To be called when a tap on the message box is recognized: the mousedown iOS
-/// still owes that tap then cannot take the focus the tap has just given.
+/// To be called at every tap on the message box: the mousedown iOS still owes
+/// the tap then cannot take the focus the tap has just given.
 void keepFocusAfterMessageBoxTap() => _messageBoxTapImpl();
 
 @visibleForTesting

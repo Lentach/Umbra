@@ -1,5 +1,4 @@
 import 'dart:js_interop';
-import 'dart:math' show Rectangle;
 
 import 'package:fireplace/utils/web_focus_guard_web.dart';
 import 'package:web/web.dart' as web;
@@ -11,13 +10,15 @@ import 'package:web/web.dart' as web;
 ///
 /// Run it with `node scripts/verify-focus-guard-probe.mjs`; the verdict names
 /// every promise that is broken.
-Future<void> main() async {
+void main() {
   ensureFocusGuardListenerInstalled();
   final broken = <String>[];
   for (final MapEntry(key: promise, value: kept) in _promises.entries) {
     _putFields();
+    unregisterFocusGuardRect('send');
+    _skipTime(5000); // each promise starts with a clean slate
     try {
-      if (!await kept()) broken.add(promise);
+      if (!kept()) broken.add(promise);
     } on Object catch (e) {
       broken.add('$promise ($e)');
     }
@@ -30,6 +31,9 @@ Future<void> main() async {
     '/__probe_result?title=${Uri.encodeQueryComponent(verdict)}'.toJS,
   );
 }
+
+@JS('skipTime')
+external void _skipTime(int ms);
 
 late web.HTMLElement _box;
 late web.HTMLElement _otherField;
@@ -47,62 +51,118 @@ void _putFields() {
   _view.focus();
 }
 
-final _promises = <String, Future<bool> Function()>{
-  'the late mousedown of a tap on the message box leaves it the focus':
-      () async {
-        _fingerTaps(_box);
-        return _heldBack('mousedown', _view);
-      },
-  'the late mousedown that hits the message box itself goes through': () async {
+final _promises = <String, bool Function()>{
+  'the late mousedown of a tap on the message box leaves it the focus': () {
+    _fingerTaps(_box);
+    return _heldBack('mousedown', _view);
+  },
+  // The latest one the iPhone sent came 0.35 s after the finger.
+  'also when it comes half a second late': () {
+    _fingerTaps(_box);
+    _skipTime(500);
+    return _heldBack('mousedown', _view);
+  },
+  'the late mousedown that hits the message box itself goes through': () {
     _fingerTaps(_box);
     return !_heldBack('mousedown', _box);
   },
-  'a tap has one late mousedown, the next one goes through': () async {
+  'of two quick taps neither takes the focus': () {
     _fingerTaps(_box);
-    _heldBack('mousedown', _view);
-    return !_heldBack('mousedown', _view);
+    _heldBack('touchstart', _view);
+    final first = _heldBack('mousedown', _view);
+    keepFocusAfterMessageBoxTap();
+    _heldBack('touchend', _view);
+    return first && _heldBack('mousedown', _view);
   },
-  'a tap beside the message box right after it is a tap of its own': () async {
+  'a quick tap from the chat into the message box': () {
+    _fingerTaps(_view);
+    _fingerTaps(_box);
+    return _heldBack('mousedown', _view, y: 200) &&
+        _heldBack('mousedown', _view);
+  },
+  'a quick tap from the message box to send does not end the typing': () {
+    registerFocusGuardRect(
+      'send',
+      left: 330,
+      top: 720,
+      right: 378,
+      bottom: 768,
+    );
+    _fingerTaps(_box);
+    _heldBack('touchstart', _view, x: 350);
+    final first = _heldBack('mousedown', _view);
+    _view.focus();
+    _heldBack('touchend', _view, x: 350);
+    return first && web.document.activeElement == _box;
+  },
+  // Flutter has ended the typing at the pointerdown: nothing to protect.
+  'a tap beside the message box ends the typing': () {
     _fingerTaps(_box);
     _heldBack('touchstart', _view, y: 200);
+    _view.focus();
     _heldBack('touchend', _view, y: 200);
-    return !_heldBack('mousedown', _view, y: 200);
+    return !_heldBack('mousedown', _view, y: 200) &&
+        !_heldBack('mousedown', _box);
   },
-  'a tap on another field stays as it was': () async {
+  'a tap on another field stays as it was': () {
     _fingerTaps(_otherField);
     return !_heldBack('mousedown', _view);
   },
-  "an iPad's mouse is no finger": () async {
-    // The finger before it must not lend it anything.
-    _fingerTaps(_otherField);
-    _heldBack('mousedown', _view);
-
-    _heldBack('mousedown', _view);
+  "an iPad's mouse is no finger": () {
+    _press('mouse');
     keepFocusAfterMessageBoxTap();
     _box.focus();
     return !_heldBack('mousedown', _view);
   },
-  'a mousedown long after the tap is not of the tap': () async {
+  'a mousedown long after the tap is not of the tap': () {
     _fingerTaps(_box);
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    _skipTime(1100);
     return !_heldBack('mousedown', _view);
   },
-  'a tap on a control beside the text does not end the typing': () async {
-    registerFocusGuardRect('send', const Rectangle(330, 720, 48, 48));
-    _fingerTaps(_box);
-    _heldBack('mousedown', _box);
+  'a tap on a control beside the text does not end the typing': () {
+    registerFocusGuardRect(
+      'send',
+      left: 330,
+      top: 720,
+      right: 378,
+      bottom: 768,
+    );
+    _box.focus();
     final held =
-        _heldBack('touchstart', _view, x: 350) &&
-        _heldBack('touchend', _view, x: 350) &&
-        web.document.activeElement == _box;
-    final beside = _heldBack('touchstart', _view);
-    unregisterFocusGuardRect('send');
-    return held && !beside;
+        _heldBack('mousedown', _view, x: 330, y: 720) &&
+        _heldBack('touchstart', _view, x: 377, y: 767);
+    _view.focus();
+    final ended = _heldBack('touchend', _view, x: 377, y: 767);
+    return held && ended && web.document.activeElement == _box;
+  },
+  'a tap right beside the control is none on it': () {
+    registerFocusGuardRect(
+      'send',
+      left: 330,
+      top: 720,
+      right: 378,
+      bottom: 768,
+    );
+    _box.focus();
+    return ![
+      _heldBack('touchstart', _view, x: 329),
+      _heldBack('touchstart', _view, x: 378),
+      _heldBack('touchstart', _view, x: 350, y: 719),
+      _heldBack('touchstart', _view, x: 350, y: 768),
+    ].contains(true);
   },
 };
 
+void _press(String kind) => _view.dispatchEvent(
+  web.PointerEvent(
+    'pointerdown',
+    web.PointerEventInit(bubbles: true, cancelable: true, pointerType: kind),
+  ),
+);
+
 /// A finger taps [field], which lies under the view as Flutter's fields do.
 void _fingerTaps(web.HTMLElement field) {
+  _press('touch');
   _heldBack('touchstart', _view);
   if (field == _box) keepFocusAfterMessageBoxTap();
   field.focus();

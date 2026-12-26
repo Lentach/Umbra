@@ -1,13 +1,14 @@
 import 'dart:js_interop';
-import 'dart:math' show Point, Rectangle;
 
 import 'package:web/web.dart' as web;
 
 import 'web_ios_webkit.dart';
 
-final Map<String, Rectangle<double>> _rects = {};
+final _rects =
+    <String, ({double left, double top, double right, double bottom})>{};
 bool _installed = false;
-JSFunction? _touchStartListener;
+JSFunction? _downListener;
+JSFunction? _pointerListener;
 JSFunction? _mouseDownListener;
 JSFunction? _endListener;
 
@@ -22,31 +23,42 @@ web.Element? _savedElement;
 // then the keyboard lifts it. The mousedown hits the empty view and takes the
 // focus away: no keyboard, or one that goes again. Counted on an iPhone with iOS
 // 27.3 (#479): 34 of 34 such taps went wrong, 0 of 11 with it held back.
+//
+// So for a second after a tap on the message box no mousedown moves the focus
+// away from the field that has it. Not one mousedown for one tap: with quick
+// taps the first one's comes when the second finger is down already. A tap on
+// the chat still ends the typing: Flutter does that at the pointerdown.
 const _lateMouseDownMs = 1000;
+double _messageBoxTappedAt = double.negativeInfinity;
 
-/// Whether the last press was a finger's; an iPad has a mouse too.
-bool _finger = false;
-
-/// When a finger tapped the message box, until its mousedown has come.
-double? _messageBoxTappedAt;
+/// Whether the last press was a mouse's (an iPad can have one): it owes nothing.
+bool _mouse = false;
 
 void ensureFocusGuardListenerInstalled() {
   if (_installed) return;
   if (!isIOSWebKit()) return;
   _installed = true;
-  _touchStartListener = _onTouchStartCapture.toJS;
+  _downListener = _guardControls.toJS;
+  _pointerListener = _onPointerDownCapture.toJS;
   _mouseDownListener = _onMouseDownCapture.toJS;
   _endListener = _onTouchEndCapture.toJS;
   // passive: false is required so preventDefault() is allowed.
   final opts = web.AddEventListenerOptions(capture: true, passive: false);
-  web.window.addEventListener('touchstart', _touchStartListener, opts);
+  web.window.addEventListener('touchstart', _downListener, opts);
+  web.window.addEventListener('pointerdown', _pointerListener, opts);
   web.window.addEventListener('mousedown', _mouseDownListener, opts);
   web.window.addEventListener('touchend', _endListener, opts);
 }
 
-void registerFocusGuardRect(String id, Rectangle<double> rect) {
+void registerFocusGuardRect(
+  String id, {
+  required double left,
+  required double top,
+  required double right,
+  required double bottom,
+}) {
   if (!isIOSWebKit()) return;
-  _rects[id] = rect;
+  _rects[id] = (left: left, top: top, right: right, bottom: bottom);
 }
 
 void unregisterFocusGuardRect(String id) {
@@ -54,21 +66,15 @@ void unregisterFocusGuardRect(String id) {
 }
 
 void keepFocusAfterMessageBoxTap() {
-  if (_finger) _messageBoxTappedAt = web.window.performance.now();
+  if (!_mouse) _messageBoxTappedAt = web.window.performance.now();
 }
 
-void _onTouchStartCapture(web.Event event) {
-  _finger = true;
-  _messageBoxTappedAt = null;
-  _guardControls(event);
+void _onPointerDownCapture(web.Event event) {
+  _mouse = (event as web.PointerEvent).pointerType == 'mouse';
 }
 
 void _onMouseDownCapture(web.Event event) {
-  final tappedAt = _messageBoxTappedAt;
-  _messageBoxTappedAt = null;
-  _finger = false;
-  if (tappedAt != null &&
-      web.window.performance.now() - tappedAt < _lateMouseDownMs) {
+  if (web.window.performance.now() - _messageBoxTappedAt < _lateMouseDownMs) {
     final active = web.document.activeElement;
     if (_isEditable(active) && event.target != active) event.preventDefault();
     return;
@@ -88,7 +94,10 @@ void _guardControls(web.Event event) {
   final point = _eventPoint(event);
   if (point == null) return;
   for (final rect in _rects.values) {
-    if (rect.containsPoint(point)) {
+    if (point.x >= rect.left &&
+        point.x < rect.right &&
+        point.y >= rect.top &&
+        point.y < rect.bottom) {
       _savedElement = active;
       event.preventDefault();
       return;
@@ -119,17 +128,17 @@ bool _isEditable(web.Element? el) {
   return false;
 }
 
-Point<double>? _eventPoint(web.Event event) {
+({double x, double y})? _eventPoint(web.Event event) {
   if (event.isA<web.TouchEvent>()) {
     final touches = (event as web.TouchEvent).touches;
     if (touches.length == 0) return null;
     final touch = touches.item(0);
     if (touch == null) return null;
-    return Point(touch.clientX.toDouble(), touch.clientY.toDouble());
+    return (x: touch.clientX.toDouble(), y: touch.clientY.toDouble());
   }
   if (event.isA<web.MouseEvent>()) {
     final m = event as web.MouseEvent;
-    return Point(m.clientX.toDouble(), m.clientY.toDouble());
+    return (x: m.clientX.toDouble(), y: m.clientY.toDouble());
   }
   return null;
 }
