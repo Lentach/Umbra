@@ -325,6 +325,10 @@ const Duration kSendTurnWait = Duration(seconds: 150);
 /// pass, but not the words written under it).
 const Duration kLineWaits = Duration(seconds: 8);
 
+/// The network takes an upload and the connection away together, and chance says
+/// which is told first: as long the other may take.
+const Duration kBreakToldLate = Duration(seconds: 3);
+
 /// After so many tries without an answer a message is red.
 const int kTriesWithoutAnswer = 3;
 
@@ -2262,6 +2266,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     final permit = _frames.permitFor(friend, to: [to]);
     if (permit == null) return null;
     final framed = frameMediaToRung(body.ciphertext);
+    final connection = _connection;
     final answer = switch (outbox) {
       final BoxFriendGateOutbox gate => await gate.uploadMediaFriend(
         to,
@@ -2290,6 +2295,10 @@ final class BoxMessageOutbox implements MessageOutbox {
           'tempId': tempId,
           'reason': reason.name,
         });
+        if (reason == BoxUnknownReason.offline && _line != BoxLine.down) {
+          await Future<void>.delayed(kBreakToldLate);
+          if (_connection != connection) return null;
+        }
         return _line == BoxLine.down ? null : false;
     }
     _boxMediaBodies.remove(tempId);

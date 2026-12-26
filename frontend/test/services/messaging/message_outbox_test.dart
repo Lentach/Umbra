@@ -2338,6 +2338,7 @@ void main() {
       encrypted.complete();
       expect(await sending, isFalse);
       await nothingLeft();
+      expect(box.uploads, isEmpty);
       expect(recording.existsSync(), isFalse);
     });
 
@@ -3196,6 +3197,37 @@ void main() {
         ('C', 'sent'),
       ]);
     });
+
+    // The network takes both away, and chance says which is told first.
+    for (final (name, fate) in [
+      ('waits, for the connection broke with it', BoxLine.down),
+      ('waits, for there is another one already', BoxLine.reading),
+      ('is red, for the connection stands', null),
+    ]) {
+      test('whose upload breaks off $name', () {
+        inFakeTime((clock) {
+          box.uploadAnswer = const BoxUnknown(BoxUnknownReason.offline);
+          showChat([photo()]);
+          final said = <bool?>[];
+          sendImage().then(said.add).ignore();
+          clock.elapse(const Duration(seconds: 1));
+          expect(box.uploads, hasLength(1));
+          if (fate != null) box.line = fate;
+          clock.elapse(const Duration(seconds: 5));
+          expect(said, [if (fate == null) false else null]);
+          expect(rowOf('m1').waitingToSend, fate != null);
+
+          box
+            ..uploadAnswer = null
+            ..line = BoxLine.open;
+          outbox
+            ..caughtUp()
+            ..kickAll();
+          clock.elapse(const Duration(seconds: 5));
+          expect(box.delivered, hasLength(fate == null ? 0 : 1));
+        });
+      });
+    }
 
     for (final (name, answer) in [
       ('is refused', const BoxRefused<BoxMediaRef>(BoxCode.quotaExceeded)),

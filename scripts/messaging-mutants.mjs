@@ -2753,6 +2753,10 @@ const ONLY_THE_LINE = [
     '        _endsUnsent(place);\n      } else {\n        _endInTime(place);\n      }\n', '        _endsUnsent(place);\n      }\n'),
   only('LO37', 'every text without a connection says that it is gone with the app',
     '      _onlyHere(tempId) && !(_places[tempId]?.keeping ?? false);\n', '      _onlyHere(tempId);\n'),
+  only('LO38', 'a picture is red for want of a connection when its upload hears of the break first',
+    '          await Future<void>.delayed(kBreakToldLate);\n          if (_connection != connection) return null;\n', ''),
+  only('LO39', 'a picture is red when its upload broke with a connection that is replaced already',
+    '          if (_connection != connection) return null;\n', ''),
   only('LO31', 'a message that joins makes the box asked again for the one before it',
     '    if (!_pumping.add(key)) {\n      _joined.add(key);\n', '    if (!_pumping.add(key)) {\n      _pumpAgain.add(key);\n'),
 ];
