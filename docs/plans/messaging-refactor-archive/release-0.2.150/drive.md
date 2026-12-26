@@ -2,7 +2,7 @@
 
 What changes for a person on the web:
 
-- **Chats are no longer lost (#488).** Three ways led there: the app lock turned on in two tabs one after the other; the old code typed in one tab after the lock was turned off in another; "Log out" with "Usuń też dane Umbry z tej przeglądarki" and a sign-in on the same page, with or without the lock.
+- **Chats are no longer lost (#488).** Three ways led there: the app lock turned on in two tabs one after the other; the old code typed in one tab after the lock was turned off in another (0.2.149 survives this one, it would have come with #482); "Log out" with "Usuń też dane Umbry z tej przeglądarki" and a sign-in on the same page, with or without the lock.
 - **After such an erase every other open tab forgets the person as well** and shows the sign-in page.
 - **The lock's time counts in a hidden tab, too (#482):** when it is up, the page locks itself there.
 - **A tab that goes away hands its messages over (#482).**
