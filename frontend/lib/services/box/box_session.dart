@@ -209,6 +209,11 @@ class BoxSession
   /// that a kill left behind would be written to again.
   final List<(int, ContactOutbound)> _parting = [];
 
+  /// Whether a send to [userId] is under way in [whileParting]. The record that
+  /// said how they were met may be gone by then, and the server must hear of the
+  /// pair no more than before (decision 52).
+  bool isParting(int userId) => _parting.any((entry) => entry.$1 == userId);
+
   /// The friend whose address [sid] is, or null: a sibling or own self-queue
   /// is no friend address, and its writes are never gated.
   int? _friendOfSid(String sid) {
@@ -939,19 +944,10 @@ class BoxSession
   @override
   Future<void> endBoxFriendship(int userId, {required bool block}) async {
     if (_disposed) return;
-    // Each queue the box confirmed deleted leaves the record
-    // (`retireInbound`); one it did not is owed below, since the record holds
-    // its only auth key.
-    final owner = _store.userId;
-    for (final queue in [...?_store.byUserId(userId)?.queues]) {
-      await _keys.retireInbound(userId, queue);
-      // The one store may be open for another account by now.
-      if (_store.userId != owner) return;
-    }
-    if (!block && (_store.byUserId(userId)?.queues.isEmpty ?? true)) {
-      if (_store.byUserId(userId) != null) await _store.remove(userId);
-      return;
-    }
+    // The person first, the queues after: a goodbye counts by the queue it came
+    // on, so one cut off between the two would be read again and mean nothing.
+    // Cut off after this, what is left goes when the box is there next
+    // ([BoxFirstContact.letQueuesGo]).
     await _store.update(userId, takenOut: !block, (current) {
       if (current == null) return null;
       final origin = current.boxOrigin;
@@ -971,7 +967,11 @@ class BoxSession
             : ContactBoxOrigin(at: origin.at, offered: origin.offered),
       );
     });
+    // On this device it is over within these writes. The box is asked after
+    // them, and nobody waits for it: whatever stands for this person by the
+    // time it answers, an invitation or a block, is none of this end's.
     await firstContact.letQueuesGo(userId);
+    unawaited(_deleteOwedQueues());
   }
 
   @override
@@ -1008,6 +1008,9 @@ class BoxSession
   }
 
   bool _deletingOwed = false;
+
+  /// More came to be owed while [_deletingOwed].
+  bool _owedSince = false;
 
   /// Called when a box-made record changed outside the messaging reader —
   /// a pending request expired (E15i) — so the lists and chats re-read the

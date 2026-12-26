@@ -118,6 +118,19 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // the notice's own timer
   });
 
+  testWidgets('what stood typed in the open chat goes with it, and the box '
+      'does not write it back as it closes', (tester) async {
+    final conversations = await _pumpChat(tester, otherChatRemains: true);
+    await tester.enterText(find.byType(TextField), 'half a sentence');
+    expect(conversations.typedText(10), 'half a sentence');
+
+    await _unfriendBob(tester, conversations);
+
+    expect(find.byType(ChatDetailScreen), findsNothing);
+    expect(conversations.typedText(10), isEmpty);
+    await tester.pump(const Duration(seconds: 3)); // the notice's own timer
+  });
+
   testWidgets('it was the ONLY chat: the open chat closes with the notice', (
     tester,
   ) async {

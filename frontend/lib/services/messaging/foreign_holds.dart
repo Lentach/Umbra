@@ -258,8 +258,7 @@ final class BoxForeignHolds implements ForeignHolds {
   void opened(int id) => _marks.remove(id);
 
   /// Whether [peer] is no friend any more: what is held of him is discarded.
-  static bool _ended(ContactRecord? peer) =>
-      peer != null && peer.state != ContactState.friend;
+  static bool _ended(ContactRecord? peer) => peer?.state != ContactState.friend;
 
   bool _drop(MessageModel msg) {
     _marks.remove(msg.id);

@@ -57,10 +57,11 @@ abstract interface class BoxFirstContactLink {
   /// when a queue could not be deleted now, so the next run tries again.
   Future<void> retireFirstContact(int userId);
 
-  /// The end of a friendship made over the box (E15j): every queue this
-  /// device holds for [userId] is deleted from the box (one the box does not
-  /// confirm is owed, [BoxFirstContact.letQueuesGo]), then the record goes —
-  /// or, for a [block], stays as `blocked`, so the box drops its frames.
+  /// The end of a friendship made over the box (E15j): the record is over
+  /// first, every queue this device holds for [userId] is owed its delete
+  /// ([BoxFirstContact.letQueuesGo]), then the record goes — or, for a [block],
+  /// stays as `blocked`, so the box drops its frames. All of it on this device;
+  /// the box deletes the queues after that, and nobody waits for it.
   Future<void> endBoxFriendship(int userId, {required bool block});
 
   /// Runs [send] while [to] counts as an address of [userId]: the queue an
@@ -567,6 +568,17 @@ class BoxFirstContact {
         e,
   ];
 
+  /// What came from [userId] on a contact's queue and is not finished, in the
+  /// order it came.
+  List<BoxInboxEntry> unread(int userId) => [
+    for (final e in _store.pendingInbox)
+      if (e.peerUserId == userId &&
+          !e.viaRequestQueue &&
+          !e.viaSelfQueue &&
+          e.signal != null)
+        e,
+  ];
+
   /// Finishes [entry], a request or a handoff that waited, unread.
   Future<void> dismiss(BoxInboxEntry entry) => _store.markInboxConsumed(entry);
 
@@ -574,7 +586,8 @@ class BoxFirstContact {
   /// `former` or a `blocked` one, goes from it to the owed deletes
   /// (`boxgone_v1`), and the `former` record goes: only so does a queue never
   /// serve two friendships, whose frames nothing could then tell apart. A
-  /// build before this one left such records behind.
+  /// build before this one left such records behind, and an end cut off by the
+  /// end of the app leaves a `former` one, with or without a queue.
   ///
   /// The owed row is written BEFORE the record lets go of the only auth key,
   /// and never for a contact in any other state: a kill in between would
@@ -582,8 +595,8 @@ class BoxFirstContact {
   /// took a write no more.
   Future<bool> letQueuesGo([int? userId]) async {
     bool ended(ContactRecord r) =>
-        (r.state == ContactState.former || r.state == ContactState.blocked) &&
-        r.queues.isNotEmpty;
+        r.state == ContactState.former ||
+        r.state == ContactState.blocked && r.queues.isNotEmpty;
     var all = true;
     for (final record in [
       for (final r in _store.all)
@@ -595,7 +608,7 @@ class BoxFirstContact {
       };
       final gone = {for (final q in record.queues) q.rid};
       all =
-          await _store.addOwedQueueDeletes(owed) &&
+          (owed.isEmpty || await _store.addOwedQueueDeletes(owed)) &&
           await _store.reconcile(
             const [],
             (_, current) => current,

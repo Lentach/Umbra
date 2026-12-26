@@ -435,6 +435,12 @@ final class FriendshipStart {
     // request, kept like any other.
     // The record as it is NOW: another read may have ended the friendship since
     // this one was queued.
+    // A friendship whose end was cut off, by the end of the app, before its
+    // queues went: they go first, so that nothing of it meets this request.
+    if (link.firstContact.contactOf(user)?.state == ContactState.former &&
+        !await link.firstContact.letQueuesGo(user)) {
+      return false;
+    }
     final standing = link.firstContact.contactOf(user);
     final asked =
         standing != null &&
@@ -453,9 +459,8 @@ final class FriendshipStart {
             !standing.isBoxRequest(ContactState.pendingIn) &&
             !standing.isBoxRequest(ContactState.pendingOut)) {
       if (await link.firstContact.waits(entry)) return false;
-      // A friend, a blocked account, a request the server carries — or a
-      // `former` contact, whose queues an unauthenticated frame must never
-      // turn into a request (E15c: no record here, or one we asked).
+      // A friend, a blocked account, a request the server carries: no record
+      // here, or one we asked, is what a request may meet (E15c).
       refused(standing.state.name);
       return true;
     }

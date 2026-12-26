@@ -25,6 +25,7 @@ import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
@@ -258,11 +259,27 @@ class _MemKv implements ContentKv {
   /// Set: the next write that makes somebody a friend is refused.
   bool refusesFriend = false;
 
+  /// Hears of every write that went through.
+  void Function()? onEvery;
+
+  /// What lies here now, for a store that starts from it.
+  _MemKv copy() => _MemKv().._rows.addAll(_rows);
+
   @override
   Future<void> reload() async {}
 
+  /// Set: the next snapshot shows what lies here now, and comes only after it.
+  Completer<void>? snapshotGate;
+
   @override
-  Future<Map<String, Object>?> authoritativeSnapshot() async => null;
+  Future<Map<String, Object>?> authoritativeSnapshot() async {
+    final gate = snapshotGate;
+    if (gate == null) return null;
+    snapshotGate = null;
+    final rows = {..._rows};
+    await gate.future;
+    return rows;
+  }
 
   @override
   String? getString(String key) => _rows[key] as String?;
@@ -282,6 +299,7 @@ class _MemKv implements ContentKv {
       return refusesFriend = false;
     }
     _rows[key] = value;
+    onEvery?.call();
     final then = onWritten;
     onWritten = null;
     await then?.call();
@@ -297,6 +315,7 @@ class _MemKv implements ContentKv {
   @override
   Future<bool> remove(String key) async {
     _rows.remove(key);
+    onEvery?.call();
     return true;
   }
 }
@@ -418,6 +437,9 @@ class _Side {
   /// Every handle this device looked up (the accept-time check).
   final List<String> lookups = [];
 
+  /// Set: the next lookup is answered only after it.
+  Completer<void>? lookupGate;
+
   /// What a lookup of [lookups] answers.
   List<Object?>? Function(String handle)? answer;
 
@@ -453,7 +475,8 @@ class _Side {
         final bundle = bundleOf?.call(peer);
         if (bundle != null) {
           Timer.run(
-            () => enc.onPreKeyBundleResponse({'userId': peer, 'bundle': bundle}),
+            () =>
+                enc.onPreKeyBundleResponse({'userId': peer, 'bundle': bundle}),
           );
         }
       }
@@ -470,9 +493,11 @@ class _Side {
       ..keepsDeviceListFor = ((peer) => store.byUserId(peer) != null)
       // Decision 114, as `ConnectionProvider` wires it: a friend's list is
       // one handle lookup, never asked of the server by id.
-      ..listsByHandle =
-          ((peer) => store.byUserId(peer)?.state == ContactState.friend)
-      ..isBoxOnlyPeer = ((peer) => store.byUserId(peer)?.boxOrigin != null)
+      ..listsByHandle = ((peer) =>
+          store.byUserId(peer)?.state == ContactState.friend)
+      // The wiring itself: `connection_provider_box_test.dart`.
+      ..isBoxOnlyPeer = ((peer) =>
+          store.byUserId(peer)?.boxOrigin != null || session.isParting(peer))
       ..servedBundleFor = ((peer, device) =>
           store.byUserId(peer)?.boxOrigin?.bundles[device]);
     session = BoxSession(
@@ -509,6 +534,7 @@ class _Side {
       )
       ..lookupHandle = (handle) async {
         lookups.add(handle);
+        await lookupGate?.future;
         return answer?.call(handle);
       }
       // What `FriendsProvider.onBoxFriendshipEnded` reaches through
@@ -654,8 +680,7 @@ class _Side {
 
   /// The bundle `fetchPreKeyBundle` serves for this account's one device.
   Map<String, dynamic> get servedBundle =>
-      ((searchEntry['devices'] as List).first
-              as Map<String, dynamic>)['bundle']
+      ((searchEntry['devices'] as List).first as Map<String, dynamic>)['bundle']
           as Map<String, dynamic>;
 
   ContactRecord? recordOf(int peer) => store.byUserId(peer);
@@ -1367,26 +1392,42 @@ void main() {
     },
   );
 
-  test(
-    'a request naming a former contact is not kept: its queue material '
-    'stays, and nothing is decrypted',
-    () async {
-      await bob.store.update(
-        1,
-        (_) => const ContactRecord(
-          userId: 1,
-          username: 'alice',
-          tag: '0001',
-          state: ContactState.former,
-        ),
-      );
-      await alice.reader.sendBoxFriendRequest(bob.searchEntry);
-      await settle();
-      expect(bob.recordOf(1)?.state, ContactState.former);
-      expect(bob.recordOf(1)?.boxOrigin, isNull);
-      expect(await bob.enc.hasSessionWith(1), isFalse);
-    },
-  );
+  /// An end cut off by the end of the app leaves such a record. A request of
+  /// that person must neither be refused by it nor take over what it holds.
+  test('a request of somebody whose end was cut off is shown, unread: the '
+      'queue of that friendship is owed its delete first (#381)', () async {
+    final queue = ContactQueue(
+      rid: boxB64(List.filled(kBoxRidBytes, 1)),
+      sid: boxB64(List.filled(32, 2)),
+      nid: 'n',
+      authPriv: boxB64(List.filled(64, 3)),
+      sealPriv: 'sp',
+      sealPub: 'p',
+    );
+    await bob.store.update(
+      1,
+      (_) => ContactRecord(
+        userId: 1,
+        username: 'alice',
+        tag: '0001',
+        state: ContactState.former,
+        queues: [queue],
+      ),
+    );
+
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
+    await settle();
+
+    final asked = bob.recordOf(1)!;
+    expect(asked.state, ContactState.pendingIn);
+    expect(asked.queues, isEmpty);
+    expect(asked.boxOrigin!.kept, hasLength(1));
+    expect(
+      [for (final q in await bob.store.owedQueueDeletes()) q.rid],
+      [queue.rid],
+    );
+    expect(await bob.enc.hasSessionWith(1), isFalse, reason: 'nothing read');
+  });
 
   test('both sides of an ended friendship stay out of a restore of an older '
       'contact backup, and either can ask again (program row 47)', () async {
@@ -1716,6 +1757,26 @@ void main() {
     addTearDown(other.session.dispose);
     FlutterSecureStoragePlatform.instance = keys;
     return other.searchEntry;
+  }
+
+  /// [writes] to Alice in Bob's name, on a device of somebody else, under a key
+  /// of their own. She reads it when her box comes again.
+  Future<void> asBob(Future<void> Function(_Side forger) writes) async {
+    final toAlice = alice.searchEntry;
+    alice.boxGoes();
+    // The sides of a test share one key store, by account: whoever forges needs
+    // one of their own.
+    final keys = FlutterSecureStoragePlatform.instance;
+    FlutterSecureStorage.setMockInitialValues({});
+    final forger = _Side(5, 'bob', box)..answer = (_) => [toAlice];
+    await forger.start();
+    addTearDown(forger.session.dispose);
+    await writes(forger);
+    await settle();
+    await settle();
+    FlutterSecureStoragePlatform.instance = keys;
+    await alice.boxComes();
+    await settle();
   }
 
   /// The identity key a search answer serves for its one device.
@@ -2607,32 +2668,34 @@ void main() {
 
   // Mutation: no `timer.cancel()`, a `Future.delayed` raced against the work,
   // or no budget timer at all (either step).
-  test('a goodbye done inside its budgets leaves no budget timer running',
-      () async {
-    await befriend();
-    const sealBudget = Duration(seconds: 7);
-    const sendBudget = Duration(seconds: 8);
-    final started = <(Duration, Timer)>[];
+  test(
+    'a goodbye done inside its budgets leaves no budget timer running',
+    () async {
+      await befriend();
+      const sealBudget = Duration(seconds: 7);
+      const sendBudget = Duration(seconds: 8);
+      final started = <(Duration, Timer)>[];
 
-    await recordingTimers(() async {
-      final send = await alice.reader.sealAccountGoodbyes(
-        budget: sealBudget,
-        sendBudget: sendBudget,
-      );
-      await send();
-    }, started);
-    await settle();
+      await recordingTimers(() async {
+        final send = await alice.reader.sealAccountGoodbyes(
+          budget: sealBudget,
+          sendBudget: sendBudget,
+        );
+        await send();
+      }, started);
+      await settle();
 
-    expect(bob.recordOf(1), isNull, reason: 'the goodbye did go out');
-    for (final budget in [sealBudget, sendBudget]) {
-      final timers = [
-        for (final (duration, timer) in started)
-          if (duration == budget) timer,
-      ];
-      expect(timers, hasLength(1), reason: '$budget is one real Timer');
-      expect(timers.single.isActive, isFalse);
-    }
-  });
+      expect(bob.recordOf(1), isNull, reason: 'the goodbye did go out');
+      for (final budget in [sealBudget, sendBudget]) {
+        final timers = [
+          for (final (duration, timer) in started)
+            if (duration == budget) timer,
+        ];
+        expect(timers, hasLength(1), reason: '$budget is one real Timer');
+        expect(timers.single.isActive, isFalse);
+      }
+    },
+  );
 
   // Mutation: await the send work with no budget, so the call waits for the
   // box.
@@ -2812,14 +2875,19 @@ void main() {
         return inner(s, f);
       };
       bool refused() => E2eDiagLog.entries.any(
-        (e) => e.contains('BOX_FRIEND_HANDOFF_REFUSED') && e.contains('not_live'),
+        (e) =>
+            e.contains('BOX_FRIEND_HANDOFF_REFUSED') && e.contains('not_live'),
       );
 
       // Bob's pass looks alice up and hands his queue into her request queue.
       bob.session.accountReady(1);
       await settleUntil(refused);
 
-      expect(intoRequestQueue, hasLength(1), reason: "bob's handoff reached her");
+      expect(
+        intoRequestQueue,
+        hasLength(1),
+        reason: "bob's handoff reached her",
+      );
       expect(alice.lookups, isEmpty, reason: 'a frame read looks nothing up');
       expect(alice.listsAskedFor(5), isEmpty);
       expect(alice.enc.cachedDeviceList(5), isNull);
@@ -3081,21 +3149,23 @@ void main() {
 
       // The first seconds of the app: the connection is on its way, and a send
       // still answers offline.
-      test('is told once when the box is only being opened at the accept',
-          () async {
-        bob.boxGoes();
-        bob.session.resume();
-        expect(box.sockets.last, isNot(bob.socket), reason: 'on its way');
+      test(
+        'is told once when the box is only being opened at the accept',
+        () async {
+          bob.boxGoes();
+          bob.session.resume();
+          expect(box.sockets.last, isNot(bob.socket), reason: 'on its way');
 
-        expect(
-          await bob.reader.acceptBoxFriendRequest(1),
-          FirstContactAccept.accepted,
-        );
-        expect(await told(), isEmpty);
+          expect(
+            await bob.reader.acceptBoxFriendRequest(1),
+            FirstContactAccept.accepted,
+          );
+          expect(await told(), isEmpty);
 
-        await bob.boxComes();
-        expect(await told(), [word]);
-      });
+          await bob.boxComes();
+          expect(await told(), [word]);
+        },
+      );
 
       // The old account's queues are still being deleted over its session while
       // the next one is signed in: that session reaches the box once more.
@@ -3291,16 +3361,39 @@ void main() {
     },
   );
 
+  /// A frame of [from] about [json], as it lies in [to]'s journal, from queue
+  /// [rid].
+  Future<BoxInboxEntry> waited(
+    _Side from,
+    _Side to,
+    String rid,
+    String json,
+  ) async => BoxInboxEntry(
+    rid: rid,
+    id: 'waited',
+    localId: 9900,
+    peerUserId: from.userId,
+    senderDeviceId: 1,
+    signal: (await from.reader.encryptForFriend(
+      to.userId,
+      1,
+      json,
+      permit: from.reader.friendPermitForTest(to.userId),
+    ))!.signalCiphertext,
+    receivedAt: DateTime.now().toUtc(),
+    acked: true,
+  );
+
   group('a friend who started over on a new phone (#381),', () {
     late _Side anew;
 
-    /// Bob lost everything this device kept and signs in on a new phone: new
-    /// keys, the contacts back from the copy, which carries no key. His first
-    /// frame waits at Alice's for her tap.
-    Future<void> bobStartsOver() async {
-      await befriend();
-      final copy = bob.recordOf(1)!.toBackupJson();
-      bob.session.dispose();
+    /// What of Bob still waits in Alice's journal.
+    Iterable<BoxInboxEntry> held() =>
+        alice.store.pendingInbox.where((e) => e.peerUserId == 5);
+
+    Future<void> newPhoneOf(_Side old) async {
+      final copy = old.recordOf(1)!.toBackupJson();
+      old.session.dispose();
       final prefs = await SharedPreferences.getInstance();
       for (final key in [...prefs.getKeys()]) {
         if (key.contains('e2e_5_')) await prefs.remove(key);
@@ -3314,10 +3407,23 @@ void main() {
       addTearDown(anew.session.dispose);
       await anew.store.update(1, (_) => ContactRecord.fromJson(copy));
       alice.answer = (_) => [anew.searchEntry];
+      final before = held().length;
       anew.session.handOffTo(1);
       await settleUntil(
-        () => alice.enc.peersWithHeldMessages.contains(5),
+        () =>
+            held().length > before &&
+            alice.enc.peersWithHeldMessages.contains(5),
       );
+    }
+
+    /// Bob lost everything this device kept and signs in on a new phone: new
+    /// keys, the contacts back from the copy, which carries no key. His first
+    /// frame waits at Alice's for her tap. [before]: while he still has his old
+    /// phone.
+    Future<void> bobStartsOver({Future<void> Function()? before}) async {
+      await befriend();
+      await before?.call();
+      await newPhoneOf(bob);
       expect(alice.enc.peersWithHeldMessages, contains(5));
       expect(anew.recordOf(1)?.state, ContactState.friend);
     }
@@ -3370,63 +3476,757 @@ void main() {
 
       expect(anew.recordOf(1)?.state, ContactState.pendingIn);
     });
-  });
 
-  /// A frame of [from] about [json], as it lies in [to]'s journal, from queue
-  /// [rid].
-  Future<BoxInboxEntry> waited(
-    _Side from,
-    _Side to,
-    String rid,
-    String json,
-  ) async => BoxInboxEntry(
-    rid: rid,
-    id: 'waited',
-    localId: 9900,
-    peerUserId: from.userId,
-    senderDeviceId: 1,
-    signal: (await from.reader.encryptForFriend(
-      to.userId,
-      1,
-      json,
-      permit: from.reader.friendPermitForTest(to.userId),
-    ))!.signalCiphertext,
-    receivedAt: DateTime.now().toUtc(),
-    acked: true,
-  );
-
-  test('what still waited of a friendship that ended moves nothing in the next '
-      'one: no goodbye ends it, no handoff changes the address (#381)', () async {
-    await befriend();
-    final old = bob.recordOf(1)!.queues.single.rid;
-    await alice.endWith(5, block: false);
-    await settle();
-    expect(bob.recordOf(1), isNull);
-    await befriend();
-    final address = bob.recordOf(1)!.outbound.single.sid;
-    expect(bob.recordOf(1)!.queues.single.rid, isNot(old));
-
-    for (final json in [
-      E2eEnvelope.buildGoodbye(),
-      E2eEnvelope.buildQueueHandoff(
-        sid: boxB64(List.filled(32, 7)),
-        sealPub: boxB64(List.filled(32, 8)),
-      ),
-    ]) {
-      expect(
-        await bob.reader.consumeBoxEntry(
-          await waited(alice, bob, old, jsonEncode(json)),
-          bob.recordOf(1),
-        ),
-        isTrue,
-      );
+    /// The queues [alice] writes to from here on.
+    List<Object?> writtenTo() {
+      final sent = <Object?>[];
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (s, f) {
+        if (f.event == 'send') sent.add(f.frame['sid']);
+        return inner(s, f);
+      };
+      return sent;
     }
 
-    expect(bob.recordOf(1)?.state, ContactState.friend);
-    expect(bob.recordOf(1)!.outbound.single.sid, address);
-    await bob.sendText(1, 'still here');
+    test(
+      'and is removed before the tap: they find out, by one search',
+      () async {
+        await bobStartsOver();
+        alice.lookups.clear();
+
+        await alice.endWith(5, block: false);
+        await settleUntil(() => anew.recordOf(1) == null);
+
+        expect(anew.recordOf(1), isNull);
+        expect(alice.recordOf(5), isNull);
+        expect(held(), isEmpty);
+        expect(alice.lookups, ['bob#0005']);
+      },
+    );
+
+    test('and is removed, and told: what comes on the queue of that friendship '
+        'after that is not answered again', () async {
+      await bobStartsOver();
+      final theirs = anew.recordOf(1)!.queues.single;
+      final again = await waited(
+        anew,
+        alice,
+        alice.recordOf(5)!.queues.single.rid,
+        jsonEncode(
+          E2eEnvelope.buildQueueHandoff(
+            sid: theirs.sid,
+            sealPub: theirs.sealPub,
+          ),
+        ),
+      );
+      await alice.endWith(5, block: false);
+      await settleUntil(() => anew.recordOf(1) == null);
+      expect(held(), isEmpty);
+      final sent = writtenTo();
+
+      expect(await alice.reader.consumeBoxEntry(again, null), isTrue);
+      await settle();
+
+      expect(sent, isEmpty);
+    });
+
+    /// Decision 112: a blocked account's key never moves.
+    test('and is blocked before the tap: nothing is looked up, no key moves, '
+        'and only the phone we know is told', () async {
+      await bobStartsOver();
+      final old = alice.recordOf(5)!.outbound.single.sid;
+      final pinned = alice.enc.accountAnchorSync(5);
+      alice.lookups.clear();
+      final sent = writtenTo();
+
+      await alice.endWith(5, block: true);
+      await settle();
+
+      expect(sent, [old]);
+      expect(alice.lookups, isEmpty);
+      expect(alice.enc.accountAnchorSync(5), pinned);
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+      await alice.session.drainInboxSettled();
+      expect(held(), isEmpty);
+    });
+
+    test(
+      'and is removed while a request in their name waits: they find out',
+      () async {
+        await bobStartsOver();
+        await asBob(
+          (forger) => forger.reader.sendBoxFriendRequest(alice.searchEntry),
+        );
+        expect(alice.session.firstContact.waiting(5), hasLength(1));
+
+        await alice.endWith(5, block: false);
+        await settleUntil(() => anew.recordOf(1) == null);
+
+        expect(anew.recordOf(1), isNull);
+        expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+      },
+    );
+
+    test(
+      'and is removed: a key its own bundle does not prove is not taken',
+      () async {
+        await bobStartsOver();
+        final pinned = alice.enc.accountAnchorSync(5);
+        final other = await bobUnderAnotherKey();
+        Map<String, dynamic> bundleOf(Map<String, dynamic> entry) =>
+            ((entry['devices'] as List).first as Map)['bundle']
+                as Map<String, dynamic>;
+        alice.answer = (_) {
+          final entry = anew.searchEntry;
+          bundleOf(entry)['signedPreKeySignature'] = bundleOf(
+            other,
+          )['signedPreKeySignature'];
+          return [entry];
+        };
+
+        await alice.endWith(5, block: false);
+        await settle();
+
+        expect(alice.enc.accountAnchorSync(5), pinned);
+        expect(anew.recordOf(1)?.state, ContactState.friend);
+        expect(held(), isEmpty);
+      },
+    );
+
+    test('and is removed, and we sign out while the goodbye goes: nobody is '
+        'looked up for the next account, and nothing waits for ever', () async {
+      await bobStartsOver();
+      alice.lookups.clear();
+      final asked = Completer<EmittedFrame>();
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (s, f) {
+        if (f.event != 'send' || asked.isCompleted) return inner(s, f);
+        asked.complete(f);
+        return null;
+      };
+      await alice.endWith(5, block: false);
+      final goodbye = await asked.future;
+
+      alice.reader
+        ..clearAll()
+        ..setCurrentUserId(7);
+      goodbye.answer(inner(alice.socket, goodbye));
+      await settle();
+      expect(alice.lookups, isEmpty);
+
+      alice.reader.setCurrentUserId(1);
+      await alice.session.drainInboxSettled();
+      await settle();
+      expect(held(), isEmpty);
+    });
+
+    test('and is removed under the red warning: they find out there too, and '
+        'the goodbye to the old phone goes as always', () async {
+      alice.enc.keyChangeWarnings = () => true;
+      await bobStartsOver();
+      final old = alice.recordOf(5)!.outbound.single.sid;
+      final sent = writtenTo();
+
+      await alice.endWith(5, block: false);
+      expect(sent, [old]);
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+    });
+
+    test('and is removed, and another account signs in during the search: it '
+        'pins no key and tells nobody', () async {
+      await bobStartsOver();
+      final pinned = alice.enc.accountAnchorSync(5);
+      final gate = alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      alice.reader
+        ..clearAll()
+        ..setCurrentUserId(7);
+
+      gate.complete();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), pinned);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+    });
+
+    test('and is removed: what they sent waits for the search, also when the '
+        'box comes again meanwhile', () async {
+      await bobStartsOver();
+      alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      alice.boxGoes();
+      await alice.boxComes();
+      await alice.session.drainInboxSettled();
+      expect(held(), isNotEmpty);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+
+      alice.lookupGate!.complete();
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+    });
+
+    test('and is removed: a goodbye the box did not take goes with the next '
+        'box', () async {
+      await bobStartsOver();
+      final theirs = anew.recordOf(1)!.queues.single.sid;
+      final inner = box.sockets.respond!;
+      box.sockets.respond = (s, f) =>
+          f.event == 'send' && f.frame['sid'] == theirs
+          ? {'ok': false, 'code': 'queue_full'}
+          : inner(s, f);
+      await alice.endWith(5, block: false);
+      await settle();
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+
+      box.sockets.respond = inner;
+      alice.boxGoes();
+      await alice.boxComes();
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+    });
+
+    for (final (what, answer) in [
+      ('nobody answers', null),
+      ('it names nobody', <Object?>[]),
+    ]) {
+      test('and is removed: when $what they are not told, and nothing of them '
+          'stays', () async {
+        await bobStartsOver();
+        alice.answer = (_) => answer;
+
+        await alice.endWith(5, block: false);
+        await settle();
+
+        expect(alice.recordOf(5), isNull);
+        expect(anew.recordOf(1)?.state, ContactState.friend);
+        await alice.session.drainInboxSettled();
+        await settle();
+        expect(held(), isEmpty);
+      });
+    }
+
+    test('and is removed: under a third key than the one they wrote with '
+        'the new phone is not told', () async {
+      await bobStartsOver();
+      final other = await bobUnderAnotherKey();
+      final pinned = alice.enc.accountAnchorSync(5);
+      expect({
+        servedKey(other),
+        servedKey(anew.searchEntry),
+        pinned,
+      }, hasLength(3));
+      alice.answer = (_) => [other];
+
+      await alice.endWith(5, block: false);
+      await settle();
+
+      expect(held(), isEmpty);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+      expect(alice.enc.accountAnchorSync(5), pinned);
+    });
+
+    test('twice, and is removed: the last phone hears of it, and what the one '
+        'before sent goes', () async {
+      await bobStartsOver();
+      await newPhoneOf(anew);
+      expect(held(), hasLength(greaterThan(1)));
+
+      await alice.endWith(5, block: false);
+      await settleUntil(() => anew.recordOf(1) == null);
+
+      expect(anew.recordOf(1), isNull);
+      expect(held(), isEmpty);
+      expect(alice.enc.peersWithHeldMessages, isEmpty);
+    });
+
+    test('and is removed, and invited again under a third key: what waited '
+        'goes, and holds nothing', () async {
+      await bobStartsOver();
+      final other = await bobUnderAnotherKey();
+      alice.answer = (_) => null;
+      await alice.endWith(5, block: false);
+      await settle();
+      expect(held(), isNotEmpty);
+
+      await alice.reader.sendBoxFriendRequest(other);
+      await alice.session.drainInboxSettled();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), servedKey(other));
+      expect(held(), isEmpty);
+      expect(alice.enc.peersWithHeldMessages, isEmpty);
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    });
+
+    for (final (what, warned, block, told) in [
+      ('verified', false, false, true),
+      ('verified', false, false, false),
+      ('verified, with the warnings on,', true, false, true),
+      ('verified, with the warnings on,', true, false, false),
+      ('verified', false, true, false),
+    ]) {
+      test('$what and is ${block ? 'blocked and unblocked' : 'removed'}, '
+          '${told ? '' : 'not '}told: the mark does not stand on the new key, '
+          'and a new invitation shows no trace of the old one', () async {
+        final keys = alice.enc.encryptionService;
+        await bobStartsOver(
+          before: () async {
+            await keys.markPeerVerified(
+              5,
+              expectedIdentityBase64: alice.enc.accountAnchorSync(5)!,
+            );
+            expect(await keys.isPeerVerified(5), isTrue);
+            alice.enc.keyChangeWarnings = () => warned;
+          },
+        );
+        if (!told) alice.answer = (_) => null;
+        await alice.endWith(5, block: block);
+        await settle();
+        expect(anew.recordOf(1)?.state, told ? null : ContactState.friend);
+        if (block) await alice.store.remove(5);
+
+        await alice.reader.sendBoxFriendRequest(anew.searchEntry);
+        await settle();
+        // A new phone that heard of no block still lists us, and shows no
+        // invitation: there is nobody to accept.
+        if (!block) await anew.reader.acceptBoxFriendRequest(1);
+        await settle();
+
+        expect(
+          alice.recordOf(5)?.state,
+          block ? ContactState.pendingOut : ContactState.friend,
+        );
+        expect(alice.enc.accountAnchorSync(5), servedKey(anew.searchEntry));
+        expect(await keys.isPeerVerified(5), isFalse);
+        expect(alice.enc.peersWithChangedIdentity, isEmpty);
+        expect(alice.enc.peersWithHeldMessages, isEmpty);
+        expect(keys.keyChangeLogOf(5), isEmpty);
+      });
+    }
+
+    for (final answered in [true, false]) {
+      test('and is removed and invited again while the search is out'
+          '${answered ? '' : ', which nobody answers'}: they find out, and see '
+          'the invitation', () async {
+        await bobStartsOver();
+        final gate = alice.lookupGate = Completer<void>();
+        await alice.endWith(5, block: false);
+        await alice.reader.sendBoxFriendRequest(anew.searchEntry);
+        if (!answered) alice.answer = (_) => null;
+        gate.complete();
+        await settle();
+
+        expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+        expect(anew.recordOf(1)?.state, ContactState.pendingIn);
+      });
+    }
+
+    test('and is removed, and invited again under a third key while the search '
+        'is out: the key of the invitation stays', () async {
+      await bobStartsOver();
+      final other = await bobUnderAnotherKey();
+      final gate = alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      await alice.reader.sendBoxFriendRequest(other);
+      expect(alice.enc.accountAnchorSync(5), servedKey(other));
+
+      gate.complete();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), servedKey(other));
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    });
+
+    /// Decision 112: a blocked account's key never moves.
+    test('and is removed, and blocked while the search is out: no key moves, '
+        'and the new phone is not told', () async {
+      await bobStartsOver();
+      final pinned = alice.enc.accountAnchorSync(5);
+      final gate = alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      await alice.store.update(
+        5,
+        (_) => const ContactRecord(
+          userId: 5,
+          username: 'bob',
+          tag: '0005',
+          state: ContactState.blocked,
+        ),
+      );
+
+      gate.complete();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), pinned);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+      expect(held(), isEmpty);
+      expect(
+        E2ePersistentDiag.entries.lastWhere(
+          (e) => e.contains('BOX_LATE_GOODBYE'),
+        ),
+        contains('blocked'),
+      );
+    });
+  });
+
+  /// A held frame may be somebody else's: whoever knows the address Bob writes
+  /// to can put one there under a key of their own, and he changed no phone.
+  group('a friend in whose name somebody else wrote (#381)', () {
+    late Map<String, dynamic> real;
+
+    Future<void> claimed() async {
+      await befriend();
+      real = bob.searchEntry;
+      final copy = bob.recordOf(1)!.toBackupJson();
+      await asBob((forger) async {
+        await forger.store.update(1, (_) => ContactRecord.fromJson(copy));
+        forger.session.handOffTo(1);
+      });
+      await settleUntil(() => alice.enc.peersWithHeldMessages.contains(5));
+      expect(alice.enc.peersWithHeldMessages, contains(5));
+      alice.answer = (_) => [real];
+    }
+
+    for (final (what, answers) in [
+      ('the search names the key we know', true),
+      ('nobody answers the search', false),
+    ]) {
+      test('is removed, and $what: they find out', () async {
+        await claimed();
+        if (!answers) alice.answer = (_) => null;
+        final pinned = alice.enc.accountAnchorSync(5);
+
+        await alice.endWith(5, block: false);
+        await settle();
+
+        expect(bob.recordOf(1), isNull);
+        expect(alice.enc.accountAnchorSync(5), pinned);
+      });
+    }
+
+    /// Decision 52: the record that says how they were met is gone while the
+    /// goodbye is on its way.
+    test('is removed while their session is due for a rebuild: the server is '
+        'asked for no keys by their number', () async {
+      await claimed();
+      alice.enc.markSessionRebuild(5);
+
+      await alice.endWith(5, block: false);
+      await settle();
+
+      expect(alice.namedToServer(5), isEmpty);
+    });
+
+    test('is removed and invited again while the search is out: their yes '
+        'counts at once', () async {
+      await claimed();
+      alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      await settle();
+      await alice.reader.sendBoxFriendRequest(real);
+      await settle();
+      await bob.reader.acceptBoxFriendRequest(1);
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      alice.lookupGate!.complete();
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.friend);
+      await bob.sendText(1, 'here again');
+      await settle();
+      expect(await alice.textsFrom(5), ['here again']);
+    });
+  });
+
+  /// The box answers a delete when it likes, up to 15 s and more. Once the
+  /// goodbyes are out, an end does not wait for it, and touches nothing that
+  /// stands for the person by then.
+  group('a friendship ends while the box is slow (#381):', () {
+    late List<EmittedFrame> asked;
+    late Object? Function(FakeBoxSocket, EmittedFrame) inner;
+    late String queue;
+
+    setUp(() async {
+      await befriend();
+      queue = alice.recordOf(5)!.queues.single.rid;
+      asked = [];
+      inner = box.sockets.respond!;
+      box.sockets.respond = (socket, f) {
+        if (f.event != 'deleteQueue' || !identical(socket, alice.socket)) {
+          return inner(socket, f);
+        }
+        asked.add(f);
+        return null;
+      };
+    });
+
+    Future<void> boxAnswers() async {
+      box.sockets.respond = inner;
+      for (final f in asked) {
+        f.answer(inner(alice.socket, f));
+      }
+      await settle();
+    }
+
+    Future<List<String>> owed() async => [
+      for (final q in await alice.store.owedQueueDeletes()) q.rid,
+    ];
+
+    test(
+      'it is over at once, and the queue goes when the box answers',
+      () async {
+        var over = false;
+        unawaited(alice.endWith(5, block: false).then((_) => over = true));
+        await settle();
+        expect(over, isTrue);
+        expect(alice.recordOf(5), isNull);
+        expect(await owed(), [queue]);
+
+        await boxAnswers();
+        expect(_queuesDeletedBy(alice), {queue});
+        expect(await owed(), isEmpty);
+      },
+    );
+
+    test('an invitation of theirs that comes meanwhile stays', () async {
+      unawaited(alice.endWith(5, block: false));
+      await settle();
+      expect(bob.recordOf(1), isNull);
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+
+      await boxAnswers();
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+    });
+
+    test('a block written meanwhile stays, and the queue is still owed when '
+        'the box could not delete it', () async {
+      unawaited(alice.endWith(5, block: false));
+      await settle();
+      await alice.store.update(
+        5,
+        (_) => const ContactRecord(
+          userId: 5,
+          username: 'bob',
+          tag: '0005',
+          state: ContactState.blocked,
+        ),
+      );
+      box.sockets.respond = inner;
+      for (final f in asked) {
+        f.answer({'ok': false, 'code': 'busy'});
+      }
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+      expect(await owed(), [queue]);
+    });
+
+    test('a second one ends meanwhile: its queue goes too, without another '
+        'connection', () async {
+      final other = ContactQueue(
+        rid: boxB64(List.filled(kBoxRidBytes, 1)),
+        sid: boxB64(List.filled(32, 2)),
+        nid: 'n',
+        authPriv: alice.recordOf(5)!.queues.single.authPriv,
+        sealPriv: 'sp',
+        sealPub: 'p',
+      );
+      await alice.store.update(
+        6,
+        (_) => ContactRecord(
+          userId: 6,
+          username: 'carol',
+          tag: '0006',
+          state: ContactState.friend,
+          queues: [other],
+        ),
+      );
+      unawaited(alice.session.endBoxFriendship(5, block: false));
+      await settle();
+      unawaited(alice.session.endBoxFriendship(6, block: false));
+      await settle();
+
+      await boxAnswers();
+      expect(_queuesDeletedBy(alice), {queue, other.rid});
+    });
+
+    test('one ends while a pass that finds nothing owed still reads: its queue '
+        'goes too, without another connection', () async {
+      await alice.store.update(
+        6,
+        (_) => const ContactRecord(
+          userId: 6,
+          username: 'carol',
+          tag: '0006',
+          state: ContactState.friend,
+        ),
+      );
+      // Carol has no queue. Once her record is gone, the next read is the one
+      // of the pass her end starts.
+      final read = Completer<void>();
+      alice.kv.onEvery = () {
+        if (alice.kv.containsKey(ContactStore.recordKey(1, 6))) return;
+        alice.kv
+          ..onEvery = null
+          ..snapshotGate = read;
+      };
+      await alice.session.endBoxFriendship(6, block: false);
+      await settle();
+      expect(alice.kv.snapshotGate, isNull, reason: 'the pass reads');
+
+      await alice.session.endBoxFriendship(5, block: false);
+      read.complete();
+      await settle();
+
+      expect(asked, hasLength(1));
+      await boxAnswers();
+      expect(await owed(), isEmpty);
+    });
+  });
+
+  test(
+    'what still waited of a friendship that ended moves nothing in the next '
+    'one: no goodbye ends it, no handoff changes the address (#381)',
+    () async {
+      await befriend();
+      final old = bob.recordOf(1)!.queues.single.rid;
+      await alice.endWith(5, block: false);
+      await settle();
+      expect(bob.recordOf(1), isNull);
+      await befriend();
+      final address = bob.recordOf(1)!.outbound.single.sid;
+      expect(bob.recordOf(1)!.queues.single.rid, isNot(old));
+
+      for (final json in [
+        E2eEnvelope.buildGoodbye(),
+        E2eEnvelope.buildQueueHandoff(
+          sid: boxB64(List.filled(32, 7)),
+          sealPub: boxB64(List.filled(32, 8)),
+        ),
+      ]) {
+        expect(
+          await bob.reader.consumeBoxEntry(
+            await waited(alice, bob, old, jsonEncode(json)),
+            bob.recordOf(1),
+          ),
+          isTrue,
+        );
+      }
+
+      expect(bob.recordOf(1)?.state, ContactState.friend);
+      expect(bob.recordOf(1)!.outbound.single.sid, address);
+      await bob.sendText(1, 'still here');
+      await settle();
+      expect(await alice.textsFrom(5), ['still here']);
+    },
+  );
+
+  /// The app can end after any write of an end. What lies on the disk then has
+  /// to lead to the same end at the next start: a goodbye is read again, and
+  /// counts only by the queue it came on. And no queue the box still has may be
+  /// forgotten: its only key lies on the record, or in the row of what is owed.
+  for (final (how, answers) in [
+    ('the box deletes every queue', [true, true]),
+    ('the box deletes the first queue only', [true, false]),
+    ('the box deletes none', [false, false]),
+  ]) {
+    for (final block in [false, true]) {
+      test('an end cut off after any of its writes is still the end, '
+          '${block ? 'a block' : 'a removal'}, $how (#381)', () async {
+        await befriend();
+        final first = bob.recordOf(1)!.queues.single;
+        final second = ContactQueue(
+          rid: boxB64(List.filled(kBoxRidBytes, 1)),
+          sid: boxB64(List.filled(32, 2)),
+          nid: 'n',
+          authPriv: first.authPriv,
+          sealPriv: first.sealPriv,
+          sealPub: first.sealPub,
+        );
+        await bob.store.update(
+          1,
+          (r) => r!.copyWith(queues: [first, second]),
+        );
+        final gone = <String>{};
+        final inner = box.sockets.respond!;
+        final deletes = [...answers];
+        box.sockets.respond = (socket, f) {
+          if (f.event != 'deleteQueue') return inner(socket, f);
+          if (!deletes.removeAt(0)) return {'ok': false, 'code': 'busy'};
+          gone.add(f.frame['rid']! as String);
+          return {'ok': true};
+        };
+        final cuts = [(bob.kv.copy(), <String>{})];
+        bob.kv.onEvery = () => cuts.add((bob.kv.copy(), {...gone}));
+
+        await bob.session.endBoxFriendship(1, block: block);
+        bob.kv.onEvery = null;
+
+        expect(cuts.length, greaterThan(2));
+        for (final (kv, deleted) in cuts) {
+          final store = ContactStore(
+            open: () async => kv,
+            lock: <T>(_, action) => action(),
+            accepts: (_) => true,
+          );
+          await store.open(5);
+          Future<Set<String>> held() async => {
+            for (final q in store.byUserId(1)?.queues ?? <ContactQueue>[])
+              q.rid,
+            for (final q in await store.owedQueueDeletes()) q.rid,
+          };
+          final left = {first.rid, second.rid}.difference(deleted);
+          expect(await held(), containsAll(left));
+
+          if (store.byUserId(1)?.state == ContactState.friend) {
+            expect(deleted, isEmpty, reason: 'the goodbye is read again');
+            expect(store.byUserId(1)!.holdsQueue(first.rid), isTrue);
+          } else {
+            expect(await BoxFirstContact(store: store).letQueuesGo(), isTrue);
+            expect(
+              store.byUserId(1)?.state,
+              block ? ContactState.blocked : null,
+            );
+            expect(await held(), containsAll(left));
+          }
+          store.close();
+        }
+      });
+    }
+  }
+
+  test('what cannot be read of a friendship that ended goes, once they are '
+      'asked again (#381)', () async {
+    await befriend();
+    final old = alice.recordOf(5)!.queues.single.rid;
+    await alice.endWith(5, block: false);
+    await alice.reader.sendBoxFriendRequest(bob.searchEntry);
     await settle();
-    expect(await alice.textsFrom(5), ['still here']);
+    expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+
+    expect(
+      await alice.reader.consumeBoxEntry(
+        BoxInboxEntry(
+          rid: old,
+          id: 'unreadable',
+          localId: 9901,
+          peerUserId: 5,
+          senderDeviceId: 1,
+          signal: '2:AQID',
+          receivedAt: DateTime.now().toUtc(),
+          acked: true,
+        ),
+        alice.recordOf(5),
+      ),
+      isTrue,
+    );
   });
 
   test('both asked at once and one request came late: when they remove us it '
@@ -3734,6 +4534,50 @@ void main() {
     expect(await bob.textsFrom(1), ['from alice']);
   });
 
+  /// The chat has the same id when the two are friends again.
+  group('a friendship ends while their chat is open here:', () {
+    for (final (who, ends) in <(String, Future<void> Function())>[
+      ('we remove them', () => alice.endWith(5, block: false)),
+      ('they remove us', () => bob.endWith(1, block: false)),
+    ]) {
+      for (final edit in [true, false]) {
+        test('$who, and what stood typed there is gone with the '
+            '${edit ? 'edit' : 'quote'}, also when we are friends '
+            'again', () async {
+          await befriend();
+          final chat = localConversationIdFor(5);
+          alice.chats.openConversation(chat);
+          alice.reader
+            ..setActiveConversationIdForTest(chat)
+            ..sendMessage('ours');
+          await settle();
+          final ours = alice.reader.messages.single;
+          alice.chats.keepTypedText(chat, 'half a sentence');
+          if (edit) {
+            alice.reader.beginEditMessage(ours);
+            alice.chats.keepTypedText(chat, 'ours, changed');
+            expect(alice.chats.typedText(chat), 'ours, changed');
+          } else {
+            alice.reader.setReplyingTo(ours);
+            expect(alice.reader.replyingToMessage, isNotNull);
+          }
+
+          await ends();
+          await settle();
+          expect(alice.recordOf(5), isNull);
+          await befriend();
+          expect(alice.recordOf(5)?.chatId, chat);
+          alice.chats.openConversation(chat);
+          alice.reader.setActiveConversationIdForTest(chat);
+
+          expect(alice.chats.typedText(chat), isEmpty);
+          expect(alice.chats.editedIn(chat), isNull);
+          expect(alice.reader.replyingToMessage, isNull);
+        });
+      }
+    }
+  });
+
   test('a request that came in is shown at once', () async {
     final shown = <ContactState?>[];
     bob.reader.onBoxContactsChanged = () => shown.add(bob.recordOf(1)?.state);
@@ -3823,8 +4667,10 @@ void main() {
   test('both asked at once and theirs came late: removed and invited again, '
       'that old request is no yes (#381)', () async {
     await bothAskedAndHisCameLate();
+    final old = alice.session.firstContact.waiting(5).single.localId;
 
     await alice.endWith(5, block: false);
+    expect(alice.enc.replaysRemoved, contains(old), reason: 'its plaintext');
     await alice.reader.sendBoxFriendRequest(bob.searchEntry);
     await settle();
 
@@ -3885,24 +4731,27 @@ void main() {
       }
     });
 
-    test('and we have removed them since, and the row of that was written over '
-        'by an older build, which knows no names: a friend, as before',
-        () async {
-      await accepted(first);
-      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
-      final row = ContactStore.friendLookupKey(1);
-      final book = jsonDecode(alice.kv.getString(row)!) as Map<String, dynamic>;
-      expect(book.remove('over'), isNotNull);
-      await alice.kv.setString(row, jsonEncode(book));
-      alice
-        ..nextKv = alice.kv
-        ..store.close();
-      await alice.store.open(1);
+    test(
+      'and we have removed them since, and the row of that was written over '
+      'by an older build, which knows no names: a friend, as before',
+      () async {
+        await accepted(first);
+        await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+        final row = ContactStore.friendLookupKey(1);
+        final book =
+            jsonDecode(alice.kv.getString(row)!) as Map<String, dynamic>;
+        expect(book.remove('over'), isNotNull);
+        await alice.kv.setString(row, jsonEncode(book));
+        alice
+          ..nextKv = alice.kv
+          ..store.close();
+        await alice.store.open(1);
 
-      await accepted(first);
+        await accepted(first);
 
-      expect(alice.recordOf(5)?.state, ContactState.friend);
-    });
+        expect(alice.recordOf(5)?.state, ContactState.friend);
+      },
+    );
 
     test('and we have blocked and unblocked them since: no friend', () async {
       await accepted(first);
@@ -3979,13 +4828,15 @@ void main() {
       expect(alice.recordOf(5)?.state, ContactState.friend);
     });
 
-    test('and names the first of two that nobody took back: a friend',
-        () async {
-      await asked(second);
+    test(
+      'and names the first of two that nobody took back: a friend',
+      () async {
+        await asked(second);
 
-      await accepted(first);
-      expect(alice.recordOf(5)?.state, ContactState.friend);
-    });
+        await accepted(first);
+        expect(alice.recordOf(5)?.state, ContactState.friend);
+      },
+    );
   });
 
   for (final (how, both) in [('they accepted', false), ('both asked', true)]) {
@@ -4045,7 +4896,14 @@ void main() {
     expect(alice.recordOf(5)?.state, ContactState.pendingOut);
 
     await read(relayed(E2eEnvelope.typeFriendAccepted));
+    alice.enc.plaintextOf = null;
+    await settle();
     expect(alice.recordOf(5)?.state, ContactState.friend);
+    expect(
+      alice.store.pendingInbox,
+      isEmpty,
+      reason: 'answered on device 3: it waits for nothing here',
+    );
   });
 
   /// The other device, 3, removed Bob and asked him again; he has not heard of
@@ -4311,30 +5169,33 @@ void main() {
       );
     });
 
-    test('and were a friend before: what they handed over may name a queue of '
-        'then, where what we write would be lost: only their next one counts', () async {
-      await alice.alsoOn(3, _PlayedQueue(9));
-      await befriend();
-      await read(E2eEnvelope.buildGoodbye(sentTo: 5));
-      alice.enc.plaintextOf = null;
-      expect(alice.recordOf(5), isNull);
-      await askedAndAccepted();
-      await handsOverAsOlder();
-      expect(alice.store.pendingInbox, isEmpty);
-      bob.boxGoes();
+    test(
+      'and were a friend before: what they handed over may name a queue of '
+      'then, where what we write would be lost: only their next one counts',
+      () async {
+        await alice.alsoOn(3, _PlayedQueue(9));
+        await befriend();
+        await read(E2eEnvelope.buildGoodbye(sentTo: 5));
+        alice.enc.plaintextOf = null;
+        expect(alice.recordOf(5), isNull);
+        await askedAndAccepted();
+        await handsOverAsOlder();
+        expect(alice.store.pendingInbox, isEmpty);
+        bob.boxGoes();
 
-      await read(relayed(E2eEnvelope.typeFriendAccepted));
-      alice.enc.plaintextOf = null;
-      await settle();
-      expect(alice.recordOf(5)!.outbound, isEmpty);
+        await read(relayed(E2eEnvelope.typeFriendAccepted));
+        alice.enc.plaintextOf = null;
+        await settle();
+        expect(alice.recordOf(5)!.outbound, isEmpty);
 
-      await bob.boxComes();
-      await settleUntil(() => alice.recordOf(5)!.outbound.isNotEmpty);
-      expect(
-        alice.recordOf(5)!.outbound.single.sid,
-        bob.recordOf(1)!.queues.single.sid,
-      );
-    });
+        await bob.boxComes();
+        await settleUntil(() => alice.recordOf(5)!.outbound.isNotEmpty);
+        expect(
+          alice.recordOf(5)!.outbound.single.sid,
+          bob.recordOf(1)!.queues.single.sid,
+        );
+      },
+    );
 
     test('and a queue they handed over before the yes does not take the place '
         'of the one that came with it', () async {
@@ -4360,6 +5221,30 @@ void main() {
       'closed then (#381):', () {
     final queue = _PlayedQueue(6);
 
+    /// Device 2 hands Alice [its], over her public queue.
+    Future<void> handsOver(
+      _PlayedQueue its, {
+      Duration ago = Duration.zero,
+    }) async {
+      final sealed = await bob.enc.encrypt(
+        1,
+        jsonEncode(
+          E2eEnvelope.buildQueueHandoff(sid: its.sid, sealPub: its.sealPub),
+        ),
+      );
+      await alice.store.journalDelivery(
+        rid: alice.store.requestQueue!.rid,
+        id: 'from their second device, ${its.sid}',
+        peerUserId: 5,
+        senderDeviceId: 2,
+        signal: sealed,
+        receivedAt: DateTime.now().toUtc().subtract(ago),
+        viaRequestQueue: true,
+      );
+      await alice.session.drainInboxSettled();
+      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+    }
+
     /// Alice asked them, and device 2 hands her its queue, [ago] by now.
     Future<void> askedAndHandedOver({Duration ago = Duration.zero}) async {
       await alice.reader.sendBoxFriendRequest(
@@ -4378,23 +5263,7 @@ void main() {
         1,
         her.devices.single.bundle,
       );
-      final sealed = await bob.enc.encrypt(
-        1,
-        jsonEncode(
-          E2eEnvelope.buildQueueHandoff(sid: queue.sid, sealPub: queue.sealPub),
-        ),
-      );
-      await alice.store.journalDelivery(
-        rid: alice.store.requestQueue!.rid,
-        id: 'from their second device',
-        peerUserId: 5,
-        senderDeviceId: 2,
-        signal: sealed,
-        receivedAt: DateTime.now().toUtc().subtract(ago),
-        viaRequestQueue: true,
-      );
-      await alice.session.drainInboxSettled();
-      expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+      await handsOver(queue, ago: ago);
     }
 
     Future<void> askedHandedOverAccepted() async {
@@ -4431,6 +5300,28 @@ void main() {
       expect(await reached(), {1, 2});
       expect(alice.store.pendingInbox, isEmpty);
     });
+
+    test(
+      'of two it handed over only the newer one waits, and is taken',
+      () async {
+        await askedAndHandedOver();
+        final newer = _PlayedQueue(4);
+        await handsOver(newer);
+        expect(alice.store.pendingInbox, hasLength(1));
+
+        await bob.reader.acceptBoxFriendRequest(1);
+        await settle();
+
+        expect(alice.recordOf(5)?.state, ContactState.friend);
+        expect(
+          [
+            for (final o in alice.recordOf(5)!.outbound)
+              if (o.peerDeviceId == 2) o.sid,
+          ],
+          [newer.sid],
+        );
+      },
+    );
 
     test('it waits for no yes that could not come any more', () async {
       await askedAndHandedOver(ago: const Duration(days: 31));
@@ -4838,6 +5729,34 @@ void main() {
       await running;
     }
 
+    /// A goodbye counts by the queue it came on. Cut off here and read again at
+    /// the next start, it would not be known for one any more (#381).
+    test(
+      'a friendship is over on disk before the first of its queues goes',
+      () async {
+        final rid = (await friendsWithHistory()).queues.single.rid;
+        String? onDisk() => alice.kv.getString(ContactStore.recordKey(1, 5));
+        expect(onDisk(), isNotNull);
+        final seen = <(String?, bool)>[];
+        final inner = box.sockets.respond!;
+        box.sockets.respond = (socket, f) {
+          if (f.event == 'deleteQueue') {
+            final owed = alice.kv.getString(
+              ContactStore.owedQueueDeletesKey(1),
+            );
+            seen.add((onDisk(), owed!.contains(rid)));
+          }
+          return inner(socket, f);
+        };
+
+        await alice.session.endBoxFriendship(5, block: false);
+        await settle();
+
+        expect(seen, [(null, true)]);
+        expect(await alice.store.owedQueueDeletes(), isEmpty);
+      },
+    );
+
     test("the session ends no other account's friendship after its queue "
         'delete', () async {
       final friend = await friendsWithHistory();
@@ -4869,9 +5788,8 @@ void main() {
         'ack', () async {
       final friend = await friendsWithHistory();
       final to = friend.outbound.single;
-      int created() => alice.socket.emitted
-          .where((f) => f.event == 'createQueue')
-          .length;
+      int created() =>
+          alice.socket.emitted.where((f) => f.event == 'createQueue').length;
       final before = created();
 
       await switchDuring(

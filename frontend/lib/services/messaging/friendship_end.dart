@@ -9,6 +9,7 @@ import '../box/box_friend_gate.dart';
 import '../box/box_outbox.dart';
 import '../box/box_wire.dart';
 import '../contacts/contact_record.dart';
+import 'account_scope.dart';
 import 'box_link_slot.dart';
 import 'chat_rows.dart';
 import 'device_seals.dart';
@@ -16,6 +17,7 @@ import 'flow_log.dart';
 import 'foreign_holds.dart';
 import 'frame_sender.dart';
 import 'friendship_news.dart';
+import 'late_goodbye.dart';
 import 'read_chains.dart';
 import 'shell_notice.dart';
 
@@ -25,24 +27,29 @@ import 'shell_notice.dart';
 final class FriendshipEnd {
   FriendshipEnd({
     required BoxLinkSource box,
+    required AccountView account,
     required DeviceSeals seals,
     required FrameSender frames,
     required ReadChains chains,
     required FriendshipNews news,
     required Future<void> Function(int user, {required bool ofTheirs})
     dropAnswered,
+    required LateGoodbye late,
     required ChatRows rows,
     required ForeignHolds holds,
   }) : _box = box,
+       _account = account,
        _seals = seals,
        _frames = frames,
        _chains = chains,
        _news = news,
        _dropAnswered = dropAnswered,
+       _late = late,
        _rows = rows,
        _holds = holds;
 
   final BoxLinkSource _box;
+  final AccountView _account;
   final DeviceSeals _seals;
   final FrameSender _frames;
   final ReadChains _chains;
@@ -50,6 +57,7 @@ final class FriendshipEnd {
 
   /// `FriendshipStart.dropAnswered`: before an end, what waits of the person.
   final Future<void> Function(int user, {required bool ofTheirs}) _dropAnswered;
+  final LateGoodbye _late;
   final ChatRows _rows;
   final ForeignHolds _holds;
 
@@ -67,38 +75,93 @@ final class FriendshipEnd {
   /// Ends the friendship the box carries with [user] — or, for a [block], any
   /// request pending over the box with it: our siblings are told FIRST, then a
   /// `goodbye` goes to each of its devices this device holds an address for
-  /// (best effort), then our queues for it are deleted and the record goes or
-  /// stays `blocked`. Throws [StateError] — nothing ended, nothing sent to the
-  /// peer — when a sibling's copy did not go: a sibling that never hears of it
-  /// would keep writing into queues the peer deletes. The chat and its
-  /// history are the caller's (`FriendsProvider` removes them right after,
-  /// while the chat row still names the peer).
+  /// (best effort), then its history goes, and the record, or it stays
+  /// `blocked`; the box deletes our queues for it after that. What a friend we
+  /// remove sent under a key nobody confirmed here is looked into last, and they
+  /// are told where it says ([LateGoodbye]): this does not wait for it. A block
+  /// looks for nothing: a blocked account's key never moves (decision 112).
+  /// Throws
+  /// [StateError] — nothing ended, nothing sent to the peer — when a sibling's
+  /// copy did not go: a sibling that never hears of it would keep writing into
+  /// queues the peer deletes. And when we signed out meanwhile: the goodbyes may
+  /// be out, but the friend stays here, and nothing is cleared. The chat itself
+  /// is the caller's (`FriendsProvider` removes it right after, while its row
+  /// still names the peer).
   Future<void> end(int user, {required bool block}) async {
+    final own = _account.userId;
     final link = _box.firstContact;
     final friends = _box.friends;
     final outbox = _box.outbox;
     final record = friends?.contactOf(user);
     if (link == null || !(record?.onBoxRoute ?? false)) return;
+    // What clears below acts on whoever is signed in by then, and a chat has the
+    // same number for each account of ours that knows the friend. The same
+    // account signed in again is on another box: this end does nothing there.
+    void stillSignedIn() {
+      if (_account.userId != own || !identical(_box.firstContact, link)) {
+        throw StateError('box end of $user: signed out meanwhile');
+      }
+    }
+
     if (!await _news.toAllSiblings(
       jsonEncode(E2eEnvelope.buildGoodbye(sentTo: user, block: block)),
       peer: user,
     )) {
       throw StateError('box end of $user: a sibling was not told');
     }
+    final notTold = <ContactOutbound>[];
     if (record!.state == ContactState.friend && outbox != null) {
       for (final to in outbox.addressesFor(user).values) {
         // A closed gate drops it: the old queue is dead, the record still ends
         // here.
         if (!await _goodbyeTo(outbox, user, to)) {
+          notTold.add(to);
           friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {
             'device': to.peerDeviceId,
           });
         }
       }
     }
+    stillSignedIn();
     await _dropAnswered(user, ofTheirs: false);
-    await link.endBoxFriendship(user, block: block);
+    stillSignedIn();
+    // The history before the record, as in [takeGoodbye]: once that is written
+    // nothing names this chat for sure, after the end of the app or a sign-out,
+    // and a later friendship would show it again.
+    if (record.boxChatId case final chat?) _rows.purge([chat]);
+    final held = block ? null : _late.before(user);
+    try {
+      await link.endBoxFriendship(user, block: block);
+    } on Object {
+      if (held != null) _late.forget(held);
+      rethrow;
+    }
     _ended(user);
+    unawaited(_tellLate(user, own, notTold, held));
+  }
+
+  /// The friendship with [user] ended, by our account [own]. The addresses
+  /// [notTold] are of the key we do know. The box did not take their goodbye, or
+  /// the gate was closed while a frame under another key was held: they get it
+  /// now, whoever wrote that frame. Then the key of what was [held] is looked
+  /// into ([LateGoodbye.settle]).
+  Future<void> _tellLate(
+    int user,
+    int? own,
+    List<ContactOutbound> notTold,
+    HeldAtEnd? held,
+  ) async {
+    try {
+      for (final to in notTold) {
+        final link = _box.firstContact;
+        final outbox = _box.outbox;
+        if (link == null || outbox == null || _account.userId != own) break;
+        await link.whileParting(user, to, () => _goodbyeTo(outbox, user, to));
+      }
+    } on Object catch (e) {
+      friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'error': '${e.runtimeType}'});
+    }
+    if (held != null) await _late.settle(held);
   }
 
   /// A `goodbye` read from [user] — a friend the box carries, whoever made the
@@ -126,9 +189,8 @@ final class FriendshipEnd {
       friendFlowLog('BOX_GOODBYE_IGNORED', user);
       return true;
     }
-    // The history first, while this account is surely the one signed in: the
-    // queues below are deleted over the network, and after an account switch
-    // there the record may be gone and nothing would name this chat again.
+    // The history first, while this account is surely the one signed in: once
+    // the record is gone nothing names this chat again.
     final chat = record?.boxChatId;
     if (chat != null) _rows.purge([chat]);
     await _dropAnswered(user, ofTheirs: onQueue != null);

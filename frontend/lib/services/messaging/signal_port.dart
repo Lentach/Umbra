@@ -233,6 +233,10 @@ abstract interface class FirstContactPort implements FrameReadPort {
   /// none is held, or it cannot be read now.
   Future<String?> sessionIdentity(int user, int deviceId);
 
+  /// Whether the served [bundle] is of the account key [identity], and its
+  /// signed pre-key is signed by it.
+  bool bundleProves(Map<String, dynamic> bundle, String identity);
+
   /// A new session with [deviceId] of [user] from [bundle], which a search
   /// answer served: no fetch. Throws when it cannot be built.
   Future<void> buildSessionFromServedBundle(
@@ -499,6 +503,10 @@ final class EncryptionSignalPort
   @override
   Future<String?> sessionIdentity(int user, int deviceId) =>
       provider!.sessionRemoteIdentity(user, deviceId: deviceId);
+
+  @override
+  bool bundleProves(Map<String, dynamic> bundle, String identity) =>
+      provider!.encryptionService.bundleProvesIdentity(bundle, identity);
 
   @override
   Future<void> buildSessionFromServedBundle(
