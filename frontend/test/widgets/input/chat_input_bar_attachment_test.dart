@@ -17,6 +17,7 @@ import 'package:fireplace/services/device_list/device_list_cache.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
+import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
@@ -1097,6 +1098,28 @@ void main() {
       expect(h.emitted, isEmpty);
       expect(find.text(l10n.snackbarDocumentSent), findsNothing);
       expect(find.text(l10n.uploadFailed), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+    });
+
+    testWidgets('a document that has to wait is called neither sent nor failed '
+        '(#509)', (tester) async {
+      final messaging = MessagingProvider();
+      final h = await pumpComposer(tester, messagingOverride: messaging);
+      messaging.boxLinks.attach(const BoxLinks(), alive: null);
+
+      await tester.runAsync(
+        () => pick(h, [
+          PickedAttachment(
+            name: 'plan.pdf',
+            readBytes: () async => Uint8List(64),
+          ),
+        ]),
+      );
+      await tester.pump();
+
+      expect(messaging.messages.single.waitingToSend, isTrue);
+      expect(find.text(l10n.snackbarDocumentSent), findsNothing);
+      expect(find.text(l10n.uploadFailed), findsNothing);
       await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
     });
 

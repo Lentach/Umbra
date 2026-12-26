@@ -134,6 +134,7 @@ void main() {
   group('ImageMessageContent while sending', () {
     MessageModel image(MessageDeliveryStatus status) => MessageModel(
       id: -1,
+      tempId: 't1',
       content: '',
       senderId: 1,
       senderUsername: 'a',
@@ -143,16 +144,15 @@ void main() {
       createdAt: DateTime(2026, 1, 1, 14, 30),
     );
 
-    testWidgets('an own photo still uploading shows progress, not a failure', (
-      tester,
-    ) async {
+    testWidgets('an own photo on its way that nothing uploads yet is no failure, '
+        'and no circle turns', (tester) async {
       await tester.pumpWidget(
         _wrapBubble(
           ImageMessageContent(message: image(MessageDeliveryStatus.sending)),
         ),
       );
       await tester.pump();
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text(l10n.imageFailedToLoad), findsNothing);
     });
 

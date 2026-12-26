@@ -46,6 +46,7 @@ class _GifMessageContentState extends State<GifMessageContent>
   void didUpdateWidget(GifMessageContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.message.id != widget.message.id ||
+        oldWidget.message.unsentImage != widget.message.unsentImage ||
         oldWidget.message.mediaUrl != widget.message.mediaUrl ||
         oldWidget.message.mediaKey != widget.message.mediaKey ||
         oldWidget.message.mediaIv != widget.message.mediaIv) {
@@ -65,16 +66,18 @@ class _GifMessageContentState extends State<GifMessageContent>
 
   Future<_GifDisplay> _load() async {
     final url = widget.message.mediaUrl;
-    if (url?.isEmpty ?? true) {
+    final Uint8List bytes;
+    if (widget.message.unsentImage case final own?) {
+      bytes = own;
+    } else if (url?.isEmpty ?? true) {
       return const _GifDisplay.error();
-    }
-
-    Uint8List bytes;
-    try {
-      bytes = await loadMessageMediaBytes(context, widget.message);
-    } on Object {
-      if (mounted && url == widget.message.mediaUrl) awaitFile(url!);
-      return const _GifDisplay.error();
+    } else {
+      try {
+        bytes = await loadMessageMediaBytes(context, widget.message);
+      } on Object {
+        if (mounted && url == widget.message.mediaUrl) awaitFile(url!);
+        return const _GifDisplay.error();
+      }
     }
 
     if (kIsWeb) {
@@ -100,8 +103,37 @@ class _GifMessageContentState extends State<GifMessageContent>
     ).ignore();
   }
 
+  Widget _preview(_GifDisplay display) {
+    if (display.networkUrl case final url?) {
+      return Image.network(
+        url,
+        fit: BoxFit.contain,
+        loadingBuilder: (context, child, loadingProgress) {
+          return loadingProgress == null
+              ? child
+              : const Center(
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                );
+        },
+        errorBuilder: (_, _, _) =>
+            const Center(child: Icon(Icons.broken_image, size: 48)),
+      );
+    }
+    return Image.memory(
+      display.memoryBytes!,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final notUp = widget.message.mediaUrl?.isEmpty ?? true;
+    // One of ours that is not out: nothing to load, and not broken.
+    final unsent =
+        widget.message.unsentImage != null ||
+        notUp && (widget.message.isOnItsWay || widget.message.ranOut);
     return MediaPreviewFrame(
       mediaWidth: widget.message.mediaWidth,
       mediaHeight: widget.message.mediaHeight,
@@ -109,45 +141,23 @@ class _GifMessageContentState extends State<GifMessageContent>
       child: FutureBuilder<_GifDisplay>(
         future: _future,
         builder: (context, snap) {
+          final display = snap.data;
+          final preview = display == null || display.isError
+              ? null
+              : _preview(display);
+          if (unsent) {
+            return UnsentPicture(message: widget.message, picture: preview);
+          }
           if (snap.connectionState != ConnectionState.done) {
             return const Center(
               child: CircularProgressIndicator(strokeWidth: 2),
             );
           }
-          final display = snap.data;
-          if (display == null || display.isError) {
-            return MediaLoadFailed(
-              onRetry: widget.message.mediaUrl?.isEmpty ?? true
-                  ? null
-                  : loadAgain,
-            );
+          if (preview == null) {
+            return MediaLoadFailed(onRetry: notUp ? null : loadAgain);
           }
-
-          final Widget preview;
-          if (display.networkUrl != null) {
-            preview = Image.network(
-              display.networkUrl!,
-              fit: BoxFit.contain,
-              loadingBuilder: (context, child, loadingProgress) {
-                return loadingProgress == null
-                    ? child
-                    : const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      );
-              },
-              errorBuilder: (_, _, _) =>
-                  const Center(child: Icon(Icons.broken_image, size: 48)),
-            );
-          } else {
-            preview = Image.memory(
-              display.memoryBytes!,
-              fit: BoxFit.contain,
-              gaplessPlayback: true,
-            );
-          }
-
           return GestureDetector(
-            onTap: () => _showFullscreen(context, display),
+            onTap: () => _showFullscreen(context, display!),
             child: preview,
           );
         },

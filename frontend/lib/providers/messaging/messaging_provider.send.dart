@@ -173,9 +173,7 @@ extension MessagingSend on MessagingProvider {
         'bytes': image.scrubbed,
       });
       final preview = await _extractMediaPreviewMetadata(image.bytes);
-      if (preview != null) {
-        _applyMediaPreview(tempId, preview);
-      }
+      _showPicked(tempId, image.bytes, preview);
       return await _outbox.sendMedia(
         recipientId: recipientId,
         tempId: tempId,
@@ -196,16 +194,20 @@ extension MessagingSend on MessagingProvider {
     }
   }
 
-  /// Shows the geometry of the attachment [tempId] on its optimistic row.
-  void _applyMediaPreview(String tempId, MediaPreviewMetadata preview) =>
-      _outbox.changeRow(
-        tempId,
-        (m) => m.copyWith(
-          mediaWidth: preview.width,
-          mediaHeight: preview.height,
-          mediaThumbHash: preview.thumbHash,
-        ),
-      );
+  /// The row of [tempId] shows the picture itself, [bytes], in its size.
+  void _showPicked(
+    String tempId,
+    Uint8List bytes,
+    MediaPreviewMetadata? preview,
+  ) => _outbox.changeRow(
+    tempId,
+    (m) => m.copyWith(
+      unsentImage: bytes,
+      mediaWidth: preview?.width,
+      mediaHeight: preview?.height,
+      mediaThumbHash: preview?.thumbHash,
+    ),
+  );
 
   Future<void> sendVoiceMessage({
     required int recipientId,
@@ -427,9 +429,7 @@ extension MessagingSend on MessagingProvider {
         throw Exception('GIF too large (max 5 MB)');
       }
       final preview = await _extractMediaPreviewMetadata(gifBytes);
-      if (preview != null) {
-        _applyMediaPreview(tempId, preview);
-      }
+      _showPicked(tempId, gifBytes, preview);
 
       await _outbox.sendMedia(
         recipientId: recipientId,
@@ -622,6 +622,9 @@ extension MessagingSend on MessagingProvider {
     _outbox.kickAll();
     _owed.kick();
   }
+
+  /// Whether the file of the own unsent row [tempId] goes up now.
+  bool goesUp(String? tempId) => _outbox.goesUp(tempId);
 
   /// Why [row] waits now (read live: the calm line may be tapped meanwhile).
   /// The red key-change bar is never a reason: it holds nothing.

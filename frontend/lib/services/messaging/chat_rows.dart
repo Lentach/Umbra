@@ -922,7 +922,8 @@ final class BoxChatRows implements ChatRows {
   @override
   void showLastLeft(Iterable<int> chats) {
     final questions = <int, Object>{};
-    late final open = newestPerChat(_timeline.rows);
+    // A row that only says that its time ran out has no words for the list.
+    late final open = newestPerChat(_timeline.rows.where((m) => !m.ranOut));
     for (final chat in chats) {
       final left = open[chat];
       if (left != null) {

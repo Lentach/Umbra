@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 enum MessageDeliveryStatus { sending, sent, delivered, read, failed }
 
 enum MessageType { text, ping, image, voice, gif, file, video }
@@ -174,6 +176,11 @@ class MessageModel {
   /// again.
   final bool ranOut;
 
+  /// The picture of an own unsent row, as it was picked: the row shows it until
+  /// the message is out. In memory only, and gone with the row, or with its time
+  /// ([ranOut]).
+  final Uint8List? unsentImage;
+
   /// The time this row is sorted by.
   DateTime get place => standsAt ?? createdAt;
 
@@ -276,6 +283,7 @@ class MessageModel {
     this.standsAt,
     this.triedAt,
     this.ranOut = false,
+    this.unsentImage,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
@@ -398,6 +406,7 @@ class MessageModel {
     DateTime? triedAt,
     bool clearTriedAt = false,
     bool? ranOut,
+    Uint8List? unsentImage,
     DateTime? createdAt,
   }) {
     return MessageModel(
@@ -440,6 +449,9 @@ class MessageModel {
       standsAt: standsAt ?? this.standsAt,
       triedAt: clearTriedAt ? null : triedAt ?? this.triedAt,
       ranOut: ranOut ?? this.ranOut,
+      unsentImage: ranOut ?? this.ranOut
+          ? null
+          : unsentImage ?? this.unsentImage,
     );
   }
 }

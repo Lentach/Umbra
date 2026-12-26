@@ -1608,19 +1608,29 @@ void main() {
         await nothingIsLeft();
       });
 
-      test('one deleted there before this app was started is gone here', () async {
-        outbox.silent = true;
-        provider.sendMessage('take it back');
-        await pump();
-        final wire = (await encryption.store.boxUnsent(1, 10)).values.single['w'];
-        await encryption.store.addBoxTombstone((
-          senderId: 1,
-          wireId: wire as String,
-        ));
-        outbox.silent = false;
-        await restart();
-        await nothingIsLeft();
-      });
+      // The line looks at one that waits; at a red one nobody but its chat does.
+      for (final red in [false, true]) {
+        test('one deleted there before this app was started is gone here, '
+            '${red ? 'red' : 'waiting'}', () async {
+          outbox
+            ..silent = !red
+            ..refuseAll = red;
+          provider.sendMessage('take it back');
+          await pump();
+          expect(provider.messages.single.waitingToSend, !red);
+          final wire =
+              (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+          await encryption.store.addBoxTombstone((
+            senderId: 1,
+            wireId: wire as String,
+          ));
+          outbox
+            ..silent = false
+            ..refuseAll = false;
+          await restart();
+          await nothingIsLeft();
+        });
+      }
 
       test('one deleted there, told to another tab, does not go from this one', () async {
         outbox.refuseAll = true;

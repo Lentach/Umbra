@@ -11,7 +11,9 @@ import '../top_snackbar.dart';
 import '../../utils/encrypted_media_loader.dart';
 import 'box_media_source.dart';
 
-/// FILE/document message: fetch, decrypt when it carries a key, save.
+/// FILE/document message: its name; a tap fetches the file, decrypts it when it
+/// carries a key, and saves it. One of ours that is not up yet has its name
+/// alone (#509).
 class FileMessageContent extends StatefulWidget {
   final MessageModel message;
   final Color textColor;
@@ -70,10 +72,30 @@ class _FileMessageContentState extends State<FileMessageContent> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.message.mediaUrl == null) {
-      return const SizedBox.shrink();
-    }
-
+    final name = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: Theme.of(
+          context,
+        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.description, color: widget.textColor, size: 24),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              _filenameFor(AppLocalizations.of(context)),
+              style: RpgTheme.bodyFont(fontSize: 14, color: widget.textColor),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (widget.message.mediaUrl?.isEmpty ?? true) return name;
     return GestureDetector(
       onTap: () {
         final l10n = AppLocalizations.of(context);
@@ -98,29 +120,7 @@ class _FileMessageContentState extends State<FileMessageContent> {
           ),
         );
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          color: Theme.of(
-            context,
-          ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.description, color: widget.textColor, size: 24),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                _filenameFor(AppLocalizations.of(context)),
-                style: RpgTheme.bodyFont(fontSize: 14, color: widget.textColor),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: name,
     );
   }
 }

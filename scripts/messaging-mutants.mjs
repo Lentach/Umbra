@@ -2770,7 +2770,7 @@ const ONLY_THE_LINE = [
     '          _noteInbox(places);\n', ''),
   only('LO46', 'a picture goes late and its words are ended by their timer meanwhile',
     '    _goOn([place, ..._wordsUnder(tempId)]);\n', '    _goOn([place]);\n'),
-  only('LO47', 'a message whose time ran out comes back each time its chat is opened',
+  only('LO47', 'the words of a message whose time ran out stay in memory',
     '      _rowsHeld.remove(tempId);\n      _previews.remove(tempId);\n    }\n', '    }\n'),
   only('LO48', 'a red message that was never tried comes back after its time each time its chat is opened',
     '    _forgetKept(over);\n', ''),
@@ -2790,7 +2790,28 @@ const ONLY_THE_LINE = [
     '    if (!_pumping.add(key)) {\n      _joined.add(key);\n', '    if (!_pumping.add(key)) {\n      _pumpAgain.add(key);\n'),
 ];
 
+// #509: what of ours is not out yet shows what it is.
+const shown = (id, what, file, find, replace, tests) => ({ id, pr: '509', file: `frontend/lib/${file}`, what, find, replace, tests });
+const ROW_TEST = ['test/widgets/message/waiting_send_row_test.dart'];
+const WAITS_SHOWN = [
+  shown('WS01', 'a document that is not up has no name', 'widgets/message/file_message_content.dart',
+    '    if (widget.message.mediaUrl?.isEmpty ?? true) return name;\n', '    if (widget.message.mediaUrl?.isEmpty ?? true) return const SizedBox.shrink();\n', ['test/widgets/message/file_message_content_test.dart']),
+  shown('WS02', 'a circle turns while a picture only waits', 'services/messaging/message_outbox.dart',
+    '    final place? => place.upload != null && !place.waits,\n', '    _? => 0 == 0,\n', ROW_TEST),
+  shown('WS03', 'a picture of ours is a blurred shape until it is out', 'providers/messaging/messaging_provider.send.dart',
+    '      unsentImage: bytes,\n', '', ROW_TEST),
+  shown('WS04', 'a photo whose time ran out unsent says that it failed to load', 'widgets/message/image_message_content.dart',
+    '    final notOut = widget.message.isOnItsWay || widget.message.ranOut;\n', '    final notOut = widget.message.isOnItsWay;\n', ROW_TEST),
+  shown('WS05', 'the picture itself stays in the row after its time', 'models/message_model.dart',
+    '      unsentImage: ranOut ?? this.ranOut\n          ? null\n          : unsentImage ?? this.unsentImage,\n', '      unsentImage: unsentImage ?? this.unsentImage,\n', MO),
+  shown('WS06', 'the chat list and the replies are not told of a message whose time ran out', 'services/messaging/message_outbox.dart',
+    '      if (chat == null) continue;\n', '      if (chat != 0) continue;\n', MO),
+  shown('WS07', 'the chat list shows the words of a message whose time ran out', 'services/messaging/chat_rows.dart',
+    'newestPerChat(_timeline.rows.where((m) => !m.ranOut));\n', 'newestPerChat(_timeline.rows);\n', ['test/services/messaging/chat_rows_test.dart']),
+];
+
 const MUTANTS = [
+  ...WAITS_SHOWN,
   ...ONLY_THE_LINE,
   ...LINE_WAITS,
   ...TELL_TRUTH,

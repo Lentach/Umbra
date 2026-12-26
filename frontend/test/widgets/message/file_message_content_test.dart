@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-MessageModel _file(String mediaUrl) => MessageModel(
+MessageModel _file(String? mediaUrl) => MessageModel(
   id: 1,
   content: 'report.pdf',
   senderId: 2,
@@ -63,6 +63,14 @@ void main() {
   /// Lets the toast's own timer run out.
   Future<void> drain(WidgetTester tester) =>
       tester.pump(const Duration(seconds: 30));
+
+  testWidgets('one that is not up yet shows its name, and a tap offers no '
+      'download (#509)', (tester) async {
+    await tester.pumpWidget(_wrap(_file(null)));
+    await tester.tap(find.text('report.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text(l10nOf(tester).download), findsNothing);
+  });
 
   // The media url of a row comes from the sender's envelope. A file row
   // without a key (an old-path file) must obey the same host rule as every

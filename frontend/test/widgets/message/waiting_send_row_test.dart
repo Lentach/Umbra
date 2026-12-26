@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:fireplace/l10n/app_localizations.dart';
@@ -6,12 +7,14 @@ import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
+import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/services/messaging/send_wait_reason.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/conversation_tile.dart';
 import 'package:fireplace/widgets/dialogs/message_delete_dialog.dart';
 import 'package:fireplace/widgets/message/chat_message_bubble.dart';
+import 'package:fireplace/widgets/message/gif_message_content.dart';
 import 'package:fireplace/widgets/message/image_message_content.dart';
 import 'package:fireplace/widgets/message/message_context_menu_bubble_highlight.dart';
 import 'package:flutter/material.dart';
@@ -284,6 +287,59 @@ void main() {
     expect(find.text('Czeka na wysłanie. Nie zamykaj Umbry'), findsOneWidget);
   });
 
+  testWidgets('a picture of ours shows itself until it is out, and a circle '
+      'only while its file goes up (#509)', (tester) async {
+    final outbox = ScriptedSendOutbox();
+    await tester.runAsync(() async {
+      h.dispose();
+      h = await BoxSendHarness.create(outbox: outbox);
+    });
+    h.bob([1]);
+    final itself = find.byType(Image);
+    final circle = find.byType(CircularProgressIndicator);
+    MessageModel row() => h.provider.messages.single;
+    Future<void> after(FutureOr<void> Function() step) async {
+      await tester.runAsync(() async {
+        await step();
+        await h.pump();
+      });
+      await pumpRow(tester, row());
+      await tester.pump();
+    }
+
+    h.provider.seedCalmHoldForTest(2, CalmHoldState.waiting);
+    await after(
+      () => h.provider.sendImageMessage(
+        XFile.fromData(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9Q'
+            'DwADhgGAWjR9awAAAABJRU5ErkJggg==',
+          ),
+          name: 'a.png',
+        ),
+        2,
+      ),
+    );
+    expect(row().waitingToSend, isTrue);
+    expect(itself, findsOneWidget);
+    expect(circle, findsNothing);
+
+    final up = outbox.uploadHold = Completer<void>();
+    outbox.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+    h.provider.clearCalmHoldForTest(2);
+    await after(h.provider.kickSendPumps);
+    await after(() {});
+    expect(row().deliveryStatus, MessageDeliveryStatus.sending);
+    expect(itself, findsOneWidget);
+    expect(circle, findsOneWidget);
+
+    await after(up.complete);
+    await after(() {});
+    expect(retry, findsOneWidget);
+    expect(itself, findsOneWidget);
+    expect(circle, findsNothing);
+  });
+
   testWidgets('the text follows the reason while the row is on screen', (
     tester,
   ) async {
@@ -442,21 +498,26 @@ void main() {
     expect(find.text(row.content), findsOneWidget);
   });
 
-  testWidgets('a waiting photo not uploaded yet is "on its way", never the '
-      'red "failed to load"', (tester) async {
-    final row = (await waitingRow(tester)).copyWith(
-      messageType: MessageType.image,
-      content: '',
-      mediaUrl: '',
-    );
-    await tester.pumpWidget(
-      app(
-        child: SizedBox(width: 300, child: ImageMessageContent(message: row)),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text(l10n.imageFailedToLoad), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  testWidgets('a photo or GIF that waits, or whose time ran out while it did, is '
+      'not "failed to load"', (tester) async {
+    final row = (await waitingRow(tester)).copyWith(content: '', mediaUrl: '');
+    for (final ranOut in [false, true]) {
+      final photo = row.copyWith(
+        messageType: MessageType.image,
+        ranOut: ranOut,
+      );
+      final gif = row.copyWith(messageType: MessageType.gif, ranOut: ranOut);
+      for (final shown in [
+        ImageMessageContent(message: photo),
+        GifMessageContent(message: gif),
+      ]) {
+        await tester.pumpWidget(
+          app(child: SizedBox(width: 300, child: shown)),
+        );
+        await tester.pump();
+        expect(find.text(l10n.imageFailedToLoad), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      }
+    }
   });
 }

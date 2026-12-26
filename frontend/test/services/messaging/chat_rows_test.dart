@@ -1255,6 +1255,14 @@ void main() {
       expect(conversations.lastMessages[chat]?.id, all[1].id);
     });
 
+    test('leaves the list no row that only says that its time ran out', () {
+      final ended = message(2).copyWith(ranOut: true);
+      showChat([message(1), ended, message(3)]);
+      conversations.updateLastMessage(chat, message(3));
+      rows.deleteHere(message(3).id, chat);
+      expect(conversations.lastMessages[chat]?.id, message(1).id);
+    });
+
     // Program §10 row 25: the rows of such a chat are in the store alone.
     group('in a chat that is not open', () {
       /// Carol's messages [all] are stored and the newest is the chat list's.

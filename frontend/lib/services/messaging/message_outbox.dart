@@ -235,6 +235,10 @@ abstract interface class MessageOutbox {
   /// the box yet. It goes only while the app stays open.
   bool waitsInMemory(String? tempId);
 
+  /// Whether the file of [tempId] goes up now, and does not only wait for its
+  /// turn or for a connection.
+  bool goesUp(String? tempId);
+
   /// Takes a confirmation that came while its message was being sent, once that
   /// try has ended.
   abstract ConfirmedAgain? confirmedAgain;
@@ -527,8 +531,8 @@ typedef _BoxMediaBody = ({
   String? recording,
 });
 
-/// An unsent message of ours that was deleted here, and the wire id it would
-/// have gone under, if it had one yet.
+/// An unsent message of ours that was deleted here or whose time ran out, and
+/// the wire id it would have gone under, if it had one yet.
 typedef Withdrawn = ({String tempId, int conversationId, WireKey? wire});
 
 /// The taker of a confirmation offered again ([MessageOutbox.confirmedAgain]).
@@ -1173,6 +1177,12 @@ final class BoxMessageOutbox implements MessageOutbox {
   @override
   bool waitsInMemory(String? tempId) =>
       _onlyHere(tempId) && !(_places[tempId]?.keeping ?? false);
+
+  @override
+  bool goesUp(String? tempId) => switch (_places[tempId]) {
+    final place? => place.upload != null && !place.waits,
+    null => false,
+  };
 
   /// Whether this process alone has the message [tempId], also while its copy is
   /// being written.
@@ -2708,6 +2718,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (place == null || !_mayGo(place) || !had.add(place.tempId)) return;
     _hold(place);
     place.upload = _putUp(place);
+    changed.raise();
   }
 
   /// The chat timer a closed gate refused is sent once, now, as it stands.
@@ -2862,15 +2873,19 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// words under it. Nothing of it stays but the row on screen, which says so
   /// until its chat is left.
   void _endsUnsent(_Place place) {
-    final ended = [
-      place.tempId,
-      for (final words in _wordsUnder(place.tempId)) words.tempId,
-    ];
-    _forgetKept(ended);
+    final own = place.own;
     final now = clock.now();
-    for (final tempId in ended) {
-      _kept.drop(place.own, tempId).ignore();
+    for (final _Place(:tempId, :chat) in [place, ..._wordsUnder(place.tempId)]) {
+      final wire = _sendTokenByTempId[tempId];
+      _forgetKept([tempId]);
+      _kept.drop(own, tempId).ignore();
       _change(tempId, (m) => m.copyWith(ranOut: true, standsAt: now));
+      if (chat == null) continue;
+      withdrawn?.call((
+        tempId: tempId,
+        conversationId: chat,
+        wire: wire == null ? null : (senderId: own, wireId: wire),
+      ));
     }
     changed.raise();
   }

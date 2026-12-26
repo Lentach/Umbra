@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/message_model.dart';
 import '../../providers/messaging_provider.dart';
 import '../../services/box/box_media_url.dart';
 import '../../theme/rpg_theme.dart';
@@ -40,6 +41,46 @@ mixin MediaLoadRetry<W extends StatefulWidget> on State<W> {
   void dispose() {
     stopAwaitingFile();
     super.dispose();
+  }
+}
+
+/// What a photo or GIF of ours that is not out yet shows in its frame: the
+/// [picture] itself, once it is read, and a circle only while its file goes up.
+class UnsentPicture extends StatelessWidget {
+  const UnsentPicture({required this.message, required this.picture, super.key});
+
+  final MessageModel message;
+  final Widget? picture;
+
+  @override
+  Widget build(BuildContext context) {
+    final goesUp = context.select<MessagingProvider, bool>(
+      (p) => p.goesUp(message.tempId),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ?picture,
+        if (goesUp)
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              // Its own dark ground: the picture under it can have any colour.
+              decoration: const BoxDecoration(
+                color: Colors.black54,
+                shape: BoxShape.circle,
+              ),
+              child: const SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
 

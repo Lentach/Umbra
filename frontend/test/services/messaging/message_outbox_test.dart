@@ -1046,7 +1046,8 @@ void main() {
       expect(raises, 2);
     });
 
-    test('an upload done notifies once, before the message is sent', () async {
+    test('an upload notifies when it begins and when it is done, before the '
+        'message is sent', () async {
       showChat([
         MessageModel(
           id: -101,
@@ -1061,15 +1062,22 @@ void main() {
         ),
       ]);
       raises = 0;
+      final up = box.uploadHold = Completer<void>();
       final answer = box.hold = Completer<void>();
 
       final sending = sendImage();
+      expect(outbox.goesUp('m1'), isFalse);
+      await settle();
+      expect(outbox.goesUp('m1'), isTrue);
+      expect(raises, 1);
+      up.complete();
       await settle();
 
+      expect(outbox.goesUp('m1'), isFalse);
       expect(box.delivered, hasLength(1), reason: 'the box has not answered');
       expect(rowOf('m1').mediaUrl, isNotNull);
       expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sending);
-      expect(raises, 1);
+      expect(raises, 2);
       answer.complete();
       expect(await sending, isTrue);
     });
@@ -3437,7 +3445,7 @@ void main() {
       inFakeTime((clock) {
         box.line = BoxLine.down;
         showChat([
-          underTimer(photo()),
+          underTimer(photo()).copyWith(unsentImage: Uint8List(3)),
           underTimer(pending(words, id: -102, text: 'words')),
         ]);
         unawaited(sendImage());
@@ -3447,8 +3455,13 @@ void main() {
         expect(rowOf('m1').ranOut, isFalse);
         clock.elapse(const Duration(seconds: 11));
         expect(rowOf('m1').ranOut, isTrue);
+        expect(rowOf('m1').unsentImage, isNull);
         expect(rowOf(words).ranOut, isTrue);
         expect(outbox.busy, isFalse);
+        final held = outbox.stateForTest();
+        for (final what in ['rowsHeld', 'previews', 'mediaBodies']) {
+          expect(held[what], isEmpty, reason: 'nothing of it stays: $what');
+        }
 
         box.line = BoxLine.open;
         outbox
@@ -3562,6 +3575,8 @@ void main() {
 
     test('one that waits for a connection ends with its timer, and is gone when '
         'its chat is opened again', () async {
+      final gone = <(String, int)>[];
+      outbox.withdrawn = (one) => gone.add((one.tempId, one.conversationId));
       box.line = BoxLine.down;
       showChat([endsInASecond()]);
       expect(await send(third, text: 'C'), isNull);
@@ -3570,6 +3585,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 1100));
       expect(rowOf(third).ranOut, isTrue, reason: 'its row says so');
       expect(raises, 1, reason: 'in that moment');
+      expect(gone, [(third, chat)], reason: 'for the chat list and replies');
       openAnew();
       expect(rows(), isEmpty);
       expect(await outbox.unsentRows(chat), isEmpty);

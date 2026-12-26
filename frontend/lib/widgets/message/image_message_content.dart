@@ -48,7 +48,9 @@ class _ImageMessageContentState extends State<ImageMessageContent>
 
   Future<Uint8List?> _loadDecryptedBytes() async {
     final url = widget.message.mediaUrl;
-    if (url?.isEmpty ?? true) return null;
+    if ((url?.isEmpty ?? true) || widget.message.unsentImage != null) {
+      return null;
+    }
     try {
       return await loadMessageMediaBytes(context, widget.message);
     } on Object {
@@ -61,6 +63,9 @@ class _ImageMessageContentState extends State<ImageMessageContent>
 
   @override
   Widget build(BuildContext context) {
+    final notUp = widget.message.mediaUrl?.isEmpty ?? true;
+    final unsent = widget.message.unsentImage;
+    final notOut = widget.message.isOnItsWay || widget.message.ranOut;
     return MediaPreviewFrame(
       mediaWidth: widget.message.mediaWidth,
       mediaHeight: widget.message.mediaHeight,
@@ -68,15 +73,23 @@ class _ImageMessageContentState extends State<ImageMessageContent>
       child: FutureBuilder<Uint8List?>(
         future: _future,
         builder: (context, snap) {
-          // Our own photo still uploading has no media yet: it is on its
-          // way, not broken (owner report 2026-11-20: a red "failed to
-          // load" showed for a few seconds on every send). A photo that
-          // WAITS to be sent (`waitingToSend`) is on its way the same way.
-          if (snap.connectionState != ConnectionState.done ||
-              ((widget.message.deliveryStatus ==
-                          MessageDeliveryStatus.sending ||
-                      widget.message.waitingToSend) &&
-                  (widget.message.mediaUrl?.isEmpty ?? true))) {
+          // One of ours that is not out: there is nothing to load, and it is not
+          // broken (owner report 2026-11-20: a red "failed to load" showed for a
+          // few seconds on every send).
+          if (unsent != null || notUp && notOut) {
+            return UnsentPicture(
+              message: widget.message,
+              picture: unsent == null
+                  ? null
+                  : Image.memory(
+                      unsent,
+                      fit: BoxFit.contain,
+                      // One this device can not draw keeps its blurred shape.
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+            );
+          }
+          if (snap.connectionState != ConnectionState.done) {
             return const Center(
               child: CircularProgressIndicator(strokeWidth: 2),
             );
@@ -84,11 +97,7 @@ class _ImageMessageContentState extends State<ImageMessageContent>
           if (snap.hasError || snap.data == null) {
             // An own photo that was never uploaded has nothing to load: its
             // row offers to send it again.
-            return MediaLoadFailed(
-              onRetry: widget.message.mediaUrl?.isEmpty ?? true
-                  ? null
-                  : loadAgain,
-            );
+            return MediaLoadFailed(onRetry: notUp ? null : loadAgain);
           }
           final bytes = snap.data!;
           return GestureDetector(
