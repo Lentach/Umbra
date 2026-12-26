@@ -11,7 +11,8 @@ import '../glass/glass_dialog.dart';
 ///
 /// The dialog says and offers what was true when it opened. An unsent message
 /// may be tried or go out while it is open: "for me" would then delete here
-/// what the friend has, unsaid. It asks again instead.
+/// what the friend has, unsaid. It asks again instead. [context] outlives the
+/// bubble: that is another one once the message went.
 Future<void> askToDeleteMessage(
   BuildContext context,
   MessagingProvider messaging,
@@ -19,8 +20,6 @@ Future<void> askToDeleteMessage(
   required bool isMine,
 }) {
   final asked = messaging.rowNow(message);
-  // The bubble may be another one by then; the navigator stays.
-  final above = Navigator.of(context, rootNavigator: true).context;
   return showMessageDeleteDialog(
     context: context,
     isMine: isMine,
@@ -32,8 +31,8 @@ Future<void> askToDeleteMessage(
       final went = now.id != asked.id;
       if (!went && (now.triedAt == null || asked.triedAt != null)) {
         messaging.deleteMessage(asked.id, forEveryone: false);
-      } else if (above.mounted) {
-        unawaited(askToDeleteMessage(above, messaging, now, isMine: isMine));
+      } else if (context.mounted) {
+        unawaited(askToDeleteMessage(context, messaging, now, isMine: isMine));
       }
     },
     onDeleteForEveryone: () =>

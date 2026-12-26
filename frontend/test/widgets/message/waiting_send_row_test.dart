@@ -69,6 +69,7 @@ void main() {
       child: SizedBox(
         width: width,
         child: ChatMessageBubble(
+          key: ValueKey(message.id),
           message: message,
           isMine: true,
           peerRefusedIdentity: true,
@@ -178,6 +179,28 @@ void main() {
     await tester.tap(find.text(l10n.messageActionDelete).last);
     await tester.pumpAndSettle();
     expect(find.text(l10n.messageDeleteMayHaveArrived), findsOneWidget);
+  });
+
+  testWidgets('Delete in the menu still asks when the message went out while '
+      'the menu was open (#479)', (tester) async {
+    final box = Completer<void>();
+    h.outbox.beforeDeliver = (_) => box.future;
+    await tester.runAsync(() async {
+      h.provider.sendMessage('hello');
+      await h.pump();
+    });
+    await pumpRow(tester, h.provider.messages.single);
+    await tester.longPress(find.byType(ChatMessageBubble));
+    await tester.pumpAndSettle();
+
+    box.complete();
+    await tester.runAsync(h.pump);
+    expect(h.provider.messages.single.id, isPositive);
+    await pumpRow(tester, h.provider.messages.single);
+    await tester.tap(find.text(l10n.messageActionDelete).last);
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.messageDeleteForEveryone), findsOneWidget);
   });
 
   testWidgets('"for me" asks again when the message was tried or went out while '

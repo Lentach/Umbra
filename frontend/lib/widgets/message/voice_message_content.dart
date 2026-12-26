@@ -79,6 +79,8 @@ class VoiceMessageContent extends StatelessWidget {
     if (renderBox == null) return;
     final bubbleSize = renderBox.size;
     final themePreference = context.read<SettingsProvider>().themePreference;
+    // A message that goes out while the menu is open gets another bubble.
+    final above = Navigator.of(context, rootNavigator: true).context;
     openMessageContextMenu(
       context: context,
       message: message,
@@ -95,7 +97,7 @@ class VoiceMessageContent extends StatelessWidget {
       goneWatch: messageGoneWatch(messaging, () => messaging.messages, message),
       onPin: () => messaging.pinMessage(message.conversationId, message.id),
       onDelete: () => unawaited(
-        askToDeleteMessage(context, messaging, message, isMine: isMine),
+        askToDeleteMessage(above, messaging, message, isMine: isMine),
       ),
       onReaction: (emoji, alreadyReacted) {
         toggleReaction(

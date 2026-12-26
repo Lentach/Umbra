@@ -3130,16 +3130,18 @@ final class BoxMessageOutbox implements MessageOutbox {
     });
     var there = await mark();
     final endsAt = kept.endsAt;
-    // A copy whose own timer ran out on the way stops no message, nor one the
-    // storage never took or can not read now: asked again once it works.
-    final ranOut =
-        endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch;
-    if (!there && !ranOut) {
+    // No delete is a copy the storage never took (a full one takes the short
+    // probe, not the message), one whose own timer ran out on the way, and one
+    // that can not be read now: that is asked for again once reading works.
+    final couldBeGone =
+        kept.seen &&
+        (endsAt == null || endsAt > DateTime.now().millisecondsSinceEpoch);
+    if (!there && couldBeGone) {
       final works = await _kept.works(own);
       there = !works || await mark();
     }
     if (_abandoned(tempId)) return null;
-    if (there || ranOut) return (marked: marked);
+    if (there || !couldBeGone) return (marked: marked);
     final sent = (await _records.rowsOf(kept.chat))
         .where((r) => r.senderId == own && r.wireId == wire)
         .firstOrNull;

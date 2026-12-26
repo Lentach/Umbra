@@ -70,7 +70,9 @@ class _OutboxEncryption extends ScriptedSendEncryption {
   ) {
     log.add('keep');
     if (tempId == 'probe') probed = true;
-    if (refuseKept) return probeHold?.future ?? Future.value();
+    if (refuseKept || (refuseMessages && tempId != 'probe')) {
+      return probeHold?.future ?? Future.value();
+    }
     return super.saveBoxUnsent(userId, tempId, entry);
   }
 
@@ -81,6 +83,9 @@ class _OutboxEncryption extends ScriptedSendEncryption {
 
   /// A full storage: a kept copy is never written.
   bool refuseKept = false;
+
+  /// A nearly full one: it takes a short entry, not a message.
+  bool refuseMessages = false;
 
   /// The padlock is closed: no kept copy can be read, and none written so that
   /// it could be.
@@ -306,6 +311,9 @@ void main() {
   /// The chat on screen is left.
   late void Function() showNothing;
 
+  /// Chat 10's warm cache is gone.
+  late void Function() cool;
+
   /// Stores [sent], as another tab of the app does.
   late Future<void> Function(MessageModel sent) storeSent;
 
@@ -418,6 +426,7 @@ void main() {
     cache = () => timeline.cached(chat);
     last = () => chats.lastMessage(chat);
     showNothing = () => timeline.reset(TimelineReset.chatClosed);
+    cool = () => timeline.dropCache(chat);
     view = (c) => chats.activeConversationIdOverride = c;
     signInAs = (user) {
       outbox.reset(OutboxReset.signOut);
@@ -1501,12 +1510,18 @@ void main() {
       expect(box.delivered, isEmpty);
     });
 
-    test('a copy the storage never took is no delete: the message goes', () async {
-      encryption.refuseKept = true;
-      showChat([pending('t1')]);
-      expect(await send('t1'), isTrue);
-      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
-    });
+    for (final (name, fill) in [
+      ('full', () => encryption.refuseKept = true),
+      ('nearly full', () => encryption.refuseMessages = true),
+    ]) {
+      test('a copy a $name storage did not take is no delete: the message '
+          'goes', () async {
+        fill();
+        showChat([pending('t1')]);
+        expect(await send('t1'), isTrue);
+        expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
+      });
+    }
 
     test('a copy whose own timer ran out on the way is no delete either', () async {
       showChat([
@@ -1633,6 +1648,7 @@ void main() {
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       await sendImage();
       leave();
+      cool();
       expect(await outbox.unsentRows(chat), hasLength(1));
       await outbox.dropKeptOfChats({chat});
       expect(await outbox.unsentRows(chat), isEmpty);
@@ -1642,6 +1658,7 @@ void main() {
       showChat([photo('m1', -101)]);
       await sendImage();
       leave();
+      cool();
       await outbox.endFriend(bob, const []);
       await outbox.dropKeptOfChats({chat});
       expect(await outbox.unsentRows(chat), isEmpty);

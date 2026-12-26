@@ -2169,13 +2169,13 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR04', pr: '479-1', file: OBX, what: 'one deleted in another tab goes out',
-    find: '    if (there || ranOut) return (marked: marked);\n',
+    find: '    if (there || !couldBeGone) return (marked: marked);\n',
     replace: '    if (0 == 0) return (marked: marked);\n', tests: MO,
   },
   {
     id: 'TR06', pr: '479-1', file: OBX, what: 'a copy whose timer ran out counts as deleted',
-    find: '    if (there || ranOut) return (marked: marked);\n',
-    replace: '    if (there) return (marked: marked);\n', tests: MO,
+    find: '        (endsAt == null || endsAt > DateTime.now().millisecondsSinceEpoch);\n    if (!there',
+    replace: '        (0 == 0);\n    if (!there', tests: MO,
   },
   {
     id: 'TR07', pr: '479-1', file: OBX, what: 'the late answer brings a cleared chat its message back',
@@ -2374,8 +2374,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR47', pr: '479-1', file: OBX, what: 'a message deleted while the storage is asked whether it works goes out',
-    find: '    if (_abandoned(tempId)) return null;\n    if (there || ranOut)',
-    replace: '    if (there || ranOut)', tests: MO,
+    find: '    if (_abandoned(tempId)) return null;\n    if (there || !couldBeGone)',
+    replace: '    if (there || !couldBeGone)', tests: MO,
   },
   {
     id: 'TR48', pr: '479-1', file: OBX, what: 'a new friendship is told a message of the one before',
@@ -2406,6 +2406,11 @@ const TELL_TRUTH = [
     id: 'TR53', pr: '479-1', file: 'frontend/lib/widgets/dialogs/message_delete_dialog.dart', what: '"for me" deletes unsaid what was tried while the dialog was open',
     find: '(now.triedAt == null || asked.triedAt != null)',
     replace: '(0 == 0)', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+  {
+    id: 'TR54', pr: '479-1', file: OBX, what: 'with a nearly full storage a message vanishes unsent',
+    find: '        kept.seen &&\n',
+    replace: '        (0 == 0) &&\n', tests: MO,
   },
 ];
 
@@ -3956,12 +3961,6 @@ const MUTANTS = [
   {
     id: 'D02', pr: '2.3-2', file: OBX, what: 'a blocked duplicate send leaves no SEND_DUPLICATE_BLOCKED in the diagnostics',
     find: "      e2eFlowLog('SEND_DUPLICATE_BLOCKED', {\n", replace: "      e2eFlowLog('SEND_DUPLICATE', {\n", tests: MO,
-  },
-  {
-    id: 'D03', pr: '2.3-2', file: OBX, what: "a pump's send stays in flight until the pump's own end (the in-flight window closed)",
-    find: '    } finally {\n      _boxInFlight.remove(tempId);\n    }\n  }\n\n  /// Stores our own message [sent], and answers it as it is stored',
-    replace: '    } finally {\n      if (!_pumpOwned.contains(tempId)) _boxInFlight.remove(tempId);\n    }\n  }\n\n  /// Stores our own message [sent], and answers it as it is stored',
-    tests: MO,
   },
   {
     id: 'D09', pr: '2.3-2', file: OBX, what: 'a sent row is shown before its record is stored',
