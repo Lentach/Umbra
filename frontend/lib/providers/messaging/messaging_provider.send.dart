@@ -595,9 +595,12 @@ extension MessagingSend on MessagingProvider {
   /// once more when it is done. [addressChangedDevice]: that device of the
   /// friend had an address stored again under his UNCHANGED pinned identity
   /// (a handoff stored): the pump then also re-sends to that device what it
-  /// never confirmed, once; no other kick does.
-  void kickSendPump(int friend, {int? addressChangedDevice}) =>
-      _outbox.kick(friend, addressChangedDevice: addressChangedDevice);
+  /// never confirmed, once; no other kick does. An edit that waits ends here
+  /// when he has another identity now than the one it was made under.
+  void kickSendPump(int friend, {int? addressChangedDevice}) {
+    _owed.keyMoved(friend);
+    _outbox.kick(friend, addressChangedDevice: addressChangedDevice);
+  }
 
   /// A state change that concerns every friend (E2E ready, the journal
   /// judged, conversations loaded, a finished list refresh): kicks each

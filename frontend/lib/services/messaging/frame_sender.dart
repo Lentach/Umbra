@@ -233,6 +233,10 @@ final class FrameSender {
     );
   }
 
+  /// The account identity pinned for [friend] now (base64); null when none is,
+  /// and while the encryption is not ready.
+  String? identityOf(int friend) => _signal.accountAnchorSync(friend);
+
   /// A permit to seal for friend [friend] (optionally toward [to]), from the
   /// box's gate; null while it is closed. A stand-in outbox that is not the
   /// box session has no gate and gives an open permit.

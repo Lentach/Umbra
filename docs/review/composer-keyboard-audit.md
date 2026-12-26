@@ -4,6 +4,7 @@
 **Scope:** chat composer input + keyboard/focus/viewport handling ONLY. E2E send path is a *trust boundary*, audited only to mark what a fix must not break.
 **Provenance:** every code claim below was verified against a file opened this run; `file:line` cited. Runtime/platform behaviors that cannot be proven from source are marked `[INFERENCE]` with confidence.
 **Tree:** branch `review/frontend-prod-readiness` @ `814c820`.
+**Since then:** the key `interactive-widget` in `web/index.html`, named below, is gone (#486, 2026-12-26). `index_html_viewport_test.dart` went on 2026-11-16; `web_document_background_test.dart` keeps the key out.
 
 **Implementation status (2026-06-24, this branch, v0.0.63):** A2, B, C **implemented + unit-tested + analyze-clean (62 affected tests green)**; A1 = **observability widened only** (diag overlay now `kIsWeb`, probe reports `innerHeight`/orientation) — no blind `interactive-widget` change. All require **on-device verification** (iOS Safari + Chrome PWA, Android Chrome PWA) before trusted. Code: `utils/portrait_lock_policy.dart`, `widgets/portrait_lock_shell.dart`, `utils/focus_guard_geometry.dart` (new), `utils/web_focus_guard_web.dart`, `widgets/input/composer_keyboard_signals.dart` (new), `chat_composer_viewport.dart`, `chat_input_bar.dart`, `composer_diagnostics_overlay.dart`, `utils/composer_probe_web.dart`. Tests: `focus_guard_geometry_test.dart` (new), `chat_input_bar_send_test.dart` (new), `chat_composer_viewport_test.dart`, `portrait_lock_policy_test.dart`.
 
