@@ -649,6 +649,18 @@ void main() {
     },
   );
 
+  test('a same-user reconnect takes back the verdict that the keys '
+      'changed', () async {
+    bob([1]);
+    outbox.refuse.add(1);
+    final failed = await send('refused');
+    provider.markSendRefusedForIdentityForTest(failed.tempId!);
+    expect(provider.sendRefusedForIdentity(failed.tempId), isTrue);
+
+    provider.onConnect(true);
+    expect(provider.sendRefusedForIdentity(failed.tempId), isFalse);
+  });
+
   test(
     'a retry whose box route is gone stays failed and never reaches the '
     'server (no sendMessage): device 1 may already hold the message',
@@ -785,6 +797,28 @@ void main() {
         createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
         wireId: wireId,
       );
+
+  test('a reply that did not go out forgets the words of a message deleted '
+      'here (#479)', () async {
+    bob([1]);
+    await pump();
+    final original = quotable(kFirstLocalMessageId + 5, wireId: 'wire-00000005');
+    provider
+      ..seedMessagesForTest(10, [original])
+      ..setReplyingTo(original);
+    outbox.refuse.add(1);
+    provider.sendMessage('an answer');
+    await pump();
+    expect('${await encryption.store.boxUnsent(1, 10)}', contains('original words'));
+
+    provider.deleteMessage(original.id, forEveryone: false);
+    await pump();
+
+    expect(
+      '${await encryption.store.boxUnsent(1, 10)}',
+      allOf(contains('an answer'), isNot(contains('original words'))),
+    );
+  });
 
   test(
     'a reply goes over the box quoting the original by wire id and sender, '
@@ -1796,8 +1830,8 @@ void main() {
     );
 
     test(
-      'a box reply whose row left the chat before its quote could be read '
-      'fails rather than go out without it',
+      'an attachment that replies goes out with its quote when its chat was '
+      'left before the upload began (#479)',
       () async {
         bob([1]);
         await pump();
@@ -1810,9 +1844,13 @@ void main() {
 
         final ok = await sending;
         await pump();
-        expect(outbox.delivered, isEmpty, reason: 'never without its quote');
-        expect(ok, isFalse);
-        expect(outbox.uploads, isEmpty);
+        expect(ok, isTrue);
+        expect(outbox.uploads, hasLength(1));
+        final sent = await encryption.store.localMessageRecords(10);
+        expect(
+          sent.values.single['replyTo'],
+          containsPair('wireId', 'wire-00000005'),
+        );
         expect(emitted, isEmpty);
       },
     );

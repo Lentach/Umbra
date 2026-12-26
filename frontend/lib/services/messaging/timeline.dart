@@ -81,7 +81,9 @@ abstract interface class Timeline implements TimelineRead {
   bool noteStoredRead(int conversationId);
 
   /// Opens [conversationId] with [rows]: a NEW list of those of that chat that
-  /// are neither deleted here nor expired at [now], by time then id.
+  /// are neither deleted here nor expired at [now], in the chat's order: what
+  /// went or came by time, below it our own still on their way
+  /// ([MessageModel.isOnItsWay]) in the order they will go.
   void openChat(
     int conversationId,
     Iterable<MessageModel> rows,
@@ -93,20 +95,36 @@ abstract interface class Timeline implements TimelineRead {
   /// or empty.
   bool showCached(int conversationId, DateTime now);
 
-  /// The rows become a NEW list: the rows held and [missing], by time then id.
+  /// The rows become a NEW list: the rows held and [missing], in the order of
+  /// [openChat].
   void merge(Iterable<MessageModel> missing);
 
-  /// [row] joins the end of the rows (the same list).
+  /// [row] joins the rows (the same list): ours on its way in its place in the
+  /// line, any other at the end of those that went or came.
   void addRow(MessageModel row);
 
   /// [msg] is shown: our own message with a `tempId` replaces the optimistic
-  /// row of that `tempId`; in the chat being [viewing] it replaces the row of
-  /// its id (a real id) or joins the end.
+  /// row of that `tempId`, in the warm cache too when its chat is not being
+  /// [viewing]; in the chat being [viewing] it replaces the row of its id (a
+  /// real id) or joins as [addRow] says.
   void putRow(
     MessageModel msg, {
     required int? viewing,
     required int? ownUserId,
   });
+
+  /// The unsent row of [tempId] becomes `update(row)` wherever it is held, the
+  /// open rows and every warm cache: its chat may have been left. One that
+  /// starts or ends being on its way, or gets another place, moves there
+  /// ([addRow]). False when it is held nowhere.
+  bool changeUnsent(
+    String tempId,
+    MessageModel Function(MessageModel) update,
+  );
+
+  /// The unsent row of [tempId] leaves the open rows and every warm cache;
+  /// false when it was held nowhere.
+  bool removeUnsent(String tempId);
 
   /// The row at [index] becomes [row] (the same list).
   void replaceAt(int index, MessageModel row);
@@ -132,8 +150,8 @@ abstract interface class Timeline implements TimelineRead {
   /// unsaved rows (if held there).
   void replaceEverywhere(MessageModel updated);
 
-  /// [sent] takes the place of the row of [tempId] in the open rows and in
-  /// the warm cache of its chat (the first of each).
+  /// [sent] replaces the row of [tempId] in the open rows and in the warm cache
+  /// of its chat (the first of each), standing where its time belongs.
   void promote(String tempId, MessageModel sent);
 
   /// In [conversationId], every row [where] names becomes `update(row)`: open

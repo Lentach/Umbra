@@ -185,6 +185,119 @@ void main() {
     });
   });
 
+  group('one order on the screen (#479)', () {
+    MessageModel ours(
+      String name, {
+      int second = 0,
+      int? id,
+      MessageDeliveryStatus status = MessageDeliveryStatus.sending,
+      bool waiting = false,
+      int? stands,
+    }) => row(
+      id ?? -name.codeUnitAt(0),
+      senderId: me,
+      tempId: 'temp_1_${name.codeUnitAt(0)}_1',
+      content: name,
+      second: second,
+    ).copyWith(
+      deliveryStatus: status,
+      waitingToSend: waiting,
+      standsAt: stands == null ? null : t0.add(Duration(seconds: stands)),
+    );
+
+    void show(MessageModel m) => t.putRow(m, viewing: chat, ownUserId: me);
+    List<String> shown() => [for (final m in t.rows) m.content];
+
+    /// The chat as its records show it when it is opened again.
+    List<String> reopened() =>
+        [for (final m in (OpenChatTimeline()..openChat(chat, t.rows, t0)).rows) m.content];
+
+    for (final (order, steps) in [
+      (['A', 'B', 'C'], ['A B C', 'A B C', 'A B C']),
+      (['B', 'A', 'C'], ['B A C', 'B A C', 'B A C']),
+      (['C', 'B', 'A'], ['C A B', 'C B A', 'C B A']),
+    ]) {
+      test('what went stands above what is on its way, in the order it went: '
+          '${order.join(', ')}', () {
+        t.openChat(chat, [ours('A'), ours('B', second: 1), ours('C', second: 2)], t0);
+        for (final (i, name) in order.indexed) {
+          show(ours(name, id: 100 + i, second: 20 + i, status: MessageDeliveryStatus.sent));
+          expect(shown().join(' '), steps[i]);
+        }
+        expect(reopened(), shown());
+      });
+    }
+
+    test('an answer from a slow clock stands below our last message and above '
+        'what waits', () {
+      t
+        ..openChat(chat, [row(1, senderId: me, content: 'ours', second: 200)], t0)
+        ..addRow(ours('W', second: 210, waiting: true));
+      show(row(2, content: 'answer', second: 20));
+      expect(shown(), ['ours', 'answer', 'W']);
+    });
+
+    test('one that turns red stays below what came while it waited, also when '
+        'the chat is opened again', () {
+      t
+        ..openChat(chat, [], t0)
+        ..addRow(ours('W', waiting: true));
+      for (var i = 1; i <= 5; i++) {
+        show(row(i, content: '$i', second: i * 60));
+      }
+      t.changeUnsent(
+        ours('W').tempId!,
+        (m) => m.copyWith(
+          deliveryStatus: MessageDeliveryStatus.failed,
+          waitingToSend: false,
+          standsAt: t0.add(const Duration(seconds: 400)),
+        ),
+      );
+      expect(shown(), ['1', '2', '3', '4', '5', 'W']);
+      show(row(6, content: '6', second: 460));
+      expect(shown().last, '6');
+      expect(reopened(), shown());
+    });
+
+    test('a confirmed one goes where its time belongs', () {
+      t
+        ..openChat(chat, [
+          row(1, content: '1'),
+          row(2, content: '2', second: 60),
+          ours('W', second: 30, status: MessageDeliveryStatus.failed, stands: 90),
+        ], t0)
+        ..cacheChat(chat, t0);
+      expect(shown(), ['1', '2', 'W']);
+      final went = ours('W', id: 9, second: 40, status: MessageDeliveryStatus.delivered);
+      t.promote(went.tempId!, went);
+      expect(shown(), ['1', 'W', '2']);
+      expect([for (final m in t.cached(chat)) m.content], ['1', 'W', '2']);
+    });
+
+    test('a change and the end of an unsent row reach the cache of a chat '
+        'that was left', () {
+      t
+        ..openChat(chat, [ours('A'), ours('B', second: 1), ours('C', second: 2)], t0)
+        ..cacheChat(chat, t0)
+        ..reset(TimelineReset.chatClosed)
+        ..putRow(
+          ours('A', id: 9, second: 20, status: MessageDeliveryStatus.sent),
+          viewing: null,
+          ownUserId: me,
+        );
+      expect(
+        t.changeUnsent(ours('B').tempId!, (m) => m.copyWith(waitingToSend: true)),
+        isTrue,
+      );
+      expect(t.removeUnsent(ours('C').tempId!), isTrue);
+      expect(t.removeUnsent(ours('A').tempId!), isFalse, reason: 'it went');
+      expect(
+        [for (final m in t.cached(chat)) (m.content, m.id > 0, m.waitingToSend)],
+        [('A', true, false), ('B', false, true)],
+      );
+    });
+  });
+
   group('the warm caches', () {
     test('a cache is a copy: a later row of the open chat is not in it', () {
       t

@@ -21,6 +21,15 @@ bool isLocalMessageId(int id) => id >= kFirstLocalMessageId;
 bool hasActionTarget(int id, {String? wireId}) =>
     isServerMessageId(id) || (isLocalMessageId(id) && wireId != null);
 
+/// Which of two own sends was written first: `temp_<millis>_<n>_<user>`, two in
+/// one millisecond differ in the third part.
+int compareTempIds(String a, String b) {
+  int counter(String t) =>
+      int.tryParse(t.split('_').elementAtOrNull(2) ?? '') ?? 0;
+  final c = counter(a).compareTo(counter(b));
+  return c != 0 ? c : a.compareTo(b);
+}
+
 /// The first LOCAL conversation id (metadata-privacy owner decision 52): a
 /// friendship made over the box has no server `conversations` row, so its
 /// chat is keyed by [localConversationIdFor]. 2^48, as [kFirstLocalMessageId]
