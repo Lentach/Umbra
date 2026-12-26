@@ -90,7 +90,7 @@ void main() {
 
       shell.messaging.sendMessage('late');
       await shell.settle();
-      expect(rowOf('late').waitingToSend, isTrue, reason: 'joined the line');
+      expect(rowOf('late').deliveryStatus, MessageDeliveryStatus.sending);
       expect(shell.sentTo(bob), isEmpty, reason: 'the pump was running');
 
       read.complete();

@@ -2747,9 +2747,7 @@ void main() {
 
     test('while the inbox is read, a message tapped on this connection goes at '
         'once, and one behind an older one waits with it', () async {
-      box
-        ..line = BoxLine.reading
-        ..connection = 2;
+      box.line = BoxLine.reading;
       showChat([pending(first, text: 'A')]);
       expect(await send(first, text: 'A'), isTrue);
 
@@ -2766,12 +2764,10 @@ void main() {
 
     test('one tapped before the connection broke waits for the inbox of the '
         'next one', () async {
-      box.connection = 1;
       box.offline.add(4);
       showChat([pending(first, text: 'A')]);
       expect(await send(first, text: 'A'), isFalse);
       box
-        ..connection = 2
         ..line = BoxLine.reading
         ..offline.clear()
         ..delivered.clear();

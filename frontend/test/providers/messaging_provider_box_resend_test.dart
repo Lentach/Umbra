@@ -605,37 +605,20 @@ void main() {
     expect(sentWords(), ['waiting', 'unconfirmed']);
   });
 
-  test('a send that read its route before the handoff went to the OLD '
-      'address: it goes again to the new one (its number was taken before '
-      'the route)', () async {
+  test('a send that was on its way to the OLD address when the new one came: '
+      'it goes again to that (its number was taken before the route)', () async {
     await proof();
-    final looked = encryption.fetchHold = Completer<void>();
-    encryption
-      ..served[2] = enrolledList([1])
-      ..lists.remove(2);
-    provider
-      ..onDeviceListInvalidated(2)
-      ..sendMessage('racing');
-    await h.pump(); // it read the old address and waits for the list
-    outbox.closed = true;
-    outbox.addresses[2] = {1: _newAddress};
-    provider.kickSendPump(2, addressChangedDevice: 1);
-    await h.pump();
-    expect(outbox.delivered, isEmpty, reason: 'the gate is closed: it waits');
-
-    // What the list wakes looks at the rows once this one is stored.
-    final woken = encryption.nextWaitingHold = Completer<void>();
-    outbox.closed = false;
-    looked.complete();
+    final taken = outbox.hold = Completer<void>();
+    provider.sendMessage('racing');
     await settle();
-    expect(
-      outbox.delivered.map((d) => d.$1.sid),
-      ['sid-1'],
-      reason: 'sealed for the address it read',
-    );
+    expect(outbox.delivered.single.$1.sid, 'sid-1');
 
-    outbox.delivered.clear();
-    woken.complete();
+    outbox
+      ..hold = null
+      ..delivered.clear()
+      ..addresses[2] = {1: _newAddress};
+    provider.kickSendPump(2, addressChangedDevice: 1);
+    taken.complete();
     await settle();
     expect(sentWords(), ['racing']);
     expect(outbox.delivered.single.$1.sid, 'sid-new');

@@ -457,10 +457,20 @@ class ShellBox extends ScriptedSendOutbox
   bool journalJudged = true;
 
   @override
-  BoxLine line = BoxLine.open;
+  int connection = 1;
 
   @override
-  int connection = 1;
+  BoxLine get line => _line;
+  BoxLine _line = BoxLine.open;
+
+  /// What comes up is a new connection.
+  set line(BoxLine now) {
+    if (now != BoxLine.down &&
+        (_line == BoxLine.down || now == BoxLine.reading)) {
+      connection++;
+    }
+    _line = now;
+  }
 
   /// Queue ids learned under another identity of the friend.
   final Set<String> staleAddresses = {};

@@ -87,8 +87,8 @@ void _openChatTests() {
   MessageModel rowOf(String text) =>
       messaging.messages.singleWhere((m) => m.content == text);
 
-  test('a fresh connect forgets a file waiting in RAM for the gate: the next '
-      'text to that friend goes at once, never waiting in line', () async {
+  test('a fresh connect keeps a file waiting in RAM for the gate, which '
+      'nothing else has: it goes, and the next text after it', () async {
     shell.box.gateClosed = true;
     await messaging.sendFileMessage([1, 2, 3], 'a.txt', 'text/plain', bob);
     await shell.settle();
@@ -100,19 +100,11 @@ void _openChatTests() {
     shell.refreshDeviceLists();
     await shell.settle();
     shell.box.gateClosed = false;
-    final waited = <bool>[];
-    messaging
-      ..addListener(() {
-        for (final m in messaging.messages) {
-          if (m.content == 'next') waited.add(m.waitingToSend);
-        }
-      })
-      ..sendMessage('next');
+    messaging.sendMessage('next');
     await shell.settle(80);
 
-    expect(shell.sentTo(bob), ['next']);
-    expect(waited, isNot(contains(true)));
-    expect(shell.box.uploads, isEmpty);
+    expect(shell.sentTo(bob), ['a.txt', 'next']);
+    expect(shell.box.uploads, hasLength(1));
   });
 
   test('a send still running shows the clock when its chat is opened again; a '

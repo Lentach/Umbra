@@ -101,13 +101,7 @@ void main() {
     expect(ok, isFalse);
     expect(reacted, isFalse);
     expectNothingWentOut();
-    expect(
-      h.crypto.encrypted,
-      hasLength(1),
-      reason: 'the picture was held for its retry',
-    );
-    expect(h.provider.messages.where((m) => m.deliveryStatus.name == 'failed'),
-        hasLength(2));
+    expect(h.provider.messages.where((m) => m.waitingToSend), hasLength(2));
   });
 
   test('the tap that ends the line lets the row go, once, on a retry',

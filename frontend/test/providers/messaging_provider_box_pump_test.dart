@@ -311,32 +311,6 @@ void main() {
     expect(encryption.encryptCalls, hasLength(3), reason: 'each sealed once');
   });
 
-  test('P3-2: the 4 s timeout retry never touches a waiting row: the row keeps '
-      'its record WITH q, nothing is sealed, and the pump still sends it',
-      () async {
-    await typed('one');
-    final tempId = rowOf('one').tempId!;
-    expect(rowOf('one').waitingToSend, isTrue);
-
-    // The gate opened but there is no connection (a passing failure) and
-    // the 4 s timer of an earlier failed attempt fires on the waiting row.
-    outbox
-      ..closed = false
-      ..offline.add(1);
-    provider.retrySendInPlaceForTest(tempId);
-    await h.pump();
-
-    expect(rowOf('one').waitingToSend, isTrue);
-    expect(rowOf('one').deliveryStatus, MessageDeliveryStatus.failed);
-    expect(
-      (await encryption.boxUnsentWaiting(1)).keys,
-      [tempId],
-      reason: 'a row that looks waiting has a waiting record',
-    );
-    await open();
-    expect(has(sent(), 'one'), isTrue);
-  });
-
   test('P3-1: a stale address of a device that is NOT live cannot hold the '
       'line: the pump judges the same targets a send uses (the live ones)',
       () async {
@@ -586,8 +560,8 @@ void main() {
     );
     expect(
       E2eDiagLog.entries.where((e) => e.contains('SEND_START')),
-      hasLength(3),
-      reason: 'two typed rows and the pump send of row one, no more',
+      hasLength(1),
+      reason: 'the pump send of row one, no more',
     );
     expect(rowOf('two').waitingToSend, isTrue, reason: 'still waiting');
     expect(

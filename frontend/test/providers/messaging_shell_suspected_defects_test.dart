@@ -6,8 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/messaging_shell.dart';
 
 /// Shell tests, step 2.0-5 of the messaging refactor: two places that looked
-/// like defects. The second pins what the provider does TODAY; the behavioural
-/// PR that fixes it changes its test here, as #479 did with the first.
+/// like defects, and were mended (#479).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -62,13 +61,9 @@ void main() {
     expect(await shell.encryption.store.boxUnsent(alice, chat), isEmpty);
   });
 
-  test('pins a suspected defect: a text with a link is kept as an unsent '
-      'copy only after the link-preview fetch, so a preview that hangs '
-      'leaves the message unkept', () async {
-    // The behavioural PR that fixes this (keep first, then fetch) will change
-    // this test.
-    // Suspected harm: the page may hang for up to 5 s (plus 3 s for its
-    // image); a reload in that time loses a message the person saw as sent.
+  test('a text with a link is kept as waiting before its page is asked for: a '
+      'reload while that hangs loses nothing (#479)', () async {
+    // It was kept after the page, which may hang for up to 8 s.
     final messaging = shell.messaging;
     shell.box.refuse.add(1); // the send fails, so its kept copy stays
     final page = shell.previewHold = Completer<void>();
@@ -81,7 +76,8 @@ void main() {
       messaging.messages.single.deliveryStatus,
       MessageDeliveryStatus.sending,
     );
-    expect(await shell.encryption.store.boxUnsent(alice, chat), isEmpty);
+    final store = shell.encryption.store;
+    expect(await store.boxUnsentWaiting(alice), hasLength(1));
 
     page.complete();
     await shell.settle(80);
@@ -90,6 +86,7 @@ void main() {
       messaging.messages.single.deliveryStatus,
       MessageDeliveryStatus.failed,
     );
-    expect(await shell.encryption.store.boxUnsent(alice, chat), hasLength(1));
+    expect(await store.boxUnsentWaiting(alice), isEmpty);
+    expect(await store.boxUnsent(alice, chat), hasLength(1));
   });
 }

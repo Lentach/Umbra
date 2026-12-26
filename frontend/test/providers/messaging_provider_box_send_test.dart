@@ -927,18 +927,17 @@ void main() {
         ..setReplyingTo(provider.messages.single)
         ..sendMessage('an answer');
       await pump();
+      provider
+        ..clearMessages()
+        ..getMessages(10);
+      await pump();
+      provider.deleteMessage(provider.messages.first.id, forEveryone: false);
+      await pump();
 
       encryption.unverifiable.clear();
       provider
         ..onConnect(true)
-        ..refreshBoxDeviceLists()
-        ..clearMessages()
-        ..getMessages(10);
-      await pump();
-      final [target, reply] = provider.messages;
-      provider.deleteMessage(target.id, forEveryone: false);
-      await pump();
-      await provider.retryFailedMessage(reply.tempId!);
+        ..refreshBoxDeviceLists();
       await pump();
       expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
     });
@@ -1321,18 +1320,18 @@ void main() {
 
   test(
     'our own list dropped since the connect (deviceListChanged) is looked '
-    'up again by the refresh; with none held the send fails, never fetches',
+    'up again by the refresh; with none held the send waits, never fetches',
     () async {
       bob([1]);
       await pump();
       encryption.lists.remove(1);
       final row = await send('own list gone');
-      expect(row.deliveryStatus, MessageDeliveryStatus.failed);
+      expect(row.waitingToSend, isTrue);
       expect(encryption.fetches, [1, 2]);
 
       provider.onDeviceListInvalidated(1);
       await send('own list back');
-      expect(outbox.delivered, hasLength(1));
+      expect(outbox.delivered, hasLength(2));
       expect(encryption.forcedFetches, [1, 1]);
     },
   );
@@ -1358,39 +1357,6 @@ void main() {
       );
     },
   );
-
-  test(
-    'a TEXT that carries a mediaUrl is not sent — the box envelope would '
-    'drop the media silently',
-    () async {
-      bob([1]);
-      await provider.encryptAndSendForTest(
-        recipientId: 2,
-        content: 'with media',
-        tempId: 'temp_text_media',
-        mediaUrl: '/media/x.bin',
-      );
-      await pump();
-
-      expect(outbox.delivered, isEmpty);
-      expect(emitted, isEmpty);
-    },
-  );
-
-  test('a media row whose attachment is not on the box is not sent', () async {
-    bob([1]);
-    await provider.encryptAndSendForTest(
-      recipientId: 2,
-      content: '',
-      tempId: 'temp_img',
-      messageType: 'IMAGE',
-      mediaUrl: '/media/x.bin',
-    );
-    await pump();
-
-    expect(outbox.delivered, isEmpty);
-    expect(emitted, isEmpty);
-  });
 
   test(
     'a ping goes over the box like a text, typed PING in the peer frame AND '

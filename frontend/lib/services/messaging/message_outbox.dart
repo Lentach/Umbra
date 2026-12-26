@@ -343,6 +343,7 @@ final class _Place {
     this.file,
     this.behind,
     this.tapped,
+    this.stored = false,
     this.waits = false,
   });
 
@@ -369,6 +370,9 @@ final class _Place {
   /// The box connection it was tapped on ([BoxLineOutbox.connection]). What
   /// stands in the line when a connection comes up waits for its inbox.
   final int? tapped;
+
+  /// A look at the storage brought it: what became of it before is not known.
+  final bool stored;
 
   /// Whether its row says that it waits. One that shows the clock instead goes
   /// although its own timer ran out behind another one.
@@ -2641,6 +2645,7 @@ final class BoxMessageOutbox implements MessageOutbox {
           (said[EncryptionService.boxUnsentQueuedAtKey] as int?) ??
           (said['at'] as int),
       record: said,
+      stored: true,
       waits: true,
     );
   }
@@ -2675,10 +2680,10 @@ final class BoxMessageOutbox implements MessageOutbox {
       return _WaiterResult.never;
     }
     // Stored already (the app died between the store and the drop): the record
-    // goes, the message is not sent again. One that was only written now, or
-    // never tried, can not be.
+    // goes, the message is not sent again. One written here and never tried can
+    // not be.
     if (chat != null &&
-        said[KeptSends.triedAt] is int &&
+        (place.stored || said[KeptSends.triedAt] is int) &&
         await _wentAlready(own, tempId, chat, wire)) {
       return _WaiterResult.sent;
     }
