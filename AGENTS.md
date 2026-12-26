@@ -2,6 +2,8 @@
 
 The only project file Oh-My-Pi injects (it shadows root `CLAUDE.md`), so every line here is load-bearing; everything else is a deliberate read.
 
+**FIRST RULE (owner, 2026-12-26): we work only on the native apps, Android and iOS.** The web version is a test version: no features, no repairs, no tries and no issues for it, also when it breaks.
+
 ## Read, in order
 
 1. Root `CLAUDE.md` — workflow, architecture, deploy safety, version contract.
@@ -18,7 +20,7 @@ The only project file Oh-My-Pi injects (it shadows root `CLAUDE.md`), so every l
 - Every bug we find goes straight into an issue; a weakness into the private `umbra-notes` (`docs/agents/issue-tracker.md`).
 - Change only what was asked. Messaging/box: a changed behaviour brings a failing test; the encryption layer is closed (`CLAUDE.md` §1). Composer/attachment picker: read `frontend/docs/composer-media.md` first; keep a repro.
 - Metadata-privacy decisions: `docs/plans/metadata-privacy-decisions.md` is the authority. Read it before asking or answering; ask the owner only OWNER-class questions, batched per phase (S8).
-- **Every code change is driven on a device before it is "done"**: built app in a browser or Android emulator/phone, on the changed path. Tests, CI and headless probes do not count.
+- **Every code change is driven on a device before it is "done"**: built app on an Android emulator/phone or an iPhone, on the changed path. A browser, tests and CI do not count.
 - Never `--no-verify` (pre-commit: gitleaks + context budget). Never trim a fresh summary to fit — move detail out.
 - Prod: CI green first (`gh api repos/Lentach/Umbra/commits/master/check-runs`, never `gh run list`). Never `docker compose down -v` / `volume rm` / bare `up -d`. Never tell a user to clear site data.
 - Task end: `umbra-session-end`; fresh session: `umbra-session-start`.
