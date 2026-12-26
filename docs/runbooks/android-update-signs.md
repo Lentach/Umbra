@@ -10,7 +10,7 @@ So a person who tests a version looks at four things before the update: the line
 
 ## The way to the update, page by page
 
-Android 11 with Chrome 83, walked by taps on the live link, 2026-12-24, with 0.2.137 and again with 0.2.140: the same pages. The phone spoke English, a Polish one shows its own words; a newer Chrome may word its first page differently, and a maker's Android may add a page.
+Android 11 with Chrome 83, walked by taps on the live link, 2026-12-24, with 0.2.137 and again with 0.2.140, and from the line in the app with 0.2.151, 2026-12-26: the same pages. The phone spoke English, a Polish one shows its own words; a newer Chrome may word its first page differently, and a maker's Android may add a page.
 
 | Where | What stands there | Tap |
 |---|---|---|

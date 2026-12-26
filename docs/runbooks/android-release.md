@@ -326,6 +326,17 @@ signature.
 - **0.2.146 is taken** by the way-back file (20146, the plain code of `v0.2.140`), so it is no version anybody may use. The next Android version takes the number after the newest release, the web's included. The offer goes back by
   `.env.bak.pre-apk-0.2.145`, the server image is `rollback-4ba7a4d7`.
 
+**Build record — 0.2.151, 2026-12-26 (tag `v0.2.151` on `ef14677e`, the commit of web 0.2.151, all checks green; signed, tried, offered to the apps since 20:36 UTC).**
+versionCode `20151`. For Android everything since 0.2.140, which the web had step by step up to 0.2.151. GitHub's unsigned file: 56,577,419 bytes,
+SHA256 `a6469506a5e500785c6f7cf74157107af1add7752484731179574a6cee05bf65`. Signed on the PC with `sign-ci-apk.ps1 -Tag`: 56,584,111 bytes, SHA256
+`fc3bcd1e346875f59ac66ed6490a896366798441c97b6391d11a1470ff0ed9ea`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the
+signature.
+- **Tried:** `messaging-refactor-archive/release-0.2.151/android.md`. The signed file against the live server over 0.2.145, and over 0.2.137 by the
+  line in the app and taps alone. The tag's code on Android 16 against the test server: 47 checks, 46 right, the other one is old (#479). **Not on a real
+  phone.**
+- **0.2.152 is taken** by the way-back file (20152, the plain code of `v0.2.145`; `way-back.md` there), so the next version is 0.2.153, the web's
+  included. The offer goes back by `.env.bak.pre-apk-0.2.151`, the server image is `rollback-166b4add`.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
@@ -463,11 +474,11 @@ What decides is an update over a real history, not a fresh install. In this orde
 4. **The very file on an emulator, against the live server,** before it goes to the server: two throwaway accounts, the published version with a history, the file over it, deleted the same day.
 5. The file and its `.sha256` into `~/fireplace/apk/`. `GET /version` still offers the old one, so nobody is told.
 6. **The phone that decides** takes it by its link. Whoever holds it gets steps in their own words, among them four looks BEFORE the update. The pages they tap through and what they can meet afterwards, word for word: `android-update-signs.md`. Look at the phone's Wi-Fi before anybody loads 56 MB: on a weak 2.4 GHz line 1.3 MB came in six minutes, on 5 GHz the whole file in 1.7 s.
-7. **The announcement is a step of its own, with its own yes from the owner:** the three `ANDROID_APK_*` values in the server's `.env`, then `./deploy-backend.sh`. That replaces the server's container (about 2 s without an answer) and builds the NEWEST commit of master, not the tag: read "Before EITHER half" in the rule `production-vm-deploy` first.
+7. **The announcement is a step of its own, with its own yes from the owner:** the three `ANDROID_APK_*` values in the server's `.env`, then `./deploy-backend.sh` ON THE SERVER (`~/fireplace`). That replaces the server's container (about 2 s without an answer) and builds the NEWEST commit of master, not the tag: read "Before EITHER half" in the rule `production-vm-deploy` first.
    - Look at the base image too (`docker buildx imagetools inspect node:22-alpine` beside `docker buildx du --verbose`): a newer one gives the server another Node by this very step.
-   - Then the smoke check with the commit of the live WEB build (`/version.json`): `node post-deploy-smoke.mjs --commit <sha>`. Without `--commit` it looks for master's commit in the web files and says FAILED on a good server.
+   - Then the smoke check with the commit of the live WEB build (`/version.json`): `node scripts/smoke/post-deploy-smoke.mjs --commit <sha>`. Without `--commit` it looks for master's commit in the web files and says FAILED on a good server.
    - The offer alone goes back by the copy of `.env` and `./deploy-backend.sh` only while no server file on master (`backend/`, `docker-compose.prod.yml`, `infra/`, `deploy-backend.sh`) differs from the running commit; after that the script is a server release of its own. Before the copy goes back: did any other value in `.env` change since? Then only the three `ANDROID_APK_*` lines go back.
-8. **Right after it, once as somebody who is offered it.** The oldest version that many may still have, on an emulator, signed in, with a small history: two throwaway accounts on the live server, on the owner's yes, not during the nightly backup (04:00 UTC). A cold start, the line, "Pobierz", the browser, the install, all by taps; the rows before, after and at a second start. Nothing earlier shows the line itself: the app takes only an `https` link on its own server's host (`apk_update_service.dart`), so the test server never offers one. For 0.2.137 this took 26 minutes, from 0.2.120.
+8. **Right after it, once as somebody who is offered it.** The oldest version that many may still have, on an emulator, signed in, with a small history: two throwaway accounts on the live server, on the owner's yes, not during the nightly backup (04:00 UTC). A cold start, the line, "Pobierz", the browser, the install, all by taps; the rows before, after and at a second start. Nothing earlier shows the line itself: the app takes only an `https` link on its own server's host (`apk_update_service.dart`), so the test server never offers one. For 0.2.137 this took 26 minutes, from 0.2.120; for 0.2.151 four, from 0.2.137, because the older version stood signed in and closed before the offer.
 
 Between the tag and the phone's yes nothing under `frontend/` is merged: a repair must fit on top of exactly this version.
 
