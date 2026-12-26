@@ -8,20 +8,25 @@ import '../services/local_data_eraser.dart';
 ///    there, before any store was emptied ([LocalDataEraseReport.started]).
 /// 2. [disconnect] closes the connection and the stores it writes to, so
 ///    nothing that arrives now lands behind the eraser.
-/// 3. [eraser] empties the stores.
-/// 4. [reportPartial] when one of them refused, for the login screen: the
+/// 3. [forgetKeys] drops the open stores with the keys they hold in memory,
+///    and the lock's: the next person's messages would be sealed with keys that
+///    are gone from the disk.
+/// 4. [eraser] empties the stores.
+/// 5. [reportPartial] when one of them refused, for the login screen: the
 ///    screen that asked for the erase is gone by then.
-/// 5. [rereadPasscode] forgets the erased lock, reads the emptied store and
-///    lifts the lock screen. Last, so what comes into view is the login screen.
+/// 6. [rereadPasscode] reads the emptied store and lifts the lock screen.
+///    Last, so what comes into view is the login screen.
 Future<LocalDataEraseReport> eraseThisDevice({
   required Future<bool> Function() signOut,
   required void Function() disconnect,
+  required Future<void> Function() forgetKeys,
   required LocalDataEraser eraser,
   required void Function() reportPartial,
   required Future<void> Function() rereadPasscode,
 }) async {
   if (!await signOut()) return const LocalDataEraseReport.notStarted();
   disconnect();
+  await forgetKeys();
   final report = await eraser.eraseEverything();
   if (!report.complete) reportPartial();
   await rereadPasscode();

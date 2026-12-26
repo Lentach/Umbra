@@ -122,7 +122,7 @@ class PasscodeProvider extends ChangeNotifier {
     ContentKeyWrap? vault,
     PasscodeUnlockGate? gate,
     E2eLockRevoker? revoker,
-    @visibleForTesting LockSignalOpener? openLockSignalFn,
+    @visibleForTesting PasscodeSignalOpener? openLockSignalFn,
     bool? wrapKeys,
     @visibleForTesting bool Function()? canRelaunch,
     @visibleForTesting void Function()? relaunch,
@@ -155,7 +155,10 @@ class PasscodeProvider extends ChangeNotifier {
     // owns. Last-writer-wins is correct: the app has exactly one live
     // PasscodeProvider.
     PasscodeWrapHook.afterRawKeysLanded = wrapRawKeysNow;
-    _lockSignal = (openLockSignalFn ?? openLockSignal)(_lockFromPeer);
+    _lockSignal = (openLockSignalFn ?? openLockSignal)(
+      _lockFromPeer,
+      onPeerErases: _eraseFromPeer,
+    );
   }
 
   static int _wallClock() => DateTime.now().millisecondsSinceEpoch;
@@ -363,14 +366,47 @@ class PasscodeProvider extends ChangeNotifier {
     await (lock ? _forgetDeparture() : _storeDeparture());
   }
 
-  /// Everything on this device was erased, the vault's record with it. The
-  /// vault forgets it, too: it would seal the keys of whoever signs in next on
-  /// this page with a salt that is gone, and after a restart nothing could open
-  /// them. The other tabs remember the same record and start anew.
-  Future<void> rereadErased() async {
-    await _vault.disableWrapping();
-    _lockSignal.announce();
-    await initialize();
+  /// Everything on this device is about to be erased. The open stores keep
+  /// their content keys in memory, and the vault its salt: what the next person
+  /// writes would be sealed with keys that are gone from the disk, and lost at
+  /// the next start. So both go first, here and in the other tabs.
+  Future<void> beforeErase() async {
+    _lockSignal.announceErase();
+    await _dropStores();
+    if (_wrapKeys) await _vault.disableWrapping();
+  }
+
+  /// Everything was erased. Said again for a tab that has started in between
+  /// and may have read the old keys.
+  Future<void> afterErase() {
+    _lockSignal.announceErase();
+    return initialize();
+  }
+
+  /// Another tab is erasing everything. Whatever the lock says here, a row this
+  /// tab writes from now on is sealed with a key nobody has, and stands in the
+  /// way of the next person. So its encryption goes down and stays down, and
+  /// the page starts anew as soon as our site answers.
+  Future<void> _eraseFromPeer() async {
+    _gate.close();
+    _vault.lock();
+    await _dropStores();
+    while (true) {
+      await _startAnew();
+      await Future<void>.delayed(const Duration(seconds: 5));
+    }
+  }
+
+  /// An erase goes on whatever becomes of this: a store that does not close
+  /// must not keep the person's data on the device.
+  Future<void> _dropStores() async {
+    try {
+      await _revoker.revoke().timeout(const Duration(seconds: 5));
+    } on Object catch (e) {
+      E2ePersistentDiag.record('ERASE_STORES_NOT_DROPPED', {
+        'errorType': e.runtimeType.toString(),
+      });
+    }
   }
 
   /// The flag alone, never throwing: a store that cannot even answer this is
@@ -469,7 +505,8 @@ class PasscodeProvider extends ChangeNotifier {
     if (!_modeAllowed(mode)) return false;
     final salt = generatePasscodeSalt();
     final verifier = await _derive(passcode, salt, kPasscodeKdfIterations);
-    if (verifier == null) return false;
+    // Asked again: working the key out takes its time.
+    if (verifier == null || !await _knowsTheLock()) return false;
 
     await _store.saveCredential(
       mode: mode,
@@ -487,12 +524,12 @@ class PasscodeProvider extends ChangeNotifier {
 
   /// Whether the lock on the disk is still the one this page knows.
   ///
-  /// Nothing is ever sealed under a lock that the disk does not know at that
-  /// moment: such a key can never be opened again, and every chat is lost with
-  /// it. Another tab may have turned the lock on or off or changed the code,
-  /// and no tab tells the others. So whoever takes a code, moves the lock or
-  /// seals a key asks here first. The two salts tell: a new lock and a new code
-  /// make new ones, and turning it off deletes them.
+  /// Nothing is ever sealed under a key that the disk does not know: it can
+  /// never be opened again, and every chat is lost with it. Another tab may
+  /// have turned the lock on or off or changed the code, and no tab tells the
+  /// others. So whoever takes a code, moves the lock or seals a key asks here
+  /// first. The two salts tell: a new lock and a new code make new ones, and
+  /// turning it off deletes them.
   Future<bool> _knowsTheLock() async {
     if (!_canRelaunch()) return true; // no tabs, so nobody else
     try {
@@ -506,11 +543,12 @@ class PasscodeProvider extends ChangeNotifier {
   }
 
   /// This page knows another lock than the disk: a fresh one takes its place.
-  /// Comes back only when our site does not answer; nothing was changed then.
+  /// Comes back only when that does not happen, above all because our site does
+  /// not answer; nothing was changed then.
   Future<void> _startAnew() async {
     if (!await _siteAnswers()) return;
     _relaunch();
-    await Completer<void>().future; // the page goes, nobody needs an answer
+    await Future<void>.delayed(const Duration(seconds: 10));
   }
 
   /// True while a new code takes the old one's place, or the lock is being

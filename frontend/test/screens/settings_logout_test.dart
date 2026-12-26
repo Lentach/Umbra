@@ -6,6 +6,7 @@ import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/passcode_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/settings_screen.dart';
+import 'package:fireplace/services/e2e_lock_revoker.dart';
 import 'package:fireplace/services/local_data_eraser.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:flutter/material.dart';
@@ -41,7 +42,11 @@ void main() {
   late _Auth auth;
   late FakeLocalDataEraser eraser;
 
+  /// What the eraser had done when the stores forgot their keys.
+  late int erasesAtForget;
+
   setUp(() {
+    erasesAtForget = -1;
     SharedPreferences.setMockInitialValues({});
     auth = _Auth();
     eraser = FakeLocalDataEraser();
@@ -60,6 +65,10 @@ void main() {
             create: (_) => PasscodeProvider(
               store: MemoryPasscodeStore(),
               kdf: FakePasscodeKdf(),
+              revoker: E2eLockRevoker()
+                ..onRevoke = () async {
+                  erasesAtForget = eraser.calls;
+                },
             ),
           ),
         ],
@@ -110,6 +119,7 @@ void main() {
     expect(eraser.calls, 1);
     expect(auth.logouts, 1);
     expect(auth.erasesAtLogout, 0, reason: 'the logout precedes the erase');
+    expect(erasesAtForget, 0, reason: 'the stores forget their keys first');
   });
 
   testWidgets('web cancel does nothing', (tester) async {

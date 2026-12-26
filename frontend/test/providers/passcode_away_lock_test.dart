@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/providers/passcode_provider.dart';
 import 'package:fireplace/services/e2e_lock_revoker.dart';
-import 'package:fireplace/services/encryption/content_key_manager.dart';
 import 'package:fireplace/services/encryption/content_key_wrap.dart';
 import 'package:fireplace/services/passcode_kdf.dart';
 import 'package:fireplace/services/passcode_store.dart';
@@ -709,24 +708,62 @@ void main() {
       });
     });
 
-    test('everything is erased here, and somebody signs in on the same page: '
-        'their keys can be opened after a restart; the other tab starts '
-        'anew', () {
+    test('turned on there while the code is being worked out here (a page that '
+        'was put to sleep)', () {
+      fakeAsync((async) {
+        final kdf = _HeldKdf();
+        final here = tab(async, kdf: kdf)..boots();
+        final held = kdf.hold = Completer<void>();
+        bool? done;
+        unawaited(
+          here.lock
+              .enable(passcode: next, mode: PasscodeMode.digits6)
+              .then((ok) => done = ok),
+        );
+        async.flushMicrotasks();
+        tab(async).withPasscode();
+
+        kdf.hold = null;
+        held.complete();
+        async.flushMicrotasks();
+
+        expect(done, isFalse);
+        expectReadableNextTime(async, code: code);
+      });
+    });
+
+    test('everything is erased in another tab while there is no line: this one '
+        'forgets its keys at once and starts anew when the line is back', () {
       fakeAsync((async) {
         final browser = FakeLockSignalHub();
+        final other = _Tab(async, store, vaultStore, browser: browser)..boots();
         final here = _Tab(async, store, vaultStore, browser: browser)
-          ..withPasscode();
-        final other = _Tab(async, store, vaultStore, browser: browser)
-          ..unlocks(code);
-        store.record = PasscodeRecord.disabled;
-        vaultStore.store.clear();
-        settle(async, here.lock.rereadErased());
-        expect(other.restarts, 1);
+          ..boots()
+          ..site = () async => false;
 
-        final keys = ContentKeyManager(vaultStore, wrap: here.vault);
-        expect(settle(async, keys.mintContentKey()), isNotNull);
+        settle(async, other.lock.beforeErase());
+        async.elapse(const Duration(minutes: 1));
+        expect((here.revoked, here.restarts), (1, 0));
 
-        expectReadableNextTime(async);
+        here.site = () async => true;
+        async.elapse(const Duration(seconds: 6));
+        expect((here.revoked, here.restarts), (1, 1));
+      });
+    });
+
+    test('the browser does not replace the page: after ten seconds it says so '
+        'and takes the next try', () {
+      fakeAsync((async) {
+        final other = tab(async)..withPasscode();
+        final here = tab(async)..boots();
+        settle(async, other.lock.disable(passcode: code));
+        PasscodeUnlockResult? result;
+        unawaited(here.lock.unlock(code).then((r) => result = r));
+
+        async.elapse(const Duration(seconds: 11));
+
+        expect(result, PasscodeUnlockResult.needsConnection);
+        expectStartsAnew(async, here, () => here.lock.unlock(code));
       });
     });
 
@@ -840,8 +877,8 @@ class _Tab {
         ..onRestore = () async {
           restored++;
         },
-      wrapKeys: web,
       openLockSignalFn: browser?.open,
+      wrapKeys: web,
       canRelaunch: () => web,
       relaunch: () => restarts++,
       vaultRecordOnDisk: () => ContentKeyWrap(meta: keys).readMeta(),

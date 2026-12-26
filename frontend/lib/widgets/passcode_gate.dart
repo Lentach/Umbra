@@ -172,15 +172,17 @@ class _PasscodeGateState extends State<PasscodeGate>
   Future<LocalDataEraseReport> _erase(BuildContext context) {
     final auth = context.read<AuthProvider>();
     final connection = context.read<ConnectionProvider>();
+    final passcode = context.read<PasscodeProvider>();
     final l10n = AppLocalizations.of(context);
     return eraseThisDevice(
       signOut: auth.logoutForErase,
       disconnect: () => connection.disconnect(isLogout: true),
+      forgetKeys: passcode.beforeErase,
       eraser: widget._eraser ?? DeviceLocalDataEraser(),
       reportPartial: () => auth.showNotice(
         kIsWeb ? l10n.logoutErasePartial : l10n.erasePartialDevice,
       ),
-      rereadPasscode: context.read<PasscodeProvider>().rereadErased,
+      rereadPasscode: passcode.afterErase,
     );
   }
 }

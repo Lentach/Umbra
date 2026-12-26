@@ -240,15 +240,15 @@ class MemorySecureKv implements SecureKv {
 class FakeContentSealer implements ContentSealer {
   @override
   Future<Uint8List?> seal(Uint8List key, Uint8List plaintext) async =>
-      Uint8List.fromList([...key.take(4), ...plaintext]);
+      Uint8List.fromList([...key, ...plaintext]);
 
   @override
   Future<Uint8List?> unseal(Uint8List key, Uint8List sealed) async {
-    if (sealed.length < 4) return null;
-    for (var i = 0; i < 4; i++) {
+    if (sealed.length < key.length) return null;
+    for (var i = 0; i < key.length; i++) {
       if (sealed[i] != key[i]) return null;
     }
-    return Uint8List.fromList(sealed.sublist(4));
+    return Uint8List.fromList(sealed.sublist(key.length));
   }
 }
 
@@ -257,11 +257,16 @@ class FakeContentSealer implements ContentSealer {
 /// payload (like the real signal). [web-only: retire with §7]
 class FakeLockSignalHub {
   final List<void Function()> _listeners = <void Function()>[];
+  final Map<void Function(), void Function()?> _onErase = {};
   int announcements = 0;
 
-  LockSignal open(void Function() onPeerLocked) {
+  LockSignal open(
+    void Function() onPeerLocked, {
+    void Function()? onPeerErases,
+  }) {
     final tab = _FakeTabSignal(this, onPeerLocked);
     _listeners.add(onPeerLocked);
+    _onErase[onPeerLocked] = onPeerErases;
     return tab;
   }
 }
@@ -277,6 +282,13 @@ class _FakeTabSignal implements LockSignal {
     _hub.announcements++;
     for (final listener in List<void Function()>.of(_hub._listeners)) {
       if (listener != _onPeerLocked) listener();
+    }
+  }
+
+  @override
+  void announceErase() {
+    for (final listener in List<void Function()>.of(_hub._listeners)) {
+      if (listener != _onPeerLocked) _hub._onErase[listener]?.call();
     }
   }
 
