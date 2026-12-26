@@ -191,7 +191,7 @@ void main() {
       provider.onLocalHistoryWiped();
 
       expect(provider.replyingToMessage, isNull);
-      expect(provider.editingMessage, isNull);
+      expect(conversations.editedIn(10), isNull);
       expect(conversations.conversations.single.pinnedMessagePreview, isNull);
       expect(conversations.conversations.single.pinnedMessageId, isNull);
       expect(conversations.getUnreadCount(10), 0);
@@ -221,7 +221,7 @@ void main() {
     test('setReplyingTo invokes registered composer focus request', () {
       final provider = MessagingProvider();
       var focusCalls = 0;
-      provider.setComposerFocusRequest(() => focusCalls++);
+      provider.addComposer(() => focusCalls++);
 
       provider.setReplyingTo(
         MessageModel(

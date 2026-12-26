@@ -40,7 +40,8 @@ extension MessagingActions on MessagingProvider {
 
   /// Optimistically apply a TEXT edit to a sent message, then send it over
   /// the box (item 4). Only own TEXT rows with a local id and a wire id are
-  /// editable.
+  /// editable. One that cannot go out is reported and stands in the composer
+  /// with its words, for the person to end.
   void editMessage(int messageId, String newContent) {
     // Same marking as a sent text (A3-UTL-03); an edit to a label's literal
     // text must not become the fake "unreadable" row either.
@@ -50,27 +51,27 @@ extension MessagingActions on MessagingProvider {
     if (activeConversationId == null) return;
 
     final original = _timeline.rowById(messageId);
-    if (original == null) {
-      // The open chat does not hold it (the target came from another chat):
-      // leave edit mode, or every later send would be swallowed by it.
-      cancelEditMessage();
+    if (original != null && original.content == trimmed) {
+      _conversationsProvider?.endEdit(activeConversationId);
       return;
     }
-    if (original.conversationId != activeConversationId ||
+    // No row: those of the chat are not read yet.
+    final message =
+        original ?? _conversationsProvider?.editedIn(activeConversationId);
+    if (message != null && editWindowOver(message)) {
+      _actions.reportFailure(BoxActionFailure.editTooLate);
+      return;
+    }
+    if (original == null ||
+        original.conversationId != activeConversationId ||
         original.senderId != _account.userId ||
         !isLocalMessageId(messageId) ||
         original.wireId == null ||
-        original.messageType != MessageType.text ||
-        DateTime.now().difference(original.createdAt) >= kMessageEditWindow) {
-      cancelEditMessage();
-      return;
-    }
-    if (original.content == trimmed) {
-      cancelEditMessage();
+        original.messageType != MessageType.text) {
+      _actions.reportFailure(BoxActionFailure.edit);
       return;
     }
 
-    _pendingEdits[messageId] = original;
     // A box edit's time is its envelope's `ts`, in whole ms: every device
     // keeps the same `editedAt` for last-writer-wins (E19b).
     final editedAt = wholeMsNow();
@@ -83,37 +84,10 @@ extension MessagingActions on MessagingProvider {
       _conversationsProvider?.updateLastMessage(activeConversationId, edited);
     }
     _updateCacheIfWarm(activeConversationId);
-    cancelEditMessage();
+    _conversationsProvider?.editSent(original);
     notifyListeners();
 
     _editOverBox(original, trimmed, editedAt).ignore();
-  }
-
-  /// Restore the pre-edit row after a failure: in-memory row, the persisted
-  /// plaintext record, and the conversation-list preview. Without all three a
-  /// failed edit would resurrect on reopen and diverge from the peer.
-  void _revertPendingEdit(int messageId) {
-    final original = _pendingEdits.remove(messageId);
-    if (original == null) return;
-    if (_timeline.replaceFirst((m) => m.id == messageId, (_) => original)) {
-      _chatRows.reEnrichQuotes();
-      _updateCacheIfWarm(original.conversationId);
-    }
-    // Roll back the persisted plaintext written with the optimistic edit —
-    // unless the message was deleted meanwhile: [original] is a whole record
-    // and its purge already ran (as in [ChatRows.update]).
-    if (!_timeline.isDeleted(messageId)) {
-      _records.persist(original).ignore();
-    }
-    final lastMessages = _conversationsProvider?.lastMessages;
-    if (lastMessages != null &&
-        lastMessages[original.conversationId]?.id == messageId) {
-      _conversationsProvider?.updateLastMessage(
-        original.conversationId,
-        original,
-      );
-    }
-    notifyListeners();
   }
 
   void pinMessage(int conversationId, int messageId) {
@@ -147,15 +121,15 @@ extension MessagingActions on MessagingProvider {
       : Future.value(false);
 
   /// Remove messages whose expiresAt has passed, from the open chat, the
-  /// caches, the badges and the chat list, which shows the newest one left
-  /// instead.
+  /// caches, the badges, the composers and the chat list, which shows the
+  /// newest one left instead.
   /// Called every second by the chat list's timer.
   void removeExpiredMessages() {
     final now = DateTime.now();
     final expired = _timeline.expire(now);
     final chats = _conversationsProvider?.chatsWithExpiredLast(now);
     _chatRows.showLastLeft(chats ?? const []);
-    _conversationsProvider?.dropExpiredUnread(now);
+    _conversationsProvider?.messagesRanOut(now);
     if (expired) notifyListeners();
   }
 }

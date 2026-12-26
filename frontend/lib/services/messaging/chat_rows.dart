@@ -796,7 +796,7 @@ final class BoxChatRows implements ChatRows {
     if (purge != null) firePurge(purge);
 
     _timeline.removeWhere((m) => m.id == messageId);
-    _chats.dropUnread(messageId);
+    _chats.messageGone(messageId);
 
     if (_chats.lastMessage(conversationId)?.id == messageId) {
       showLastLeft([conversationId]);

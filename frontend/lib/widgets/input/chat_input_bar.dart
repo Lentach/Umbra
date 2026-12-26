@@ -168,12 +168,13 @@ class ChatInputBarState extends State<ChatInputBar>
     _ownUserId ??= convs.currentUserId;
     final messaging = context.read<MessagingProvider>();
     if (_messagingProvider != messaging) {
-      _messagingProvider?.removeListener(_onMessagingProviderChanged);
-      _messagingProvider = messaging;
-      messaging.addListener(_onMessagingProviderChanged);
-      messaging.setComposerFocusRequest(_requestComposerFocus);
+      _messagingProvider
+        ?..removeListener(_onMessagingProviderChanged)
+        ..removeComposer(_onTargetPicked);
+      _messagingProvider = messaging
+        ..addListener(_onMessagingProviderChanged)
+        ..addComposer(_onTargetPicked);
       _onReplyTargetChanged(messaging.replyingToMessage);
-      _onEditTargetChanged(_editTarget(messaging));
     }
   }
 
@@ -183,7 +184,6 @@ class ChatInputBarState extends State<ChatInputBar>
     if (oldWidget.conversationId == widget.conversationId) return;
     // The pane shows another chat: the field is that chat's from here on.
     _typingDebounceTimer?.cancel();
-    _lastEditingMessage = null;
     _showTypedText(otherChat: true);
   }
 
@@ -204,8 +204,9 @@ class ChatInputBarState extends State<ChatInputBar>
     }
     _collapseGuardTimer?.cancel();
     composerKeyboardCollapseGuard.value = false;
-    _messagingProvider?.setComposerFocusRequest(null);
-    _messagingProvider?.removeListener(_onMessagingProviderChanged);
+    _messagingProvider
+      ?..removeComposer(_onTargetPicked)
+      ..removeListener(_onMessagingProviderChanged);
     _conversationsProvider?.removeListener(_onConversationsChanged);
     _attachment.removeListener(_onAttachmentChanged);
     _attachment.dispose();
@@ -279,8 +280,8 @@ class ChatInputBarState extends State<ChatInputBar>
     final replyingTo = context.select<MessagingProvider, MessageModel?>(
       (m) => m.replyingToMessage,
     );
-    final editing = context.select<MessagingProvider, MessageModel?>(
-      _editTarget,
+    final editing = context.select<ConversationsProvider, bool>(
+      (c) => c.editedIn(widget.conversationId) != null,
     );
 
     final activeTimer = context.select<ConversationsProvider, int?>(
@@ -392,10 +393,11 @@ class ChatInputBarState extends State<ChatInputBar>
               ),
 
             // Editing banner
-            if (editing != null)
+            if (editing)
               EditPreviewBar(
-                onDismiss: () =>
-                    context.read<MessagingProvider>().cancelEditMessage(),
+                onDismiss: () => context
+                    .read<ConversationsProvider>()
+                    .endEdit(widget.conversationId),
               ),
 
             if (activeTimer != null)

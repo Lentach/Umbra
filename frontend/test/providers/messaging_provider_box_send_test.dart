@@ -780,7 +780,9 @@ void main() {
         senderId: senderId,
         senderUsername: senderId == 2 ? 'bob' : 'alice',
         conversationId: 10,
-        createdAt: DateTime.utc(2026, 9, 20),
+        // Of today: a disappearing one that nobody read is gone after a day,
+        // and a message that is gone is quoted no more.
+        createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
         wireId: wireId,
       );
 

@@ -66,6 +66,7 @@ import '../utils/e2e_envelope.dart';
 import '../utils/media_metadata.dart';
 import '../utils/media_preview_metadata.dart';
 import '../utils/message_edit_eligibility.dart';
+import '../utils/message_expiry.dart';
 import '../utils/message_ids.dart';
 import '../utils/reply_preview_helper.dart';
 import 'conversation_helpers.dart' as conv_helpers;
@@ -367,15 +368,6 @@ class MessagingProvider extends ChangeNotifier {
   /// Message being replied to (set when user taps Reply in bubble bottom sheet).
   MessageModel? _replyingToMessage;
 
-  /// Message currently being edited (set when the user taps Edit in the context
-  /// menu; cleared on send/cancel). Drives the composer "editing" banner.
-  MessageModel? _editingMessage;
-
-  /// Pre-edit row kept per messageId so a box edit no device took can
-  /// restore the optimistic in-place update verbatim (copyWith can't reset
-  /// editedAt to null, so we keep the whole row).
-  final Map<int, MessageModel> _pendingEdits = {};
-
   /// Friends whose new-key PreKey frame waits CALMLY for a tap (decision 152,
   /// option C), by peer id. RAM only: the journal re-offer recreates it.
   /// Written by [_holds] alone; [_frames] reads it.
@@ -667,8 +659,16 @@ class MessagingProvider extends ChangeNotifier {
   /// The rows of the open chat, oldest first.
   List<MessageModel> get messages => _timeline.rows;
 
-  MessageModel? get replyingToMessage => _replyingToMessage;
-  MessageModel? get editingMessage => _editingMessage;
+
+  /// The message being replied to, unless it is gone: no quote outlives its
+  /// message.
+  MessageModel? get replyingToMessage {
+    final target = _replyingToMessage;
+    if (target == null) return null;
+    final gone = _timeline.isDeleted(target.id) || isMessageExpired(target);
+    return gone ? null : target;
+  }
+
   bool get showPingEffect => _alerts.pingShowing;
   int? get currentUserId => _account.userId;
 
@@ -715,7 +715,7 @@ class MessagingProvider extends ChangeNotifier {
   /// of another chat is never quoted: the envelope would carry its snippet,
   /// sender and wire id to someone who was not in that conversation.
   MessageModel? _replyTargetIn(int conversationId) {
-    final rt = _replyingToMessage;
+    final rt = replyingToMessage;
     return rt != null && rt.conversationId == conversationId ? rt : null;
   }
 
@@ -885,18 +885,27 @@ class MessagingProvider extends ChangeNotifier {
 
   // ---------- Reply-To ----------
 
-  VoidCallback? _composerFocusRequest;
+  /// How each composer that is mounted takes the focus. There can be several:
+  /// a chat lies over another one, or over the pane beside the chat list.
+  final List<VoidCallback> _composers = [];
 
   /// Registered by [ChatInputBar] so reply gestures can focus the composer in the
-  /// same user-gesture turn (required for iOS Safari PWA keyboard).
-  void setComposerFocusRequest(VoidCallback? request) {
-    _composerFocusRequest = request;
+  /// same user-gesture turn (required for iOS Safari PWA keyboard). Every one is
+  /// asked; the one on the uppermost screen takes it.
+  void addComposer(VoidCallback focus) => _composers.add(focus);
+
+  void removeComposer(VoidCallback focus) => _composers.remove(focus);
+
+  void _focusComposer() {
+    for (final focus in _composers) {
+      focus();
+    }
   }
 
   void setReplyingTo(MessageModel? msg) {
     _replyingToMessage = msg;
     if (msg != null) {
-      _composerFocusRequest?.call();
+      _focusComposer();
     }
     notifyListeners();
   }
@@ -908,21 +917,13 @@ class MessagingProvider extends ChangeNotifier {
     }
   }
 
-  /// Enter edit mode for [msg]; the composer prefills its text and routes send
-  /// to [editMessage]. Focuses the composer like reply.
+  /// [msg] is edited in the composer of its chat, whose send goes to
+  /// [editMessage] then. Focuses the composer like reply.
   void beginEditMessage(MessageModel msg) {
-    _editingMessage = msg;
     _replyingToMessage = null;
-    _composerFocusRequest?.call();
+    _conversationsProvider?.beginEdit(msg);
+    _focusComposer();
     notifyListeners();
-  }
-
-  /// Leave edit mode without sending.
-  void cancelEditMessage() {
-    if (_editingMessage != null) {
-      _editingMessage = null;
-      notifyListeners();
-    }
   }
 
   // ---------- Ping Effect ----------
@@ -946,8 +947,6 @@ class MessagingProvider extends ChangeNotifier {
       _timeline.reset(TimelineReset.freshConnect);
       _signalSender.reset(SignalReset.freshConnect);
       _replyingToMessage = null;
-      _editingMessage = null;
-      _pendingEdits.clear();
       _frames.reset(SendReset.freshConnect);
       _owed.reset(SendReset.freshConnect);
       _lists.reset(ListReset.freshConnect);
@@ -964,15 +963,13 @@ class MessagingProvider extends ChangeNotifier {
       _profile.reset(ProfileReset.freshConnect);
       _outbox.reset(OutboxReset.freshConnect);
     } else {
-      // Reconnect (same user): keep messages to avoid flicker.
-      // Clear typing/recording indicators (stale after reconnect).
+      // Reconnect (same user): the open chat stays as it is, with the reply
+      // that is being written in it. Clear typing/recording indicators (stale
+      // after reconnect).
       // NOTE: who was asked to re-key ([FailedReads]) is deliberately KEPT on
       // reconnect — reconnect storms were exactly what re-fired the
       // rebuild-request loop.
       _signalSender.reset(SignalReset.reconnect);
-      _replyingToMessage = null;
-      _editingMessage = null;
-      _pendingEdits.clear();
       _lists.reset(ListReset.reconnect);
       _outbox.reset(OutboxReset.reconnect);
     }
@@ -992,8 +989,6 @@ class MessagingProvider extends ChangeNotifier {
     _timeline.reset(TimelineReset.signOut);
     _signalSender.reset(SignalReset.signOut);
     _replyingToMessage = null;
-    _editingMessage = null;
-    _pendingEdits.clear();
     _failed.reset();
     _alerts.reset(AlertReset.signOut);
     _chains.reset(ReadReset.signOut);
@@ -1026,8 +1021,6 @@ class MessagingProvider extends ChangeNotifier {
   void onLocalHistoryWiped() {
     _timeline.reset(TimelineReset.historyWiped);
     _replyingToMessage = null;
-    _editingMessage = null;
-    _pendingEdits.clear();
     _conversationsProvider?.onLocalHistoryWiped();
     notifyListeners();
   }

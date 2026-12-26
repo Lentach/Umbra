@@ -181,7 +181,7 @@ void main() {
       expect(await shell.offer(entry), isTrue);
       await shell.settle();
 
-      shell.conversations.dropUnread(entry.localId);
+      shell.conversations.messageGone(entry.localId);
       expect(shell.cardStands, isTrue, reason: 'the app is hidden');
 
       await shell.comeBack();

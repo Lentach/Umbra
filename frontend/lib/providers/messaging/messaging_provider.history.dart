@@ -67,15 +67,12 @@ extension MessagingHistory on MessagingProvider {
   }
 
   /// Makes [rows] — those of [conversationId] — the open chat's rows, oldest
-  /// first, without the ones deleted here or expired. A reply or edit target
-  /// picked in another chat is dropped: the composer is shared across chats
-  /// on the desktop split view and must not show, quote or edit it here.
+  /// first, without the ones deleted here or expired. A reply target picked in
+  /// another chat is dropped: the composer is shared across chats on the
+  /// desktop split view and must not show or quote it here.
   void _installChat(int conversationId, Iterable<MessageModel> rows) {
     if (_replyingToMessage?.conversationId != conversationId) {
       _replyingToMessage = null;
-    }
-    if (_editingMessage?.conversationId != conversationId) {
-      _editingMessage = null;
     }
     _timeline.openChat(conversationId, rows, DateTime.now());
     _chatRows.reEnrichQuotes();

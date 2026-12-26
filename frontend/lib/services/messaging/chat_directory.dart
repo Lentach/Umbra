@@ -86,8 +86,8 @@ abstract interface class ChatDirectory {
   void markHeldSeen(int conversationId);
 
   /// Message [localId] is gone, read or not: its chat's badge counts it no
-  /// longer.
-  void dropUnread(int localId);
+  /// longer, and an edit of it is over.
+  void messageGone(int localId);
 
   /// Something arrived in chat [conversationId] while the page is hidden: the
   /// web page asks for its card (decision 76). Nothing while it is visible.
@@ -205,7 +205,7 @@ final class ConversationsChatDirectory implements ChatDirectory {
       provider?.markHeldSeen(conversationId);
 
   @override
-  void dropUnread(int localId) => provider?.dropUnread(localId);
+  void messageGone(int localId) => provider?.messageGone(localId);
 
   @override
   void postHiddenArrivalCard(int conversationId) =>

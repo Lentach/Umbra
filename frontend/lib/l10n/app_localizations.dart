@@ -3074,6 +3074,12 @@ abstract class AppLocalizations {
   /// **'Nie udało się zapisać edycji. Spróbuj ponownie.'**
   String get snackbarBoxEditFailed;
 
+  /// No description provided for @snackbarBoxEditTooLate.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie zapisano: wiadomość można edytować tylko przez 15 minut.'**
+  String get snackbarBoxEditTooLate;
+
   /// No description provided for @snackbarBoxDeleteFailed.
   ///
   /// In pl, this message translates to:
