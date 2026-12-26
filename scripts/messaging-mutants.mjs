@@ -1348,7 +1348,7 @@ const LAST_LINE = [
   ll('LL26', 'the row jumps to the day the chat was made while the store is read',
     '        _lastMessages[conversationId]?.createdAt ??\n        _lastSought[conversationId]?.at;\n', '        _lastMessages[conversationId]?.createdAt;\n', CR_TESTS, CONVS),
   ll('LL27', 'the row keeps the place of a message that went, for nobody says that none is left',
-    '      _chats.offerLastMessage(question, chat, shown);\n', '      if (shown != null) _chats.offerLastMessage(question, chat, shown);\n'),
+    '      _chats.offerLastMessage(question, chat, left[chat]);\n', '      if (left[chat] != null) {\n        _chats.offerLastMessage(question, chat, left[chat]);\n      }\n'),
   ll('LL28', 'the list is not drawn anew when no message is left',
     '    if (message == null) {\n      notifyListeners();\n', '    if (message == null) {\n', CR_TESTS, CONVS),
   ll('LL29', 'the pinned text of an erased chat comes back with it',
