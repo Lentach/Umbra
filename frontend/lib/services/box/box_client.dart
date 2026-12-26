@@ -398,6 +398,16 @@ class BoxClient {
     _aliveCheck = Timer(kBoxResumeGrace, judge);
   }
 
+  /// Another page of this browser that followed the same queues is gone. The
+  /// box serves the newest subscriber alone and tells nobody when that one
+  /// leaves: ask for the whole set again, over the connection that stands. A
+  /// connection still coming up does so by itself.
+  void takeOver() {
+    if (_state != BoxState.ready) return;
+    _asked.clear();
+    _askOwed();
+  }
+
   /// Drops the connection and stops reconnecting. The subscribe set is kept:
   /// the next [connect] re-subscribes it.
   void close() {

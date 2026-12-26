@@ -710,6 +710,42 @@ void main() {
       },
     );
 
+    test('a page that followed the same queues is gone: the whole set is asked '
+        'for again, once, over the same connection', () {
+      fakeAsync((clock) {
+        ready(clock);
+        final queues = [_queue(1), _queue(2)];
+        subscribe(clock, queues);
+
+        box.takeOver();
+        clock.elapse(const Duration(minutes: 5));
+
+        expect(asked, [
+          [0, rids(queues)],
+          [0, rids(queues)],
+        ]);
+        expect(queues.map(follows), everyElement(isTrue));
+        expect(socket.disposed, isFalse);
+      });
+    });
+
+    test('a page is gone while the connection still comes up: that one asks '
+        'for everything by itself, once', () {
+      fakeAsync((clock) {
+        ready(clock);
+        subscribe(clock, [_queue(1)]);
+        socket.serverDrop();
+        clock.elapse(const Duration(seconds: 30));
+        asked.clear();
+
+        box.takeOver();
+        sockets.last.serverConnect('S2');
+        clock.elapse(const Duration(minutes: 5));
+
+        expect(asked, hasLength(1));
+      });
+    });
+
     test(
       'with no time named is asked for after 30 s, then twice as long each '
       'time up to 4 min, and an ok starts over',
