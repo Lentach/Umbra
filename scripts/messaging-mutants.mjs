@@ -2670,6 +2670,12 @@ const LINE_WAITS = [
     '      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {\n', '      if (now.difference(looked) > kBoxCatchUpAsleep) {\n', LINE_TESTS, SESSION_LINE),
   line('LT46', 'what waited for his new key turns red when that is accepted, before his new address is here',
     '        return _awaitsNewAddress(friend, addresses.values) ? null : false;\n', '        return false;\n'),
+  line('LT47', 'a message whose timer runs out while only the inbox holds it up is never sent',
+    '            place.heldByInbox = true;\n', ''),
+  line('LT48', 'a message behind a shut gate goes after its own timer ran out',
+    '      place.heldByInbox &&\n          clock.now()', '      clock.now()'),
+  line('LT49', 'a message whose timer ran out behind an inbox goes any time later',
+    '              kBoxCatchUpLimit.inMilliseconds;\n', '              1 << 50;\n'),
   line('LT45', 'the app wires the messaging side beside the one place: no test over a real session has it',
     '            // Slice (f): a pending request that expired left the store.\n', '            ..onReadsIdle = messaging.onBoxReadsIdle\n            // Slice (f): a pending request that expired left the store.\n', WIRING_TESTS, CP),
 ];
@@ -3068,8 +3074,8 @@ const MUTANTS = [
   },
   {
     id: 'N06', pr: '2.0-4', file: `${PART}send.dart`, what: 'a video send does not notify for its optimistic row',
-    find: '    notifyListeners();\n\n    try {\n      if (videoBytes.length',
-    replace: '\n    try {\n      if (videoBytes.length',
+    find: '        mediaThumbHash: thumbHash,\n      ),\n    );\n    _clearReplyingToAfterSendStart();\n    notifyListeners();\n',
+    replace: '        mediaThumbHash: thumbHash,\n      ),\n    );\n    _clearReplyingToAfterSendStart();\n',
     tests: NOTIFY,
   },
   {
