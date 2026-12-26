@@ -52,6 +52,18 @@ The one build of `b1b5830f` (#490 on `974f6932`). The old page is the finished 0
 
 Published on 26 December, 09:44:16 to 09:44:35, with `deploy-web.ps1 -SkipBuild`, right after the saved live folder (100 files) had been compared with the live one. The smoke check passed, `main.dart.js` as served is the finished one, all 66 files fetched from outside are the build's, the sign-in page opens and shows `b1b5830f`, the server's log stayed without an error, the containers were not touched (server 0.2.145, `166b4add`). The way back: `~/web-rollback-ba4f389b`; before the upload it was compared file by file and played on copies on the server.
 
+## After: the phone's browser, 10:33 to 13:14
+
+These three plays belonged before the release and were missing there. Chrome 133 on Android 16 (emulator), lock after 1 minute, the finished files of both versions.
+
+| Play | 0.2.149 | 0.2.150 |
+|---|---|---|
+| Android's file picker open for 70 s, closed with "back" | not played | right: the chat is still open, nothing starts anew |
+| A file sent just before leaving, back after 150 s | right | right: the friend has it after 2 s, the lock asks, it stands once in the chat |
+| A file that needs 85 s, back after 150 s | **does not arrive** | **does not arrive**: on the return a red "Nie udało się przesłać" for about 2.5 s, no row in the chat |
+
+The last one is no change: the code that sends a file is the same in both versions. The page seems to stop sending once the phone's browser is in the background; the slowed line alone lets the same 4 MiB through in 85.5 s. On 0.2.149 the emulator drew nothing in that play, so the result was read from the page's text and at the friend's; the red text was seen there in a run with a slower line.
+
 ## Not driven
 
 An iPhone, a real push card, a computer that was asleep. A tab that still runs 0.2.149 beside one on 0.2.150 does not look at the disk: until it is loaded again, chats can still be lost from there. After "I forgot the code" on Android the loss is cured in the code and reaches the phones with their next version; there somebody who has lost nothing can still be told that stored messages were lost (#493).
