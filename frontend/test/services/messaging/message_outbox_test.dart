@@ -104,6 +104,18 @@ class _OutboxEncryption extends ScriptedSendEncryption {
   /// This many reads of a chat's kept copies fail: they answer with none.
   int failingReads = 0;
 
+  /// While set, a read of a chat's stored messages answers once this completes.
+  Completer<void>? recordsReadHold;
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
+    int conversationId,
+  ) async {
+    final records = await super.localMessageRecords(conversationId);
+    await recordsReadHold?.future;
+    return records;
+  }
+
   @override
   Future<Map<String, Map<String, dynamic>>> boxUnsent(
     int userId,
@@ -2369,14 +2381,60 @@ void main() {
       expect(recording.existsSync(), isFalse);
     });
 
+    test('one whose second upload is under way: its recording goes too', () async {
+      final recording = await recorded();
+      box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+      expect(await sendVoice(recording), isFalse);
+      outbox.sendEnded('m1');
+      final up = box.uploadHold = Completer<void>();
+      final retrying = outbox.retry('m1');
+      await settle();
+      expect(box.uploads, hasLength(2));
+
+      signInAs(next);
+      up.complete();
+      await retrying;
+      await nothingLeft();
+      expect(recording.existsSync(), isFalse);
+    });
+
     // A device whose queue is full gets one try an hour later, then waits
     // twice as long. That try is the next account's own.
+    Future<bool?> after(Duration wait, Future<bool?> Function() send) =>
+        withClock(Clock.fixed(DateTime.utc(2026).add(wait)), send);
+
+    test('a text whose page was asked for does not use up the next account\'s '
+        'one try at a full device', () async {
+      const words = 'https://example.com/a';
+      final page = Completer<http.Response>();
+      await http.runWithClient(() async {
+        showChat([pending('t1', text: words)]);
+        final sending = after(
+          kBoxPauseFirstProbeWait,
+          () => send('t1', text: words),
+        );
+        await settle();
+
+        signInAs(next);
+        nextBox.full.add(4);
+        showChat([pending('t2')]);
+        expect(await after(Duration.zero, () => send('t2')), isFalse);
+        await settle();
+        nextBox.full.clear();
+
+        page.complete(http.Response('', 404));
+        expect(await sending, isFalse);
+        showChat([pending('t3')]);
+        expect(
+          await after(kBoxPauseFirstProbeWait, () => send('t3')),
+          isTrue,
+        );
+      }, () => MockClient((_) => page.future));
+    });
+
     for (final what in ['a text', 'an attachment']) {
       test('$what that was looking whether others wait does not use up the '
           "next account's one try at a full device", () async {
-        Future<bool?> after(Duration wait, Future<bool?> Function() send) =>
-            withClock(Clock.fixed(DateTime.utc(2026).add(wait)), send);
-
         final read = encryption.waitingReadHold = Completer<void>();
         photoStarted();
         final sending = after(
@@ -2436,6 +2494,30 @@ void main() {
       expect(await sending, isFalse);
       await nothingLeft();
       expect(E2ePersistentDiag.entries, isEmpty);
+    });
+
+    test('a text whose friend is looked up anew for the send itself, and the log '
+        'does not name him', () async {
+      const words = 'https://example.com/a';
+      showChat([pending('t1', text: words)]);
+      final page = Completer<http.Response>();
+      await http.runWithClient(() async {
+        final sending = send('t1', text: words);
+        await settle();
+        final looked = encryption.holdFor[bob] = Completer<void>();
+        refreshLists();
+        page.complete(http.Response('', 404));
+        await settle();
+
+        await E2ePersistentDiag.clear();
+        signInAs(null);
+        // A sign-out fails the lookups that wait.
+        encryption.unverifiable.add(bob);
+        looked.complete();
+        expect(await sending, isFalse);
+        await nothingLeft();
+        expect(E2ePersistentDiag.entries, isEmpty);
+      }, () => MockClient((_) => page.future));
     });
 
     test('a kind of message that does not say when it starts is refused while '
@@ -2607,6 +2689,71 @@ void main() {
         expect(box.delivered, hasLength(goes));
       });
     }
+
+    test('the connection breaks while the lists are looked up for the send '
+        'itself, and there is a new one: nothing is sealed before its inbox is '
+        'read', () async {
+      await keepWaiting('w1', text: 'https://example.com/a');
+      final page = Completer<http.Response>();
+      await http.runWithClient(() async {
+        outbox.kick(bob);
+        await settle();
+        final lookup = encryption.fetchHold = Completer<void>();
+        refreshLists();
+        page.complete(http.Response('', 404));
+        await settle(80);
+        box.line = BoxLine.reading;
+        lookup.complete();
+        await settle(80);
+        expect(encryption.encryptCalls, isEmpty);
+
+        box.line = BoxLine.open;
+        outbox.caughtUp();
+        await settle(80);
+      }, () => MockClient((_) => page.future));
+      expect(box.delivered, hasLength(1));
+    });
+
+    test('a wake-up that comes while a try is under way is made good when that '
+        'breaks off', () async {
+      await keepWaiting('w1');
+      final answer = box.hold = Completer<void>();
+      box.answers.add(BoxSendOutcome.notSent);
+      outbox.kick(bob);
+      await settle(80);
+      expect(box.delivered, hasLength(1));
+
+      outbox.kick(bob);
+      box.hold = null;
+      answer.complete();
+      await settle(80);
+      expect(box.delivered, hasLength(2));
+      expect(await encryption.store.boxUnsentWaiting(own), isEmpty);
+    });
+
+    test('deleted while the line looks whether it went already, its page is not '
+        'asked for', () async {
+      await keepWaiting('w1', text: 'https://example.com/a');
+      showChat(await outbox.unsentRows(chat));
+      final look = encryption.recordsReadHold = Completer<void>();
+      var asked = 0;
+      await http.runWithClient(
+        () async {
+          outbox.kick(bob);
+          await settle();
+          expect(outbox.withdraw(rowOf('w1').id), isTrue);
+          encryption.recordsReadHold = null;
+          look.complete();
+          await settle(80);
+        },
+        () => MockClient((_) async {
+          asked++;
+          return http.Response('', 404);
+        }),
+      );
+      expect(asked, 0);
+      expect(box.delivered, isEmpty);
+    });
 
     for (final (name, shut) in [
       ('a gate that is shut', () => box.gateClosed = true),
@@ -2852,6 +2999,25 @@ void main() {
       await settle(200);
       expect(wordsIn(box), ['A', 'B', 'C']);
       expect(told(rows()), [('A', 'sent'), ('B', 'sent'), ('C', 'sent')]);
+    });
+
+    test('one the friend may have still says so when it is sent again without a '
+        'connection, after a restart too', () async {
+      final tried = DateTime.now().millisecondsSinceEpoch - 60000;
+      await encryption.store.saveBoxUnsent(own, first, {
+        'c': chat,
+        'at': tried,
+        'w': 'wire-$first',
+        'type': 'TEXT',
+        'content': 'A',
+        'ta': tried,
+      });
+      showChat(await outbox.unsentRows(chat));
+      box.line = BoxLine.down;
+      await outbox.retry(first);
+      await settle();
+      final kept = (await encryption.store.boxUnsentWaiting(own))[first]!;
+      expect(kept['ta'], tried);
     });
 
     test('a tap on "Retry" puts the message at the end of the line', () async {

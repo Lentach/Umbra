@@ -906,41 +906,51 @@ void main() {
       expect(sent.wireId, isNotNull);
     });
 
-    test('that never got a route is named by its own wire id after a reconnect '
-        'too: its words go with no reply', () async {
-      bob([1]);
-      await pump();
-      encryption.unverifiable.add(2);
-      provider
-        ..onConnect(true)
-        ..refreshBoxDeviceLists()
-        ..sendMessage('my secret');
-      await pump();
-      expect(outbox.delivered, isEmpty);
+    for (final (name, stop) in [
+      ('never got a route', () => encryption.unverifiable.add(2)),
+      ('was too long to leave', () => encryption.oversize.add(1)),
+    ]) {
+      test('that $name is named by its own wire id after a reconnect too: its '
+          'words go with no reply', () async {
+        bob([1]);
+        await pump();
+        stop();
+        provider
+          ..onConnect(true)
+          ..refreshBoxDeviceLists()
+          ..sendMessage('my secret');
+        await pump();
+        expect(outbox.delivered, isEmpty);
 
-      // The other app and back: the line is looked for again.
-      provider
-        ..onConnect(true)
-        ..refreshBoxDeviceLists();
-      await pump();
-      provider
-        ..setReplyingTo(provider.messages.single)
-        ..sendMessage('an answer');
-      await pump();
-      provider
-        ..clearMessages()
-        ..getMessages(10);
-      await pump();
-      provider.deleteMessage(provider.messages.first.id, forEveryone: false);
-      await pump();
+        // The other app and back: the line is looked for again.
+        encryption.oversize.clear();
+        encryption.unverifiable.add(2);
+        provider
+          ..onConnect(true)
+          ..refreshBoxDeviceLists();
+        await pump();
+        provider
+          ..setReplyingTo(provider.messages.single)
+          ..sendMessage('an answer');
+        await pump();
+        provider
+          ..clearMessages()
+          ..getMessages(10);
+        await pump();
+        provider.deleteMessage(provider.messages.first.id, forEveryone: false);
+        await pump();
 
-      encryption.unverifiable.clear();
-      provider
-        ..onConnect(true)
-        ..refreshBoxDeviceLists();
-      await pump();
-      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
-    });
+        encryption.unverifiable.clear();
+        provider
+          ..onConnect(true)
+          ..refreshBoxDeviceLists();
+        await pump();
+        expect(
+          sentWords(),
+          allOf(contains('an answer'), isNot(contains('secret'))),
+        );
+      });
+    }
 
     test('leaves the chat list as well: the newest one left stands there', () async {
       bob([1]);

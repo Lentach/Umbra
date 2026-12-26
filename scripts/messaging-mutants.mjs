@@ -1253,7 +1253,7 @@ const SEND_OUTLIVED = [
   so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
     '      if (_abandoned(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(friend);\n', '      _signal.clearPendingPreKeyFetch(friend);\n'),
   so('SO04', 'an attachment that was encrypted over a sign-out is uploaded',
-    '    final body = await _bodyOf(place, file);\n    if (_leftLine(place)) return null;\n', '    final body = await _bodyOf(place, file);\n'),
+    '    if (_leftLine(place) || route == null) return null;\n', '    if (route == null) return null;\n'),
   so('SO05', "an uploaded attachment is filed as the next account's own",
     '    // The copy of the file below is filed under the account signed in now.\n    if (_leftLine(place)) return null;\n', ''),
   so('SO06', 'the encrypted file of a signed-out account is held for a retry',
@@ -2569,8 +2569,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'WD14', pr: '479-1b', file: OBX, what: 'what came while a voice note was tried again is not offered again',
-    find: '    if (up == false) await _endWaiting(place);\n    _tryEnded(tempId);\n',
-    replace: '    if (up == false) await _endWaiting(place);\n',
+    find: '      _boxInFlight.remove(tempId);\n      _tryEnded(tempId);\n',
+    replace: '      _boxInFlight.remove(tempId);\n',
     tests: MO,
   },
 ];
@@ -2673,9 +2673,9 @@ const LINE_WAITS = [
   line('LT47', 'a message whose timer runs out while only the inbox holds it up is never sent',
     '            place.heldByInbox = true;\n', ''),
   line('LT48', 'a message behind a shut gate goes after its own timer ran out',
-    '      place.heldByInbox &&\n          clock.now()', '      clock.now()'),
+    ' => place.heldByInbox\n', ' => 0 == 0\n'),
   line('LT49', 'a message whose timer ran out behind an inbox goes any time later',
-    '              kBoxCatchUpLimit.inMilliseconds;\n', '              1 << 50;\n'),
+    '            kBoxCatchUpLimit.inMilliseconds -\n', '            (1 << 50) -\n'),
   line('LT45', 'the app wires the messaging side beside the one place: no test over a real session has it',
     '            // Slice (f): a pending request that expired left the store.\n', '            ..onReadsIdle = messaging.onBoxReadsIdle\n            // Slice (f): a pending request that expired left the store.\n', WIRING_TESTS, CP),
 ];
@@ -2708,7 +2708,7 @@ const ONLY_THE_LINE = [
   only('LO13', 'a file the box refused goes up again at every wake-up',
     "          'code': code.wire,\n        });\n        return false;\n", "          'code': code.wire,\n        });\n        return null;\n"),
   only('LO14', 'a message whose time runs out behind a slow file is never sent',
-    '      !place.waits ||\n      place.heldByInbox &&\n', '      place.heldByInbox &&\n'),
+    '      !place.waits || _inboxMayTake(place, endsAt) > 0;\n', '      _inboxMayTake(place, endsAt) > 0;\n'),
   only('LO16', 'a message goes on saying that it waits after its time ran out',
     '      place.answered(taken: null);\n      _endInTime(place);\n', '      place.answered(taken: null);\n'),
   only('LO17', 'a box that takes none now is never asked again',
@@ -3178,7 +3178,7 @@ const MUTANTS = [
     id: 'O01', pr: '2.0-3', file: OBX, what: 'a kick while the pump runs is dropped (the pump does not look once more)',
     find: '    if (!_look(own, friend)) _pumpAgain.add((own, friend));\n',
     replace: '    _look(own, friend);\n',
-    tests: ORDER,
+    tests: MO,
   },
   {
     id: 'O02', pr: '2.0-3', file: OBX, what: 'a same-account reconnect keeps the send tokens of the wrong sends (drops the box ones a retry needs)',
@@ -3910,7 +3910,7 @@ const MUTANTS = [
   },
   {
     id: 'F522', pr: 'F5b', file: WIRING, what: 'a box ready is not wired to the re-send',
-    find: '      messaging.resendOwedFrames();\n', replace: '', tests: CP_BOX_TESTS,
+    find: '        ..resendOwedFrames()\n', replace: '', tests: CP_BOX_TESTS,
   },
   {
     id: 'F523', pr: 'F5b', file: MP, what: 'the re-send at box ready sends nothing',
@@ -4392,8 +4392,8 @@ const MUTANTS = [
   },
   {
     id: 'Y05', pr: '380', file: OBX, what: 'a send whose chat was purged while it ran still writes its kept copy',
-    find: '    if (chat == null || record == null || _leftLine(place)) return;\n',
-    replace: '    if (chat == null || record == null) return;\n',
+    find: '    // The copy of the file below is filed under the account signed in now.\n    if (_leftLine(place)) return null;\n',
+    replace: '',
     tests: KEPT_PURGE,
   },
   {

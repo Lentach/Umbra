@@ -1681,7 +1681,6 @@ final class BoxMessageOutbox implements MessageOutbox {
       return false;
     } finally {
       if (noted) _runningSends.remove(tempId);
-      _tryEnded(tempId);
     }
   }
 
@@ -2214,11 +2213,9 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (_leftLine(place)) {
       // Nobody will try this one again: its plaintext does not stay.
       if (up != true) await _deleteRecording(tempId, recording);
-      _tryEnded(tempId);
       return;
     }
     if (up == false) await _endWaiting(place);
-    _tryEnded(tempId);
     if (up == null) {
       // The other files as well, and the words under them.
       _wait(
@@ -2251,7 +2248,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     final way = await _wayTo(friend, outbox);
     if (way != true) return way;
     final body = await _bodyOf(place, file);
-    if (_leftLine(place)) return null;
     final route = await _frames.route(
       friend,
       outbox,
@@ -3517,12 +3513,12 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// Keeps the message of [place] on the device until it goes out or the person
   /// deletes it (decision 104), as one that waits: it goes by itself after a
   /// restart too. The words under a picture wait only once that is up: without
-  /// it they must not go alone. Nothing of a place that was left meanwhile: its
-  /// words must not come back after a sign-out or a purge (#380), nor land with
-  /// the next account.
+  /// it they must not go alone. Called in the step in which [place] was seen in
+  /// the line: the words of one that left it must not come back after a sign-out
+  /// or a purge (#380), nor land with the next account.
   Future<void> _keep(_Place place) async {
     final _Place(:tempId, :own, :chat, :record, :behind) = place;
-    if (chat == null || record == null || _leftLine(place)) return;
+    if (chat == null || record == null) return;
     final before = _places[behind];
     final waits = before == null || before.record != null;
     _keptIn[tempId] = _keptOf(chat, record, seen: false);
