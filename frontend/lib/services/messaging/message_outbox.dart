@@ -23,6 +23,7 @@ import '../box/box_media_url.dart';
 import '../box/box_outbox.dart';
 import '../box/box_wire.dart';
 import '../contacts/contact_record.dart';
+import '../encryption/session_cross_context_lock.dart';
 import '../encryption_service.dart';
 import '../link_preview_service.dart';
 import '../link_preview_thumb.dart';
@@ -169,6 +170,10 @@ abstract interface class MessageOutbox {
   /// A state change that concerns every friend: each friend with something
   /// waiting is kicked.
   void kickAll();
+
+  /// What the box held for this device is read, on the connection that is up:
+  /// a kick that came before that is made good now, and nobody else is kicked.
+  void caughtUp();
 
   /// Our chat with [peer] got the timer [seconds] (null = off) at [at]: the
   /// friend's devices and our own are told. A device whose gate is closed is
@@ -537,6 +542,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     required StoredRecords records,
     required ChatTimerSend sendTimer,
     required MediaCryptoService mediaCrypto,
+    SessionCrossContextLockRunner lock = runSessionCrossContextLocked,
   }) : _account = account,
        _signal = signal,
        _rows = rows,
@@ -549,7 +555,8 @@ final class BoxMessageOutbox implements MessageOutbox {
        _api = api,
        _records = records,
        _sendTimer = sendTimer,
-       _mediaCrypto = mediaCrypto;
+       _mediaCrypto = mediaCrypto,
+       _lock = lock;
 
   final AccountView _account;
   final SignalPort _signal;
@@ -564,7 +571,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   final StoredRecords _records;
   final ChatTimerSend _sendTimer;
 
-  late final KeptSends _kept = KeptSends(_rows);
+  /// Runs a piece of work while no other tab of the app does one of that name.
+  final SessionCrossContextLockRunner _lock;
+
+  late final KeptSends _kept = KeptSends(_rows, lock: _lock);
 
   /// Encrypts an attachment before its upload; replaced in tests.
   MediaCryptoService _mediaCrypto;
@@ -855,6 +865,9 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   void kickAll() => unawaited(_kickAllPumps());
+
+  @override
+  void caughtUp() {}
 
   @override
   Future<void> sendTimer(int peer, int? seconds, DateTime at) => _sendTimer(

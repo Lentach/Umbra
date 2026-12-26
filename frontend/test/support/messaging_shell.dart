@@ -10,6 +10,7 @@ import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_catch_up.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_friends.dart';
+import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_siblings.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/box_hidden_notifier.dart';
@@ -1461,6 +1462,14 @@ class MessagingShell {
   // PR 2.5-1
   /// The box took this device's request queue: it is on the box now.
   void boxReady() => _provider.onBoxReady();
+
+  // #479
+  /// The box is back and [box]'s line stands open: what it held for this device
+  /// is read.
+  void inboxRead() {
+    box.line = BoxLine.open;
+    _provider.onBoxCaughtUp();
+  }
 
   // PR 2.5-1
   /// The frames of catch-up type [type] written to [siblingDevice] so far.

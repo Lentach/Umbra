@@ -475,6 +475,7 @@ final class FrameSender {
           e2eFlowLog('BOX_DEVICE_FULL', {'user': user, 'device': device});
         }
       case BoxSendOutcome.failed:
+      case BoxSendOutcome.notSent:
       case BoxSendOutcome.unknown:
         break;
     }

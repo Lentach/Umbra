@@ -29,6 +29,16 @@ void main() {
     );
   });
 
+  // A wake-up that came before the inbox was read is made good by this one
+  // alone (#479): without it the message waits for an unrelated kick.
+  test('the inbox read lets the line go', () {
+    expect(
+      RegExp(r'\.\.onCaughtUp\s*=\s*messaging\.onBoxCaughtUp')
+          .allMatches(source),
+      hasLength(1),
+    );
+  });
+
   // Review 4: with no check wired, `sessionUsable ?? true` counts every
   // session as usable and the one-shot's no-fetch promise is silently gone.
   test('the app wires the held friend list for the quiet handoff', () {

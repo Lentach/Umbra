@@ -686,7 +686,7 @@ void main() {
         expect(session.addressesFor(42)[2]?.sid, address.sid);
         expect(
           await session.deliver(address, Uint8List(4)),
-          BoxSendOutcome.failed,
+          BoxSendOutcome.notSent,
         );
         expect(session.addressesFor(7), isEmpty, reason: 'no record');
       },
@@ -823,7 +823,7 @@ void main() {
 
         expect(
           await session.deliver(address, Uint8List(4)),
-          BoxSendOutcome.failed,
+          BoxSendOutcome.notSent,
           reason: 'no connection: nothing emitted, nothing can arrive',
         );
         expect(sends(), hasLength(2));
@@ -850,10 +850,12 @@ void main() {
       },
     );
 
-    test('a box that is not connected fails, and nothing is emitted', () async {
+    test('a box that is not connected takes nothing, and nothing is emitted: '
+        'that is no refusal (#479)', () async {
+      await asSiblingAddress();
       expect(
         await session.deliver(address, Uint8List(4)),
-        BoxSendOutcome.failed,
+        BoxSendOutcome.notSent,
       );
       expect(sends(), isEmpty);
     });

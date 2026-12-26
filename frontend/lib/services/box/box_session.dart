@@ -81,6 +81,7 @@ class BoxSession
     implements
         BoxOutbox,
         BoxFriendGateOutbox,
+        BoxLineOutbox,
         BoxSiblingLink,
         BoxFriendLink,
         BoxFirstContactLink {
@@ -275,6 +276,10 @@ class BoxSession
   /// and each reconnect, once the account confirmed the session (#206):
   /// what a device is still owed goes out again (E19n).
   void Function()? onEachReady;
+
+  /// Called once on each connection, when what the box held for this device is
+  /// read ([line] turns open): what waits in line may go now.
+  void Function()? onCaughtUp;
 
   /// Called when the journal was judged for the first time this session (the
   /// last clause of the friend write gate): what the gate refused may go now.
@@ -912,6 +917,9 @@ class BoxSession
   bool? get caughtUp => !boxReady
       ? null
       : _receiving == 0 && _box.followsAll && _inbox.quietFor(kBoxQuiet);
+
+  @override
+  BoxLine get line => boxReady ? BoxLine.open : BoxLine.down;
 
   @override
   Future<bool> whenBoxReady() => _box.states.any((s) => s == BoxState.ready);

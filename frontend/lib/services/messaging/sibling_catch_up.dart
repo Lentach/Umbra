@@ -221,6 +221,7 @@ final class BoxSiblingCatchUp implements SiblingCatchUp {
         case BoxSendOutcome.full:
           anyFull = true;
         case BoxSendOutcome.failed:
+        case BoxSendOutcome.notSent:
         case BoxSendOutcome.unknown:
           return false;
       }
