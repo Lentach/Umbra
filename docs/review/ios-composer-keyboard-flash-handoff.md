@@ -66,8 +66,9 @@ element **not** below the fold (or hide the transient — see §6).
   `<style> html,body{overflow:hidden} </style>` in `index.html`. It broke things and was
   reverted (`c1adde0`). **Do NOT reintroduce a global/always-on host lock.** (A *scoped*,
   iOS-only, focus-only, reverted-on-blur lock is fine — that's what the pin is.)
-- **`interactive-widget` meta** — iOS WebKit does **not** support it; changing it only
-  affects Android (and Android is currently fine). Don't touch it for an iOS fix.
+- **`interactive-widget` meta** — iOS WebKit did not support it before 27.3 and obeys it
+  since: `overlays-content` hides the message box behind the keyboard. Taken out of
+  `index.html` on 2026-12-26 (#479); Flutter replaces the whole tag at start anyway.
 
 ---
 
@@ -104,7 +105,7 @@ All under `frontend/lib/`. Conditional-import triples are `x.dart` (facade) +
 - **`utils/web_focus_guard{,_web,_stub}.dart` + `widgets/input/focus_guard_area.dart`** —
   pre-existing DOM focus guard (capture-phase `touchstart`/`mousedown` `preventDefault` on
   registered control rects + touchend refocus). Retained; **not** the lever for this bug.
-- **`web/index.html`** — viewport meta `interactive-widget=overlays-content` (no-op on iOS).
+- **`web/index.html`** — viewport meta (its `interactive-widget` key is gone since 2026-12-26).
 
 ---
 

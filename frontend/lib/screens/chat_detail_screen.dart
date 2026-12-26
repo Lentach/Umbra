@@ -36,6 +36,7 @@ import '../utils/chat_auto_scroll.dart';
 import '../utils/pinned_banner_visibility.dart';
 import '../utils/reply_preview_helper.dart';
 import '../utils/chat_resume_reassert.dart';
+import '../utils/close_own_route.dart';
 import '../utils/ping_sound.dart';
 import '../utils/web_keyboard_inset.dart';
 import '../providers/encryption_provider.dart';
@@ -310,6 +311,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       BoxActionFailure.edit => l10n.snackbarBoxEditFailed,
       BoxActionFailure.editTooLate => l10n.snackbarBoxEditTooLate,
       BoxActionFailure.delete => l10n.snackbarBoxDeleteFailed,
+      BoxActionFailure.waits => l10n.snackbarBoxActionWaits,
+      BoxActionFailure.waitsWhileThere =>
+        l10n.snackbarBoxActionWaitsWhileThere,
     });
   }
 
@@ -530,16 +534,16 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
         (convs.conversations.isNotEmpty || convs.hasLoadedConversations)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (Navigator.canPop(context)) {
-          _clearActiveConversationIfThisChat();
-          Navigator.pop(context);
-          if (mounted) {
-            showTopSnackBar(
-              context,
-              AppLocalizations.of(context).cantMessageThisUser,
-              backgroundColor: colorScheme.error,
-            );
-          }
+        // This chat alone: the friend's card may lie over it, with a question
+        // still open (#468).
+        if (!closeOwnRoute(context)) return;
+        _clearActiveConversationIfThisChat();
+        if (mounted) {
+          showTopSnackBar(
+            context,
+            AppLocalizations.of(context).cantMessageThisUser,
+            backgroundColor: colorScheme.error,
+          );
         }
       });
     }

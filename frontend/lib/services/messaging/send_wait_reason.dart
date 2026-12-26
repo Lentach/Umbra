@@ -5,6 +5,9 @@ enum SendWaitReason {
   /// line about the new device yet.
   calmLineUntapped,
 
+  /// An attachment that is not on the box yet: only this process holds it.
+  onlyWhileOpen,
+
   /// Anything else the gate waits for (a stale address, the journal, the box).
   other,
 }

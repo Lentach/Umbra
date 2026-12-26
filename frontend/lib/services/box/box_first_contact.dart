@@ -62,7 +62,19 @@ abstract interface class BoxFirstContactLink {
   /// ([BoxFirstContact.letQueuesGo]), then the record goes — or, for a [block],
   /// stays as `blocked`, so the box drops its frames. All of it on this device;
   /// the box deletes the queues after that, and nobody waits for it.
-  Future<void> endBoxFriendship(int userId, {required bool block});
+  ///
+  /// [began]: the record the end began with. An end waits for the network
+  /// before it writes, so what stands for the person may be another by now
+  /// (#468): a removal ends the friendship it began with and nothing else, not
+  /// a new invitation of theirs and not a block. A block is about the person
+  /// and always holds; for one who has no record any more it takes the name
+  /// from [began] or [name].
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactRecord? began,
+    ContactName? name,
+  });
 
   /// Runs [send] while [to] counts as an address of [userId]: the queue an
   /// account hands us although we ended the friendship, which no record keeps

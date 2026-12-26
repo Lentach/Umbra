@@ -38,6 +38,7 @@ void main() {
 
   late EncryptionService store;
   late StoredRecords records;
+  late AccountScope account;
 
   /// When every message here was sent: now, in whole ms (a record keeps ms).
   late DateTime sentAt;
@@ -93,8 +94,9 @@ void main() {
     ]);
 
     final port = EncryptionSignalPort()..provider = SendEncryption(store);
+    account = AccountScope()..userId = own;
     records = BoxStoredRecords(
-      account: AccountScope()..userId = own,
+      account: account,
       signal: port,
       rows: port,
       chats: ConversationsChatDirectory()..provider = chats,
@@ -386,6 +388,34 @@ void main() {
         );
       },
     );
+  });
+
+  group('a read of rows that are written meanwhile', () {
+    test('gets what was being written when it began, and what is written '
+        'before it ends, but nothing written before', () async {
+      await records.persist(message(local(70), bob, content: 'done'));
+      final running = records.persist(message(local(71), bob, content: 'new'));
+      final read = records.reading((latest) async {
+        await running;
+        await records.persist(message(local(72), bob, content: 'newer'));
+        return [
+          for (final n in [70, 71, 72])
+            latest(message(local(n), bob, content: 'as read')).content,
+        ];
+      });
+      expect(await read, ['as read', 'new', 'newer']);
+    });
+
+    test('gets nothing of another account, whose ids are the same', () async {
+      final running = records.persist(message(local(73), bob, content: 'own'));
+      account.userId = bob;
+      final read = records.reading(
+        (latest) async =>
+            latest(message(local(73), own, content: 'theirs')).content,
+      );
+      expect(await read, 'theirs');
+      await running;
+    });
   });
 
   test(

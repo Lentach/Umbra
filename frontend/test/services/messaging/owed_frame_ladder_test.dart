@@ -185,6 +185,21 @@ void main() {
       });
     });
 
+    test('the box is back after many refusals: the wait begins anew', () {
+      inFakeTime((clock) {
+        box.refuse.add(5);
+        oweBob();
+        clock.elapse(const Duration(minutes: 43));
+        box.delivered.clear();
+        owed.retryNow();
+        clock.elapse(const Duration(seconds: 1));
+        expect(namesTo(5), hasLength(1));
+
+        clock.elapse(const Duration(minutes: 2));
+        expect(namesTo(5), hasLength(2));
+      });
+    });
+
     test('given up 30 days after the owe: nothing is sent after', () {
       inFakeTime((clock) {
         box.refuse.add(5);

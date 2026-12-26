@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -80,6 +82,8 @@ class ChatMessageBubble extends StatelessWidget {
     final bubbleSize = renderBox.size;
     final themePreference = context.read<SettingsProvider>().themePreference;
     final l10n = AppLocalizations.of(context);
+    // A message that goes out while the menu is open gets another bubble.
+    final above = Navigator.of(context, rootNavigator: true).context;
     openMessageContextMenu(
       context: context,
       message: message,
@@ -105,18 +109,9 @@ class ChatMessageBubble extends StatelessWidget {
           ? () => messaging.beginEditMessage(message)
           : null,
       onPin: () => messaging.pinMessage(message.conversationId, message.id),
-      onDelete: () {
-        showMessageDeleteDialog(
-          context: context,
-          isMine: isMine,
-          messageId: message.id,
-          wireId: message.wireId,
-          onDeleteForMe: () =>
-              messaging.deleteMessage(message.id, forEveryone: false),
-          onDeleteForEveryone: () =>
-              messaging.deleteMessage(message.id, forEveryone: true),
-        );
-      },
+      onDelete: () => unawaited(
+        askToDeleteMessage(above, messaging, message, isMine: isMine),
+      ),
       onReaction: (emoji, alreadyReacted) {
         toggleReaction(
           context,
@@ -146,7 +141,7 @@ class ChatMessageBubble extends StatelessWidget {
     Color? quoteMutedColor,
     bool withRetry = true,
   }) {
-    return Column(
+    final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: isMine
           ? CrossAxisAlignment.end
@@ -175,8 +170,27 @@ class ChatMessageBubble extends StatelessWidget {
           // an alpha that would disagree with it on the white-on-teal bubbles.
           themePreference: context.read<SettingsProvider>().themePreference,
         ),
-        if (withRetry) _failedRetry(textColor, contentAreaWidth),
       ],
+    );
+    if (!withRetry || !FailedSendRetry.shownFor(message, isMine: isMine)) {
+      return content;
+    }
+    // The line below can be wider than the words. They stay at the left, where
+    // a sent message has them (#479); the line ends at the right.
+    // [IntrinsicWidth] dies over a [LayoutBuilder]: nothing with one may come into
+    // [content] here (a photo or clip takes the branch above).
+    return IntrinsicWidth(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          content,
+          Align(
+            alignment: Alignment.centerRight,
+            child: _failedRetry(textColor, contentAreaWidth),
+          ),
+        ],
+      ),
     );
   }
 
@@ -308,13 +322,16 @@ class ChatMessageBubble extends StatelessWidget {
                                 ? CrossAxisAlignment.end
                                 : CrossAxisAlignment.start,
                             children: [
+                              // No bubble: an emote's place is the right edge.
                               _buildContentColumn(
                                 context,
                                 isDark,
                                 textColor,
                                 borderColor,
                                 contentAreaWidth: contentAreaWidth,
+                                withRetry: false,
                               ),
+                              _failedRetry(textColor, contentAreaWidth),
                               const SizedBox(height: 4),
                               MessageMetadataRow(
                                 message: message,

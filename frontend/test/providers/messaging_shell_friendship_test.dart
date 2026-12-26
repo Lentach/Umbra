@@ -37,7 +37,11 @@ void main() {
       await shell.endFriendship(bob, block: block);
 
       final copy = jsonEncode(
-        E2eEnvelope.buildGoodbye(sentTo: bob, block: block),
+        E2eEnvelope.buildGoodbye(
+          sentTo: bob,
+          block: block,
+          name: shell.links.contactOf(bob)!.name,
+        ),
       );
       expect(shell.framesSent, [
         ('sid-3', copy, quiet),
@@ -48,6 +52,20 @@ void main() {
       expect(shell.links.ended, [(bob, block)]);
     });
   }
+
+  test('blocking one who was removed before it tells our other devices whom, '
+      'and the one who is no friend any more nothing (#468)', () async {
+    const name = (username: 'zoe', tag: '0099');
+    expect(shell.links.contactOf(99), isNull);
+
+    await shell.endFriendship(99, block: true, name: name);
+
+    final copy = jsonEncode(
+      E2eEnvelope.buildGoodbye(sentTo: 99, block: true, name: name),
+    );
+    expect(shell.framesSent, [('sid-3', copy, quiet), ('sid-4', copy, quiet)]);
+    expect(shell.links.ended, [(99, true)]);
+  });
 
   test('a friend whose queue is full is removed all the same', () async {
     shell.box.full.addAll([1, 2]);

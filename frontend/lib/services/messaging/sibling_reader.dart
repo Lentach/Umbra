@@ -256,6 +256,7 @@ final class SiblingReader {
           E2eEnvelope.typeGoodbye when to != null => _friendshipEnd.takeGoodbye(
             to,
             block: E2eEnvelope.goodbyeBlocks(plaintext) ?? false,
+            name: E2eEnvelope.goodbyeName(plaintext),
           ),
           E2eEnvelope.typeTimer when to != null => Future.value(
             _friendshipNews.takeTimer(to, plaintext, msg.createdAt),

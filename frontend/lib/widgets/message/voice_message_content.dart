@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../l10n/app_localizations.dart';
@@ -77,6 +79,8 @@ class VoiceMessageContent extends StatelessWidget {
     if (renderBox == null) return;
     final bubbleSize = renderBox.size;
     final themePreference = context.read<SettingsProvider>().themePreference;
+    // A message that goes out while the menu is open gets another bubble.
+    final above = Navigator.of(context, rootNavigator: true).context;
     openMessageContextMenu(
       context: context,
       message: message,
@@ -92,18 +96,9 @@ class VoiceMessageContent extends StatelessWidget {
       onReply: () => messaging.setReplyingTo(message),
       goneWatch: messageGoneWatch(messaging, () => messaging.messages, message),
       onPin: () => messaging.pinMessage(message.conversationId, message.id),
-      onDelete: () {
-        showMessageDeleteDialog(
-          context: context,
-          isMine: isMine,
-          messageId: message.id,
-          wireId: message.wireId,
-          onDeleteForMe: () =>
-              messaging.deleteMessage(message.id, forEveryone: false),
-          onDeleteForEveryone: () =>
-              messaging.deleteMessage(message.id, forEveryone: true),
-        );
-      },
+      onDelete: () => unawaited(
+        askToDeleteMessage(above, messaging, message, isMine: isMine),
+      ),
       onReaction: (emoji, alreadyReacted) {
         toggleReaction(
           context,

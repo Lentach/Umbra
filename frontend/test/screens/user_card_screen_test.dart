@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -119,7 +120,13 @@ Widget _wrap(
   AuthProvider? auth,
   ProfilePhotoActions? photoActions,
   FriendsProvider? friends,
+  bool below = false,
 }) {
+  final card = UserCardScreen(
+    data: data,
+    onMessage: () {},
+    photoActions: photoActions,
+  );
   return MultiProvider(
     providers: [
       ChangeNotifierProvider<AuthProvider>(
@@ -131,11 +138,16 @@ Widget _wrap(
       theme: RpgTheme.themeDataLight,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: UserCardScreen(
-        data: data,
-        onMessage: () {},
-        photoActions: photoActions,
-      ),
+      home: !below
+          ? card
+          : Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => card),
+                ),
+                child: const Text('open the card'),
+              ),
+            ),
     ),
   );
 }
@@ -434,6 +446,143 @@ void main() {
     });
   });
 
+  // An end waits for the network. The card lies over another screen here, as
+  // in the app, and each end is over when the test says so.
+  group('removing and blocking while an end still runs (#468):', () {
+    late List<(bool, ContactName?)> begun;
+    late List<Completer<void>> over;
+
+    Future<void> pumpCard(WidgetTester tester) async {
+      final store = (await tester.runAsync(
+        () => openContactStore([
+          contactRecord(2, 'alice', ContactState.friend, box: true),
+        ]),
+      ))!;
+      begun = [];
+      over = [];
+      final friends = friendsOver(store)
+        ..boxEndFriendship = (userId, {required block, name}) {
+          begun.add((block, name));
+          over.add(Completer());
+          return over.last.future;
+        };
+      await tester.pumpWidget(_wrap(contact, friends: friends, below: true));
+      await tester.tap(find.text('open the card'));
+      await tester.pumpAndSettle();
+    }
+
+    /// Taps [row] and says yes to its question.
+    Future<void> ask(WidgetTester tester, String row, String? yes) async {
+      await tester.tap(find.text(row));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      if (yes == null) return;
+      await tester.tap(find.text(yes).last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> ends(WidgetTester tester, int which) async {
+      over[which].complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    ListTile row(WidgetTester tester, String label) => tester.widget<ListTile>(
+      find.ancestor(of: find.text(label), matching: find.byType(ListTile)),
+    );
+
+    testWidgets('during a removal its row rests with a wheel and a block is '
+        'still on offer; once that is asked too, both rest', (tester) async {
+      await pumpCard(tester);
+      await ask(tester, l10n.userCardRemoveContact, l10n.remove);
+
+      expect(row(tester, l10n.userCardRemoveContact).onTap, isNull);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(row(tester, l10n.block).onTap, isNotNull);
+
+      await ask(tester, l10n.block, l10n.block);
+      expect(row(tester, l10n.userCardRemoveContact).onTap, isNull);
+      expect(row(tester, l10n.block).onTap, isNull);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await ends(tester, 0);
+      expect(find.byType(UserCardScreen), findsOneWidget);
+      await ends(tester, 1);
+      expect(find.byType(UserCardScreen), findsNothing);
+      expect(find.text('open the card'), findsOneWidget);
+    });
+
+    testWidgets('a removal that ends under the open question leaves it: a yes '
+        'then blocks by the name on the card, and the card goes after that', (
+      tester,
+    ) async {
+      await pumpCard(tester);
+      await ask(tester, l10n.userCardRemoveContact, l10n.remove);
+      await ask(tester, l10n.block, null);
+      await ends(tester, 0);
+      final question = find.text(l10n.userCardBlockTitle('alice#0042'));
+      expect(question, findsOneWidget);
+
+      await tester.tap(find.text(l10n.block).last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(begun.last, (true, (username: 'alice', tag: '0042')));
+      expect(find.byType(UserCardScreen), findsOneWidget);
+      await ends(tester, 1);
+      expect(find.byType(UserCardScreen), findsNothing);
+      expect(find.text('open the card'), findsOneWidget);
+    });
+
+    testWidgets('a removal that ends under another screen closes the card '
+        'alone', (tester) async {
+      await pumpCard(tester);
+      await ask(tester, l10n.userCardRemoveContact, l10n.remove);
+      unawaited(
+        Navigator.of(tester.element(find.byType(UserCardScreen))).push(
+          MaterialPageRoute<void>(builder: (_) => const Text('on top')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await ends(tester, 0);
+
+      expect(find.text('on top'), findsOneWidget);
+      expect(find.byType(UserCardScreen, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('a block that fails after the removal before it keeps the card '
+        'and is on offer again', (tester) async {
+      await pumpCard(tester);
+      await ask(tester, l10n.userCardRemoveContact, l10n.remove);
+      await ask(tester, l10n.block, l10n.block);
+      await ends(tester, 0);
+      over[1].completeError(StateError('a sibling was not told'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text(l10n.boxEndNotSynced), findsOneWidget);
+      expect(find.byType(UserCardScreen), findsOneWidget);
+      expect(row(tester, l10n.block).onTap, isNotNull);
+      await tester.pump(const Duration(seconds: 3)); // the notice's own timer
+    });
+
+    testWidgets('and a no to that question closes the card of one who is '
+        'removed', (tester) async {
+      await pumpCard(tester);
+      await ask(tester, l10n.userCardRemoveContact, l10n.remove);
+      await ask(tester, l10n.block, null);
+      await ends(tester, 0);
+
+      await tester.tap(find.text(l10n.cancel));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(UserCardScreen), findsNothing);
+      expect(begun, hasLength(1));
+    });
+  });
+
   // A2-CON-7: a box end that could not reach the other devices changed
   // nothing, so the card stays and says why.
   group('removing or blocking a contact the box could not end', () {
@@ -444,7 +593,7 @@ void main() {
         ]),
       ))!;
       final friends = friendsOver(store)
-        ..boxEndFriendship = (userId, {required block}) async =>
+        ..boxEndFriendship = (userId, {required block, name}) async =>
             throw StateError('sibling unreachable');
       await tester.pumpWidget(_wrap(contact, friends: friends));
       await tester.pump();

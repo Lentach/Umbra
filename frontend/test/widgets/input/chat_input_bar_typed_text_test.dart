@@ -162,13 +162,18 @@ void main() {
   }
 
   /// The turns a frame needs to the box and back.
+  /// What waits for the device goes on outside the test's own time, and what
+  /// was begun inside it only at a pump: a send crosses between the two several
+  /// times.
   Future<void> settle(WidgetTester tester) async {
-    await tester.runAsync(() async {
-      for (var i = 0; i < 40; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
-    });
-    await tester.pump();
+    for (var round = 0; round < 10; round++) {
+      await tester.runAsync(() async {
+        for (var i = 0; i < 10; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      });
+      await tester.pump();
+    }
   }
 
   Future<void> send(WidgetTester tester) async {
@@ -397,8 +402,8 @@ void main() {
     expect(editOf(tester), isNull);
   });
 
-  testWidgets('an edit nobody took, the line being down, stands there again '
-      'with its words, to be tried again', (tester) async {
+  testWidgets('an edit that has no way out stands there again with its words, '
+      'to be tried again', (tester) async {
     await pumpApp(tester);
     await open(tester, bobs);
     await type(tester, 'half a thought');

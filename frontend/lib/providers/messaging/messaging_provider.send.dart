@@ -181,19 +181,15 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Shows the geometry of the attachment [tempId] on its optimistic row.
-  void _applyMediaPreview(String tempId, MediaPreviewMetadata preview) {
-    if (!_timeline.replaceFirst(
-      (m) => m.tempId == tempId,
-      (m) => m.copyWith(
-        mediaWidth: preview.width,
-        mediaHeight: preview.height,
-        mediaThumbHash: preview.thumbHash,
-      ),
-    )) {
-      return;
-    }
-    notifyListeners();
-  }
+  void _applyMediaPreview(String tempId, MediaPreviewMetadata preview) =>
+      _outbox.changeRow(
+        tempId,
+        (m) => m.copyWith(
+          mediaWidth: preview.width,
+          mediaHeight: preview.height,
+          mediaThumbHash: preview.thumbHash,
+        ),
+      );
 
   Future<void> sendVoiceMessage({
     required int recipientId,
@@ -605,8 +601,12 @@ extension MessagingSend on MessagingProvider {
 
   /// A state change that concerns every friend (E2E ready, the journal
   /// judged, conversations loaded, a finished list refresh): kicks each
-  /// friend that has a waiting message or an owed timer.
-  void kickSendPumps() => _outbox.kickAll();
+  /// friend that has a waiting message or an owed timer, and the actions that
+  /// wait (decision 170).
+  void kickSendPumps() {
+    _outbox.kickAll();
+    _owed.kick();
+  }
 
   /// Why [row] waits now (read live: the calm line may be tapped meanwhile).
   /// The red key-change bar is never a reason: it holds nothing.
@@ -614,8 +614,11 @@ extension MessagingSend on MessagingProvider {
     final own = _account.userId;
     if (own == null) return SendWaitReason.other;
     final friend = _friendOfConversation(row.conversationId, own);
-    return friend != null && hasCalmHold(friend)
-        ? SendWaitReason.calmLineUntapped
+    if (friend != null && hasCalmHold(friend)) {
+      return SendWaitReason.calmLineUntapped;
+    }
+    return _outbox.waitsInMemory(row.tempId)
+        ? SendWaitReason.onlyWhileOpen
         : SendWaitReason.other;
   }
 

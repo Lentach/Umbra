@@ -32,8 +32,11 @@ class ReplyToPreview {
   });
 
   factory ReplyToPreview.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] as int;
     return ReplyToPreview(
-      id: json['id'] as int,
+      // The id of a row that had not gone out counts from -1 again at every
+      // start: stored, it would name another message.
+      id: id < 0 ? 0 : id,
       content: json['content'] as String? ?? '',
       senderUsername: json['senderUsername'] as String? ?? '',
       messageType: MessageModel._parseMessageType(
@@ -56,6 +59,18 @@ class ReplyToPreview {
     'senderId': ?senderId,
     if (quotedDisappears) 'quotedDisappears': true,
   };
+
+  /// This quote once the quoted message is deleted: who and what kind it was,
+  /// no words, and no row to jump to.
+  ReplyToPreview get withoutWords => ReplyToPreview(
+    id: 0,
+    content: '',
+    senderUsername: senderUsername,
+    messageType: messageType,
+    wireId: wireId,
+    senderId: senderId,
+    quotedDisappears: quotedDisappears,
+  );
 }
 
 class MessageModel {
@@ -84,6 +99,10 @@ class MessageModel {
   final String? mediaThumbHash;
   final String? tempId; // For optimistic message matching
   final Map<String, List<int>> reactions; // emoji -> [userId]
+
+  /// When each user last put a reaction on or took it off, by their own clock,
+  /// in ms: an older one that comes later changes nothing.
+  final Map<int, int> reactionTimes;
   final int? replyToMessageId;
   final ReplyToPreview? replyTo;
   final String? linkPreviewUrl;
@@ -140,6 +159,24 @@ class MessageModel {
   /// [deliveryStatus] stays `failed`, so delete works as for any failed row.
   /// The reason it waits is `MessagingProvider.sendWaitReason`.
   final bool waitingToSend;
+
+  /// Where an own unsent row stands in the chat when that is not its
+  /// [createdAt]: its new place in the line after a Retry, or the moment it
+  /// turned red.
+  final DateTime? standsAt;
+
+  /// When the frames of an own unsent message went out first without an answer
+  /// from the box: the friend may already have it, with this time.
+  final DateTime? triedAt;
+
+  /// The time this row is sorted by.
+  DateTime get place => standsAt ?? createdAt;
+
+  /// Ours and still on its way: shown with the clock, or waiting to be sent.
+  bool get isOnItsWay =>
+      id < 0 &&
+      tempId != null &&
+      (waitingToSend || deliveryStatus == MessageDeliveryStatus.sending);
 
   /// True when this row is a SELF-SYNC copy: our own account sent it, but a
   /// DIFFERENT one of our devices produced it (spec §5.4 + §12 amendment (xi)).
@@ -215,6 +252,7 @@ class MessageModel {
     this.mediaThumbHash,
     this.tempId,
     this.reactions = const {},
+    this.reactionTimes = const {},
     this.replyToMessageId,
     this.replyTo,
     this.linkPreviewUrl,
@@ -229,6 +267,8 @@ class MessageModel {
     this.mediaIv,
     this.editedAt,
     this.waitingToSend = false,
+    this.standsAt,
+    this.triedAt,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
@@ -331,6 +371,7 @@ class MessageModel {
     int? mediaHeight,
     String? mediaThumbHash,
     Map<String, List<int>>? reactions,
+    Map<int, int>? reactionTimes,
     int? replyToMessageId,
     ReplyToPreview? replyTo,
     String? linkPreviewUrl,
@@ -346,6 +387,9 @@ class MessageModel {
     DateTime? editedAt,
     bool clearEditedAt = false,
     bool? waitingToSend,
+    DateTime? standsAt,
+    DateTime? triedAt,
+    bool clearTriedAt = false,
     DateTime? createdAt,
   }) {
     return MessageModel(
@@ -367,6 +411,7 @@ class MessageModel {
       mediaThumbHash: mediaThumbHash ?? this.mediaThumbHash,
       tempId: tempId,
       reactions: reactions ?? this.reactions,
+      reactionTimes: reactionTimes ?? this.reactionTimes,
       replyToMessageId: replyToMessageId ?? this.replyToMessageId,
       replyTo: replyTo ?? this.replyTo,
       linkPreviewUrl: linkPreviewUrl ?? this.linkPreviewUrl,
@@ -384,6 +429,8 @@ class MessageModel {
       mediaIv: mediaIv ?? this.mediaIv,
       editedAt: clearEditedAt ? null : editedAt ?? this.editedAt,
       waitingToSend: waitingToSend ?? this.waitingToSend,
+      standsAt: standsAt ?? this.standsAt,
+      triedAt: clearTriedAt ? null : triedAt ?? this.triedAt,
     );
   }
 }
