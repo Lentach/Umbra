@@ -1,5 +1,8 @@
-/// A box message action NO device took (metadata-privacy item 4, E19a,
-/// E19l): its optimistic state is already undone, and the chat screen says
-/// so. An edit whose time is over ([editTooLate]) is not worth another try. A
-/// reaction reports through its own `Future<bool>`.
-enum BoxActionFailure { pin, edit, editTooLate, delete }
+/// What the chat screen says about a box message action of ours
+/// (metadata-privacy item 4, E19a, E19l). [pin], [edit], [delete]: it did not
+/// go and its optimistic state is undone already; an edit whose time is over
+/// ([editTooLate]) is not worth another try; a reaction that did not go reports
+/// through its own `Future<bool>`. [waits] is no failure: a pin, an edit or a
+/// reaction stands, no device of the friend has taken it yet, and it goes out
+/// by itself (decision 170).
+enum BoxActionFailure { pin, edit, editTooLate, delete, waits }

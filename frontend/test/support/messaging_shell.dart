@@ -667,8 +667,9 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   @override
   Future<void> retireAccountQueues() async => acts.add('retireAccountQueues');
 
+  /// Whether the connection is there.
   @override
-  bool get boxReady => true;
+  bool boxReady = true;
 
   @override
   void firstContactFriend(int userId) => acts.add('firstContactFriend');
@@ -738,13 +739,17 @@ class MessagingShell {
   int contactsChanged = 0;
 
   /// A device on which account [user] has just signed in ([signIn]), with
-  /// the chat list [conversations] when a test brings its own.
+  /// the chat list [conversations] when a test brings its own. [again]: the
+  /// app was closed, and starts on what the device holds.
   static Future<MessagingShell> start({
     int user = 1,
     ConversationsProvider? conversations,
+    bool again = false,
   }) async {
-    FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({});
+    if (!again) {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+    }
     final shell = MessagingShell._(
       conversations ?? ConversationsProvider(),
       ShellEncryption(EncryptionService()),
@@ -1002,6 +1007,19 @@ class MessagingShell {
   /// Each box action NO device took, as the chat screen hears of it.
   Stream<BoxActionFailure> get actionFailures => _provider.boxActionFailures;
 
+  // #368
+  /// The person puts [emoji] on a message, or takes it off; clears a chat.
+  Future<bool> react(int messageId, String emoji) =>
+      _provider.addReaction(messageId, emoji);
+  Future<bool> unreact(int messageId, String emoji) =>
+      _provider.removeReaction(messageId, emoji);
+  void clearChat(int chat) => _provider.clearChatHistory(chat);
+
+  /// The person pins [messageId] in [chat]; what the banner shows.
+  void pin(int chat, int messageId) => _provider.pinMessage(chat, messageId);
+  int? pinned(int chat) =>
+      conversations.getConversationById(chat)?.pinnedMessageId;
+
   // reset-tests
   /// Whether the chat shows friend [chat]'s peer typing (the typing dots).
   bool peerTyping(int chat) => _provider.isPartnerTyping(chat);
@@ -1135,6 +1153,7 @@ class MessagingShell {
     bool preKey = false,
     bool viaRequest = false,
     String? claim,
+    DateTime? deliveredAt,
   }) {
     final id = localId ?? _nextLocal++;
     final own = from == _user;
@@ -1148,7 +1167,7 @@ class MessagingShell {
       peerUserId: from,
       senderDeviceId: own ? siblingDevice : device,
       signal: preKey ? _preKeyFrame : '2:AQID',
-      receivedAt: receivedAt,
+      receivedAt: deliveredAt ?? receivedAt,
       acked: true,
       viaSelfQueue: own,
       viaRequestQueue: viaRequest,

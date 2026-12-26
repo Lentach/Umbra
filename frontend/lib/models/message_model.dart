@@ -84,6 +84,10 @@ class MessageModel {
   final String? mediaThumbHash;
   final String? tempId; // For optimistic message matching
   final Map<String, List<int>> reactions; // emoji -> [userId]
+
+  /// When each user last put a reaction on or took it off, by their own clock,
+  /// in ms: an older one that comes later changes nothing.
+  final Map<int, int> reactionTimes;
   final int? replyToMessageId;
   final ReplyToPreview? replyTo;
   final String? linkPreviewUrl;
@@ -215,6 +219,7 @@ class MessageModel {
     this.mediaThumbHash,
     this.tempId,
     this.reactions = const {},
+    this.reactionTimes = const {},
     this.replyToMessageId,
     this.replyTo,
     this.linkPreviewUrl,
@@ -331,6 +336,7 @@ class MessageModel {
     int? mediaHeight,
     String? mediaThumbHash,
     Map<String, List<int>>? reactions,
+    Map<int, int>? reactionTimes,
     int? replyToMessageId,
     ReplyToPreview? replyTo,
     String? linkPreviewUrl,
@@ -367,6 +373,7 @@ class MessageModel {
       mediaThumbHash: mediaThumbHash ?? this.mediaThumbHash,
       tempId: tempId,
       reactions: reactions ?? this.reactions,
+      reactionTimes: reactionTimes ?? this.reactionTimes,
       replyToMessageId: replyToMessageId ?? this.replyToMessageId,
       replyTo: replyTo ?? this.replyTo,
       linkPreviewUrl: linkPreviewUrl ?? this.linkPreviewUrl,

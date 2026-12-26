@@ -3104,6 +3104,12 @@ abstract class AppLocalizations {
   /// **'Nie udało się usunąć wiadomości u wszystkich. Spróbuj ponownie.'**
   String get snackbarBoxDeleteFailed;
 
+  /// No description provided for @snackbarBoxActionWaits.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czeka na wysłanie. Pójdzie samo, gdy wróci połączenie.'**
+  String get snackbarBoxActionWaits;
+
   /// No description provided for @snackbarPinnedMessageUnavailable.
   ///
   /// In pl, this message translates to:

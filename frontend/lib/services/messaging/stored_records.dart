@@ -122,6 +122,11 @@ final class BoxStoredRecords implements StoredRecords {
       if (decrypted.replyTo != null) 'replyTo': decrypted.replyTo!.toJson(),
       // Nor its reactions: plain emoji, kept only here (item 4, E19d).
       if (decrypted.reactions.isNotEmpty) 'reactions': decrypted.reactions,
+      if (decrypted.reactionTimes.isNotEmpty)
+        'reactedAt': {
+          for (final MapEntry(:key, :value) in decrypted.reactionTimes.entries)
+            '$key': value,
+        },
       // When its countdown started (decision 41): a restart restores the
       // deadline of a started one, and leaves an unstarted one to the
       // 1-day cap.
@@ -248,6 +253,14 @@ final class BoxStoredRecords implements StoredRecords {
           ? ReplyToPreview.fromJson(quote)
           : null,
       reactions: _recordReactions(payload['reactions']),
+      reactionTimes: switch (payload['reactedAt']) {
+        final Map<String, dynamic> times => {
+          for (final MapEntry(:key, :value) in times.entries)
+            if ((int.tryParse(key), value) case (final int user, final int at))
+              user: at,
+        },
+        _ => null,
+      },
       editedAt: editedAtRaw is String ? DateTime.tryParse(editedAtRaw) : null,
     );
   }

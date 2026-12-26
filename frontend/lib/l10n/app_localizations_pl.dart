@@ -1809,6 +1809,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie udało się usunąć wiadomości u wszystkich. Spróbuj ponownie.';
 
   @override
+  String get snackbarBoxActionWaits =>
+      'Czeka na wysłanie. Pójdzie samo, gdy wróci połączenie.';
+
+  @override
   String get snackbarPinnedMessageUnavailable => 'Wiadomość jest niedostępna';
 
   @override

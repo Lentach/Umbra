@@ -590,6 +590,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **`BoxClient` counts its 15 s from handing the frame to the browser, so on a slow line the queueing counts** — two or three messages pass it on a line that works, and a late "ok" is thrown away (#479, point 5; read, 2026-12-26).
 - **Two of our own devices may each end the same person before either has heard of the other** — so the write itself decides (`BoxSession.endBoxFriendship`: a removal never touches a `blocked` record, nor a friendship it did not begin with), never the order of the taps or of the copies; an unblock is told to no other device (#468).
 - **`Navigator.pop` in a callback closes whatever lies on top by then**, a question or a card, not the screen that calls it: a screen that closes itself uses `closeOwnRoute` (#468).
+- **Whatever is put into the drawer of the unsent messages (`boxunsent_v1_`) is read by the release before too** — an entry with `q: 1` and the type of a photo goes out as an EMPTY photo there; a new kind of entry has none of `w`, `type`, `content`, `q` at its top (`KeptActions`, #368, 2026-12-26).
 
 ## Auth
 - A 409 the client could not SPEAK created a duplicate account — `ApiException` carries the STATUS, `classifyAuthFailure` maps per door, registration signs in and tries the typed credentials on 409 BEFORE refusing (`2026-09-06-session-register-409-diagnosis.md`).

@@ -745,15 +745,18 @@ void main() {
     test('takes off the reaction it names and no other; one that changes '
         'nothing writes nothing', () async {
       final row = message(1);
+      // One tap: an `off` may come in several envelopes, one for each emoji
+      // the friend may hold.
+      final tap = base.add(const Duration(minutes: 1));
       showChat([row]);
-      await react(row, '👍');
+      await react(row, '👍', at: tap);
       expect(shown(row)?.reactions, {
         '👍': [bob],
       });
       begin();
 
-      await react(row, '👍');
-      await react(row, '❤️', on: false);
+      await react(row, '👍', at: tap);
+      await react(row, '❤️', at: tap, on: false);
       expect(shown(row)?.reactions, {
         '👍': [bob],
       });
@@ -765,6 +768,64 @@ void main() {
         '❤️': [bob],
         '👍': [own],
       });
+    });
+
+    test('an older reaction of the same person that comes late changes '
+        'nothing, on their newer one or on none (E19p)', () async {
+      final row = message(1);
+      DateTime second(int n) => base.add(Duration(minutes: 1, seconds: n));
+      showChat([row]);
+      await react(row, '❤️', at: second(2));
+      await react(row, '👍', at: second(1));
+      expect(shown(row)?.reactions, {
+        '❤️': [bob],
+      });
+      await react(row, '👍', at: second(1), actor: own);
+      await react(row, '❤️', at: second(4), on: false);
+      await react(row, '❤️', at: second(3));
+      expect(shown(row)?.reactions, {
+        '👍': [own],
+      });
+    });
+
+    test('a reaction whose time lies ahead counts as the moment it came, also '
+        'from our own other device', () async {
+      final row = message(1);
+      showChat([row]);
+      final came = base.add(const Duration(minutes: 1));
+      for (final actor in [own, bob]) {
+        await act(
+          E2eEnvelope.typeReact,
+          row,
+          actor: actor,
+          at: came.add(const Duration(minutes: 3)),
+          cameAt: came,
+          emoji: '👍',
+          on: true,
+        );
+      }
+      expect(shown(row)?.reactionTimes, {
+        own: came.millisecondsSinceEpoch,
+        bob: came.millisecondsSinceEpoch,
+      });
+    });
+
+    test('a reaction taken off on one device goes whatever another one put on '
+        'before that, and what the other one still sends comes too '
+        'late (E19p)', () async {
+      final row = message(1);
+      DateTime second(int n) => base.add(Duration(minutes: 1, seconds: n));
+      showChat([row]);
+      await react(row, '👍', at: second(1));
+      await react(row, '❤️', at: second(2));
+      await react(row, '👍', at: second(3), on: false);
+      expect(shown(row)?.reactions, isEmpty);
+
+      final other = message(2);
+      showChat([row, other]);
+      await react(other, '👍', at: second(3), on: false);
+      await react(other, '👍', at: second(1));
+      expect(shown(other)?.reactions, isEmpty);
     });
   });
 

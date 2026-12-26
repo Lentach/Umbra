@@ -216,6 +216,35 @@ Map<String, List<int>> reactorSet(
   return next;
 }
 
+/// [row] after a tap [at] of [reactor], by their own clock: [on] puts [emoji]
+/// on in place of any other, else it takes their reaction off. Null when that
+/// changes nothing, or a newer tap of theirs is on it already: two devices of
+/// one person send each by itself, and what waited for a connection comes late
+/// (E19p).
+///
+/// A tap that takes off names what its device showed. The newest wish is "none"
+/// whatever another device put on before it, so it counts for that one too; on
+/// a row that knows no time yet it takes off only what it names.
+MessageModel? reacted(
+  MessageModel row,
+  int reactor, {
+  required String emoji,
+  required bool on,
+  required DateTime at,
+}) {
+  final last = row.reactionTimes[reactor];
+  final time = at.millisecondsSinceEpoch;
+  if (last != null && time < last) return null;
+  final before = reactionOf(row.reactions, reactor);
+  final off = before == emoji || (last != null && time > last);
+  final after = on ? emoji : (off ? null : before);
+  if (after == before && time == last) return null;
+  return row.copyWith(
+    reactions: reactorSet(row.reactions, reactor, after),
+    reactionTimes: {...row.reactionTimes, reactor: time},
+  );
+}
+
 /// The emoji [reactor] reacted with, if any.
 String? reactionOf(Map<String, List<int>> reactions, int reactor) {
   for (final MapEntry(:key, :value) in reactions.entries) {
@@ -329,7 +358,9 @@ final class BoxChatRows implements ChatRows {
     required SignalSender signals,
     required ReadChains chains,
     required MessageOutbox outbox,
-  }) : _account = account,
+    void Function(int conversationId, WireKey? wire)? onDeleted,
+  }) : _onDeleted = onDeleted,
+       _account = account,
        _rows = rows,
        _owed = owed,
        _box = box,
@@ -353,6 +384,10 @@ final class BoxChatRows implements ChatRows {
 
   @override
   final ShellNotice changed = ShellNotice();
+
+  /// A message is deleted here: what of ours still waits to go out on it goes
+  /// too (`ActionSender.forget`).
+  final void Function(int conversationId, WireKey? wire)? _onDeleted;
 
   /// Per chat, the seen mark this session last wrote (decision 73, E73a): a
   /// show that moves nothing writes nothing.
@@ -595,17 +630,16 @@ final class BoxChatRows implements ChatRows {
           return null;
         });
       case E2eEnvelope.typeReact:
-        final actor = take.actor;
-        final emoji = take.emoji!;
-        await update(target, (row) {
-          final before = reactionOf(row.reactions, actor);
-          final after = take.on! ? emoji : (before == emoji ? null : before);
-          return after == before
-              ? null
-              : row.copyWith(
-                  reactions: reactorSet(row.reactions, actor, after),
-                );
-        });
+        await update(
+          target,
+          (row) => reacted(
+            row,
+            take.actor,
+            emoji: take.emoji!,
+            on: take.on!,
+            at: at,
+          ),
+        );
       case E2eEnvelope.typePin:
         final applied = takePin(
           target.conversationId,
@@ -706,6 +740,7 @@ final class BoxChatRows implements ChatRows {
 
   @override
   Future<void> deleteForEveryone(int conversationId, WireKey wire) async {
+    _onDeleted?.call(conversationId, wire);
     await _rows.addBoxTombstone(wire);
     final target = await held(wire, conversationId);
     if (target != null) {
@@ -791,7 +826,10 @@ final class BoxChatRows implements ChatRows {
     final wire = row == null
         ? null
         : _records.wireKeyOf(row.senderId, row.wireId);
-    if (wire != null) firePurge(_clearQuotes(conversationId, wire));
+    if (wire != null) {
+      _onDeleted?.call(conversationId, wire);
+      firePurge(_clearQuotes(conversationId, wire));
+    }
 
     // Fire-and-forget is safe only because purgeLocalPlaintext writes a
     // durable backlog entry first; an interrupted purge is retried on the next
@@ -885,6 +923,9 @@ final class BoxChatRows implements ChatRows {
     // made again must not open on a message the person discarded. Not in
     // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
     firePurge(_outbox.dropKeptOfChats(targets));
+    for (final chat in targets) {
+      _onDeleted?.call(chat, null);
+    }
     // Safe to fire and forget: it writes a durable backlog entry before it
     // touches anything, so an interrupted purge is retried on the next launch.
     final removal = _rows.purgeConversations(targets);

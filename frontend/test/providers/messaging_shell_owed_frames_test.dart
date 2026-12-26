@@ -98,8 +98,8 @@ void main() {
     expect(heard, [BoxActionFailure.delete]);
   });
 
-  test('an older edit still in flight across a full reset is owed to the '
-      'device that refused it, though a newer one was taken before', () async {
+  test('an older edit still in flight across a full reset is owed to nobody '
+      'after it: never an older one after a newer', () async {
     final shell = await MessagingShell.start();
     addTearDown(shell.dispose);
     final messaging = shell.messaging;
@@ -126,6 +126,6 @@ void main() {
     shell.refreshDeviceLists();
     await shell.settle();
 
-    expect(editsToDevice(shell, 2), ['older', 'newer', 'older']);
+    expect(editsToDevice(shell, 2), ['older', 'newer']);
   });
 }

@@ -1,0 +1,361 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:fireplace/models/message_model.dart';
+import 'package:fireplace/services/messaging/box_action_failure.dart';
+import 'package:fireplace/utils/e2e_envelope.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/messaging_shell.dart';
+
+/// Decision 170 (#368): an edit and a reaction made without a
+/// connection stand, wait on the device, and go out by themselves when it is
+/// back, also after the app was closed. Here what the person sees of it; the
+/// waiting itself is `action_sender_test.dart`'s.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const alice = 5;
+  const bob = 2;
+  const chat = 10;
+
+  late MessagingShell shell;
+  late List<BoxActionFailure> said;
+
+  Future<void> open({bool again = false}) async {
+    shell = await MessagingShell.start(user: alice, again: again);
+    addTearDown(shell.dispose);
+    said = [];
+    shell.actionFailures.listen(said.add);
+    shell.links.boxReady = !again;
+    shell
+      ..friend(bob, chat: chat, devices: [4, 7])
+      ..alsoOn([]);
+  }
+
+  /// The actions of [type] written to Bob's [device] since this start.
+  List<E2eBoxAction> toBob(String type, {int device = 4}) => [
+    for (final (to, frame) in shell.box.delivered)
+      if (to.sid == 'sid-$bob-$device')
+        if (E2eEnvelope.parseAction(utf8.decode(frame.signal))
+            case final action? when action.type == type)
+          action,
+  ];
+
+  MessageModel row(String wire) =>
+      shell.messaging.messages.singleWhere((m) => m.wireId == wire);
+
+  Future<Map<String, Map<String, dynamic>>> kept() =>
+      shell.encryption.store.boxUnsent(alice, chat);
+
+  void lineGoes() => shell.links.boxReady = false;
+
+  Future<void> lineBack() async {
+    shell.links.boxReady = true;
+    shell
+      ..refreshDeviceLists()
+      ..boxReady();
+    await shell.settle(80);
+  }
+
+  /// A message of ours, and its wire id.
+  Future<String> sent(String words) async {
+    await open();
+    await shell.openChat(chat);
+    shell.messaging.sendMessage(words);
+    await shell.settle(80);
+    lineGoes();
+    return shell.messaging.messages.last.wireId!;
+  }
+
+  final kinds = <String, (void Function(MessageModel), bool Function(String))>{
+    E2eEnvelope.typeEdit: (
+      (m) => shell.messaging.editMessage(m.id, 'two'),
+      (wire) => row(wire).content == 'two',
+    ),
+    E2eEnvelope.typeReact: (
+      (m) => unawaited(shell.react(m.id, 'A')),
+      (wire) => row(wire).reactions['A']?.contains(alice) ?? false,
+    ),
+  };
+
+  for (final MapEntry(key: type, value: (act, stands)) in kinds.entries) {
+    test('$type: it stands and says that it waits; the app is closed and '
+        'started: it stands still, adds no message, and each device of the '
+        'friend has it once the line is back, one time', () async {
+      final wire = await sent('one');
+      act(row(wire));
+      await shell.settle(80);
+      expect(stands(wire), isTrue);
+      expect(said, [BoxActionFailure.waits]);
+      expect(toBob(type), isEmpty);
+
+      await open(again: true);
+      await shell.openChat(chat);
+      expect(stands(wire), isTrue);
+      await lineBack();
+      expect(shell.messaging.messages, hasLength(1));
+      expect(shell.sentTo(bob), isEmpty);
+      for (final device in [4, 7]) {
+        expect(
+          [for (final f in toBob(type, device: device)) f.targetWire],
+          [wire],
+          reason: 'device $device',
+        );
+      }
+      expect(await kept(), isEmpty);
+    });
+  }
+
+  test('the app ended before the row was written: the row has the edit as soon '
+      'as the friend gets it', () async {
+    final wire = await sent('one');
+    shell.messaging.editMessage(row(wire).id, 'two');
+    await shell.settle(80);
+    final MapEntry(key: name, value: entry) = (await kept()).entries.single;
+    shell.messaging.editMessage(row(wire).id, 'one');
+    await shell.settle(80);
+    expect(row(wire).content, 'one');
+    await shell.encryption.store.saveBoxUnsent(alice, name, entry);
+
+    await open(again: true);
+    await shell.openChat(chat);
+    await lineBack();
+    expect(row(wire).content, 'two');
+    expect(toBob(E2eEnvelope.typeEdit), hasLength(1));
+  });
+
+  test('an edit taken back while it waits: the message was never edited, and '
+      'nothing goes', () async {
+    final wire = await sent('one');
+    shell.messaging.editMessage(row(wire).id, 'two');
+    await shell.settle(80);
+    shell.messaging.editMessage(row(wire).id, 'one');
+    await shell.settle(80);
+    expect(row(wire).content, 'one');
+    expect(row(wire).editedAt, isNull);
+    await lineBack();
+    expect(toBob(E2eEnvelope.typeEdit), isEmpty);
+  });
+
+  test('an edit taken back while the lists of a new connect are looked up does '
+      'not come back on its row', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    final lookup = shell.encryption.fetchHold = Completer<void>();
+    shell
+      ..reconnect()
+      ..refreshDeviceLists();
+    await shell.settle();
+    shell.messaging.editMessage(row(wire).id, 'two');
+    await shell.settle(80);
+    shell.messaging.editMessage(row(wire).id, 'one');
+    await shell.settle(80);
+    lookup.complete();
+    await shell.settle(160);
+    expect(row(wire).content, 'one');
+    expect(row(wire).editedAt, isNull);
+    expect(toBob(E2eEnvelope.typeEdit), isEmpty);
+  });
+
+  test('a reaction taken off while it waits: nothing goes', () async {
+    final wire = await sent('one');
+    unawaited(shell.react(row(wire).id, 'A'));
+    await shell.settle(80);
+    unawaited(shell.unreact(row(wire).id, 'A'));
+    await shell.settle(80);
+    expect(row(wire).reactions, isEmpty);
+    await lineBack();
+    expect(toBob(E2eEnvelope.typeReact), isEmpty);
+  });
+
+  test('a reaction no answer came for does not come back over the one tapped '
+      'after it', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    final held = shell.box.hold = Completer<void>();
+    unawaited(shell.react(row(wire).id, 'A'));
+    await shell.settle(80);
+    shell.box.hold = Completer<void>();
+    unawaited(shell.react(row(wire).id, 'B'));
+    await shell.settle(80);
+    held.complete();
+    await shell.settle(80);
+    expect(row(wire).reactions.keys, ['B']);
+  });
+
+  test('the record keeps the time of a reaction', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    unawaited(shell.react(row(wire).id, 'A'));
+    await shell.settle(80);
+    final times = row(wire).reactionTimes;
+    expect(times.keys, [alice]);
+    expect(await kept(), isEmpty);
+    await open(again: true);
+    await shell.openChat(chat);
+    expect(row(wire).reactionTimes, times);
+  });
+
+  test('a reaction refused after another was tapped leaves the other '
+      'alone', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    shell.box.refuse.addAll([4, 7]);
+    final held = shell.box.hold = Completer<void>();
+    final first = shell.react(row(wire).id, 'A');
+    await shell.settle(80);
+    shell.box.hold = Completer<void>();
+    unawaited(shell.react(row(wire).id, 'B'));
+    await shell.settle(80);
+    held.complete();
+    expect(await first, isFalse);
+    expect(row(wire).reactions.keys, ['B']);
+  });
+
+  test('two reactions and two edits, each pair refused, the first one first: '
+      'the message is as it was before both, also in its record', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    shell.box.refuse.addAll([4, 7]);
+    for (final (first, second) in <(void Function(), void Function())>[
+      (
+        () => unawaited(shell.react(row(wire).id, 'A')),
+        () => unawaited(shell.react(row(wire).id, 'B')),
+      ),
+      (
+        () => shell.messaging.editMessage(row(wire).id, 'two'),
+        () => shell.messaging.editMessage(row(wire).id, 'three'),
+      ),
+    ]) {
+      final holds = [Completer<void>(), Completer<void>()];
+      shell.box.hold = holds[0];
+      first();
+      await shell.settle(80);
+      shell.box.hold = holds[1];
+      second();
+      await shell.settle(80);
+      for (final hold in holds) {
+        hold.complete();
+        await shell.settle(80);
+      }
+    }
+    void asBefore() {
+      expect(row(wire).reactions, isEmpty);
+      expect(row(wire).content, 'one');
+      expect(row(wire).editedAt, isNull);
+    }
+
+    asBefore();
+    await open(again: true);
+    await shell.openChat(chat);
+    asBefore();
+  });
+
+  test('our next reaction is later than the one the message has, also when our '
+      'clock was set back since', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    shell
+      ..alsoOn([MessagingShell.siblingDevice])
+      ..refreshDeviceLists();
+    shell.encryption.sessions.add((alice, MessagingShell.siblingDevice));
+    await shell.settle();
+    final before = DateTime.now().toUtc().add(const Duration(minutes: 3));
+    await shell.offer(
+      shell.inboundOf(
+        E2eEnvelope.buildAction(
+          E2eEnvelope.typeReact,
+          targetSender: alice,
+          targetWire: wire,
+          sentAt: before,
+          emoji: 'B',
+          on: true,
+          sentTo: bob,
+        ),
+        from: alice,
+        device: MessagingShell.siblingDevice,
+        deliveredAt: before,
+      ),
+    );
+    await shell.settle(80);
+    expect(row(wire).reactions.keys, ['B']);
+    expect(await shell.react(row(wire).id, 'C'), isTrue);
+    expect(
+      row(wire).reactionTimes[alice],
+      before.millisecondsSinceEpoch + 1,
+    );
+  });
+
+  test('its message is deleted here, or its chat is cleared, while it waits: '
+      'nothing goes, nothing is left', () async {
+    for (final gone in <void Function(MessageModel)>[
+      (m) => shell.messaging.deleteMessage(m.id, forEveryone: false),
+      (_) => shell.clearChat(chat),
+    ]) {
+      final wire = await sent('one');
+      shell.messaging.editMessage(row(wire).id, 'two');
+      await shell.settle(80);
+      gone(row(wire));
+      await shell.settle(80);
+      expect(await kept(), isEmpty);
+      await lineBack();
+      expect(toBob(E2eEnvelope.typeEdit), isEmpty);
+    }
+  });
+
+  test('the chat is cleared while the edit is on its way: it does not lie on '
+      'the device again after it', () async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    shell.box.unanswered.addAll([4, 7]);
+    final held = shell.box.hold = Completer<void>();
+    shell.messaging.editMessage(row(wire).id, 'two');
+    await shell.settle(80);
+    shell.clearChat(chat);
+    await shell.settle(80);
+    held.complete();
+    await shell.settle(80);
+    expect(await kept(), isEmpty);
+  });
+
+  test('a pin whose chat is cleared while the lists are looked up leaves the '
+      'banner; one whose place a newer one took does not', () async {
+    final wire = await sent('one');
+    shell.messaging.sendMessage('two');
+    await shell.settle(80);
+    final first = row(wire).id;
+    final second = shell.messaging.messages.firstWhere((m) => m.id != first).id;
+    shell.links.boxReady = true;
+    Future<void> lookup(Future<void> Function() meanwhile) async {
+      final lookup = shell.encryption.fetchHold = Completer<void>();
+      shell
+        ..reconnect()
+        ..refreshDeviceLists();
+      await shell.settle();
+      shell.pin(chat, first);
+      await shell.settle(80);
+      expect(shell.pinned(chat), first);
+      await meanwhile();
+      lookup.complete();
+      await shell.settle(160);
+    }
+
+    await lookup(() async {
+      shell.pin(chat, second);
+      await shell.settle(80);
+    });
+    expect(shell.pinned(chat), second);
+    await lookup(() async => shell.clearChat(chat));
+    expect(shell.pinned(chat), second);
+  });
+
+  test('a sign-out takes what waits with it', () async {
+    final wire = await sent('one');
+    shell.messaging.editMessage(row(wire).id, 'two');
+    await shell.settle(80);
+    shell.signOut();
+    await shell.settle(80);
+    expect(await kept(), isEmpty);
+  });
+}
