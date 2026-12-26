@@ -113,6 +113,15 @@ void main() {
     );
   });
 
+  test('the name of a queue is the SHA-256 of the 32 raw bytes of its sid '
+      '(wire.md "First contact")', () {
+    expect(
+      boxQueueName(boxB64(List.generate(32, (i) => i))),
+      'Yw3NKWbEM2aRElRIu7JbT_QSpJxzLbLIq8G4WBvXEN0',
+    );
+    expect(boxQueueName('no sid'), isNull);
+  });
+
   group('boxB64Decode accepts only the canonical fixed-length spelling', () {
     final bytes = _seq(1, 16);
     final canonical = boxB64(bytes);

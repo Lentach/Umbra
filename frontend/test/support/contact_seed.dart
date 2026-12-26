@@ -41,6 +41,17 @@ ContactRecord contactRecord(
       : null,
 );
 
+/// This device's queue for a contact, as far as a reader asks for it: by its
+/// [rid], the one the contact's frames come on.
+ContactQueue contactQueue(String rid) => ContactQueue(
+  rid: rid,
+  sid: 'sid of $rid',
+  nid: 'nid',
+  authPriv: 'auth',
+  sealPriv: 'seal',
+  sealPub: 'pub',
+);
+
 /// A real open contact store for account [selfId] (named [selfName]) holding
 /// [records]: what the friend and chat providers read their lists from.
 Future<ContactStore> openContactStore(

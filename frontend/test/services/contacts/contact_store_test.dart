@@ -467,6 +467,49 @@ void main() {
       expect(store.lost(met(11, began)), isFalse);
     });
 
+    group('of a friendship that began with a request of ours', () {
+      Future<void> metBy(String name) => store.update(
+        11,
+        (_) => _friend(11).copyWith(
+          boxOrigin: ContactBoxOrigin(at: began, offered: name),
+        ),
+      );
+
+      test('the mark and the name of that request are one write, and the name '
+          'is known after a restart and a lookup of a friend', () async {
+        await metBy('a');
+        kv.log.clear();
+        await store.remove(11);
+        expect(kv.log, ['set $book', 'remove ${row(11)}']);
+
+        await store.noteFriendLookup(12, now);
+        store = open();
+        await store.open(7);
+        expect(store.isOver(11, 'a'), isTrue);
+        expect(store.isOver(11, 'b'), isFalse);
+        expect(store.isOver(12, 'a'), isFalse);
+      });
+
+      test('the last four are known, once each, and go with the mark',
+          () async {
+        for (final name in ['a', 'b', 'c', 'b', 'd', 'e']) {
+          await metBy(name);
+          await store.remove(11);
+        }
+        expect(
+          [
+            for (final n in ['a', 'c', 'b', 'd', 'e']) store.isOver(11, n),
+          ],
+          [false, true, true, true, true],
+        );
+
+        now = ended.add(const Duration(days: 31));
+        await store.forgetEnded(stillNamed: const {});
+        expect(store.isOver(11, 'e'), isFalse);
+        expect(kv.getString(book), isNot(contains('over')));
+      });
+    });
+
     test('a record that goes by itself leaves no mark; one the person ended '
         'does, from the moment it is hidden for its queue', () async {
       await store.reconcile(

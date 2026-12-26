@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_friends.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -17,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/box_links.dart';
 import '../support/box_send_harness.dart';
+import '../support/contact_seed.dart';
 
 /// Metadata-privacy item 5 (decision 47, E20c) on REAL Signal: this device S
 /// is account 1's device 2 — the shipped reader (`consumeBoxEntry`) and the
@@ -68,6 +71,51 @@ class _Me extends EncryptionProvider {
     friendListHeld = true;
     return _friendList;
   }
+}
+
+/// The first-contact side of [_Link]'s record: a request that is accepted.
+class _FirstContact extends Fake implements BoxFirstContactLink, BoxFirstContact {
+  _FirstContact(this._link);
+
+  final _Link _link;
+
+  @override
+  BoxFirstContact get firstContact => this;
+
+  @override
+  bool get boxReady => true;
+
+  @override
+  ContactRecord? contactOf(int userId) => _link.contactOf(userId);
+
+  @override
+  Future<bool> befriend(
+    int userId, {
+    FirstContactClaim? profile,
+    ProfilePhotoRef? avatar,
+    List<ContactOutbound>? addresses,
+    Map<int, Map<String, dynamic>>? bundles,
+    String? offered,
+  }) async {
+    _link.record = _friendRecord;
+    return true;
+  }
+
+  @override
+  void firstContactFriend(int userId) {}
+
+  @override
+  void offerAgain(int userId, {bool requests = false}) {}
+
+  @override
+  bool tookOut(int userId) => false;
+
+  @override
+  bool cameBefore(BoxInboxEntry entry) => false;
+
+  /// None waits but the one a test reads.
+  @override
+  List<BoxInboxEntry> handoffs(int userId, int deviceId) => const [];
 }
 
 class _Link implements BoxFriendLink {
@@ -160,11 +208,12 @@ const int _friend = 5;
 String _sid(String c) => '${c * 42}E';
 final String _sealPub = '${'b' * 42}w';
 
-const _friendRecord = ContactRecord(
+final _friendRecord = ContactRecord(
   userId: _friend,
   username: 'fred',
   tag: '0005',
   state: ContactState.friend,
+  queues: [contactQueue('friend-rid')],
 );
 
 void main() {
@@ -220,7 +269,7 @@ void main() {
       ..setIncomingMessageSoundEnabledForTest(false)
       ..onConnect(false)
       ..setEmitCallback((event, data) {})
-      ..boxLinks.wire(friends: link);
+      ..boxLinks.wire(friends: link, firstContact: _FirstContact(link));
   });
 
   /// A frame naming friend 5's [device], as S's box journals it: from S's
@@ -230,7 +279,7 @@ void main() {
     String signal, {
     int device = 3,
     bool viaRequest = true,
-    ContactRecord peer = _friendRecord,
+    ContactRecord? peer,
   }) => s.consumeBoxEntry(
     BoxInboxEntry(
       rid: viaRequest ? 'request-rid' : 'friend-rid',
@@ -243,7 +292,7 @@ void main() {
       acked: true,
       viaRequestQueue: viaRequest,
     ),
-    peer,
+    peer ?? _friendRecord,
   );
 
   Map<String, dynamic> handoff(String sid) =>
@@ -555,7 +604,7 @@ void main() {
   );
 
   test('a replacing PreKey handoff on the request queue from an account we '
-      'asked over the box is its accept (E15f)', () async {
+      'asked over the box is read, but is no accept (#381)', () async {
     await s.sealForFriend(_friend, 3, '{"t":"x"}');
     link.awaiting.clear();
     final asked = ContactRecord(
@@ -567,13 +616,18 @@ void main() {
     );
     link.record = asked;
     final viaRequest = await fromFreshF(handoff(_sid('R')), 0);
-    expect(await deliver(viaRequest, peer: asked), isTrue);
-    expect(link.learned, [_sid('R')]);
+    expect(
+      await deliver(viaRequest, peer: asked),
+      isFalse,
+      reason: 'it waits for the yes: it may be the only way to write to them',
+    );
+    expect(link.contactOf(_friend)?.state, ContactState.pendingOut);
+    expect(link.learned, isEmpty);
     expect(link.rekeyed, isEmpty);
   });
 
   test(
-    'the same handoff over our own queue for it is taken too (E15f)',
+    'the same handoff over the queue our request offered is its accept (E15f)',
     () async {
     await s.sealForFriend(_friend, 3, '{"t":"x"}');
       link.awaiting.clear();
@@ -582,6 +636,7 @@ void main() {
         username: 'fred',
         tag: '0005',
         state: ContactState.pendingOut,
+        queues: [contactQueue('friend-rid')],
         boxOrigin: ContactBoxOrigin(at: DateTime.now().toUtc()),
       );
       link.record = asked;
@@ -591,6 +646,7 @@ void main() {
         isTrue,
       );
       expect(link.learned, [_sid('Q')]);
+      expect(link.contactOf(_friend)?.state, ContactState.friend);
     },
   );
 

@@ -59,14 +59,21 @@ extension BoxSessionRetire on BoxSession {
   }
 
   /// Deletes the queues an ended device life of this install still owes
-  /// ([_oweDeletes]); a delete the box does not confirm stays owed for the
-  /// next ready box.
+  /// ([_oweDeletes]), and those of friendships that ended
+  /// ([BoxFirstContact.letQueuesGo], which first takes in what an older build
+  /// left on its records); a delete the box does not confirm stays owed for
+  /// the next ready box.
   Future<void> _deleteOwedQueues() async {
-    if (_deletingOwed || _disposed || _revoked || !_store.isOpen) return;
+    if (_disposed || _revoked || !_store.isOpen) return;
+    if (_deletingOwed) {
+      // The pass that runs has read its list already.
+      _owedSince = true;
+      return;
+    }
     _deletingOwed = true;
     try {
+      await firstContact.letQueuesGo();
       final owed = await _store.owedQueueDeletes();
-      if (owed.isEmpty) return;
       final gone = <String>[];
       for (final queue in owed) {
         if (_disposed || _revoked || _box.state != BoxState.ready) break;
@@ -82,12 +89,18 @@ extension BoxSessionRetire on BoxSession {
         }
       }
       if (gone.isNotEmpty) await _store.dropOwedQueueDeletes(gone);
-      E2eDiagLog.add('BOX_OWED_QUEUES_DELETED', {
-        'deleted': gone.length,
-        'owed': owed.length - gone.length,
-      });
+      if (owed.isNotEmpty) {
+        E2eDiagLog.add('BOX_OWED_QUEUES_DELETED', {
+          'deleted': gone.length,
+          'owed': owed.length - gone.length,
+        });
+      }
     } finally {
       _deletingOwed = false;
+    }
+    if (_owedSince) {
+      _owedSince = false;
+      await _deleteOwedQueues();
     }
   }
 

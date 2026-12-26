@@ -657,8 +657,8 @@ class FriendsProvider extends ChangeNotifier {
   /// Ends the friendship with [userId] on this device and, for a friend the
   /// box carries, over the box (decision 126; the server holds no row). False
   /// when a friendship the box carries could not end — our other devices
-  /// could not be told, so nothing was ended or sent (E15j); the caller tells
-  /// the user to retry.
+  /// could not be told, so nothing was ended or sent (E15j), or we signed out
+  /// meanwhile, so nothing was ended here; the caller tells the user to retry.
   Future<bool> unfriend(int userId) => _end(userId, block: false);
 
   /// Blocks [userId]; false as for [unfriend].
@@ -733,7 +733,7 @@ class FriendsProvider extends ChangeNotifier {
   /// A blocked record exists on the devices only: unblocking deletes it —
   /// unless it still holds a queue the box has not confirmed deleted (the
   /// record holds its only auth key): then it turns `former`, hidden, and the
-  /// next expiry pass deletes the queue and the record.
+  /// next box that is ready takes the queue and the record.
   void unblockUser(int userId) {
     final store = _store;
     final record = store?.byUserId(userId);

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 /// The box wire, client half (`docs/contracts/wire.md` "The box"; server
 /// `backend/src/box/box-wire.ts` + `box-signature.ts`). The signed bytes are
 /// byte-exact with the server's: `test/services/box/box_wire_test.dart` pins
@@ -208,6 +210,14 @@ Uint8List? boxB64Decode(Object? value, int length) {
   } on FormatException {
     return null;
   }
+}
+
+/// The name of queue [sid] for a device that must not be able to write into it
+/// (wire.md "First contact"): the SHA-256 of the sid's 32 raw bytes, spelled as
+/// [boxB64]. Null for anything that is no sid.
+String? boxQueueName(String sid) {
+  final bytes = boxB64Decode(sid, kBoxSidBytes);
+  return bytes == null ? null : boxB64(sha256.convert(bytes).bytes);
 }
 
 enum BoxSignedVerb { createQueue, subscribe, ack, deleteQueue, registerNotifier }
