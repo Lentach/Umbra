@@ -238,6 +238,72 @@ void main() {
     });
   });
 
+  group('two red ones the friend has (#479)', () {
+    /// A and B went out together, their answers were lost: both are red.
+    Future<void> bothRed() async {
+      final answers = shell.box.hold = Completer<void>();
+      shell.messaging.sendMessage('A');
+      await shell.settle();
+      shell.messaging.sendMessage('B');
+      await shell.settle();
+      shell.box
+        ..unanswered.add(1)
+        ..hold = null;
+      answers.complete();
+      for (var kicks = 0; kicks < 7; kicks++) {
+        await shell.settle(40);
+        shell.messaging.kickSendPumps();
+      }
+      for (final text in ['A', 'B']) {
+        expect(rowOf(text).deliveryStatus, MessageDeliveryStatus.failed);
+        expect(rowOf(text).waitingToSend, isFalse);
+      }
+    }
+
+    Future<void> openAnew() async {
+      shell.leaveChat();
+      await shell.openChat(chat);
+    }
+
+    for (final (name, before) in [
+      ('', () async {}),
+      (', the chat opened anew before that', openAnew),
+      (
+        ', the app started anew before that',
+        () async {
+          shell.dispose();
+          shell = await MessagingShell.start(again: true)
+            ..friend(bob, chat: chat);
+          await shell.openChat(chat);
+        },
+      ),
+    ]) {
+      test('the receipt of the later one comes first$name: neither changes its '
+          'place, then or when the chat is opened again', () async {
+        await bothRed();
+        final wires = {
+          for (final (i, text) in shell.sentTo(bob).indexed)
+            text: shell.wireIdsTo(bob)[i]!,
+        };
+        await before();
+        expect(shown(), ['A', 'B']);
+        for (final text in ['B', 'A']) {
+          await shell.offer(
+            shell.inboundReceipt(
+              E2eReceiptKind.delivered,
+              [wires[text]!],
+              from: bob,
+            ),
+          );
+          expect(rowOf(text).deliveryStatus, MessageDeliveryStatus.delivered);
+          expect(shown(), ['A', 'B'], reason: 'the receipt of $text');
+          await openAnew();
+          expect(shown(), ['A', 'B'], reason: '$text read from the device');
+        }
+      });
+    }
+  });
+
   group('a send across a same-account reconnect', () {
     test('handed to a box that has not answered: when it answers there is '
         'one frame and one sent row', () async {

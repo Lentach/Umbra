@@ -399,6 +399,9 @@ final class _Place {
   /// Its copy is written, or the storage did not take it.
   Future<void> kept = Future<void>.value();
 
+  /// Its copy is being written: whether the storage takes it is not known yet.
+  bool keeping = false;
+
   /// Its file is going up; this never fails.
   Future<void>? upload;
 
@@ -1124,7 +1127,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   bool get busy =>
       _held > 0 ||
       _runningSends.isNotEmpty ||
-      _places.keys.any(waitsInMemory);
+      _places.keys.any(_onlyHere);
 
   /// What runs under [holding].
   int _held = 0;
@@ -1163,6 +1166,11 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   bool waitsInMemory(String? tempId) =>
+      _onlyHere(tempId) && !(_places[tempId]?.keeping ?? false);
+
+  /// Whether this process alone has the message [tempId], also while its copy is
+  /// being written.
+  bool _onlyHere(String? tempId) =>
       _places.containsKey(tempId) && !(_keptIn[tempId]?.seen ?? false);
 
   @override
@@ -1279,7 +1287,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// [all] go, what only this process has of the account signed in stays.
   void _leaveLine({bool all = false}) {
     for (final place in [..._places.values]) {
-      if (!all && _account.isLive(place.own) && waitsInMemory(place.tempId)) {
+      if (!all && _account.isLive(place.own) && _onlyHere(place.tempId)) {
         continue;
       }
       _gone(place);
@@ -2800,34 +2808,43 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// destroys it then, at its next look.
   static bool _ranOut(_Kept? kept) {
     final endsAt = kept?.endsAt;
-    return endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch;
+    return endsAt != null && endsAt <= clock.now().millisecondsSinceEpoch;
   }
 
   /// Whether [place], whose own timer ended it at [endsAt], goes all the same
   /// (C8): the connection works. It shows the clock, for the ones before it take
   /// their time; or nothing but the inbox held it up, as long as one may.
   static bool _outlivesItsTimer(_Place place, int endsAt) =>
-      !place.waits ||
-      place.heldByInbox &&
-          clock.now().millisecondsSinceEpoch - endsAt <=
-              kBoxCatchUpLimit.inMilliseconds;
+      !place.waits || _inboxMayTake(place, endsAt) > 0;
+
+  /// How long (ms) [place], ended at [endsAt], is still kept for the inbox.
+  static int _inboxMayTake(_Place place, int endsAt) => place.heldByInbox
+      ? endsAt +
+            kBoxCatchUpLimit.inMilliseconds -
+            clock.now().millisecondsSinceEpoch
+      : 0;
 
   /// [place] says that it waits from now on, and stops in the moment its own
-  /// timer runs out, not at the next look. An attachment that is not up has no
-  /// copy whose time could run out: it goes whenever it can.
+  /// timer runs out, or the time an inbox may take after that, not at the next
+  /// look. An attachment that is not up has no copy whose time could run out: it
+  /// goes whenever it can.
   void _endInTime(_Place place) {
     final endsAt = _keptIn[place.tempId]?.endsAt;
     if (endsAt == null || place.ends != null) return;
-    final left = endsAt - DateTime.now().millisecondsSinceEpoch;
+    final left = endsAt - clock.now().millisecondsSinceEpoch;
     // A browser fires a timer of more than 24 days at once.
-    final wait = left.clamp(0, Duration.millisecondsPerDay);
+    final wait = (left > 0 ? left : _inboxMayTake(place, endsAt)).clamp(
+      0,
+      Duration.millisecondsPerDay,
+    );
     place.ends = Timer(Duration(milliseconds: wait), () {
       place.ends = null;
       if (_leftLine(place) || !place.waits) return;
-      if (DateTime.now().millisecondsSinceEpoch < endsAt) {
-        _endInTime(place);
-      } else if (!_outlivesItsTimer(place, endsAt)) {
+      if (_ranOut(_keptIn[place.tempId]) &&
+          !_outlivesItsTimer(place, endsAt)) {
         _endsUnsent(place);
+      } else {
+        _endInTime(place);
       }
     });
   }
@@ -3509,12 +3526,19 @@ final class BoxMessageOutbox implements MessageOutbox {
     final before = _places[behind];
     final waits = before == null || before.record != null;
     _keptIn[tempId] = _keptOf(chat, record, seen: false);
+    place.keeping = true;
     final stored = await _kept.save(own, tempId, {
       ...record,
       if (waits) EncryptionService.boxUnsentWaitingKey: 1,
     });
-    if (stored && _keptIn.containsKey(tempId)) {
-      _keptIn[tempId] = _keptOf(chat, record, seen: true);
+    place.keeping = false;
+    if (stored) {
+      if (_keptIn.containsKey(tempId)) {
+        _keptIn[tempId] = _keptOf(chat, record, seen: true);
+      }
+    } else if (place.waits) {
+      // Its row says from now on that it is gone with the app.
+      changed.raise();
     }
   }
 

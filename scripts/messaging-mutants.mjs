@@ -2749,6 +2749,10 @@ const ONLY_THE_LINE = [
   only('LO35', 'a page that stood still counts that as quiet: the line goes before the inbox is read',
     '      if (thawed == null && late > kBoxQuiet) thawed = now;\n', '',
     ['test/services/box/box_session_caught_up_test.dart'], 'frontend/lib/services/box/box_session_connection.dart'),
+  only('LO36', 'what only the inbox held up stays in memory after its timer until somebody looks again',
+    '        _endsUnsent(place);\n      } else {\n        _endInTime(place);\n      }\n', '        _endsUnsent(place);\n      }\n'),
+  only('LO37', 'every text without a connection says that it is gone with the app',
+    '      _onlyHere(tempId) && !(_places[tempId]?.keeping ?? false);\n', '      _onlyHere(tempId);\n'),
   only('LO31', 'a message that joins makes the box asked again for the one before it',
     '    if (!_pumping.add(key)) {\n      _joined.add(key);\n', '    if (!_pumping.add(key)) {\n      _pumpAgain.add(key);\n'),
 ];

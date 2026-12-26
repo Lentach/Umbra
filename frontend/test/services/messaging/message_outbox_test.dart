@@ -1882,6 +1882,28 @@ void main() {
       expect(shown.replyTo?.content, isEmpty);
     });
 
+    test('only a text the storage did not take says that it is gone with the '
+        'app', () async {
+      box.line = BoxLine.down;
+      final said = <bool>[];
+      onRaise = () {
+        for (final m in rows()) {
+          if (m.waitingToSend) said.add(outbox.waitsInMemory(m.tempId));
+        }
+      };
+      showChat([pending('t1')]);
+      expect(await send('t1'), isNull);
+      await settle();
+      expect(said, isNotEmpty);
+      expect(said, everyElement(isFalse));
+
+      encryption.refuseKept = true;
+      showChat([pending('t2')]);
+      expect(await send('t2'), isNull);
+      await settle();
+      expect(said.last, isTrue);
+    });
+
     test('a text the storage did not take is still there, red', () async {
       encryption.refuseKept = true;
       box.refuse.add(4);
@@ -2507,6 +2529,27 @@ void main() {
         expect(box.delivered, hasLength(goes ? 2 : 1), reason: 'once');
       });
     }
+
+    test('what only the inbox held up is not kept longer than one may take, '
+        'also when nobody looks again', () {
+      inFakeTime((clock) {
+        box.line = BoxLine.down;
+        showChat([
+          pending(first, text: 'A').copyWith(disappearAfterSeconds: 60),
+        ]);
+        unawaited(send(first, text: 'A'));
+        clock.elapse(const Duration(seconds: 1));
+        box.line = BoxLine.reading;
+        outbox.kick(bob);
+        clock.elapse(const Duration(seconds: 30));
+        box.line = BoxLine.down;
+        clock.elapse(kBoxCatchUpLimit);
+        expect(outbox.ranOut(first), isFalse);
+        clock.elapse(const Duration(minutes: 1));
+        expect(outbox.ranOut(first), isTrue);
+        expect(outbox.busy, isFalse);
+      });
+    });
 
     test('a new message does not pass one whose timer ran out behind the '
         'inbox', () async {

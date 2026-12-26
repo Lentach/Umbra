@@ -379,7 +379,18 @@ class ChatMessageBubble extends StatelessWidget {
                             mediaTimeOverlay,
                           ],
                         ),
-                        _failedRetry(textColor, contentAreaWidth),
+                        if (message.waitingToSend)
+                          // A picture has no inset of its own: the words would
+                          // touch the edge.
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                            child: _failedRetry(
+                              textColor,
+                              contentAreaWidth - 20,
+                            ),
+                          )
+                        else
+                          _failedRetry(textColor, contentAreaWidth),
                       ],
                     );
                   } else {
