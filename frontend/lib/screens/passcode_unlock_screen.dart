@@ -100,6 +100,8 @@ class _PasscodeUnlockScreenState extends State<PasscodeUnlockScreen> {
         PasscodeUnlockResult.wrong => l10n.passcodeWrong,
         PasscodeUnlockResult.temporarilyBlocked => null,
         PasscodeUnlockResult.unavailable => l10n.passcodeUnavailable,
+        PasscodeUnlockResult.needsConnection =>
+          l10n.authStatusServerUnreachable,
       };
     });
   }

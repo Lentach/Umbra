@@ -8,6 +8,7 @@ import 'package:fireplace/services/passcode_store.dart';
 import 'package:fireplace/services/secure_kv.dart';
 import 'package:fireplace/utils/passcode_autolock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 class _FakeSecureKv implements SecureKv {
   final Map<String, String> values = {};
@@ -360,6 +361,27 @@ void main() {
 
       expect(await store.readEnabledFlag(), isTrue);
     });
+  });
+
+  test('what another tab has written is in loadFresh, not in load', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = DevicePasscodeStore(useSecureStorage: false);
+    await store.saveCredential(
+      mode: PasscodeMode.digits6,
+      salt: _bytes([1, 2, 3]),
+      verifier: _bytes([4, 5, 6]),
+      iterations: 1000,
+    );
+    expect((await store.load()).enabled, isTrue);
+
+    // The other tab turns the lock off: past this page's SharedPreferences.
+    final disk = SharedPreferencesStorePlatform.instance;
+    await disk.setValue('Bool', 'flutter.passcode_enabled', false);
+    await disk.remove('flutter.fp_passcode_salt_v1');
+    await disk.remove('flutter.fp_passcode_verifier_v1');
+
+    expect((await store.load()).enabled, isTrue);
+    expect((await store.loadFresh()).enabled, isFalse);
   });
 }
 

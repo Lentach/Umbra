@@ -509,6 +509,302 @@ void main() {
     });
   });
 
+  /// Each tab keeps its own copy of what lies on the disk, and nothing tells
+  /// it that another one has changed the lock. Keys sealed with a salt that is
+  /// gone from the disk can never be opened again: every chat is lost.
+  group('the lock is changed in another tab', () {
+    const next = '654321';
+
+    void freshDisk() {
+      store = MemoryPasscodeStore();
+      vaultStore = MemorySecureKv()
+        ..store.addAll({
+          'fp_content_key_k1': 'ab' * 32,
+          'fp_sig_key_k1': 'cd' * 32,
+        });
+    }
+
+    setUp(freshDisk);
+
+    _Tab tab(FakeAsync async, {PasscodeKdf? kdf}) =>
+        _Tab(async, TabPasscodeStore(store), vaultStore, kdf: kdf);
+
+    /// [act] on a page that is being replaced: nobody gets an answer.
+    void expectStartsAnew(
+      FakeAsync async,
+      _Tab tab,
+      Future<void> Function() act,
+    ) {
+      final before = tab.restarts;
+      var answered = false;
+      unawaited(act().then((_) => answered = true));
+      async.flushMicrotasks();
+      expect(tab.restarts, before + 1);
+      expect(answered, isFalse);
+    }
+
+    /// The app is opened again, with [code] when it asks for one, and can open
+    /// its keys: without them it has no chats.
+    void expectReadableNextTime(FakeAsync async, {String? code}) {
+      final again = tab(async)..boots();
+      expect(
+        again.lock.state,
+        code == null ? PasscodeLockState.disabled : PasscodeLockState.locked,
+      );
+      if (code != null) {
+        expect(settle(async, again.lock.unlock(code)), PasscodeUnlockResult.ok);
+      }
+      for (final MapEntry(key: name, value: stored)
+          in vaultStore.store.entries) {
+        if (!WrappedContentKey.isEnvelope(stored)) continue;
+        expect(
+          settle(async, again.vault.unwrapKey(stored)),
+          isNotNull,
+          reason: '$name can not be opened any more',
+        );
+      }
+    }
+
+    /// The tab `here` is asked for the code while `other` stands open.
+    final waysToTheCodeScreen =
+        <String, _Tab Function(FakeAsync async, _Tab other)>{
+          'its time was up in the background': (async, other) {
+            final left = tab(async)..unlocks(code);
+            settle(async, left.lock.noteBackgrounded());
+            async.elapse(const Duration(seconds: 61));
+            expect(left.restarts, 1);
+            return tab(async)..boots();
+          },
+          'it locks "immediately"': (async, other) {
+            settle(async, other.lock.setAutoLockSeconds(0));
+            final left = tab(async)..unlocks(code);
+            settle(async, left.lock.noteBackgrounded());
+            expect(left.restarts, 1);
+            return tab(async)..boots();
+          },
+          'the padlock had locked both': (async, other) {
+            settle(async, other.lock.lockNow());
+            expect(
+              settle(async, other.lock.unlock(code)),
+              PasscodeUnlockResult.ok,
+            );
+            return tab(async)..boots();
+          },
+          'the browser had opened both again': (async, other) =>
+              tab(async)..boots(),
+          'its time was up without a line, so it stayed': (async, other) {
+            final left = tab(async)
+              ..unlocks(code)
+              ..site = () async => false;
+            settle(async, left.lock.noteBackgrounded());
+            async.elapse(const Duration(seconds: 61));
+            settle(async, left.lock.evaluateOnForeground());
+            left.site = () async => true;
+            return left;
+          },
+        };
+
+    for (final MapEntry(key: way, value: atTheCodeScreen)
+        in waysToTheCodeScreen.entries) {
+      test('turned off there, the old code here ($way)', () {
+        fakeAsync((async) {
+          final other = tab(async)..withPasscode();
+          final here = atTheCodeScreen(async, other);
+          expect(here.lock.state, PasscodeLockState.locked);
+          expect(settle(async, other.lock.disable(passcode: code)), isTrue);
+
+          expectStartsAnew(async, here, () => here.lock.unlock(code));
+
+          expectReadableNextTime(async);
+        });
+      });
+
+      test('another code there, the old and the new one here ($way)', () {
+        for (final typed in [code, next]) {
+          freshDisk();
+          fakeAsync((async) {
+            final other = tab(async)..withPasscode();
+            final here = atTheCodeScreen(async, other);
+            expect(
+              settle(
+                async,
+                other.lock.change(
+                  current: code,
+                  next: next,
+                  mode: PasscodeMode.digits6,
+                ),
+              ),
+              isTrue,
+            );
+
+            expectStartsAnew(async, here, () => here.lock.unlock(typed));
+
+            expect(store.record.failedAttempts, 0);
+            expectReadableNextTime(async, code: next);
+          });
+        }
+      });
+    }
+
+    test('turned on there, and here as well, where the settings still say '
+        '"off"', () {
+      fakeAsync((async) {
+        final here = tab(async)..boots();
+        tab(async).withPasscode();
+
+        expectStartsAnew(
+          async,
+          here,
+          () => here.lock.enable(passcode: code, mode: PasscodeMode.digits6),
+        );
+
+        expectReadableNextTime(async, code: code);
+      });
+    });
+
+    test('turned off there while the key is being worked out here', () {
+      fakeAsync((async) {
+        final kdf = _HeldKdf();
+        final other = tab(async)..withPasscode();
+        final here = tab(async, kdf: kdf)..boots();
+        final held = kdf.hold = Completer<void>();
+        unawaited(here.lock.unlock(code));
+        async.flushMicrotasks();
+        settle(async, other.lock.disable(passcode: code));
+
+        kdf.hold = null;
+        held.complete();
+        async.flushMicrotasks();
+
+        expect(here.lock.state, PasscodeLockState.locked);
+        expectReadableNextTime(async);
+      });
+    });
+
+    test('the other tab was killed while it turned the lock off: the keys lie '
+        'open, the vault has no salt any more, the code still stands', () {
+      fakeAsync((async) {
+        final other = tab(async)..withPasscode();
+        final here = tab(async)..boots();
+        settle(async, other.vault.unwrapAllKeys(kPasscodeWrappedKeyPrefixes));
+        settle(async, other.vault.disableWrapping());
+
+        expectStartsAnew(async, here, () => here.lock.unlock(code));
+
+        expectReadableNextTime(async, code: code);
+      });
+    });
+
+    test('turned off there, and an open tab here takes keys over from the 12 '
+        'words', () {
+      fakeAsync((async) {
+        final here = tab(async)..withPasscode();
+        final other = tab(async)..unlocks(code);
+        settle(async, other.lock.disable(passcode: code));
+
+        settle(async, here.lock.wrapRawKeysNow());
+
+        expectReadableNextTime(async);
+      });
+    });
+
+    test('turned on there while the code is being worked out here (a page that '
+        'was put to sleep)', () {
+      fakeAsync((async) {
+        final kdf = _HeldKdf();
+        final here = tab(async, kdf: kdf)..boots();
+        final held = kdf.hold = Completer<void>();
+        bool? done;
+        unawaited(
+          here.lock
+              .enable(passcode: next, mode: PasscodeMode.digits6)
+              .then((ok) => done = ok),
+        );
+        async.flushMicrotasks();
+        tab(async).withPasscode();
+
+        kdf.hold = null;
+        held.complete();
+        async.flushMicrotasks();
+
+        expect(done, isFalse);
+        expectReadableNextTime(async, code: code);
+      });
+    });
+
+    test('everything is erased in another tab while there is no line: this one '
+        'forgets its keys at once and starts anew when the line is back', () {
+      fakeAsync((async) {
+        final browser = FakeLockSignalHub();
+        final other = _Tab(async, store, vaultStore, browser: browser)..boots();
+        final here = _Tab(async, store, vaultStore, browser: browser)
+          ..boots()
+          ..site = () async => false;
+
+        settle(async, other.lock.forgetKeysForErase());
+        async.elapse(const Duration(minutes: 1));
+        expect((here.revoked, here.restarts), (1, 0));
+
+        here.site = () async => true;
+        async.elapse(const Duration(seconds: 6));
+        expect(here.restarts, 1);
+        // A second call would cut off the page that is on its way.
+        async.elapse(const Duration(minutes: 1));
+        expect((here.revoked, here.restarts), (1, 1));
+      });
+    });
+
+    test('the browser does not replace the page: after ten seconds it says so '
+        'and takes the next try', () {
+      fakeAsync((async) {
+        final other = tab(async)..withPasscode();
+        final here = tab(async)..boots();
+        settle(async, other.lock.disable(passcode: code));
+        PasscodeUnlockResult? result;
+        unawaited(here.lock.unlock(code).then((r) => result = r));
+
+        async.elapse(const Duration(seconds: 11));
+
+        expect(result, PasscodeUnlockResult.needsConnection);
+        expectStartsAnew(async, here, () => here.lock.unlock(code));
+      });
+    });
+
+    test('no line: the page stays and says so, and the next try with a line '
+        'starts it anew', () {
+      fakeAsync((async) {
+        final other = tab(async)..withPasscode();
+        final here = tab(async)
+          ..boots()
+          ..site = () async => false;
+        settle(async, other.lock.disable(passcode: code));
+
+        expect(
+          settle(async, here.lock.unlock(code)),
+          PasscodeUnlockResult.needsConnection,
+        );
+        expect(here.restarts, 0);
+        expectReadableNextTime(async);
+
+        here.site = () async => true;
+        expectStartsAnew(async, here, () => here.lock.unlock(code));
+      });
+    });
+
+    test('nothing was changed there: the code opens, and no tab starts '
+        'anew', () {
+      fakeAsync((async) {
+        tab(async).withPasscode();
+        final here = tab(async)..boots();
+
+        expect(settle(async, here.lock.unlock(code)), PasscodeUnlockResult.ok);
+
+        expect(here.restarts, 0);
+        expectReadableNextTime(async, code: code);
+      });
+    });
+  });
+
   test('where a lock does not restart the app (Android), the return alone '
       'judges', () {
     fakeAsync((async) {
@@ -560,14 +856,15 @@ class _SlowStore extends MemoryPasscodeStore {
   }
 }
 
-/// One tab: its own provider, keys and page; the stores are shared, as
-/// localStorage is.
+/// One tab: its own provider, keys and page; what lies on the disk is shared,
+/// as localStorage is.
 class _Tab {
   _Tab(
     this._async,
     this._store,
     MemorySecureKv keys, {
     PasscodeKdf? kdf,
+    FakeLockSignalHub? browser,
     bool web = true,
   }) : vault = ContentKeyWrap(sealer: FakeContentSealer(), meta: keys) {
     lock = PasscodeProvider(
@@ -583,9 +880,11 @@ class _Tab {
         ..onRestore = () async {
           restored++;
         },
+      openLockSignalFn: browser?.open,
       wrapKeys: web,
       canRelaunch: () => web,
       relaunch: () => restarts++,
+      vaultRecordOnDisk: () => ContentKeyWrap(meta: keys).readMeta(),
       siteAnswers: () => site(),
       pageHidden: () => hidden,
       nativePickerActive: () => picking,
@@ -594,7 +893,7 @@ class _Tab {
   }
 
   final FakeAsync _async;
-  final MemoryPasscodeStore _store;
+  final PasscodeStore _store;
   final ContentKeyWrap vault;
   late final PasscodeProvider lock;
 
