@@ -1435,6 +1435,30 @@ void main() {
       },
     );
 
+    test('read by Bob before the box answered: it is read, once, also after a '
+        'restart (#479)', () async {
+      switchOn = true;
+      final box = outbox.hold = Completer<void>();
+      provider.sendMessage('late ack');
+      await pump();
+      final kept = await encryption.store.boxUnsent(1, 10);
+      final wire = kept.values.single['w'] as String;
+
+      await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+      await bobDoes(receipt(E2eReceiptKind.read, [wire]));
+      box.complete();
+      outbox.hold = null;
+      await pump(120);
+
+      List<MessageDeliveryStatus> statuses() => [
+        for (final m in provider.messages)
+          if (m.content == 'late ack') m.deliveryStatus,
+      ];
+      expect(statuses(), [MessageDeliveryStatus.read]);
+      await restart();
+      expect(statuses(), [MessageDeliveryStatus.read]);
+    });
+
     test('a warm cache of the chat takes the promoted row too: a resume '
         'shows it once, not red beside the stored record', () async {
       outbox.refuseAll = true;

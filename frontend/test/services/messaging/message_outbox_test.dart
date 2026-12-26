@@ -1330,6 +1330,24 @@ void main() {
       );
     });
 
+    test('loses an unsent row whose message is stored, when its records are '
+        'read', () async {
+      showChat([pending('t1')]);
+      box.refuse.add(4);
+      await send('t1');
+      await settle();
+      final wire = (await encryption.store.boxUnsent(own, chat))['t1']!['w'];
+      expect(cache(), hasLength(1));
+
+      outbox.settleUnsent(
+        const [],
+        sentWires: {wire! as String},
+        heldTempIds: {'t1'},
+      );
+      expect(rows(), isEmpty);
+      expect(cache(), isEmpty);
+    });
+
     test('shows the one that turned red as red', () async {
       showChat([pending('t1')]);
       box.refuse.add(4);

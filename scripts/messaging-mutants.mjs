@@ -2292,6 +2292,16 @@ const TELL_TRUTH = [
     find: '        } else if (begun.marked) {\n',
     replace: '        } else {\n', tests: MO,
   },
+  {
+    id: 'TR29', pr: '479-1', file: OBX, what: 'an unsent row stays beside its stored message',
+    find: '    for (final tempId in {...gone, ...heldTempIds.where(went)}) {\n',
+    replace: '    for (final tempId in gone) {\n', tests: MO,
+  },
+  {
+    id: 'TR30', pr: '479-1', file: ROWS_FILE, what: 'nobody takes the confirmation that came during a try',
+    find: '    _outbox.confirmedAgain = (conversationId, own, wireId, to) => unawaited(\n',
+    replace: '    _outbox.confirmedAgain = (conversationId, own, wireId, to) => 0 == 0 ? null : unawaited(\n', tests: RECEIPTS,
+  },
 ];
 
 const MUTANTS = [
