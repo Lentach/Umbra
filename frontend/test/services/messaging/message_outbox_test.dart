@@ -539,10 +539,42 @@ void main() {
   Future<int> storedId() async =>
       (await encryption.store.localMessageRecords(chat)).keys.single;
 
+  test('a reconnect while a text is on its way: a second try, even from a red '
+      'row, does not seal it again (#479)', () async {
+    MessageModel row(MessageDeliveryStatus status) => MessageModel(
+      id: -101,
+      content: 'hi',
+      senderId: own,
+      senderUsername: '',
+      conversationId: chat,
+      createdAt: DateTime.now(),
+      deliveryStatus: status,
+      tempId: 't1',
+    );
+    showChat([row(MessageDeliveryStatus.sending)]);
+    final read = encryption.waitingReadHold = Completer<void>();
+    final sending = send('t1');
+    await settle();
+    expect(encryption.waitingReads, 1);
+
+    outbox.reset(OutboxReset.reconnect);
+    showChat([row(MessageDeliveryStatus.failed)]);
+    final again = outbox.retry('t1');
+    await settle();
+    encryption.waitingReadHold = null;
+    read.complete();
+    await (sending, again).wait;
+    await settle();
+
+    expect(encryption.encryptCalls, hasLength(1));
+    expect(box.delivered, hasLength(1));
+    expect(await encryption.store.boxUnsent(own, chat), isEmpty);
+  });
+
   group('a reset forgets what its kind names, and nothing else', () {
     /// Every piece of the outbox's state, as `fillForTest` leaves it.
     final filled = <String, Object?>{
-      'emitted': {'t1'},
+      'emitted': {'t1', 't1-unboxed'},
       'refused': {'t1'},
       'pumping': {(own, bob)},
       'pumpAgain': {(own, bob)},
@@ -568,10 +600,15 @@ void main() {
     };
 
     /// [filled] once [cleared] are forgotten and the retry slot is free;
-    /// the wire ids are [wireIds] when given.
-    Map<String, Object?> left(Set<String> cleared, {Set<String>? wireIds}) => {
+    /// the latches are [emitted] and the wire ids [wireIds] when given.
+    Map<String, Object?> left(
+      Set<String> cleared, {
+      Set<String>? emitted,
+      Set<String>? wireIds,
+    }) => {
       for (final MapEntry(:key, :value) in filled.entries)
         key: cleared.contains(key) ? <Object>{} : value,
+      'emitted': ?emitted,
       'wireIds': ?wireIds,
       'retrySlot': null,
     };
@@ -593,7 +630,8 @@ void main() {
         true,
       ),
       OutboxReset.reconnect: (
-        left({'emitted', 'refused'}, wireIds: {'t1'}),
+        // The latch of a running send stays.
+        left({'refused'}, emitted: {'t1'}, wireIds: {'t1'}),
         true,
       ),
       OutboxReset.disconnect: (left({}), true),

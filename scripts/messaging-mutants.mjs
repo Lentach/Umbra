@@ -168,7 +168,8 @@ const LR_ARMS = {
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
   reconnect: [
-    `${LR_P}_emittedSendTempIds.clear();\n`,
+    { text: '        // One whose send still runs keeps its latch, or a second try would\n        // seal the message again.\n' },
+    `${LR_P}_emittedSendTempIds.removeWhere((tempId) => !${LR_M}_isRunning(tempId));\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
     LR_KEEP_BOXED,
@@ -2655,10 +2656,10 @@ const MUTANTS = [
   },
   {
     id: 'M09', pr: '2.0-5', file: OBX,
-    what: 'a same-account reconnect keeps the duplicate-send latch',
-    find: '      case OutboxReset.reconnect:\n        _emittedSendTempIds.clear();\n',
-    replace: '      case OutboxReset.reconnect:\n',
-    tests: DEFECTS,
+    what: 'a same-account reconnect clears the duplicate-send latch of a send that runs',
+    find: '        _emittedSendTempIds.removeWhere((tempId) => !_isRunning(tempId));\n',
+    replace: '        _emittedSendTempIds.clear();\n',
+    tests: MO,
   },
   {
     id: 'M10', pr: 'phase 0', file: OBX,
@@ -4031,7 +4032,7 @@ const MUTANTS = [
   },
   {
     id: 'KR3', pr: '2.3-2', file: MP, what: 'a same-account reconnect does not reset the outbox',
-    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...DEFECTS],
+    find: RECONNECT_END, replace: RECONNECT_END.replace('      _outbox.reset(OutboxReset.reconnect);\n', ''), tests: [...UNRUN, ...SEND_TESTS],
   },
   {
     id: 'KR4', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a fresh connect',
@@ -4039,7 +4040,7 @@ const MUTANTS = [
   },
   {
     id: 'KR13', pr: '2.3-2', file: MP, what: 'a same-account reconnect resets the outbox as a disconnect',
-    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: DEFECTS,
+    find: RECONNECT_END, replace: RECONNECT_END.replace('OutboxReset.reconnect', 'OutboxReset.disconnect'), tests: SEND_TESTS,
   },
   {
     id: 'KR5', pr: '2.3-2', file: MP, what: 'a disconnect does not reset the outbox',
