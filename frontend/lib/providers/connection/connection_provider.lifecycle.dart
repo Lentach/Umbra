@@ -25,6 +25,7 @@ extension ConnectionLifecycle on ConnectionProvider {
     E2eDiagLog.add('SOCKET_CONNECT', {'userId': userId});
     _intentionalDisconnect = false;
     _isConnected = true;
+    _connectionLost = false;
     notifyListeners();
     _armSocketReadyWatchdog();
 
@@ -156,6 +157,7 @@ extension ConnectionLifecycle on ConnectionProvider {
     _socketService.disconnect();
     _box?.close();
     _isConnected = false;
+    _connectionLost = false;
     _errorMessage = null;
 
     if (isLogout) {

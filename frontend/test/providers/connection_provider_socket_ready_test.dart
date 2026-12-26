@@ -17,6 +17,7 @@ class FakeSocketService extends SocketService {
   final Map<String, List<void Function(dynamic)>> _handlers = {};
   void Function()? _onConnectCallback;
   void Function(dynamic)? _onDisconnectCallback;
+  void Function()? _onConnectErrorCallback;
   @override
   bool get isConnected => true;
 
@@ -40,6 +41,14 @@ class FakeSocketService extends SocketService {
   void onDisconnect(void Function(dynamic) callback) {
     _onDisconnectCallback = callback;
   }
+
+  @override
+  void onConnectError(void Function() callback) {
+    _onConnectErrorCallback = callback;
+  }
+
+  /// An attempt to connect failed.
+  void simulateConnectError() => _onConnectErrorCallback?.call();
 
   /// The transport dropped (the server or the network ended the socket).
   void simulateDisconnect() {
@@ -218,6 +227,28 @@ void main() {
         expect(fakeSocket.listenedEvents, isNot(contains(removed)));
       }
       expect(connection.isConnected, isTrue);
+    });
+
+    test('the connection is lost from a failed attempt or a drop until one '
+        'stands, never while the first runs or after a sign-out (#456)', () async {
+      final told = <bool>[];
+      await connection.connect(1, 'test-token', 'http://localhost:3000');
+      connection.addListener(() => told.add(connection.connectionLost));
+      expect(connection.connectionLost, isFalse);
+
+      fakeSocket
+        ..simulateConnectError()
+        ..simulateConnectError();
+      expect(told, [true]);
+      fakeSocket.simulateTransportConnect();
+      expect(told.last, isFalse);
+      fakeSocket.simulateDisconnect();
+      expect(told.last, isTrue);
+
+      connection.disconnect(isLogout: true);
+      expect(connection.connectionLost, isFalse);
+      fakeSocket.simulateConnectError();
+      expect(connection.connectionLost, isFalse);
     });
 
     test('socketReady tells the provisioning sink the session is ready', () async {

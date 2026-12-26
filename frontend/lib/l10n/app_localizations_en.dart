@@ -924,6 +924,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noMessagesYet => 'No messages yet';
 
   @override
+  String get chatLoading => 'Loading messages…';
+
+  @override
+  String get chatLoadingLong => 'Loading takes longer than usual…';
+
+  @override
+  String get chatLoadOffline =>
+      'No connection.\nThe chat loads when it is back.';
+
+  @override
   String get cantMessageThisUser => 'You can\'t message this user';
 
   @override

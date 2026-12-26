@@ -293,6 +293,10 @@ abstract interface class MessageRows {
   /// member does nothing and answers null.
   bool get isWired;
 
+  /// Whether the records can be read: they open with the encryption, and until
+  /// then [localMessageRecords] answers "none", whatever is stored.
+  bool get recordsOpen;
+
   /// Whether message [messageId]'s record is stored; null when that cannot
   /// be told.
   Future<bool?>? recordExists(int messageId);
@@ -434,6 +438,9 @@ final class EncryptionSignalPort
 
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
+
+  @override
+  bool get recordsOpen => isE2EReady;
 
   @override
   bool get hadIdentityReset => provider?.hadIdentityReset == true;

@@ -188,6 +188,11 @@ abstract interface class ChatRows {
   /// the shell is gone, by the time the records are read.
   Future<void> mergeStored(int conversationId);
 
+  /// Whether the messages this device keeps for [conversationId] were read
+  /// ([mergeStored]) since it was opened; until then a chat without a row is
+  /// not known to be an empty one (#456).
+  bool storedRead(int conversationId);
+
   /// The shell's reset of [kind].
   void reset(RowsReset kind);
 }
@@ -1082,13 +1087,26 @@ final class BoxChatRows implements ChatRows {
 
   // ---------- The stored rows of the chat on screen ----------
 
+  @override
+  bool storedRead(int conversationId) =>
+      _timeline.openConversationId == conversationId && _timeline.storedRead;
+
   /// A separate step on purpose: the page's own merge stays the single
   /// synchronous install it is on a warm entry.
   @override
   Future<void> mergeStored(int conversationId) async {
+    final open = _rows.recordsOpen;
+    final reader = _account.userId;
     final rows = await _records.rowsOf(conversationId);
     final unsent = await _outbox.unsentRows(conversationId);
-    if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;
+    if (_account.disposed) return;
+    // The records open with the encryption: a read begun before found none,
+    // whatever they hold. One of the account signed in before says nothing.
+    final known = open && _account.userId == reader;
+    if (rows.isEmpty && unsent.isEmpty) {
+      if (known && _timeline.noteStoredRead(conversationId)) changed.raise();
+      return;
+    }
     if (_viewing != conversationId) return;
     final heldIds = {for (final m in _timeline.rows) m.id};
     final heldTempIds = {for (final m in _timeline.rows) ?m.tempId};
@@ -1126,13 +1144,14 @@ final class BoxChatRows implements ChatRows {
       for (final row in stillUnsent)
         if (!heldTempIds.contains(row.tempId)) row,
     ];
+    final news = known && _timeline.noteStoredRead(conversationId);
     if (missing.isNotEmpty) {
       _timeline
         ..merge(missing)
         ..refreshCacheIfWarm(conversationId, DateTime.now());
       reEnrichQuotes();
-      changed.raise();
     }
+    if (missing.isNotEmpty || news) changed.raise();
     if (rows.isEmpty) return;
     // Shown now: what it holds of the peer's is read (slice (g), E61d), and
     // seen here across a restart (decision 73).
