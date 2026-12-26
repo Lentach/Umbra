@@ -2472,7 +2472,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'WD02', pr: '479-1b', file: OBX, what: 'a confirmation that files the message does not count as running',
-    find: '    _emittedSendTempIds.add(tempId);\n    _promoting.add(tempId);\n',
+    find: '    _emittedSendTempIds.add(tempId);\n    _promoting[tempId] = conversationId;\n',
     replace: '    _emittedSendTempIds.add(tempId);\n', tests: RECEIPTS,
   },
   {
@@ -2501,8 +2501,8 @@ const TELL_TRUTH = [
     replace: '      }\n    }\n    return [', tests: RECEIPTS,
   },
   {
-    id: 'WD08', pr: '479-1b', file: OBX, what: 'a reply is still written to an unsent message that was deleted',
-    find: '      _timeline.markDeleted(row.id);\n',
+    id: 'WD08', pr: '479-1b', file: 'frontend/lib/providers/messaging_provider.dart', what: 'a reply is still written to an unsent message that was deleted',
+    find: '        (target.id < 0 && _outbox.isWithdrawn(target.tempId)) ||\n',
     replace: '', tests: SEND_TESTS,
   },
   {
@@ -2529,6 +2529,26 @@ const TELL_TRUTH = [
     id: 'WD13', pr: '479-1b', file: OBX, what: 'a send saved while its chat is cleared stays on the device',
     find: '        if (_keptIn.containsKey(tempId) || _isRunning(tempId)) tempId,\n',
     replace: '        if (tempId.isEmpty) tempId,\n', tests: KEPT_PURGE,
+  },
+  {
+    id: 'WD15', pr: '479-1b', file: OBX, what: 'what a confirmation files stays in a chat cleared meanwhile',
+    find: '    for (final MapEntry(:key, :value) in _promoting.entries) {\n      if (conversationIds.contains(value)) gone.add(key);\n    }\n',
+    replace: '', tests: RECEIPTS,
+  },
+  {
+    id: 'WD16', pr: '479-1b', file: OBX, what: 'the replies and the chat list are not told of a delete in another tab',
+    find: '      _withdraw(tempId, kept.chat, wireId: wire);\n      return null;\n',
+    replace: '      _forgetKept([tempId]);\n      _timeline.removeUnsent(tempId);\n      return null;\n', tests: MO,
+  },
+  {
+    id: 'WD17', pr: '479-1b', file: KEPT_SENDS, what: 'a reply that is being saved keeps the words of a deleted quote',
+    find: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => _alone(own, () async {\n    for (',
+    replace: '    Map<String, dynamic>? Function(Map<String, dynamic> entry) change,\n  ) => Future(() async {\n    for (', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'WD18', pr: '479-1b', file: 'frontend/lib/models/message_model.dart', what: 'a stored quote names another message after a start',
+    find: '      id: id < 0 ? 0 : id,\n',
+    replace: '      id: id,\n', tests: ['test/models/reply_to_preview_test.dart'],
   },
   {
     id: 'WD14', pr: '479-1b', file: OBX, what: 'what came while a voice note was tried again is not offered again',

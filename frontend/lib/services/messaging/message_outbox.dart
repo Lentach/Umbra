@@ -140,6 +140,10 @@ abstract interface class MessageOutbox {
   /// that takes it, whoever asked for it.
   abstract void Function(Withdrawn gone)? withdrawn;
 
+  /// Whether the own message [tempId] is gone here, deleted before it went out:
+  /// its row has another id each time its chat is opened.
+  bool isWithdrawn(String? tempId);
+
   /// The wire id the message of [tempId] goes under, for a reply to one that has
   /// not gone out.
   String wireIdFor(String tempId);
@@ -690,8 +694,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   >
   _confirmedMeanwhile = {};
 
-  /// Kept sends a confirmation turns into sent ones right now.
-  final Set<String> _promoting = {};
+  /// Kept sends a confirmation turns into sent ones right now, each with its
+  /// chat.
+  final Map<String, int> _promoting = {};
 
   @override
   void Function(Withdrawn gone)? withdrawn;
@@ -797,6 +802,9 @@ final class BoxMessageOutbox implements MessageOutbox {
       _withdrawWire(conversationId, wire);
 
   @override
+  bool isWithdrawn(String? tempId) => _userDeletedTempIds.contains(tempId);
+
+  @override
   String wireIdFor(String tempId) {
     // A reply names it now: a reconnect must not give it another one.
     _boxTempIds.add(tempId);
@@ -812,7 +820,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     Set<int> by = const {},
   }) {
     for (final tempId in {
-      ..._promoting,
+      ..._promoting.keys,
       ..._boxInFlight,
       ..._pumpOwned,
       ..._runningSends.keys,
@@ -1040,7 +1048,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     'confirmedMeanwhile': {..._confirmedMeanwhile.keys},
     'confirmed': {..._confirmed.keys},
     'rowsHeld': {..._rowsHeld.keys},
-    'promoting': {..._promoting},
+    'promoting': {..._promoting.keys},
     'mediaBodies': {..._boxMediaBodies.keys},
     'retrySlot': _delayedRetryTempId,
   };
@@ -1081,7 +1089,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       tempId: tempId,
     );
     _confirmed[(own, friend)] = [];
-    _promoting.add(tempId);
+    _promoting[tempId] = 10;
     _keptIn[tempId] = (chat: 0, endsAt: null, seen: true);
     _goneQuotes.add((senderId: friend, wireId: 'wire-$tempId'));
     _confirmedMeanwhile[tempId] = (
@@ -2836,6 +2844,9 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final MapEntry(:key, :value) in _runningSends.entries) {
       if (conversationIds.contains(value.chat)) gone.add(key);
     }
+    for (final MapEntry(:key, :value) in _promoting.entries) {
+      if (conversationIds.contains(value)) gone.add(key);
+    }
     for (final MapEntry(:key, :value) in _rowsHeld.entries) {
       if (conversationIds.contains(value.conversationId)) gone.add(key);
     }
@@ -2848,16 +2859,13 @@ final class BoxMessageOutbox implements MessageOutbox {
         gone.add(tempId);
       }
     }
-    // Their copies are not all in the storage yet that is read below.
+    // The copy of one may still be on its way into the storage read below.
     final unsent = [
       for (final tempId in gone)
         if (_keptIn.containsKey(tempId) || _isRunning(tempId)) tempId,
     ];
     _forgetKept(gone);
     if (!_rows.isWired) return;
-    for (final tempId in unsent) {
-      await _kept.drop(own, tempId);
-    }
     for (final conversationId in conversationIds) {
       final entries = await _kept.of(own, conversationId);
       if (own != _account.userId) continue;
@@ -2865,6 +2873,9 @@ final class BoxMessageOutbox implements MessageOutbox {
       for (final tempId in entries.keys) {
         await _kept.drop(own, tempId);
       }
+    }
+    for (final tempId in unsent) {
+      await _kept.drop(own, tempId);
     }
   }
 
@@ -3244,9 +3255,13 @@ final class BoxMessageOutbox implements MessageOutbox {
         .where((r) => r.senderId == own && r.wireId == wire)
         .firstOrNull;
     if (!_account.isLive(own)) return null;
+    if (sent == null) {
+      _withdraw(tempId, kept.chat, wireId: wire);
+      return null;
+    }
     _forgetKept([tempId]);
     if (_timeline.removeUnsent(tempId)) changed.raise();
-    if (sent != null) _showSent(sent);
+    _showSent(sent);
     return null;
   }
 
@@ -3262,7 +3277,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// An attempt for [tempId] is over: a confirmation that came meanwhile is
   /// offered again. Nothing while an outer one still runs.
   void _tryEnded(String tempId) {
-    if (_isRunning(tempId) || _promoting.contains(tempId)) return;
+    if (_isRunning(tempId) || _promoting.containsKey(tempId)) return;
     // Its kept copy shows it from now on. What has none is held on: an
     // attachment that is not on the box, a text the storage did not take.
     if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);
@@ -3298,18 +3313,16 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
     final own = _account.userId;
     if (own == null || !_rows.isWired) return;
-    unawaited(() async {
-      for (final tempId in (await _kept.of(own, conversationId)).keys) {
-        await _kept.change(own, conversationId, tempId, (e) {
-          final reply = e['reply'];
-          if (reply is! Map<String, dynamic>) return null;
-          final quote = ReplyToPreview.fromJson(reply);
-          return _quotesGone(quote) && quote.content.isNotEmpty
-              ? {...e, 'reply': quote.withoutWords.toJson()}
-              : null;
-        });
-      }
-    }());
+    unawaited(
+      _kept.changeEach(own, conversationId, (e) {
+        final reply = e['reply'];
+        if (reply is! Map<String, dynamic>) return null;
+        final quote = ReplyToPreview.fromJson(reply);
+        return _quotesGone(quote) && quote.content.isNotEmpty
+            ? {...e, 'reply': quote.withoutWords.toJson()}
+            : null;
+      }),
+    );
   }
 
   /// The box sends of [conversationId] that did not go out (decision 104),
@@ -3483,7 +3496,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     // The send latch, taken in the step of the checks: while this runs a Retry
     // and the pump stand aside.
     _emittedSendTempIds.add(tempId);
-    _promoting.add(tempId);
+    _promoting[tempId] = conversationId;
     var promoted = false;
     try {
       if (await _deletedForEveryone(tempId, (senderId: own, wireId: wireId))) {
@@ -3630,17 +3643,14 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// A message of ours that has not gone out (decision 104) has no record:
   /// deleting it drops what this device holds of it, nothing else. One being
   /// sent is marked first, so none of its frames goes any more, or, when they
-  /// are out, nothing of it is stored. Its row counts as deleted: no reply is
-  /// written to it any more.
+  /// are out, nothing of it is stored. No reply is written to it any more
+  /// ([isWithdrawn]).
   void _withdraw(String tempId, int conversationId, {String? wireId}) {
     final own = _account.userId!;
     final wire = _sendTokenByTempId[tempId] ?? wireId;
     final recording = _boxMediaBodies[tempId]?.recording;
     // A running send deletes its own recording when it stops.
     if (!_isRunning(tempId)) _deleteRecording(tempId, recording).ignore();
-    if (_rowOf(tempId) case final row? when row.id < 0) {
-      _timeline.markDeleted(row.id);
-    }
     _forgetKept([tempId]);
     _timeline.removeUnsent(tempId);
     _kept.drop(own, tempId).ignore();
@@ -3667,7 +3677,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         if (token == wire.wireId &&
             (_keptIn.containsKey(tempId) ||
                 _rowsHeld.containsKey(tempId) ||
-                _promoting.contains(tempId) ||
+                _promoting.containsKey(tempId) ||
                 _isRunning(tempId)))
           tempId,
       for (final MapEntry(key: tempId, value: entry) in kept.entries)

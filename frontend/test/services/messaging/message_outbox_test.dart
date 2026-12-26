@@ -1399,9 +1399,12 @@ void main() {
       await settle();
       expect(await encryption.store.boxUnsent(own, chat), hasLength(1));
       await encryption.store.dropBoxUnsent(own, 't1');
+      final gone = <String>[];
+      outbox.withdrawn = (one) => gone.add(one.tempId);
       lookup.complete();
       expect(await running, isFalse);
       expect(box.delivered, isEmpty);
+      expect(gone, ['t1'], reason: 'the replies and the chat list are told');
       await nothingIsLeft();
     });
 

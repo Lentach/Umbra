@@ -817,6 +817,22 @@ void main() {
       expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
     });
 
+    test('picked before its chat was closed and opened again: no longer stands '
+        'over the message being written either', () async {
+      final picked = await red();
+      provider
+        ..setReplyingTo(picked)
+        ..clearMessages()
+        ..getMessages(10);
+      await pump();
+      final target = provider.messages.single;
+      expect(target.id, isNot(picked.id));
+      expect(provider.replyingToMessage, isNotNull);
+
+      provider.deleteMessage(target.id, forEveryone: false);
+      expect(provider.replyingToMessage, isNull);
+    });
+
     test('its words go with no reply that waited for it, and leave it here', () async {
       final target = await red();
       provider

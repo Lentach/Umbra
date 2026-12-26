@@ -45,8 +45,8 @@ class _Encryption extends EncryptionProvider {
 
   @override
   Future<void> dropBoxUnsent(int userId, String tempId) async {
+    await super.dropBoxUnsent(userId, tempId);
     await dropHold?.future;
-    return super.dropBoxUnsent(userId, tempId);
   }
 
   @override
@@ -1506,6 +1506,28 @@ void main() {
       });
     }
 
+    test('its chat is cleared while a confirmed message is being filed here: '
+        'nothing of it stays (#479)', () async {
+      outbox.silent = true;
+      provider.sendMessage('late ack');
+      await pump();
+      final wire = (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+      final filed = encryption.dropHold = Completer<void>();
+      unawaited(bobDoes(receipt(E2eReceiptKind.delivered, ['$wire'])));
+      await pump();
+      expect(await encryption.store.boxUnsent(1, 10), isEmpty);
+
+      provider.clearChatHistory(10);
+      await pump();
+      encryption.dropHold = null;
+      filed.complete();
+      await pump(120);
+      expect(provider.messages, isEmpty);
+      expect(await encryption.store.localMessageRecords(10), isEmpty);
+      await restart();
+      expect(provider.messages, isEmpty);
+    });
+
     group('deleted for everyone on our other device while it is unsent here '
         '(#479)', () {
       /// Our other device deletes for everyone what this one could not file as
@@ -1545,6 +1567,32 @@ void main() {
         expect(provider.messages, isEmpty);
         outbox.silent = false;
         await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+        await nothingIsLeft();
+      });
+
+      test('no reply is written to it any more, its chat closed meanwhile or '
+          'not', () async {
+        outbox.silent = true;
+        provider.sendMessage('take it back');
+        await pump();
+        provider
+          ..setReplyingTo(provider.messages.single)
+          ..clearMessages();
+        final wire =
+            (await encryption.store.boxUnsent(1, 10)).values.single['w']
+                as String;
+        await siblingDoes(
+          E2eEnvelope.buildAction(
+            'del',
+            targetSender: 1,
+            targetWire: wire,
+            sentAt: DateTime.now().toUtc(),
+            sentTo: 2,
+          ),
+        );
+        expect(provider.replyingToMessage, isNull);
+        outbox.silent = false;
+        provider.getMessages(10);
         await nothingIsLeft();
       });
 
