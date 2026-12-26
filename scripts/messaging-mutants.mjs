@@ -2805,7 +2805,7 @@ const WAITS_SHOWN = [
   shown('WS05', 'the picture itself stays in the row after its time', 'models/message_model.dart',
     '      unsentImage: ranOut ?? this.ranOut\n          ? null\n          : unsentImage ?? this.unsentImage,\n', '      unsentImage: unsentImage ?? this.unsentImage,\n', MO),
   shown('WS06', 'the chat list and the replies are not told of a message whose time ran out', 'services/messaging/message_outbox.dart',
-    '      if (chat == null) continue;\n', '      if (chat != 0) continue;\n', MO),
+    '      if (chat == null) continue;\n', '      if (chat == null || chat > 0) continue;\n', MO),
   shown('WS07', 'the chat list shows the words of a message whose time ran out', 'services/messaging/chat_rows.dart',
     'newestPerChat(_timeline.rows.where((m) => !m.ranOut));\n', 'newestPerChat(_timeline.rows);\n', ['test/services/messaging/chat_rows_test.dart']),
 ];
