@@ -2194,13 +2194,13 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR09', pr: '479-1', file: OBX, what: 'a try whose answer is lost leaves no mark',
-    find: '          : {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch},\n',
-    replace: '          : null,\n', tests: MO,
+    find: '      marked = true;\n      return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};\n',
+    replace: '      return null;\n', tests: MO,
   },
   {
     id: 'TR10', pr: '479-1', file: OBX, what: 'a refused try says the friend may have it',
-    find: '          ? ({...e}..remove(KeptSends.triedAt))\n',
-    replace: '          ? null\n', tests: MO,
+    find: '          _changeKept(tempId, (e) => {...e}..remove(KeptSends.triedAt));\n',
+    replace: '', tests: MO,
   },
   {
     id: 'TR11', pr: '479-1', file: OBX, what: 'a Retry takes the mark of the first try away',
@@ -2286,6 +2286,11 @@ const TELL_TRUTH = [
     id: 'TR27', pr: '479-1', file: KEPT_SENDS, what: 'a change of a kept copy brings a deleted one back',
     find: '    final run = _tail.then((_) => _lock(\'fireplace-kept-sends-$own\', write));',
     replace: '    final run = write();', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'TR28', pr: '479-1', file: OBX, what: 'a refused try takes the mark of an earlier one away',
+    find: '        } else if (begun.marked) {\n',
+    replace: '        } else {\n', tests: MO,
   },
 ];
 

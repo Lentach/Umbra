@@ -1681,7 +1681,8 @@ final class BoxMessageOutbox implements MessageOutbox {
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
-      if (!await _beginTry(tempId, sendToken, sentAt)) return false;
+      final begun = await _beginTry(tempId, sendToken, sentAt);
+      if (begun == null) return false;
       _boxTempIds.add(tempId);
       final peerFrames = route.targets.length;
       final answers = await _frames.deliver(
@@ -1709,13 +1710,12 @@ final class BoxMessageOutbox implements MessageOutbox {
         'full': answers.where((a) => a == BoxSendOutcome.full).length,
       });
       if (peerTaken == 0) {
-        _endTry(
-          tempId,
-          sentAt,
-          mayHaveArrived: answers
-              .take(peerFrames)
-              .contains(BoxSendOutcome.unknown),
-        );
+        if (answers.take(peerFrames).contains(BoxSendOutcome.unknown)) {
+          _change(tempId, (m) => m.copyWith(triedAt: m.triedAt ?? sentAt));
+        } else if (begun.marked) {
+          // Nobody can have it: this try leaves no trace.
+          _changeKept(tempId, (e) => {...e}..remove(KeptSends.triedAt));
+        }
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
@@ -3034,61 +3034,44 @@ final class BoxMessageOutbox implements MessageOutbox {
     );
   }
 
-  /// The last look before the first byte of [tempId] ([wire]) goes: false when
+  /// The last look before the first byte of [tempId] ([wire]) goes: null when
   /// it was deleted meanwhile, here or in another tab of the app, or when that
   /// tab has sent it. Its kept copy says from now on that the friend may have
   /// it, with [sentAt] as its time: a try whose answer is lost is known by it.
-  Future<bool> _beginTry(String tempId, String wire, DateTime sentAt) async {
-    if (_abandoned(tempId)) return false;
+  /// `marked`: this try wrote that; an earlier one's mark stands.
+  Future<({bool marked})?> _beginTry(
+    String tempId,
+    String wire,
+    DateTime sentAt,
+  ) async {
+    if (_abandoned(tempId)) return null;
     final own = _account.userId;
     final kept = _keptIn[tempId];
     // Of a chat that is not known here nothing is kept.
-    if (own == null || kept == null) return true;
-    final there = await _kept.change(
-      own,
-      kept.chat,
-      tempId,
-      (e) => e[KeptSends.triedAt] is int
-          ? null
-          : {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch},
-    );
-    if (_abandoned(tempId)) return false;
+    if (own == null || kept == null) return (marked: false);
+    var marked = false;
+    final there = await _kept.change(own, kept.chat, tempId, (e) {
+      if (e[KeptSends.triedAt] is int) return null;
+      marked = true;
+      return {...e, KeptSends.triedAt: sentAt.millisecondsSinceEpoch};
+    });
+    if (_abandoned(tempId)) return null;
     final endsAt = kept.endsAt;
     // A copy the storage never took, or whose own timer ran out on the way,
     // stops no message.
     if (there ||
         !kept.seen ||
         (endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch)) {
-      return true;
+      return (marked: marked);
     }
     final sent = (await _records.rowsOf(kept.chat))
         .where((r) => r.senderId == own && r.wireId == wire)
         .firstOrNull;
-    if (!_account.isLive(own)) return false;
+    if (!_account.isLive(own)) return null;
     _forgetKept([tempId]);
     if (_timeline.removeUnsent(tempId)) changed.raise();
     if (sent != null) _showSent(sent);
-    return false;
-  }
-
-  /// The try of [sentAt] ended without a device of the friend taking it.
-  /// [mayHaveArrived]: a frame got no answer, so he may have it; else that try
-  /// leaves no trace.
-  void _endTry(
-    String tempId,
-    DateTime sentAt, {
-    required bool mayHaveArrived,
-  }) {
-    if (mayHaveArrived) {
-      _change(tempId, (m) => m.copyWith(triedAt: m.triedAt ?? sentAt));
-      return;
-    }
-    _changeKept(
-      tempId,
-      (e) => e[KeptSends.triedAt] == sentAt.millisecondsSinceEpoch
-          ? ({...e}..remove(KeptSends.triedAt))
-          : null,
-    );
+    return null;
   }
 
   /// An attempt for [tempId] is over: a confirmation that came meanwhile is
