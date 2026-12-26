@@ -338,7 +338,17 @@ final class BoxChatRows implements ChatRows {
        _records = records,
        _signals = signals,
        _chains = chains,
-       _outbox = outbox;
+       _outbox = outbox {
+    _outbox.confirmedAgain = (conversationId, own, wireId, to) => unawaited(
+      _confirm(
+        conversationId,
+        own,
+        wireId,
+        to,
+        kept: () => _keptSends(own, conversationId),
+      ),
+    );
+  }
 
   final AccountView _account;
   final MessageRows _rows;
@@ -468,31 +478,47 @@ final class BoxChatRows implements ChatRows {
       E2eReceiptKind.delivered => MessageDeliveryStatus.delivered,
       E2eReceiptKind.read => MessageDeliveryStatus.read,
     };
-    Map<String, Map<String, dynamic>>? kept;
+    // Read once, and only when a wire id is not held here.
+    late final kept = _keptSends(own, conversationId);
     for (final wireId in receipt.wireIds) {
-      final target = await held((
-        senderId: own,
-        wireId: wireId,
-      ), conversationId);
-      if (target == null) {
-        kept ??= await _rows.boxUnsent(own, conversationId) ?? const {};
-        await _outbox.promoteConfirmed(
-          conversationId,
-          own,
-          wireId,
-          to,
-          kept: kept,
-        );
-        continue;
-      }
-      await update(
-        target,
-        (row) =>
-            _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
-            ? null
-            : row.copyWith(deliveryStatus: to),
-      );
+      await _confirm(conversationId, own, wireId, to, kept: () => kept);
     }
+  }
+
+  Future<Map<String, Map<String, dynamic>>> _keptSends(
+    int own,
+    int conversationId,
+  ) async => await _rows.boxUnsent(own, conversationId) ?? const {};
+
+  /// [_moveForward] for the one message [wireId].
+  Future<void> _confirm(
+    int conversationId,
+    int own,
+    String wireId,
+    MessageDeliveryStatus to, {
+    required Future<Map<String, Map<String, dynamic>>> Function() kept,
+  }) async {
+    final target = await held((
+      senderId: own,
+      wireId: wireId,
+    ), conversationId);
+    if (target == null) {
+      await _outbox.promoteConfirmed(
+        conversationId,
+        own,
+        wireId,
+        to,
+        kept: await kept(),
+      );
+      return;
+    }
+    await update(
+      target,
+      (row) =>
+          _deliveryStatusRank(row.deliveryStatus) >= _deliveryStatusRank(to)
+          ? null
+          : row.copyWith(deliveryStatus: to),
+    );
   }
 
   @override
@@ -732,20 +758,10 @@ final class BoxChatRows implements ChatRows {
         r.senderId == wire.senderId &&
         r.wireId == wire.wireId &&
         (r.id != 0 || r.content.isNotEmpty);
-    MessageModel cleared(MessageModel m) {
-      final r = m.replyTo!;
-      return m.copyWith(
-        replyTo: ReplyToPreview(
-          id: 0,
-          content: '',
-          senderUsername: r.senderUsername,
-          messageType: r.messageType,
-          wireId: r.wireId,
-          senderId: r.senderId,
-          quotedDisappears: r.quotedDisappears,
-        ),
-      );
-    }
+    MessageModel cleared(MessageModel m) =>
+        m.copyWith(replyTo: m.replyTo!.withoutWords);
+
+    _outbox.quoteGone(conversationId, wire);
 
     final shown = _timeline.patchWhere(
       conversationId,

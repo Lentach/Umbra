@@ -280,10 +280,13 @@ void main() {
         () async {
           final sending = provider.sendGif('https://giphy.test/a.gif', 2);
           await h.pump();
-          // Left and opened again: the row is in neither the open rows nor
-          // the warm cache, and the outbox has not been handed the send yet.
+          // Left and opened again: the outbox has not been handed the send
+          // yet, but it knows of it and shows it (#479).
           await reopenChat();
-          expect(provider.messages, isEmpty);
+          expect(
+            provider.messages.single.deliveryStatus,
+            MessageDeliveryStatus.sending,
+          );
           provider.clearChatHistory(10);
           await h.pump(80);
           download.complete();

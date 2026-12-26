@@ -10,6 +10,7 @@ Future<void> showMessageDeleteDialog({
   required VoidCallback onDeleteForMe,
   required VoidCallback onDeleteForEveryone,
   String? wireId,
+  bool mayHaveArrived = false,
 }) {
   final l10n = AppLocalizations.of(context);
   // A server row, or a box message named by its wire id (item 4).
@@ -18,6 +19,7 @@ Future<void> showMessageDeleteDialog({
     context: context,
     builder: (ctx) => GlassDialog(
       title: Text(l10n.messageDeleteDialogTitle),
+      content: mayHaveArrived ? Text(l10n.messageDeleteMayHaveArrived) : null,
       actions: [
         TextButton(
           onPressed: () {

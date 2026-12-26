@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
+import 'package:fireplace/services/messaging/send_wait_reason.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/conversation_tile.dart';
 import 'package:fireplace/widgets/message/chat_message_bubble.dart';
@@ -12,6 +15,7 @@ import 'package:fireplace/widgets/message/message_context_menu_bubble_highlight.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../support/box_send_harness.dart';
@@ -144,6 +148,49 @@ void main() {
     await pumpRow(tester, row, locale: const Locale('pl'));
     expect(find.text(pl.messageWaitingToSend), findsOneWidget);
     expect(pl.messageWaitingToSend, 'Czeka na wysłanie');
+  });
+
+  testWidgets('one that may have reached the friend says so, waiting or red; '
+      'deleting it says it too (#479)', (tester) async {
+    final waiting = (await waitingRow(tester)).copyWith(
+      triedAt: DateTime(2026, 12, 26, 8),
+    );
+    h.provider.clearCalmHoldForTest(2);
+
+    await pumpRow(tester, waiting, locale: const Locale('pl'));
+    expect(
+      find.text('Czeka na wysłanie. Znajomy mógł ją już dostać.'),
+      findsOneWidget,
+    );
+
+    final red = waiting.copyWith(waitingToSend: false);
+    await pumpRow(tester, red);
+    expect(find.text(l10n.messageMayHaveArrived), findsOneWidget);
+    expect(retry, findsOneWidget);
+
+    await tester.longPress(find.byType(ChatMessageBubble));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.messageActionDelete).last);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.messageDeleteMayHaveArrived), findsOneWidget);
+  });
+
+  testWidgets('a photo only this process holds asks to keep the app open '
+      '(#479)', (tester) async {
+    h.provider.seedCalmHoldForTest(2, CalmHoldState.waiting);
+    await tester.runAsync(() async {
+      await h.provider.sendImageMessage(
+        XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
+        2,
+      );
+      await h.pump();
+    });
+    final row = h.provider.messages.single;
+    expect(row.waitingToSend, isTrue);
+    h.provider.clearCalmHoldForTest(2);
+    expect(h.provider.sendWaitReason(row), SendWaitReason.onlyWhileOpen);
+    await pumpRow(tester, row, locale: const Locale('pl'));
+    expect(find.text('Czeka na wysłanie. Nie zamykaj Umbry'), findsOneWidget);
   });
 
   testWidgets('the text follows the reason while the row is on screen', (

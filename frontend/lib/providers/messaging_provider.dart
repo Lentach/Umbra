@@ -1033,6 +1033,8 @@ class MessagingProvider extends ChangeNotifier {
   /// chat-list previews are copies of it and go too. The open chat stays
   /// open and empty; the session itself is untouched.
   void onLocalHistoryWiped() {
+    // Before the rows go: what waits to be sent is a message of a chat as well.
+    _outbox.dropAllKept().ignore();
     _timeline.reset(TimelineReset.historyWiped);
     _replyingToMessage = null;
     _conversationsProvider?.onLocalHistoryWiped();

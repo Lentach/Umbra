@@ -614,8 +614,11 @@ extension MessagingSend on MessagingProvider {
     final own = _account.userId;
     if (own == null) return SendWaitReason.other;
     final friend = _friendOfConversation(row.conversationId, own);
-    return friend != null && hasCalmHold(friend)
-        ? SendWaitReason.calmLineUntapped
+    if (friend != null && hasCalmHold(friend)) {
+      return SendWaitReason.calmLineUntapped;
+    }
+    return _outbox.waitsInMemory(row.tempId)
+        ? SendWaitReason.onlyWhileOpen
         : SendWaitReason.other;
   }
 

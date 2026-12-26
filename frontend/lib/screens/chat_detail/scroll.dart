@@ -86,7 +86,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     final bubble = Column(
       key: ValueKey(msg.id),
       children: [
-        if (showDate) MessageDateSeparator(date: msg.createdAt),
+        if (showDate) MessageDateSeparator(date: msg.place),
         if (showDate) const SizedBox(height: 8),
         ChatMessageBubble(
           message: msg,
@@ -472,8 +472,8 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                       final showDate =
                           msgIndex == 0 ||
                           _isDifferentDay(
-                            messages[msgIndex - 1].createdAt,
-                            msg.createdAt,
+                            messages[msgIndex - 1].place,
+                            msg.place,
                           );
                       return _buildMessageListItem(
                         listIndex: messages.length - 1 - msgIndex,
@@ -500,7 +500,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     final out = <({int? msgIndex, int? noteMs})>[];
     var n = 0;
     for (var i = 0; i < messages.length; i++) {
-      final at = messages[i].createdAt.millisecondsSinceEpoch;
+      final at = messages[i].place.millisecondsSinceEpoch;
       while (n < notesMs.length && notesMs[n] < at) {
         out.add((msgIndex: null, noteMs: notesMs[n++]));
       }

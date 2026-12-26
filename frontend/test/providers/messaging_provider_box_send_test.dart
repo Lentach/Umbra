@@ -1796,8 +1796,8 @@ void main() {
     );
 
     test(
-      'a box reply whose row left the chat before its quote could be read '
-      'fails rather than go out without it',
+      'an attachment that replies goes out with its quote when its chat was '
+      'left before the upload began (#479)',
       () async {
         bob([1]);
         await pump();
@@ -1810,9 +1810,13 @@ void main() {
 
         final ok = await sending;
         await pump();
-        expect(outbox.delivered, isEmpty, reason: 'never without its quote');
-        expect(ok, isFalse);
-        expect(outbox.uploads, isEmpty);
+        expect(ok, isTrue);
+        expect(outbox.uploads, hasLength(1));
+        final sent = await encryption.store.localMessageRecords(10);
+        expect(
+          sent.values.single['replyTo'],
+          containsPair('wireId', 'wire-00000005'),
+        );
         expect(emitted, isEmpty);
       },
     );

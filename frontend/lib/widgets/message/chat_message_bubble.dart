@@ -111,6 +111,7 @@ class ChatMessageBubble extends StatelessWidget {
           isMine: isMine,
           messageId: message.id,
           wireId: message.wireId,
+          mayHaveArrived: message.triedAt != null,
           onDeleteForMe: () =>
               messaging.deleteMessage(message.id, forEveryone: false),
           onDeleteForEveryone: () =>
