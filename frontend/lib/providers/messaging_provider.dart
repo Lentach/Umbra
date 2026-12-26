@@ -46,6 +46,7 @@ import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
 import '../services/messaging/friendship_start.dart';
 import '../services/messaging/inbound_reader.dart';
+import '../services/messaging/kept_actions.dart';
 import '../services/messaging/late_goodbye.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -422,15 +423,21 @@ class MessagingProvider extends ChangeNotifier {
   )..indicatorsChanged.listen(notifyListeners);
 
   /// The frames some device took and some did not, resent until taken or
-  /// 30 d (E19l), and the one send counter of actions and messages.
+  /// 30 d (E19l), and the one send counter of actions and messages. Our own
+  /// pins, edits and reactions wait on the device as well (decision 170).
   late final OwedFrameLadder _owed = OwedFrameLadder(
     account: _account,
     box: _boxLinks,
     frames: _frames,
+    kept: KeptActions(
+      rows: _signal,
+      open: () => _encryptionProvider!.encryptionService.contentKv,
+    ),
+    onRead: _showKept,
   );
 
-  /// Box message actions on their way out: the newest send per type and
-  /// target, and the failures the chat screen reports.
+  /// Box message actions on their way out, and the failures the chat screen
+  /// reports.
   late final ActionSender _actions = ActionSender(
     account: _account,
     box: _boxLinks,
@@ -488,6 +495,7 @@ class MessagingProvider extends ChangeNotifier {
     signals: _signalSender,
     chains: _chains,
     outbox: _outbox,
+    onDeleted: (chat, wire) => _actions.forget(chat, wire).ignore(),
   )..changed.listen(notifyListeners);
 
   /// The quiet frames that keep a friendship in step: our own other devices
@@ -532,8 +540,11 @@ class MessagingProvider extends ChangeNotifier {
         });
 
   /// [FriendshipEnd.end], for the wiring layer.
-  Future<void> endBoxFriendship(int userId, {required bool block}) =>
-      _friendshipEnd.end(userId, block: block);
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactName? name,
+  }) => _friendshipEnd.end(userId, block: block, name: name);
 
   /// [FriendshipEnd.sealAccountGoodbyes], for the settings screen.
   Future<Future<void> Function()> Function({
@@ -679,7 +690,10 @@ class MessagingProvider extends ChangeNotifier {
   MessageModel? get replyingToMessage {
     final target = _replyingToMessage;
     if (target == null) return null;
-    final gone = _timeline.isDeleted(target.id) || isMessageExpired(target);
+    final gone =
+        _timeline.isDeleted(target.id) ||
+        (target.id < 0 && _outbox.isGone(target.tempId)) ||
+        isMessageExpired(target);
     return gone ? null : target;
   }
 
@@ -752,8 +766,13 @@ class MessagingProvider extends ChangeNotifier {
       ),
       senderUsername: rt.senderUsername,
       messageType: rt.messageType,
-      // What a box reply names the quoted message by (E18a).
-      wireId: rt.wireId,
+      // What a box reply names the quoted message by (E18a): one of ours that
+      // has not gone out by the id it will go under.
+      wireId:
+          rt.wireId ??
+          (rt.id < 0 && rt.tempId != null
+              ? _outbox.wireIdFor(rt.tempId!)
+              : null),
       senderId: rt.senderId,
       quotedDisappears:
           rt.disappearAfterSeconds != null || rt.expiresAt != null,
@@ -1014,7 +1033,6 @@ class MessagingProvider extends ChangeNotifier {
     // named by it (decision 104).
     _outbox.reset(OutboxReset.signOut);
     _owed.reset(SendReset.signOut);
-    _actions.reset(SendReset.signOut);
     _frames.reset(SendReset.signOut);
     _catchUp.reset();
     _account.userId = null;
@@ -1033,6 +1051,8 @@ class MessagingProvider extends ChangeNotifier {
   /// chat-list previews are copies of it and go too. The open chat stays
   /// open and empty; the session itself is untouched.
   void onLocalHistoryWiped() {
+    // Before the rows go: what waits to be sent is a message of a chat as well.
+    _outbox.dropAllKept().ignore();
     _timeline.reset(TimelineReset.historyWiped);
     _replyingToMessage = null;
     _conversationsProvider?.onLocalHistoryWiped();
@@ -1063,7 +1083,7 @@ class MessagingProvider extends ChangeNotifier {
     _catchUp.reset();
     _alerts.dispose();
     countdownTickNotifier.dispose();
-    _actions.reset(SendReset.dispose);
+    _actions.dispose();
     super.dispose();
   }
 }

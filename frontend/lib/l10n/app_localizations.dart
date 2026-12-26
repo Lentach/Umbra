@@ -1028,6 +1028,24 @@ abstract class AppLocalizations {
   /// **'Czeka: dotknij linii o nowym urządzeniu'**
   String get messageWaitingTapCalmLine;
 
+  /// Under an own photo, video or voice note that waits to be sent and is not on the server yet: closing the app loses it. Grey, a clock.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czeka na wysłanie. Nie zamykaj Umbry'**
+  String get messageWaitingOnlyWhileOpen;
+
+  /// On an own message that did not get the server's answer: red with Retry, or after the reason a waiting one waits. The friend may hold it already.
+  ///
+  /// In pl, this message translates to:
+  /// **'Znajomy mógł ją już dostać.'**
+  String get messageMayHaveArrived;
+
+  /// In the delete dialog of an own unsent message that may have reached the friend (messageMayHaveArrived).
+  ///
+  /// In pl, this message translates to:
+  /// **'Znajomy mógł już dostać tę wiadomość. Usuniesz ją tylko na tym urządzeniu.'**
+  String get messageDeleteMayHaveArrived;
+
   /// Under an own message that waits to be sent for any reason other than an untapped new-device line (the friend's current address is not known yet, a restart, the box offline). Grey, a clock, no Retry; the app sends it by itself. Also the row's screen-reader label.
   ///
   /// In pl, this message translates to:
@@ -3103,6 +3121,18 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Nie udało się usunąć wiadomości u wszystkich. Spróbuj ponownie.'**
   String get snackbarBoxDeleteFailed;
+
+  /// No description provided for @snackbarBoxActionWaits.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czeka na wysłanie. Pójdzie samo, gdy wróci połączenie.'**
+  String get snackbarBoxActionWaits;
+
+  /// No description provided for @snackbarBoxActionWaitsWhileThere.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czeka na wysłanie. Pójdzie, jeśli połączenie wróci, zanim wiadomość zniknie.'**
+  String get snackbarBoxActionWaitsWhileThere;
 
   /// No description provided for @snackbarPinnedMessageUnavailable.
   ///

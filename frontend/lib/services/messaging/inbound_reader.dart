@@ -532,7 +532,11 @@ final class InboundReader {
         if (controlOnly) return true;
         return parsed.type == E2eEnvelope.typeTyping
             ? _signals.takeTyping(msg.conversationId, plaintext)
-            : _chatRows.takeReceipt(msg.conversationId, plaintext);
+            : _chatRows.takeReceipt(
+                msg.conversationId,
+                plaintext,
+                device: msg.originDeviceId ?? 1,
+              );
       case _ when controlOnly:
         // No conversation to show it in yet (release N's chat list hangs off
         // server conversation ids). A friend always has one on the server,

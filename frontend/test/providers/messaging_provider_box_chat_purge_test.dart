@@ -19,6 +19,19 @@ class _HeldReadEncryption extends ScriptedSendEncryption {
   Completer<void>? afterRead;
   Completer<void>? readDone;
 
+  /// While set, the save of a kept send waits for it.
+  Completer<void>? saveHold;
+
+  @override
+  Future<void> saveBoxUnsent(
+    int userId,
+    String tempId,
+    Map<String, Object?> entry,
+  ) async {
+    await saveHold?.future;
+    return super.saveBoxUnsent(userId, tempId, entry);
+  }
+
   @override
   Future<Map<String, Map<String, dynamic>>> boxUnsentWaiting(int userId) async {
     final records = await super.boxUnsentWaiting(userId);
@@ -149,6 +162,26 @@ void main() {
     },
   );
 
+  test('CLEAR THIS CHAT while a send is on its way into the storage: no kept '
+      'copy afterwards (#479)', () async {
+    final saved = encryption.saveHold = Completer<void>();
+    outbox.refuse.add(1);
+    provider.sendMessage('never mind');
+    await h.pump();
+    expect(await keptOf(10), isEmpty);
+
+    provider.clearChatHistory(10);
+    await h.pump();
+    encryption.saveHold = null;
+    saved.complete();
+    await h.pump(80);
+
+    expect(await keptOf(10), isEmpty);
+    expect(outbox.delivered, isEmpty);
+    await reopenChat();
+    expect(provider.messages, isEmpty, reason: 'no red row comes back');
+  });
+
   test('a pump that read the waiting row before the chat was cleared never '
       'sends it', () async {
     await waitingSend('cleared before it went');
@@ -253,12 +286,12 @@ void main() {
     expect(provider.messages, isEmpty, reason: 'no red row comes back');
   });
 
-  test('UNFRIEND while a send fetches a preview whose row is held nowhere '
-      '(left the chat, the history wiped): no kept copy afterwards', () async {
+  test('UNFRIEND while a send fetches a preview whose row no chat holds '
+      '(left it, its cache cold): no kept copy afterwards', () async {
     await sendWithHeldPreview(() async {
       provider
         ..clearMessages()
-        ..onLocalHistoryWiped();
+        ..seedCacheForTest(10, const []);
       await h.pump();
       expect(provider.messages, isEmpty);
       expect(provider.cachedMessagesFor(10), isEmpty);
@@ -280,10 +313,13 @@ void main() {
         () async {
           final sending = provider.sendGif('https://giphy.test/a.gif', 2);
           await h.pump();
-          // Left and opened again: the row is in neither the open rows nor
-          // the warm cache, and the outbox has not been handed the send yet.
+          // Left and opened again: the outbox has not been handed the send
+          // yet, but it knows of it and shows it (#479).
           await reopenChat();
-          expect(provider.messages, isEmpty);
+          expect(
+            provider.messages.single.deliveryStatus,
+            MessageDeliveryStatus.sending,
+          );
           provider.clearChatHistory(10);
           await h.pump(80);
           download.complete();

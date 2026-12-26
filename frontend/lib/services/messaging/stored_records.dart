@@ -27,7 +27,8 @@ const String _boxCountdownFromKey = 'ttlFrom';
 
 /// The records of the box messages this device stores (decision 14: no
 /// server row will ever name one): a message written as its record, and a
-/// record read back as the row it stands for. Holds nothing between calls.
+/// record read back as the row it stands for. Holds nothing between calls but
+/// what is being written.
 abstract interface class StoredRecords {
   /// Stores [decrypted] as its record. [writtenHere]: this device just SENT
   /// it (own box message), so the record names this device as the writer,
@@ -41,6 +42,15 @@ abstract interface class StoredRecords {
     bool writtenHere = false,
     String? sealedFor,
   });
+
+  /// Runs [read], which reads stored rows and then shows them or writes them
+  /// back. That takes a while, and a row may be written meanwhile, by
+  /// whomever: so each row goes through `latest` in the very step that uses it,
+  /// which answers what was written of it since [read] began, or was being
+  /// written then, else the row itself. Nothing waits for it.
+  Future<T> reading<T>(
+    Future<T> Function(MessageModel Function(MessageModel row) latest) read,
+  );
 
   /// [msg] rebuilt from a stored record's [payload]: its words, type,
   /// attachment, link preview (thumbnail re-validated), wire id, quote,
@@ -88,6 +98,27 @@ final class BoxStoredRecords implements StoredRecords {
   final MessageRows _rows;
   final ChatDirectory _chats;
 
+  /// The rows being written now. By account as well: every account counts its
+  /// ids from the same one.
+  final Map<(int?, int), MessageModel> _writing = {};
+
+  /// For each [reading] that runs, what was written since it began.
+  final Set<Map<(int?, int), MessageModel>> _readings = Set.identity();
+
+  @override
+  Future<T> reading<T>(
+    Future<T> Function(MessageModel Function(MessageModel row) latest) read,
+  ) async {
+    final own = _account.userId;
+    final written = {..._writing};
+    _readings.add(written);
+    try {
+      return await read((row) => written[(own, row.id)] ?? row);
+    } finally {
+      _readings.remove(written);
+    }
+  }
+
   @override
   WireKey? wireKeyOf(int senderId, String? wireId) =>
       wireId == null ? null : (senderId: senderId, wireId: wireId);
@@ -122,6 +153,11 @@ final class BoxStoredRecords implements StoredRecords {
       if (decrypted.replyTo != null) 'replyTo': decrypted.replyTo!.toJson(),
       // Nor its reactions: plain emoji, kept only here (item 4, E19d).
       if (decrypted.reactions.isNotEmpty) 'reactions': decrypted.reactions,
+      if (decrypted.reactionTimes.isNotEmpty)
+        'reactedAt': {
+          for (final MapEntry(:key, :value) in decrypted.reactionTimes.entries)
+            '$key': value,
+        },
       // When its countdown started (decision 41): a restart restores the
       // deadline of a started one, and leaves an unstarted one to the
       // 1-day cap.
@@ -159,6 +195,11 @@ final class BoxStoredRecords implements StoredRecords {
         ? null
         : LinkPreviewThumb.validated(decrypted.linkPreviewImage);
     if (thumb != null) data['linkPreviewImage'] = thumb;
+    final key = (_account.userId, decrypted.id);
+    _writing[key] = decrypted;
+    for (final written in _readings) {
+      written[key] = decrypted;
+    }
     try {
       await _rows.saveDecryptedContent(
         decrypted.id,
@@ -174,7 +215,10 @@ final class BoxStoredRecords implements StoredRecords {
         // never lets a later write fill in a missing sender.
         wire: wireKeyOf(decrypted.senderId, decrypted.wireId),
       );
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (identical(_writing[key], decrypted)) _writing.remove(key);
+    }
   }
 
   /// The destruction stamp of box message [msg]'s record (decision 41): its
@@ -248,6 +292,14 @@ final class BoxStoredRecords implements StoredRecords {
           ? ReplyToPreview.fromJson(quote)
           : null,
       reactions: _recordReactions(payload['reactions']),
+      reactionTimes: switch (payload['reactedAt']) {
+        final Map<String, dynamic> times => {
+          for (final MapEntry(:key, :value) in times.entries)
+            if ((int.tryParse(key), value) case (final int user, final int at))
+              user: at,
+        },
+        _ => null,
+      },
       editedAt: editedAtRaw is String ? DateTime.tryParse(editedAtRaw) : null,
     );
   }

@@ -98,6 +98,10 @@ class PasscodeRecord {
 abstract class PasscodeStore {
   Future<PasscodeRecord> load();
 
+  /// [load], past the copy this page keeps: in the browser that copy does not
+  /// hear what another tab has written since.
+  Future<PasscodeRecord> loadFresh();
+
   /// The enabled flag ALONE, from the cheap non-secret store.
   ///
   /// Exists so the caller can answer "does a passcode exist?" without waiting
@@ -196,6 +200,12 @@ class DevicePasscodeStore implements PasscodeStore {
   Future<bool> readEnabledFlag() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(enabledKey) ?? false;
+  }
+
+  @override
+  Future<PasscodeRecord> loadFresh() async {
+    await (await SharedPreferences.getInstance()).reload();
+    return load();
   }
 
   @override

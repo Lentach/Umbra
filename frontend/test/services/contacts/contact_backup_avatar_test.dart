@@ -49,10 +49,11 @@ void main() {
   }
 
   /// The plaintext the codec sealed — the bytes the server is handed — past
-  /// the fake sealer's 4-byte key prefix and the codec's length frame.
+  /// the codec's length frame.
   Future<String> plaintextOf(ContactBackupPayload payload) async {
     final (ck, _) = ContactBackupCodec.mintContentKey();
-    final framed = base64Decode(await codec.sealPayload(ck, payload)).sublist(4);
+    final sealed = base64Decode(await codec.sealPayload(ck, payload));
+    final framed = (await FakeContentSealer().unseal(ck, sealed))!;
     final length =
         (framed[0] << 24) | (framed[1] << 16) | (framed[2] << 8) | framed[3];
     return utf8.decode(framed.sublist(4, 4 + length));

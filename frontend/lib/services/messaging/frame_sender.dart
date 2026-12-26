@@ -10,6 +10,7 @@ import '../box/box_wire.dart';
 import '../contacts/contact_record.dart';
 import '../device_list/device_list_cache.dart';
 import '../device_list/sender_list_info.dart';
+import '../encryption_service.dart' show AccountIdentityMismatch;
 import 'account_scope.dart';
 import 'box_link_slot.dart';
 import 'calm_holds.dart';
@@ -137,12 +138,13 @@ final class FrameSender {
   /// device whose queue is full (E93a) unless its probe is due. It may name
   /// no peer device at all: a new send then fails before anything is
   /// sealed, since a seal to a full queue moves that device's chain for
-  /// nothing.
+  /// nothing. [look]: nothing goes along it, so no probe is spent.
   Future<BoxRoute?> route(
     int peer,
     BoxOutbox outbox,
     Map<int, ContactOutbound> addresses, {
     bool peerOnly = false,
+    bool look = false,
   }) async {
     final ownUserId = _account.userId;
     if (!_signal.isWired || ownUserId == null) return null;
@@ -199,11 +201,12 @@ final class FrameSender {
     final addressed = peerOnly || everyTarget.length == live.length
         ? null
         : [for (final t in everyTarget) t.peerDeviceId];
+    final admit = look ? _pause.wouldAdmit : _pause.admit;
     final targets = [
       for (final t in everyTarget)
         if (peerOnly
             ? !_pause.isPaused(peer, t.peerDeviceId)
-            : _pause.admit(peer, t.peerDeviceId))
+            : admit(peer, t.peerDeviceId))
           t,
     ];
     // No peer device to send to: nothing is sealed, so no sibling's probe
@@ -216,7 +219,7 @@ final class FrameSender {
         for (final s in siblings)
           if (none
               ? !_pause.isPaused(ownUserId, s.peerDeviceId)
-              : _pause.admit(ownUserId, s.peerDeviceId))
+              : admit(ownUserId, s.peerDeviceId))
             s,
       ],
       conversationId: conversationId,
@@ -268,6 +271,38 @@ final class FrameSender {
       for (final d in list.liveDeviceIds)
         if (d != self) d,
     ]);
+  }
+
+  /// Why nothing can go to [peer] by itself, with a connection or without, as
+  /// long as a person does nothing or no session comes: no way to them, every
+  /// device full, a calm hold, a device with no usable session. Null = nothing
+  /// of that kind. A gate closed for a moment (the lists being looked up, the
+  /// journal being read) opens by itself, and is none.
+  Future<String?> neverGoes(
+    int peer,
+    BoxOutbox outbox,
+    Map<int, ContactOutbound> addresses,
+  ) async {
+    if (_holds.containsKey(peer)) return SealFailure.calmHeld.name;
+    try {
+      final way = await route(peer, outbox, addresses, look: true);
+      if (way == null) return 'no_route';
+      if (way.targets.isEmpty) return 'peers_full';
+      final own = _account.userId!;
+      for (final (user, to) in [
+        for (final to in way.targets) (peer, to),
+        for (final to in way.siblings) (own, to),
+      ]) {
+        if (!await sessionUsable(user, to.peerDeviceId)) {
+          return SealFailure.noSession.name;
+        }
+      }
+    } on AccountIdentityMismatch {
+      return 'identity';
+    } on Object {
+      return null;
+    }
+    return null;
   }
 
   /// Every frame of one box send along [route], built before the first goes
