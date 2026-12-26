@@ -105,6 +105,7 @@ const SYNC_TESTS = [`${T}messaging_provider_box_sync_test.dart`];
 // The F5 follow-up (E19n): a re-send at every box ready, and the file of a
 // delete only our own devices took left to the box's expiry.
 const CP = 'frontend/lib/providers/connection_provider.dart';
+const WIRING = 'frontend/lib/providers/messaging_box_wiring.dart';
 const CP_BOX_TESTS = [`${T}connection_provider_box_test.dart`];
 // The §6.2 reset re-enrolment (#379): it goes out only from the socketReady
 // handler, once, and a lost socket keeps the pending DAK.
@@ -2572,6 +2573,7 @@ const TELL_TRUTH = [
 // and is red only when it can not go.
 const SESSION_LINE = 'frontend/lib/services/box/box_session_connection.dart';
 const LINE_TESTS = ['test/services/box/box_session_caught_up_test.dart'];
+const WIRING_TESTS = ['test/providers/connection_provider_labelled_wiring_test.dart'];
 const line = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: '479-2a', file, what, find, replace, tests });
 const LINE_WAITS = [
   line('LT01', 'what waits goes while the inbox is still being read',
@@ -2607,7 +2609,7 @@ const LINE_WAITS = [
   line('LT16', 'with no way to the friend a message says for good that it waits',
     '      if (way == null) return false;\n', '      if (way == null) return null;\n'),
   line('LT17', 'a closed contact store counts as no way to the friend',
-    '    if (addresses.isEmpty && _boxLinks.friends?.contactOf(friend) == null) {\n      return null;\n    }\n', ''),
+    '      return _boxLinks.friends?.contactOf(friend) == null ? null : false;\n', '      return false;\n'),
   line('LT18', 'a list not looked up counts as no way to the friend',
     '      if (way == null) return false;\n    } on Object {\n      return null;\n', '      if (way == null) return false;\n    } on Object {\n      return false;\n'),
   line('LT19', 'the page of a link is asked for at every try',
@@ -2636,7 +2638,7 @@ const LINE_WAITS = [
   line('LT30', 'the number of a send is taken after its route: a new address misses it',
     '              seq: sendNumber,\n', '              seq: ++_boxSendSeq,\n', RESEND),
   line('LT31', 'the end of the inbox does not reach the line',
-    '            ..onCaughtUp = messaging.onBoxCaughtUp\n', '', ['test/providers/connection_provider_labelled_wiring_test.dart'], 'frontend/lib/providers/connection_provider.dart'),
+    '    ..onCaughtUp = messaging.onBoxCaughtUp\n', '', WIRING_TESTS, WIRING),
   line('LT32', 'the message stands twice when its record was read before its row was gone',
     '      if (rows.any((m) => m.id == sent.id)) continue;\n', '', TIMELINE_TESTS, TIMELINE),
   line('LT33', 'a sent message whose record could not be proven is sent again by another tab',
@@ -2649,6 +2651,22 @@ const LINE_WAITS = [
     '  BoxLine get line => !_box.connected\n', '  BoxLine get line => !boxReady\n', LINE_TESTS, SESSION),
   line('LT37', 'a message goes over a connection that came up while its page was waited for, before that inbox is read',
     '    if (_pumpOwned.contains(tempId) &&\n        !_lineOpenFor(_account.userId!, recipientId)) {\n', '    if (_pumpOwned.contains(tempId) &&\n        !_lineOpenFor(_account.userId!, recipientId) &&\n        0 == 1) {\n'),
+  line('LT38', 'a message to a friend without any address says for good that it waits',
+    '      return _boxLinks.friends?.contactOf(friend) == null ? null : false;\n', '      return null;\n'),
+  line('LT39', 'a box that takes nothing for a moment turns the whole line red',
+    '    BoxRefused(\n      code: BoxCode.rateLimited || BoxCode.quotaExceeded || BoxCode.internal,\n    ) => BoxSendOutcome.notSent,\n', '', SESSION_TESTS, SESSION),
+  line('LT40', 'one that turns red in a chat that is not open stands where it was written, out of sight',
+    '    if (w.record case final record?) {\n      _keptIn[tempId] ??= _keptOf(w.conversationId, record, seen: true);\n    }\n', ''),
+  line('LT41', 'one whose end in line the storage does not take is sent again and again',
+    '      final next = line.where((w) => !had.contains(w.tempId)).firstOrNull;\n', '      final next = line.firstOrNull;\n'),
+  line('LT42', 'one that another tab gave up takes no tap on "Retry" here',
+    "            _markMessageFailed(tempId, 'Could not send. Try again.');\n            return false;\n        }\n", '            return false;\n        }\n'),
+  line('LT43', 'a phone that slept counts as one that waited for its inbox',
+    '      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {\n', '      if (!_inbox.readable) {\n', LINE_TESTS, SESSION_LINE),
+  line('LT44', 'an app behind its lock counts as one that waited for its inbox',
+    '      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {\n', '      if (now.difference(looked) > kBoxCatchUpAsleep) {\n', LINE_TESTS, SESSION_LINE),
+  line('LT45', 'the app wires the messaging side beside the one place: no test over a real session has it',
+    '            // Slice (f): a pending request that expired left the store.\n', '            ..onReadsIdle = messaging.onBoxReadsIdle\n            // Slice (f): a pending request that expired left the store.\n', WIRING_TESTS, CP),
 ];
 
 const MUTANTS = [
@@ -3858,8 +3876,8 @@ const MUTANTS = [
     find: '          onEachReady?.call();\n', replace: '', tests: SESSION_TESTS,
   },
   {
-    id: 'F522', pr: 'F5b', file: CP, what: 'a box ready is not wired to the re-send',
-    find: '              messaging.resendOwedFrames();\n', replace: '', tests: CP_BOX_TESTS,
+    id: 'F522', pr: 'F5b', file: WIRING, what: 'a box ready is not wired to the re-send',
+    find: '      messaging.resendOwedFrames();\n', replace: '', tests: CP_BOX_TESTS,
   },
   {
     id: 'F523', pr: 'F5b', file: MP, what: 'the re-send at box ready sends nothing',

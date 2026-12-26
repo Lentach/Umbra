@@ -42,6 +42,10 @@ const Duration kBoxCatchUpStill = Duration(minutes: 1);
 /// The longest they wait for it, however much still comes.
 const Duration kBoxCatchUpLimit = Duration(minutes: 5);
 
+/// A look at the inbox, one a second, that comes this late says that the app
+/// slept: a phone, or a hidden page the browser slowed down.
+const Duration kBoxCatchUpAsleep = Duration(seconds: 10);
+
 /// One account session's link to the box (metadata-privacy PR3.1 slice (a)):
 /// owns the [BoxClient] and keeps this device's REQUEST queue published on
 /// the account socket (`setRequestQueue`, wire.md "First contact").
@@ -524,6 +528,10 @@ class BoxSession
   }) async => switch (await _sealAndSend(to, body, mode, permit: permit)) {
     BoxOk() => BoxSendOutcome.taken,
     BoxRefused(code: BoxCode.queueFull) => BoxSendOutcome.full,
+    // Not a word about this frame: the box takes none now.
+    BoxRefused(
+      code: BoxCode.rateLimited || BoxCode.quotaExceeded || BoxCode.internal,
+    ) => BoxSendOutcome.notSent,
     BoxRefused() => BoxSendOutcome.failed,
     BoxUnknown(reason: BoxUnknownReason.offline) ||
     null => BoxSendOutcome.notSent,

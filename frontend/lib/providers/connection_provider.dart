@@ -35,6 +35,7 @@ import 'chat_reconnect_manager.dart';
 import 'conversations_provider.dart';
 import 'encryption_provider.dart';
 import 'friends_provider.dart';
+import 'messaging_box_wiring.dart';
 import 'messaging_provider.dart';
 
 part 'connection/connection_provider.box.dart';
@@ -569,33 +570,17 @@ class ConnectionProvider extends ChangeNotifier {
         // Decision 138: the profile photos read the same device copies the
         // box attachments do, and show decrypted from memory.
         ProfilePhotoCache.shared.bind(store: mediaStore, userId: userId);
-        // Slice (b): every box delivery is read by the messaging provider,
-        // which knows the peer only through the contact record. Slice (c):
-        // it sends through the same session. Sibling queues: it encrypts
-        // the address handoffs, stores what a sibling hands over and — part
-        // B — tells the rotation on revoke which own devices are live.
+        // Slices (b) and (c), the sibling queues: the messaging provider reads
+        // every box delivery and sends through the same session.
         final messaging = _messagingProvider;
         if (messaging != null) {
-          _box!.consumer = (entry) => messaging.consumeBoxEntry(
-            entry,
-            contacts.byUserId(entry.peerUserId),
+          wireMessagingToBox(
+            session,
+            messaging,
+            contacts,
+            onEachReady: () => _conversationsProvider?.boxConnected(),
           );
-          _box!
-            ..encryptForOwnDevice = messaging.encryptForOwnDevice
-            ..ownLiveDevices = messaging.ownLiveDevices
-            // Item 5: existing friendships move onto the box.
-            ..encryptForFriend = messaging.encryptForFriend
-            // Option C: a calm hold closes the friend write gate (the red
-            // key-change bar never does: owner decision 2026-11-27).
-            ..calmHeld = messaging.hasCalmHold
-            ..friendLiveDevices = messaging.friendLiveDevices
-            ..cachedFriendLiveDevices = messaging.cachedFriendLiveDevices
-            ..friendSessionUsable = messaging.friendSessionUsable
-            // E114b: a friend's request queues come from a handle lookup.
-            ..friendAddressLookup = messaging.lookupFriendAddresses
-            // Slice (e): a new device's handoff carries its account's list.
-            ..ownDeviceList = messaging.ownDeviceList
-            ..friendRevokedDevices = messaging.friendRevokedDevices
+          session
             // Issue #208: a handoff the friend never answered takes a
             // request queue.
             ..friendAnswered = ((user, device) async =>
@@ -604,22 +589,6 @@ class ConnectionProvider extends ChangeNotifier {
                   deviceId: device,
                 ) ??
                 false)
-            ..onBoxReady = messaging.onBoxReady
-            // E19n: a box connection that came back on its own sends again
-            // what a device is still owed.
-            ..onEachReady = () {
-              messaging.resendOwedFrames();
-              _conversationsProvider?.boxConnected();
-            }
-            // What the box held is read: the line of waiting messages goes.
-            ..onCaughtUp = messaging.onBoxCaughtUp
-            // The journal was judged: the last clause of the gate.
-            ..onJournalJudged = messaging.kickSendPumps
-            // The labelling of untagged addresses ended: what waited for it
-            // goes out by itself (review P2-1).
-            ..onAddressesLabelled = messaging.kickSendPumps
-            // Slice (g): one delivered receipt per drain (E61d).
-            ..onReadsIdle = messaging.onBoxReadsIdle
             // Slice (f): a pending request that expired left the store.
             ..onFirstContactsChanged = () {
               _friendsProvider?.onContactsChanged();

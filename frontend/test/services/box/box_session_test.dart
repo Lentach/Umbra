@@ -780,20 +780,27 @@ void main() {
 
     test(
       'a full queue is told apart from every other refusal: it pauses the '
-      'device, any other refusal is retried (E93a)',
+      'device (E93a); and what the box could only not take now, from what it '
+      'will never take (E154a)',
       () async {
         await boxUp('S1');
         await asSiblingAddress();
-        sendAnswer = {'ok': false, 'code': 'queue_full'};
-        expect(
-          await session.deliver(address, Uint8List(4)),
-          BoxSendOutcome.full,
-        );
-        sendAnswer = {'ok': false, 'code': 'rate_limited'};
-        expect(
-          await session.deliver(address, Uint8List(4)),
-          BoxSendOutcome.failed,
-        );
+        for (final (code, outcome) in [
+          ('queue_full', BoxSendOutcome.full),
+          ('rate_limited', BoxSendOutcome.notSent),
+          ('quota_exceeded', BoxSendOutcome.notSent),
+          ('internal', BoxSendOutcome.notSent),
+          ('a code of a later server', BoxSendOutcome.notSent),
+          ('invalid_payload', BoxSendOutcome.failed),
+          ('bad_size', BoxSendOutcome.failed),
+        ]) {
+          sendAnswer = {'ok': false, 'code': code};
+          expect(
+            await session.deliver(address, Uint8List(4)),
+            outcome,
+            reason: code,
+          );
+        }
       },
     );
 

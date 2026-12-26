@@ -1506,6 +1506,7 @@ final class BoxMessageOutbox implements MessageOutbox {
             return false;
           case _Elsewhere.givenUp:
             _sendNeverGoes.add(tempId);
+            _markMessageFailed(tempId, 'Could not send. Try again.');
             return false;
         }
         // The route starts no lookup, but it spends the one try a full device
@@ -2527,15 +2528,17 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   /// Whether anything can be sent to [friend]. False only when it is known that
-  /// nothing can: the contact store is open, the lists of this connect are
-  /// read, and they leave no way to him. A message is red then, and the person
-  /// sends it again (decision 25; no other place says so for the line). Null
-  /// while that can not be known, or the gate is shut: what ends either kicks.
+  /// nothing can: the contact store is open and holds no address of his, or the
+  /// lists of this connect are read and leave no way to him. A message is red
+  /// then, and the person sends it again (decision 25; no other place says so
+  /// for the line). Null while that can not be known, or the gate is shut: what
+  /// ends either kicks.
   Future<bool?> _wayTo(int friend, BoxOutbox outbox) async {
     final addresses = outbox.addressesFor(friend);
-    // Not even a record of him: the store is closed.
-    if (addresses.isEmpty && _boxLinks.friends?.contactOf(friend) == null) {
-      return null;
+    if (addresses.isEmpty) {
+      // Nobody looks his list up either. Not even a record of him: the store
+      // is closed.
+      return _boxLinks.friends?.contactOf(friend) == null ? null : false;
     }
     try {
       final way = await _frames.route(friend, outbox, addresses, look: true);
@@ -2565,8 +2568,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   /// `while the gate is open for the friend and a waiting message exists:
-  /// send the oldest`, re-checking the account after every await.
+  /// send the oldest`, re-checking the account after every await. Each once in
+  /// a pass: a storage that does not take the end of its waiting shows it again.
   Future<void> _pumpOnce(int own, int friend) async {
+    final had = <String>{};
     while (_account.isLive(own)) {
       final outbox = _boxLinks.outbox;
       if (!_signal.isE2EReady || outbox == null) return;
@@ -2582,7 +2587,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       if (!_account.isLive(own)) return;
       await _learnFromOtherTabs(own, friend, {for (final w in line) w.tempId});
       if (!_account.isLive(own)) return;
-      final next = line.firstOrNull;
+      final next = line.where((w) => !had.contains(w.tempId)).firstOrNull;
       if (next == null) {
         // Nothing waits, so nothing can be overtaken: the rows the friend
         // never confirmed go again, once per address change.
@@ -2594,15 +2599,16 @@ final class BoxMessageOutbox implements MessageOutbox {
       }
       final way = await _wayTo(friend, outbox);
       if (!_account.isLive(own) || way == null) return;
+      had.add(next.tempId);
       if (!way) {
-        await _endWaiting(own, next.tempId);
+        await _endWaiting(own, next);
         continue;
       }
       switch (await _sendWaiter(own, friend, next)) {
         case _WaiterResult.sent:
           continue;
         case _WaiterResult.never:
-          await _endWaiting(own, next.tempId);
+          await _endWaiting(own, next);
         case _WaiterResult.passing:
           return;
       }
@@ -3050,8 +3056,13 @@ final class BoxMessageOutbox implements MessageOutbox {
     _kept.change(own, kept.chat, tempId, change).ignore();
   }
 
-  /// [tempId] stops waiting and stays an ordinary failed row.
-  Future<void> _endWaiting(int own, String tempId) async {
+  /// [w] stops waiting and stays an ordinary failed row, which stands at this
+  /// time, also in a chat that was not opened yet.
+  Future<void> _endWaiting(int own, _Waiter w) async {
+    final tempId = w.tempId;
+    if (w.record case final record?) {
+      _keptIn[tempId] ??= _keptOf(w.conversationId, record, seen: true);
+    }
     _ramWaiting.remove(tempId);
     _setRowWaiting(tempId, waiting: false);
     await _kept.setWaiting(own, tempId, waiting: false);

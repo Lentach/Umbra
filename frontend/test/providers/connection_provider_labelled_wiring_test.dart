@@ -9,9 +9,24 @@ import 'package:flutter_test/flutter_test.dart';
 /// journal does (review P2-1: a row refused `unlabelled` would otherwise wait
 /// for an unrelated kick).
 void main() {
-  final source = File('lib/providers/connection_provider.dart')
-      .readAsStringSync()
-      .replaceAll('\r\n', '\n');
+  String read(String path) =>
+      File(path).readAsStringSync().replaceAll('\r\n', '\n');
+  final app = read('lib/providers/connection_provider.dart');
+  final wiring = read('lib/providers/messaging_box_wiring.dart');
+  final source = '$app$wiring';
+
+  // A test over a real session takes its wires from there too: one the app
+  // added beside it would be missing in every such test, and nobody would see.
+  test('what the messaging side is asked and told is wired in one place', () {
+    final from = app.indexOf('wireMessagingToBox(');
+    final beside = app.substring(from, app.indexOf('messaging.boxLinks', from));
+    expect(
+      [for (final wire in RegExp(r'\.\.(\w+)\s*=').allMatches(beside)) wire[1]],
+      // They need the encryption, the friends and the chats.
+      ['friendAnswered', 'onFirstContactsChanged'],
+    );
+    expect(app, isNot(contains(RegExp(r'(_box[!?]?|session)\.\w+\s*=[^=]'))));
+  });
 
   test('the end of the labelling kicks the send pump in the app wiring', () {
     expect(

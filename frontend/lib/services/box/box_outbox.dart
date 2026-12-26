@@ -18,8 +18,10 @@ enum BoxSendOutcome {
   /// nothing here does.
   failed,
 
-  /// It never left this device, and may go later: no connection, or the friend
-  /// gate closed while it was sealed. Nobody has it. Owed like [failed].
+  /// Nobody has it, and it may go later: it never left this device (no
+  /// connection, or the friend gate closed while it was sealed), or the box
+  /// could not take it now (its limits, a fault of its own). Owed like
+  /// [failed].
   notSent,
 
   /// The frame went out but its answer never came: the box's timeout, a

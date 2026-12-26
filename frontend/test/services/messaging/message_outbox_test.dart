@@ -67,6 +67,9 @@ class _OutboxEncryption extends ScriptedSendEncryption {
   /// Writes that ended a wait in line held by [waitEndHold].
   int waitEndsHeld = 0;
 
+  /// The storage takes no write that ends a wait in line, and says nothing.
+  bool waitEndRefused = false;
+
   @override
   Future<void> saveBoxUnsent(
     int userId,
@@ -171,6 +174,7 @@ class _OutboxEncryption extends ScriptedSendEncryption {
     required bool waiting,
     int? queuedAt,
   }) async {
+    if (!waiting && waitEndRefused) return;
     final hold = waitEndHold;
     if (!waiting && hold != null) {
       waitEndsHeld++;
@@ -929,6 +933,22 @@ void main() {
 
       box.gateClosed = false;
       outbox.kick(bob);
+      await settle();
+      expect(outbox.stateForTest()['timerOwed'], isEmpty);
+    });
+
+    test('an owed chat timer is not used up by a wake-up without a connection, '
+        'nor by one before the inbox of it is read; it is paid then', () async {
+      for (final line in [BoxLine.down, BoxLine.reading]) {
+        box.line = line;
+        outbox
+          ..oweTimer(own, bob)
+          ..kick(bob);
+        await settle();
+        expect(outbox.stateForTest()['timerOwed'], {(own, bob)}, reason: '$line');
+      }
+      box.line = BoxLine.open;
+      outbox.caughtUp();
       await settle();
       expect(outbox.stateForTest()['timerOwed'], isEmpty);
     });
@@ -2556,6 +2576,24 @@ void main() {
       expect(encryption.encryptCalls, hasLength(1));
     });
 
+    for (final (name, refused, goes) in [
+      ('is refused', true, ['A', 'B']),
+      ('goes, its record not proven', false, ['A', 'B']),
+    ]) {
+      test('$name, and the storage does not take the end of its waiting: it is '
+          'not tried again and again', () async {
+        await keepTwo();
+        encryption
+          ..waitEndRefused = true
+          ..recordsUnproven = !refused;
+        if (refused) box.answers.add(BoxSendOutcome.failed);
+        outbox.kick(bob);
+        await settle(200);
+        expect(wordsIn(box), goes);
+        expect(encryption.encryptCalls, hasLength(2));
+      });
+    }
+
     test('is refused for one device while the other was not reached: it waits', () async {
       encryption.lists[bob] = enrolledList([4, 5]);
       encryption.sessions.add((bob, 5));
@@ -2592,6 +2630,9 @@ void main() {
       test('$name: what waits is red once the inbox is read, not before', () async {
         await twoWait();
         lose();
+        // As the connect does it: only who has an address is looked up.
+        refreshLists();
+        await settle();
         box.line = BoxLine.reading;
         outbox.kick(bob);
         await settle();
@@ -2605,6 +2646,21 @@ void main() {
         expect(encryption.encryptCalls, isEmpty);
       });
     }
+
+    test('one that turns red while its chat is closed stands at the time it '
+        'turned red when that is opened', () async {
+      await keepWaiting(first, text: 'A');
+      box.addresses[bob] = {};
+      final before = DateTime.now().millisecondsSinceEpoch;
+      outbox.kick(bob);
+      await settle(80);
+      final row = (await outbox.unsentRows(chat)).single;
+      expect(told([row]), [('A', 'failed')]);
+      expect(
+        row.standsAt?.millisecondsSinceEpoch,
+        greaterThanOrEqualTo(before),
+      );
+    });
 
     test('one of our own devices has no address: what waits is red, as a '
         'message sent at once is already today, and not more often', () async {
@@ -2856,6 +2912,37 @@ void main() {
       await settle(80);
       expect(told(other.timeline.rows), [('B', 'failed')]);
       expect(other.box.delivered, isEmpty);
+    });
+
+    test('given up there while this one waits for a page: it is red here, and '
+        'goes at a tap', () async {
+      const link = 'https://example.com/a';
+      await keepWaiting(first, text: link);
+      showChat(await outbox.unsentRows(chat));
+      other.showChat(await other.outbox.unsentRows(chat), at: chat);
+      final page = Completer<http.Response>();
+      var asked = 0;
+      await http.runWithClient(() async {
+        other.outbox.kick(bob);
+        await settle();
+        box.answers.add(BoxSendOutcome.failed);
+        outbox.kick(bob);
+        await settle(80);
+        expect(told(rows()), [(link, 'failed')]);
+
+        page.complete(http.Response('', 404));
+        await settle(80);
+        expect(told(other.timeline.rows), [(link, 'failed')]);
+        expect(other.box.delivered, isEmpty);
+
+        await other.outbox.retry(first);
+        await settle(80);
+      }, () => MockClient((_) async {
+        asked++;
+        return asked == 1 ? await page.future : http.Response('', 404);
+      }));
+      expect(other.box.delivered, hasLength(1));
+      expect(told(other.timeline.rows), [(link, 'sent')]);
     });
 
     test('one written here while the other sends goes after it, without another '

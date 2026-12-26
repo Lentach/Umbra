@@ -47,6 +47,7 @@ void main() {
 
   late FakeBoxSockets sockets;
   late BoxSession session;
+  late ContactStore contacts;
   late ContactQueue bobs;
   late DateTime now;
   final cipher = _SlowCipher();
@@ -75,7 +76,7 @@ void main() {
     reads = 0;
     SharedPreferences.setMockInitialValues({});
     final kv = await PrefsContentKv.open();
-    final store = ContactStore(
+    final store = contacts = ContactStore(
       open: () async => kv,
       lock: <T>(_, action) => action(),
       accepts: (_) => true,
@@ -423,6 +424,29 @@ void main() {
     test('an inbox that stands still behind a subscribe without an answer is '
         'given up on after a minute', () {
       inFakeTime(givenUpAfterAMinute, answers: false);
+    });
+
+    test('a phone that slept meanwhile did not wait: the minute begins anew', () {
+      inFakeTime((time) {
+        time.elapse(const Duration(seconds: 2));
+        time.elapseBlocking(const Duration(minutes: 10));
+        givenUpAfterAMinute(time);
+      }, answers: false);
+    });
+
+    test('nor does it wait while the app is locked: what comes is read after '
+        'that, and not given up on before', () {
+      inFakeTime((time) {
+        contacts.close();
+        time.elapse(const Duration(minutes: 10));
+        expect(told, isEmpty);
+
+        unawaited(contacts.open(1).then((_) => session.storeOpened()));
+        time.elapse(const Duration(seconds: 1));
+        expect(told, isEmpty);
+        time.elapse(const Duration(seconds: 5));
+        expect(told, [BoxLine.open]);
+      });
     });
 
     test('and so is one behind an ack without an answer, though that is asked '

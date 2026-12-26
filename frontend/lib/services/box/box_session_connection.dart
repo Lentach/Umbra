@@ -173,11 +173,17 @@ extension BoxSessionConnection on BoxSession {
   /// so it is looked for each second. A friend's new key or his receipt may be
   /// the last thing in it, so it is given up on only when nothing came for
   /// [kBoxCatchUpStill], or after [kBoxCatchUpLimit]: a lost ack, or somebody
-  /// who never stops writing, must not hold our own messages for good.
+  /// who never stops writing, must not hold our own messages for good. Both
+  /// count only while it could be read: not asleep, and not behind the lock.
   void _watchCatchUp() {
-    final since = _now();
+    var since = _now();
+    var looked = since;
     _catchUpLook = Timer.periodic(const Duration(seconds: 1), (look) {
       final now = _now();
+      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {
+        since = now;
+      }
+      looked = now;
       final moved = _inbox.movedAt;
       final from = moved == null || moved.isBefore(since) ? since : moved;
       final read = caughtUp ?? false;
