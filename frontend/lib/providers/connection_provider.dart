@@ -510,8 +510,11 @@ class ConnectionProvider extends ChangeNotifier {
         // by id, whoever made the friendship.
         ..listsByHandle = isFriend
         // Slice (f), decision 52: a friendship or request made over the box
-        // is never named to the server by a lookup of this device.
-        ..isBoxOnlyPeer = ((peer) => contacts.byUserId(peer)?.boxOrigin != null)
+        // is never named to the server by a lookup of this device, nor is
+        // somebody we removed while the goodbye to them is on its way.
+        ..isBoxOnlyPeer = ((peer) =>
+            contacts.byUserId(peer)?.boxOrigin != null ||
+            (_box?.isParting(peer) ?? false))
         ..servedBundleFor = ((peer, device) =>
             contacts.byUserId(peer)?.boxOrigin?.bundles[device])
         // Invariant slice 1: an address learned before its identity tag

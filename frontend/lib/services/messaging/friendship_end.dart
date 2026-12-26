@@ -83,14 +83,26 @@ final class FriendshipEnd {
   /// Throws
   /// [StateError] — nothing ended, nothing sent to the peer — when a sibling's
   /// copy did not go: a sibling that never hears of it would keep writing into
-  /// queues the peer deletes. The chat itself is the caller's (`FriendsProvider`
-  /// removes it right after, while its row still names the peer).
+  /// queues the peer deletes. And when we signed out meanwhile: the goodbyes may
+  /// be out, but the friend stays here, and nothing is cleared. The chat itself
+  /// is the caller's (`FriendsProvider` removes it right after, while its row
+  /// still names the peer).
   Future<void> end(int user, {required bool block}) async {
+    final own = _account.userId;
     final link = _box.firstContact;
     final friends = _box.friends;
     final outbox = _box.outbox;
     final record = friends?.contactOf(user);
     if (link == null || !(record?.onBoxRoute ?? false)) return;
+    // What clears below acts on whoever is signed in by then, and a chat has the
+    // same number for each account of ours that knows the friend. The same
+    // account signed in again is on another box: this end does nothing there.
+    void stillSignedIn() {
+      if (_account.userId != own || !identical(_box.firstContact, link)) {
+        throw StateError('box end of $user: signed out meanwhile');
+      }
+    }
+
     if (!await _news.toAllSiblings(
       jsonEncode(E2eEnvelope.buildGoodbye(sentTo: user, block: block)),
       peer: user,
@@ -110,12 +122,13 @@ final class FriendshipEnd {
         }
       }
     }
+    stillSignedIn();
     await _dropAnswered(user, ofTheirs: false);
+    stillSignedIn();
     // The history before the record, as in [takeGoodbye]: once that is written
     // nothing names this chat for sure, after the end of the app or a sign-out,
     // and a later friendship would show it again.
     if (record.boxChatId case final chat?) _rows.purge([chat]);
-    final own = _account.userId;
     final held = block ? null : _late.before(user);
     try {
       await link.endBoxFriendship(user, block: block);

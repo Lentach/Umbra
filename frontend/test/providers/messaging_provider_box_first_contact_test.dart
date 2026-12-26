@@ -25,6 +25,7 @@ import 'package:fireplace/services/encryption/prekey_identity.dart';
 import 'package:fireplace/services/profile/profile_photos.dart';
 import 'package:fireplace/utils/e2e_diag_log.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
+import 'package:fireplace/utils/e2e_persistent_diag.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
@@ -267,8 +268,18 @@ class _MemKv implements ContentKv {
   @override
   Future<void> reload() async {}
 
+  /// Set: the next snapshot shows what lies here now, and comes only after it.
+  Completer<void>? snapshotGate;
+
   @override
-  Future<Map<String, Object>?> authoritativeSnapshot() async => null;
+  Future<Map<String, Object>?> authoritativeSnapshot() async {
+    final gate = snapshotGate;
+    if (gate == null) return null;
+    snapshotGate = null;
+    final rows = {..._rows};
+    await gate.future;
+    return rows;
+  }
 
   @override
   String? getString(String key) => _rows[key] as String?;
@@ -484,7 +495,9 @@ class _Side {
       // one handle lookup, never asked of the server by id.
       ..listsByHandle = ((peer) =>
           store.byUserId(peer)?.state == ContactState.friend)
-      ..isBoxOnlyPeer = ((peer) => store.byUserId(peer)?.boxOrigin != null)
+      // The wiring itself: `connection_provider_box_test.dart`.
+      ..isBoxOnlyPeer = ((peer) =>
+          store.byUserId(peer)?.boxOrigin != null || session.isParting(peer))
       ..servedBundleFor = ((peer, device) =>
           store.byUserId(peer)?.boxOrigin?.bundles[device]);
     session = BoxSession(
@@ -3348,6 +3361,29 @@ void main() {
     },
   );
 
+  /// A frame of [from] about [json], as it lies in [to]'s journal, from queue
+  /// [rid].
+  Future<BoxInboxEntry> waited(
+    _Side from,
+    _Side to,
+    String rid,
+    String json,
+  ) async => BoxInboxEntry(
+    rid: rid,
+    id: 'waited',
+    localId: 9900,
+    peerUserId: from.userId,
+    senderDeviceId: 1,
+    signal: (await from.reader.encryptForFriend(
+      to.userId,
+      1,
+      json,
+      permit: from.reader.friendPermitForTest(to.userId),
+    ))!.signalCiphertext,
+    receivedAt: DateTime.now().toUtc(),
+    acked: true,
+  );
+
   group('a friend who started over on a new phone (#381),', () {
     late _Side anew;
 
@@ -3467,6 +3503,32 @@ void main() {
         expect(alice.lookups, ['bob#0005']);
       },
     );
+
+    test('and is removed, and told: what comes on the queue of that friendship '
+        'after that is not answered again', () async {
+      await bobStartsOver();
+      final theirs = anew.recordOf(1)!.queues.single;
+      final again = await waited(
+        anew,
+        alice,
+        alice.recordOf(5)!.queues.single.rid,
+        jsonEncode(
+          E2eEnvelope.buildQueueHandoff(
+            sid: theirs.sid,
+            sealPub: theirs.sealPub,
+          ),
+        ),
+      );
+      await alice.endWith(5, block: false);
+      await settleUntil(() => anew.recordOf(1) == null);
+      expect(held(), isEmpty);
+      final sent = writtenTo();
+
+      expect(await alice.reader.consumeBoxEntry(again, null), isTrue);
+      await settle();
+
+      expect(sent, isEmpty);
+    });
 
     /// Decision 112: a blocked account's key never moves.
     test('and is blocked before the tap: nothing is looked up, no key moves, '
@@ -3746,17 +3808,69 @@ void main() {
       });
     }
 
-    test('and is removed and invited again while the search is out: they find '
-        'out, and see the invitation', () async {
+    for (final answered in [true, false]) {
+      test('and is removed and invited again while the search is out'
+          '${answered ? '' : ', which nobody answers'}: they find out, and see '
+          'the invitation', () async {
+        await bobStartsOver();
+        final gate = alice.lookupGate = Completer<void>();
+        await alice.endWith(5, block: false);
+        await alice.reader.sendBoxFriendRequest(anew.searchEntry);
+        if (!answered) alice.answer = (_) => null;
+        gate.complete();
+        await settle();
+
+        expect(alice.recordOf(5)?.state, ContactState.pendingOut);
+        expect(anew.recordOf(1)?.state, ContactState.pendingIn);
+      });
+    }
+
+    test('and is removed, and invited again under a third key while the search '
+        'is out: the key of the invitation stays', () async {
       await bobStartsOver();
+      final other = await bobUnderAnotherKey();
       final gate = alice.lookupGate = Completer<void>();
       await alice.endWith(5, block: false);
-      await alice.reader.sendBoxFriendRequest(anew.searchEntry);
+      await alice.reader.sendBoxFriendRequest(other);
+      expect(alice.enc.accountAnchorSync(5), servedKey(other));
+
       gate.complete();
       await settle();
 
+      expect(alice.enc.accountAnchorSync(5), servedKey(other));
       expect(alice.recordOf(5)?.state, ContactState.pendingOut);
-      expect(anew.recordOf(1)?.state, ContactState.pendingIn);
+    });
+
+    /// Decision 112: a blocked account's key never moves.
+    test('and is removed, and blocked while the search is out: no key moves, '
+        'and the new phone is not told', () async {
+      await bobStartsOver();
+      final pinned = alice.enc.accountAnchorSync(5);
+      final gate = alice.lookupGate = Completer<void>();
+      await alice.endWith(5, block: false);
+      await alice.store.update(
+        5,
+        (_) => const ContactRecord(
+          userId: 5,
+          username: 'bob',
+          tag: '0005',
+          state: ContactState.blocked,
+        ),
+      );
+
+      gate.complete();
+      await settle();
+
+      expect(alice.enc.accountAnchorSync(5), pinned);
+      expect(anew.recordOf(1)?.state, ContactState.friend);
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+      expect(held(), isEmpty);
+      expect(
+        E2ePersistentDiag.entries.lastWhere(
+          (e) => e.contains('BOX_LATE_GOODBYE'),
+        ),
+        contains('blocked'),
+      );
     });
   });
 
@@ -3794,6 +3908,19 @@ void main() {
         expect(alice.enc.accountAnchorSync(5), pinned);
       });
     }
+
+    /// Decision 52: the record that says how they were met is gone while the
+    /// goodbye is on its way.
+    test('is removed while their session is due for a rebuild: the server is '
+        'asked for no keys by their number', () async {
+      await claimed();
+      alice.enc.markSessionRebuild(5);
+
+      await alice.endWith(5, block: false);
+      await settle();
+
+      expect(alice.namedToServer(5), isEmpty);
+    });
 
     test('is removed and invited again while the search is out: their yes '
         'counts at once', () async {
@@ -3853,8 +3980,10 @@ void main() {
     test(
       'it is over at once, and the queue goes when the box answers',
       () async {
-        unawaited(alice.endWith(5, block: false));
+        var over = false;
+        unawaited(alice.endWith(5, block: false).then((_) => over = true));
         await settle();
+        expect(over, isTrue);
         expect(alice.recordOf(5), isNull);
         expect(await owed(), [queue]);
 
@@ -3927,30 +4056,40 @@ void main() {
       await boxAnswers();
       expect(_queuesDeletedBy(alice), {queue, other.rid});
     });
-  });
 
-  /// A frame of [from] about [json], as it lies in [to]'s journal, from queue
-  /// [rid].
-  Future<BoxInboxEntry> waited(
-    _Side from,
-    _Side to,
-    String rid,
-    String json,
-  ) async => BoxInboxEntry(
-    rid: rid,
-    id: 'waited',
-    localId: 9900,
-    peerUserId: from.userId,
-    senderDeviceId: 1,
-    signal: (await from.reader.encryptForFriend(
-      to.userId,
-      1,
-      json,
-      permit: from.reader.friendPermitForTest(to.userId),
-    ))!.signalCiphertext,
-    receivedAt: DateTime.now().toUtc(),
-    acked: true,
-  );
+    test('one ends while a pass that finds nothing owed still reads: its queue '
+        'goes too, without another connection', () async {
+      await alice.store.update(
+        6,
+        (_) => const ContactRecord(
+          userId: 6,
+          username: 'carol',
+          tag: '0006',
+          state: ContactState.friend,
+        ),
+      );
+      // Carol has no queue. Once her record is gone, the next read is the one
+      // of the pass her end starts.
+      final read = Completer<void>();
+      alice.kv.onEvery = () {
+        if (alice.kv.containsKey(ContactStore.recordKey(1, 6))) return;
+        alice.kv
+          ..onEvery = null
+          ..snapshotGate = read;
+      };
+      await alice.session.endBoxFriendship(6, block: false);
+      await settle();
+      expect(alice.kv.snapshotGate, isNull, reason: 'the pass reads');
+
+      await alice.session.endBoxFriendship(5, block: false);
+      read.complete();
+      await settle();
+
+      expect(asked, hasLength(1));
+      await boxAnswers();
+      expect(await owed(), isEmpty);
+    });
+  });
 
   test(
     'what still waited of a friendship that ended moves nothing in the next '

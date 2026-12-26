@@ -301,6 +301,26 @@ void main() {
     expect(encryption.keepsDeviceListFor!(7), isFalse);
   });
 
+  // Mutation: drop `isParting` from `..isBoxOnlyPeer` in
+  // `ConnectionProvider.connect`.
+  test('somebody we removed is asked about by no number while the goodbye to '
+      'them is on its way (decision 52)', () async {
+    await connection.connect(1, 'token', 'http://api.test');
+    expect(encryption.isBoxOnlyPeer!(8), isFalse, reason: 'nobody we know');
+
+    final sent = Completer<void>();
+    final goodbye = counting.boxLinks.firstContact!.whileParting(
+      8,
+      const ContactOutbound(peerDeviceId: 1, sid: 's', sealPub: 'p', idk: null),
+      () => sent.future,
+    );
+    expect(encryption.isBoxOnlyPeer!(8), isTrue);
+
+    sent.complete();
+    await goodbye;
+    expect(encryption.isBoxOnlyPeer!(8), isFalse);
+  });
+
   test('logout closes the box; the next account gets its own', () async {
     await connection.connect(1, 'token', 'http://api.test');
     account.serve('socketReady', {'deviceId': 2});

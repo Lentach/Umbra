@@ -510,8 +510,7 @@ class MessagingProvider extends ChangeNotifier {
     chats: _chats,
   );
 
-  /// The end of a friendship the box carries: our own, a `goodbye` read, and
-  /// every friend's when the account is deleted.
+  /// The goodbye to a friend on a new phone whom we removed before we knew it.
   late final LateGoodbye _lateGoodbye = LateGoodbye(
     keys: _signal,
     signal: _signal,
@@ -520,6 +519,8 @@ class MessagingProvider extends ChangeNotifier {
     lists: _lists,
   );
 
+  /// The end of a friendship the box carries: our own, a `goodbye` read, and
+  /// every friend's when the account is deleted.
   late final FriendshipEnd _friendshipEnd =
       FriendshipEnd(
           box: _boxLinks,

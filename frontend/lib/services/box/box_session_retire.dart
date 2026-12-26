@@ -74,7 +74,6 @@ extension BoxSessionRetire on BoxSession {
     try {
       await firstContact.letQueuesGo();
       final owed = await _store.owedQueueDeletes();
-      if (owed.isEmpty) return;
       final gone = <String>[];
       for (final queue in owed) {
         if (_disposed || _revoked || _box.state != BoxState.ready) break;
@@ -90,10 +89,12 @@ extension BoxSessionRetire on BoxSession {
         }
       }
       if (gone.isNotEmpty) await _store.dropOwedQueueDeletes(gone);
-      E2eDiagLog.add('BOX_OWED_QUEUES_DELETED', {
-        'deleted': gone.length,
-        'owed': owed.length - gone.length,
-      });
+      if (owed.isNotEmpty) {
+        E2eDiagLog.add('BOX_OWED_QUEUES_DELETED', {
+          'deleted': gone.length,
+          'owed': owed.length - gone.length,
+        });
+      }
     } finally {
       _deletingOwed = false;
     }

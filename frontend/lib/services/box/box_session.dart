@@ -209,6 +209,11 @@ class BoxSession
   /// that a kill left behind would be written to again.
   final List<(int, ContactOutbound)> _parting = [];
 
+  /// Whether a send to [userId] is under way in [whileParting]. The record that
+  /// said how they were met may be gone by then, and the server must hear of the
+  /// pair no more than before (decision 52).
+  bool isParting(int userId) => _parting.any((entry) => entry.$1 == userId);
+
   /// The friend whose address [sid] is, or null: a sibling or own self-queue
   /// is no friend address, and its writes are never gated.
   int? _friendOfSid(String sid) {

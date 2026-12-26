@@ -29,6 +29,10 @@ class _Box extends DeviceBox implements BoxFriendGateOutbox {
   /// nothing but a goodbye through.
   bool judged = true;
 
+  /// Runs while a frame is on its way, with how many went before it.
+  void Function(int before)? onSend;
+  int _sent = 0;
+
   @override
   FriendPermit? permitFor(
     int friend, {
@@ -58,6 +62,7 @@ class _Box extends DeviceBox implements BoxFriendGateOutbox {
     BoxSendMode? mode,
   }) {
     steps.add('to ${to.sid}');
+    onSend?.call(_sent++);
     return super.deliver(to, body, mode: mode);
   }
 }
@@ -97,11 +102,16 @@ void main() {
 
   late List<String> steps;
   late _Box box;
+  late DeviceGround ground;
   late ReadChains chains;
   late FriendshipEnd end;
 
+  /// Runs while the requests that waited are looked at.
+  void Function()? onAnswered;
+
   setUp(() {
     steps = [];
+    onAnswered = null;
     final friends = DeviceFriendLink()
       ..contacts[bob] = contactRecord(
         bob,
@@ -113,7 +123,7 @@ void main() {
     box = _Box(steps)
       ..siblings[3] = boxAddress(3)
       ..addresses[bob] = {4: boxAddress(4), 5: boxAddress(5)};
-    final ground = DeviceGround(
+    ground = DeviceGround(
       own: own,
       encryption: DeviceEncryption(EncryptionService())
         ..lists[own] = deviceList(1, [1, 3])
@@ -144,8 +154,10 @@ void main() {
               chains: chains,
               chats: ConversationsChatDirectory(),
             ),
-            dropAnswered: (user, {required ofTheirs}) async =>
-                steps.add('answered requests'),
+            dropAnswered: (user, {required ofTheirs}) async {
+              steps.add('answered requests');
+              onAnswered?.call();
+            },
             late: LateGoodbye(
               keys: _NoKeys(),
               signal: ground.signal,
@@ -175,6 +187,66 @@ void main() {
       'held frame',
       'lists',
       'requests that waited',
+    ]);
+  });
+
+  /// Another account may be signed in by the time the goodbyes are out, and a
+  /// chat has the same number for each of ours that knows the friend. The same
+  /// account signed in again is on another box, whose end this is not.
+  group('we sign out while our end is on its way: nothing is cleared, and the '
+      'caller hears that it did not end,', () {
+    for (final (how, happens) in <(String, void Function())>[
+      ('another account signs in', () => ground.account.userId = 8),
+      (
+        'and we sign in again',
+        () => ground.box.attach(
+          BoxLinks(
+            outbox: box,
+            friends: ground.box.friends,
+            firstContact: DeviceFirstContactLink(DeviceFriendLink())
+              ..onEnd = (() => steps.add('queues of the next box')),
+          ),
+          alive: null,
+        ),
+      ),
+    ]) {
+      test('$how while a goodbye goes', () async {
+        box.onSend = (before) {
+          if (before == 2) happens();
+        };
+
+        await expectLater(end.end(bob, block: false), throwsStateError);
+
+        expect(steps, ['to sid-3', 'to sid-4', 'to sid-5']);
+      });
+
+      test('$how while the requests that waited are looked at', () async {
+        onAnswered = happens;
+
+        await expectLater(end.end(bob, block: false), throwsStateError);
+
+        expect(steps.last, 'answered requests');
+      });
+    }
+  });
+
+  test('a goodbye the box did not take is sent again after the end, and once '
+      'another account signs in to no further device', () async {
+    box
+      ..refuse.addAll([4, 5])
+      // Our other device, both of theirs, and then the first of theirs again.
+      ..onSend = (before) {
+        if (before == 3) ground.account.userId = 8;
+      };
+
+    await end.end(bob, block: false);
+    await pumpEventQueue();
+
+    expect(steps.where((s) => s.startsWith('to ')), [
+      'to sid-3',
+      'to sid-4',
+      'to sid-5',
+      'to sid-4',
     ]);
   });
 
