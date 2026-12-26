@@ -2210,7 +2210,7 @@ const TELL_TRUTH = [
   {
     id: 'TR12', pr: '479-1', file: OBX, what: 'a confirmed message takes the time of the tap',
     find: '      final createdAt = wireId != null && triedAt != null\n',
-    replace: '      final createdAt = false\n', tests: MO,
+    replace: '      final createdAt = wireId == \'\' && triedAt != null\n', tests: MO,
   },
   {
     id: 'TR13', pr: '479-1', file: OBX, what: 'a confirmation during a try is thrown away',

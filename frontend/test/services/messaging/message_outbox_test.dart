@@ -1238,6 +1238,7 @@ void main() {
       answer.complete();
       await running;
       await nothingIsLeft();
+      expect(log, isNot(contains('storeSent')), reason: 'not for a moment');
     });
 
     test('while the record is being stored: it does not stay', () async {
@@ -1284,12 +1285,22 @@ void main() {
 
     test('a copy whose own timer ran out on the way is no delete either', () async {
       showChat([
-        pending('t1', text: link).copyWith(
-          createdAt: DateTime.now().subtract(const Duration(seconds: 6)),
+        pending('t1').copyWith(
+          createdAt: DateTime.now().subtract(
+            const Duration(milliseconds: 4700),
+          ),
           disappearAfterSeconds: 5,
         ),
       ]);
-      expect(await send('t1'), isTrue);
+      final lookup = encryption.fetchHold = Completer<void>();
+      refreshLists();
+      final running = send('t1');
+      await settle();
+      expect(await encryption.store.boxUnsent(own, chat), hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(await encryption.store.boxUnsent(own, chat), isEmpty);
+      lookup.complete();
+      expect(await running, isTrue);
     });
   });
 
@@ -1356,23 +1367,48 @@ void main() {
     });
   });
 
+  const quoted = (senderId: bob, wireId: 'wire-quoted-1');
+
+  /// Reply [text], as t1, to a message of Bob's.
+  MessageModel replyWith(String text) => pending('t1', text: text).copyWith(
+    replyToMessageId: 7,
+    replyTo: const ReplyToPreview(
+      id: 7,
+      content: 'the code is 4711',
+      senderUsername: 'bob',
+      messageType: MessageType.text,
+      wireId: 'wire-quoted-1',
+      senderId: bob,
+    ),
+  );
+
+  test('a reply being sent right now goes without the words of a message '
+      'deleted for everyone meanwhile (#479)', () async {
+    const link = 'https://example.com/a';
+    showChat([replyWith(link)]);
+    final page = Completer<http.Response>();
+    await http.runWithClient(() async {
+      final running = outbox.send(
+        recipientId: bob,
+        content: link,
+        tempId: 't1',
+        effectiveReplyToId: 7,
+      );
+      await settle();
+      outbox.quoteGone(chat, quoted);
+      page.complete(http.Response('', 404));
+      expect(await running, isTrue);
+    }, () => MockClient((_) => page.future));
+    expect(
+      utf8.decode(box.delivered.single.$2.signal),
+      allOf(contains('wire-quoted-1'), isNot(contains('4711'))),
+    );
+  });
+
   test('a waiting reply to a message deleted for everyone goes without its '
       'words, here and there (#479)', () async {
     box.gateClosed = true;
-    const wire = (senderId: bob, wireId: 'wire-quoted-1');
-    showChat([
-      pending('t1', text: 'yes').copyWith(
-        replyToMessageId: 7,
-        replyTo: const ReplyToPreview(
-          id: 7,
-          content: 'the code is 4711',
-          senderUsername: 'bob',
-          messageType: MessageType.text,
-          wireId: 'wire-quoted-1',
-          senderId: bob,
-        ),
-      ),
-    ]);
+    showChat([replyWith('yes')]);
     await outbox.send(
       recipientId: bob,
       content: 'yes',
@@ -1380,7 +1416,7 @@ void main() {
       effectiveReplyToId: 7,
     );
 
-    outbox.quoteGone(chat, wire);
+    outbox.quoteGone(chat, quoted);
     await settle();
     expect(
       '${await encryption.store.boxUnsent(own, chat)}',
