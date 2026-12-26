@@ -942,14 +942,36 @@ class BoxSession
   }
 
   @override
-  Future<void> endBoxFriendship(int userId, {required bool block}) async {
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactRecord? began,
+    ContactName? name,
+  }) async {
     if (_disposed) return;
     // The person first, the queues after: a goodbye counts by the queue it came
     // on, so one cut off between the two would be read again and mean nothing.
     // Cut off after this, what is left goes when the box is there next
     // ([BoxFirstContact.letQueuesGo]).
     await _store.update(userId, takenOut: !block, (current) {
-      if (current == null) return null;
+      if (current == null) {
+        final who = name ?? began?.name;
+        if (!block || who == null) return null;
+        return ContactRecord(
+          userId: userId,
+          username: who.username,
+          tag: who.tag,
+          avatar: began?.avatar,
+          state: ContactState.blocked,
+        );
+      }
+      // A removal ends the friendship it began with, and takes no block back:
+      // our device that sends it may not have heard of the block yet.
+      if (!block &&
+          (current.state == ContactState.blocked ||
+              began != null && !current.sameContactAs(began))) {
+        return null;
+      }
       final origin = current.boxOrigin;
       // Nothing the friendship held stays but an undeleted queue: no
       // address, no chat, no request kept. An unfriend that left a queue is

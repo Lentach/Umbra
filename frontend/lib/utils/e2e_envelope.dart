@@ -106,6 +106,7 @@ class E2eEnvelope {
   static const String _keyLinkPreview = 'linkPreview';
   static const String _keyUrl = 'url';
   static const String _keyTitle = 'title';
+
   /// The sender-made JPEG thumbnail, base64 (C1). A legacy `imageUrl` key is
   /// ignored on receive: no receiver loads an image from a sender's host.
   static const String _keyImage = 'img';
@@ -635,8 +636,7 @@ class E2eEnvelope {
   static Map<String, dynamic> _profileJson(E2eProfile profile) => {
     _keyProfileUsername: profile.username,
     _keyProfileTag: profile.tag,
-    if (profile.avatar != null)
-      _keyProfileAvatarRef: profile.avatar!.toWire(),
+    if (profile.avatar != null) _keyProfileAvatarRef: profile.avatar!.toWire(),
   };
 
   /// A [typeProfile] envelope carrying [avatar] (a photo or the cleared
@@ -722,13 +722,34 @@ class E2eEnvelope {
   };
 
   /// A [typeGoodbye] envelope; to a sibling it names the friend [sentTo]
-  /// and whether it is a [block].
-  static Map<String, dynamic> buildGoodbye({int? sentTo, bool block = false}) =>
-      {
-        _keyType: typeGoodbye,
-        _keySentTo: ?sentTo,
-        if (block) _keyBlock: true,
-      };
+  /// and whether it is a [block]. A block says whom, by [name], for a sibling
+  /// that holds no record of them any more (#468).
+  static Map<String, dynamic> buildGoodbye({
+    int? sentTo,
+    bool block = false,
+    ({String username, String tag})? name,
+  }) => {
+    _keyType: typeGoodbye,
+    _keySentTo: ?sentTo,
+    if (block) _keyBlock: true,
+    if (block && name != null)
+      _keyPeer: {'username': name.username, 'tag': name.tag},
+  };
+
+  /// Whom [jsonStr]'s [typeGoodbye] blocks, by name; null when it is no block,
+  /// or one of an app that does not say.
+  static ({String username, String tag})? goodbyeName(
+    String jsonStr,
+  ) => switch (_object(jsonStr)) {
+    {
+      _keyType: typeGoodbye,
+      _keyBlock: true,
+      _keyPeer: {'username': final String username, 'tag': final String tag},
+    }
+        when username.isNotEmpty && tag.isNotEmpty =>
+      (username: username, tag: tag),
+    _ => null,
+  };
 
   /// Whether [jsonStr]'s [typeGoodbye] is a block (a sibling copy only);
   /// null for any other type.

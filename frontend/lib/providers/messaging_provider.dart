@@ -532,8 +532,11 @@ class MessagingProvider extends ChangeNotifier {
         });
 
   /// [FriendshipEnd.end], for the wiring layer.
-  Future<void> endBoxFriendship(int userId, {required bool block}) =>
-      _friendshipEnd.end(userId, block: block);
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactName? name,
+  }) => _friendshipEnd.end(userId, block: block, name: name);
 
   /// [FriendshipEnd.sealAccountGoodbyes], for the settings screen.
   Future<Future<void> Function()> Function({

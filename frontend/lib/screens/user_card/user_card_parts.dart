@@ -214,21 +214,27 @@ class _ActionRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool danger;
+
+  /// What it does is under way: a wheel turns in it.
+  final bool busy;
+
+  /// Null while the row rests.
   final VoidCallback? onTap;
 
   const _ActionRow({
     required this.icon,
     required this.label,
     this.danger = false,
+    this.busy = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = danger
-        ? theme.colorScheme.error
-        : theme.colorScheme.onSurface;
+    final color =
+        (danger ? theme.colorScheme.error : theme.colorScheme.onSurface)
+            .withValues(alpha: onTap == null ? 0.45 : 1);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
@@ -242,7 +248,15 @@ class _ActionRow extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
-      trailing: Icon(Icons.chevron_right, color: color.withValues(alpha: 0.7)),
+      trailing: busy
+          ? SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            )
+          : Icon(
+              Icons.chevron_right,
+              color: color.withValues(alpha: color.a * 0.7),
+            ),
       onTap: onTap,
     );
   }

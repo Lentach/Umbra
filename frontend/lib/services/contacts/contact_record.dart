@@ -660,6 +660,9 @@ class ContactLegacy {
   );
 }
 
+/// What a person is called, where no record of them says so.
+typedef ContactName = ({String username, String tag});
+
 /// One contact, whole: who they are, where we stand, how to reach them, and
 /// the queue material only this device holds. ONE record = ONE loss domain —
 /// there is no state where a friend is known but unreachable, or reachable
@@ -778,6 +781,16 @@ class ContactRecord {
   /// inbox drops unread (`BoxInbox`).
   bool get onBoxRoute =>
       boxOrigin != null || queues.isNotEmpty || outbound.isNotEmpty;
+
+  ContactName get name => (username: username, tag: tag);
+
+  /// Whether this and [other], two looks at one person, are the same friendship
+  /// or the same request, and not one that ended with a new one in its place.
+  /// In milliseconds: the disk keeps no more of when it began.
+  bool sameContactAs(ContactRecord other) =>
+      state == other.state &&
+      boxOrigin?.at.millisecondsSinceEpoch ==
+          other.boxOrigin?.at.millisecondsSinceEpoch;
 
   /// Whether [rid] is one of this device's queues for this contact now. No
   /// queue serves two friendships, so a frame that came on another one is of
