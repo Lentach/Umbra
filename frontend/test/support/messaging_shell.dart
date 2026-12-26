@@ -740,11 +740,13 @@ class MessagingShell {
 
   /// A device on which account [user] has just signed in ([signIn]), with
   /// the chat list [conversations] when a test brings its own. [again]: the
-  /// app was closed, and starts on what the device holds.
+  /// app was closed, and starts on what the device holds. [recordsLate]: as
+  /// the web starts, its records open with [recordsOpen].
   static Future<MessagingShell> start({
     int user = 1,
     ConversationsProvider? conversations,
     bool again = false,
+    bool recordsLate = false,
   }) async {
     if (!again) {
       FlutterSecureStorage.setMockInitialValues({});
@@ -755,9 +757,23 @@ class MessagingShell {
       ShellEncryption(EncryptionService()),
       ShellBox(),
     );
+    shell.encryption.ready = !recordsLate;
     await shell.signIn(user);
     return shell;
   }
+
+  /// The encryption is ready, a while after the account's own socket: the
+  /// records open, and the lists are looked at once more.
+  Future<void> recordsOpen() async {
+    await _openStore(_user!);
+    encryption.ready = true;
+    refreshDeviceLists();
+  }
+
+  Future<void> _openStore(int user) => encryption.store.initialize(
+    user,
+    checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
+  );
 
   /// The provider under test, for this file alone.
   late final MessagingProvider _provider;
@@ -803,10 +819,7 @@ class MessagingShell {
       ..setToken('tok')
       ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
     _user = user;
-    await encryption.store.initialize(
-      user,
-      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
-    );
+    if (encryption.ready) await _openStore(user);
     // Box-ready a moment ago: a held peer list is kept (decision 51).
     await encryption.store.markBoxListsReady(
       DateTime.now().millisecondsSinceEpoch,
@@ -1481,6 +1494,10 @@ class MessagingShell {
   /// The device-list refresh the session runs after an account socket
   /// reconnect ([reconnect] forgets the lists looked up this connect).
   void refreshDeviceLists() => _provider.refreshBoxDeviceLists();
+
+  /// The list of [id] is looked up once more, as the lookup does by itself a
+  /// few seconds after it failed.
+  void lookUpAgain(int id) => _provider.onDeviceListInvalidated(id);
 
   // PR 2.0-3
   /// The wire id (`msgId`) of every message frame written to friend [id]'s

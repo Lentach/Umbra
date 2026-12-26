@@ -64,6 +64,10 @@ abstract interface class OwedFrames {
   /// Every owed frame, sent again now: the box is ready again.
   void retryNow();
 
+  /// What a try needs besides the box may be there now (the device lists, a
+  /// session, the judged journal): what came too early for it goes again.
+  void kick();
+
   /// A fresh connect keeps what is owed; a sign-out and the shell's dispose
   /// forget it (decision 19). The counter is never reset.
   void reset(SendReset kind);
@@ -115,10 +119,12 @@ class _Owed {
     required this.jsons,
     required this.copyJsons,
     required this.since,
-  }) : action = null;
+  }) : action = null,
+       early = false;
 
   _Owed.kept(KeptAction kept, {required this.seq, required this.owner})
     : action = kept,
+      early = true,
       peer = kept.peer,
       message = false,
       jsons = kept.jsons,
@@ -153,6 +159,13 @@ class _Owed {
 
   /// The try that runs now.
   Future<void>? running;
+
+  /// No frame of the last try, or of the one that runs, was handed to the box
+  /// yet.
+  bool early;
+
+  /// One more try follows the one that runs: what it lacks came meanwhile.
+  bool again = false;
 
   /// The last try had a connection, and nothing of it can have arrived.
   bool refused = false;
@@ -240,6 +253,10 @@ final class OwedFrameLadder implements OwedFrames {
     if (_loaded case (final account, final read) when account == own) {
       return read;
     }
+    // On the web the lists are looked at a while before the records open. An
+    // action read then would find no row to be shown on, and would not be read
+    // a second time; the look that follows the encryption reads it.
+    if (_kept?.recordsOpen == false) return Future.value();
     final read = _load(own);
     _loaded = (own, read);
     return read;
@@ -377,12 +394,28 @@ final class OwedFrameLadder implements OwedFrames {
 
   @override
   void retryNow() {
-    final here = _retries.keys.toList();
-    for (final key in here) {
-      _retry(key).ignore();
-    }
     // Again each time: another tab may have left one since.
     _loaded = null;
+    _goOn(line: true);
+  }
+
+  @override
+  void kick() => _goOn(line: false);
+
+  /// [line]: the box is there again; else something else a try waits for. The
+  /// count of tries starts anew.
+  void _goOn({required bool line}) {
+    final here = _retries.keys.toList();
+    for (final key in here) {
+      final retry = _retries[key]!;
+      if (!line && !retry.early) continue;
+      retry.attempts = 0;
+      if (retry.running == null) {
+        _retry(key).ignore();
+      } else {
+        retry.again = true;
+      }
+    }
     loadKept().then((_) {
       for (final key in _retries.keys.toList()) {
         if (!here.contains(key)) _retry(key).ignore();
@@ -413,16 +446,29 @@ final class OwedFrameLadder implements OwedFrames {
   Future<void> _retry(String key, {bool fresh = false}) {
     final retry = _retries[key];
     if (retry == null) return Future.value();
-    return retry.running ??= _try(
-      key,
-      retry,
-      fresh: fresh,
-    ).whenComplete(() => retry.running = null);
+    return retry.running ??= _run(key, retry, fresh: fresh);
+  }
+
+  Future<void> _run(String key, _Owed retry, {required bool fresh}) async {
+    try {
+      await _try(key, retry, fresh: fresh);
+      var left = false;
+      while (retry.again && _holdsStill(key, retry)) {
+        left = left || (!retry.early && !retry.refused);
+        await _try(key, retry, fresh: false);
+        // What went unanswered may have arrived: nothing after it refuses.
+        if (left) retry.refused = false;
+      }
+    } finally {
+      retry.running = null;
+    }
   }
 
   Future<void> _try(String key, _Owed retry, {required bool fresh}) async {
-    retry.timer?.cancel();
-    retry.timer = null;
+    retry
+      ..timer?.cancel()
+      ..timer = null
+      ..again = false;
     if (retry.owner != _account.userId) {
       // Its account's copy stays on the device for that account.
       _retries.remove(key);
@@ -457,7 +503,9 @@ final class OwedFrameLadder implements OwedFrames {
   /// more), sealed afresh from the SAME envelopes. A kept action no device of
   /// the friend has yet goes to every one of this route.
   Future<void> _resend(String key, _Owed retry) async {
-    retry.refused = false;
+    retry
+      ..refused = false
+      ..early = true;
     final outbox = _box.outbox;
     if (outbox == null) return;
     final route = await _frames.route(
@@ -482,7 +530,10 @@ final class OwedFrameLadder implements OwedFrames {
         if (toOurs || retry.siblings.contains(s.peerDeviceId)) s,
     ];
     // Every device of the friend is full: it waits for one with room.
-    if (toFriend && targets.isEmpty) return;
+    if (toFriend && targets.isEmpty) {
+      retry.early = false;
+      return;
+    }
     retry.peerDevices
       ..clear()
       ..addAll([for (final t in targets) t.peerDeviceId]);
@@ -525,6 +576,9 @@ final class OwedFrameLadder implements OwedFrames {
         if (sealed.failure == SealFailure.calmHeld) retry.refused = false;
         return;
       }
+      // What came until now is in this try.
+      if (retry.early) retry.again = false;
+      retry.early = false;
       final answers = await _frames.deliver(
         route.outbox,
         retry.peer,

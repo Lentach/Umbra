@@ -312,6 +312,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       BoxActionFailure.editTooLate => l10n.snackbarBoxEditTooLate,
       BoxActionFailure.delete => l10n.snackbarBoxDeleteFailed,
       BoxActionFailure.waits => l10n.snackbarBoxActionWaits,
+      BoxActionFailure.waitsWhileThere =>
+        l10n.snackbarBoxActionWaitsWhileThere,
     });
   }
 

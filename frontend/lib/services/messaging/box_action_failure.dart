@@ -4,5 +4,6 @@
 /// ([editTooLate]) is not worth another try; a reaction that did not go reports
 /// through its own `Future<bool>`. [waits] is no failure: a pin, an edit or a
 /// reaction stands, no device of the friend has taken it yet, and it goes out
-/// by itself (decision 170).
-enum BoxActionFailure { pin, edit, editTooLate, delete, waits }
+/// by itself (decision 170); [waitsWhileThere] is the same for an edit or a
+/// reaction whose message disappears by its timer: it goes only before that.
+enum BoxActionFailure { pin, edit, editTooLate, delete, waits, waitsWhileThere }

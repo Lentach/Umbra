@@ -22,8 +22,12 @@ void main() {
   late MessagingShell shell;
   late List<BoxActionFailure> said;
 
-  Future<void> open({bool again = false}) async {
-    shell = await MessagingShell.start(user: alice, again: again);
+  Future<void> open({bool again = false, bool recordsLate = false}) async {
+    shell = await MessagingShell.start(
+      user: alice,
+      again: again,
+      recordsLate: recordsLate,
+    );
     addTearDown(shell.dispose);
     said = [];
     shell.actionFailures.listen(said.add);
@@ -124,6 +128,68 @@ void main() {
     expect(row(wire).content, 'two');
     expect(toBob(E2eEnvelope.typeEdit), hasLength(1));
   });
+
+  for (final MapEntry(key: type, value: (act, stands)) in {
+    ...kinds,
+    E2eEnvelope.typePin: (
+      (MessageModel m) => shell.pin(chat, m.id),
+      (String wire) => shell.pinned(chat) == row(wire).id,
+    ),
+  }.entries) {
+    test('$type: the line died in silence and the app was closed before an '
+        'answer: at the next start, whose records open after the lists are '
+        'looked at, the row has it as the friend does', () async {
+      final wire = await sent('one');
+      shell.links.boxReady = true;
+      shell.box.hold = Completer();
+      act(row(wire));
+      await shell.settle(80);
+
+      await open(again: true, recordsLate: true);
+      shell.refreshDeviceLists();
+      await shell.settle(80);
+      await shell.recordsOpen();
+      await shell.settle(80);
+      await shell.openChat(chat);
+      await lineBack();
+      expect(toBob(type), hasLength(1));
+      expect(stands(wire), isTrue);
+    });
+  }
+
+  test('the first look at the lists fails and the next one does not: what '
+      'waits goes then, not minutes later', () async {
+    final wire = await sent('one');
+    shell.messaging.editMessage(row(wire).id, 'two');
+    await shell.settle(80);
+
+    shell.reconnect();
+    shell.encryption.unverifiable.add(alice);
+    await lineBack();
+    expect(toBob(E2eEnvelope.typeEdit), isEmpty);
+    shell.encryption.unverifiable.clear();
+    shell.lookUpAgain(alice);
+    await shell.settle(80);
+    expect(toBob(E2eEnvelope.typeEdit), hasLength(1));
+  });
+
+  test(
+    'a pin waits as long as any other, also on a message that disappears '
+    'by its timer: the friend would keep the one before it for good',
+    () async {
+      await open();
+      await shell.openChat(chat);
+      shell.messaging.sendMessage('one', expiresIn: 60);
+      await shell.settle(80);
+      lineGoes();
+      final message = shell.messaging.messages.single;
+      expect(message.expiresAt, isNotNull);
+      shell.pin(chat, message.id);
+      await shell.settle(80);
+      expect(said, [BoxActionFailure.waits]);
+      expect((await kept()).values.single, isNot(contains('ttl')));
+    },
+  );
 
   test('an edit taken back while it waits: the message was never edited, and '
       'nothing goes', () async {

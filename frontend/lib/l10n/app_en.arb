@@ -699,6 +699,7 @@
   "snackbarBoxEditTooLate": "Not saved: a message can be edited for 15 minutes only.",
   "snackbarBoxDeleteFailed": "Couldn't delete the message for everyone. Try again.",
   "snackbarBoxActionWaits": "Waiting to send. It goes out by itself when the connection is back.",
+  "snackbarBoxActionWaitsWhileThere": "Waiting to send. It goes out if the connection is back before the message disappears.",
   "snackbarPinnedMessageUnavailable": "Message is no longer available",
   "snackbarMessageCopied": "Message copied",
   "composerAttachmentRemoveTooltip": "Remove attachment",

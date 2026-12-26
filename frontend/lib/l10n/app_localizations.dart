@@ -3110,6 +3110,12 @@ abstract class AppLocalizations {
   /// **'Czeka na wysłanie. Pójdzie samo, gdy wróci połączenie.'**
   String get snackbarBoxActionWaits;
 
+  /// No description provided for @snackbarBoxActionWaitsWhileThere.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czeka na wysłanie. Pójdzie, jeśli połączenie wróci, zanim wiadomość zniknie.'**
+  String get snackbarBoxActionWaitsWhileThere;
+
   /// No description provided for @snackbarPinnedMessageUnavailable.
   ///
   /// In pl, this message translates to:

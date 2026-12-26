@@ -683,6 +683,7 @@
   "snackbarBoxEditTooLate": "Nie zapisano: wiadomość można edytować tylko przez 15 minut.",
   "snackbarBoxDeleteFailed": "Nie udało się usunąć wiadomości u wszystkich. Spróbuj ponownie.",
   "snackbarBoxActionWaits": "Czeka na wysłanie. Pójdzie samo, gdy wróci połączenie.",
+  "snackbarBoxActionWaitsWhileThere": "Czeka na wysłanie. Pójdzie, jeśli połączenie wróci, zanim wiadomość zniknie.",
   "snackbarPinnedMessageUnavailable": "Wiadomość jest niedostępna",
   "snackbarMessageCopied": "Skopiowano wiadomość",
   "composerAttachmentRemoveTooltip": "Usuń załącznik",

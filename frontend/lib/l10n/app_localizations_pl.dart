@@ -1813,6 +1813,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Czeka na wysłanie. Pójdzie samo, gdy wróci połączenie.';
 
   @override
+  String get snackbarBoxActionWaitsWhileThere =>
+      'Czeka na wysłanie. Pójdzie, jeśli połączenie wróci, zanim wiadomość zniknie.';
+
+  @override
   String get snackbarPinnedMessageUnavailable => 'Wiadomość jest niedostępna';
 
   @override

@@ -292,7 +292,6 @@ extension MessagingBoxActions on MessagingProvider {
       wire,
       sentAt: at,
       on: true,
-      endsAt: target.expiresAt,
     );
     if (delivery == ActionDelivery.gone) {
       // A newer one has the banner, or this one has it still: its chat was

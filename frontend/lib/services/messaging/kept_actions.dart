@@ -189,6 +189,10 @@ class KeptActions {
   final MessageRows _rows;
   final Future<ContentKv> Function() _open;
 
+  /// Whether the records are open: only then has a kept action a row to be
+  /// shown on.
+  bool get recordsOpen => _rows.recordsOpen;
+
   /// One at a time, in the order asked: a look and the drop it decides never
   /// have a newer action's write between them.
   Future<void> _last = Future.value();

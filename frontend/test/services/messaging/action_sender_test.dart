@@ -604,6 +604,107 @@ void main() {
       expect(said, [BoxActionFailure.waits]);
     });
 
+    test('on a message that disappears by its timer it says that it goes only '
+        'before that', () async {
+      final ends = DateTime.now().toUtc().add(const Duration(minutes: 5));
+      await edit('two', endsAt: ends);
+      await act(E2eEnvelope.typeReact, emoji: 'A', on: true, endsAt: ends);
+      await settle();
+      expect(said, [
+        BoxActionFailure.waitsWhileThere,
+        BoxActionFailure.waitsWhileThere,
+      ]);
+    });
+
+    test('the box comes back while an answer is still awaited: when none '
+        'comes, it goes again at once', () async {
+      line.boxReady = true;
+      box.unanswered.addAll([4, 5]);
+      box.hold = Completer();
+      final sent = edit('two');
+      await settle();
+      expect(framesTo(4), hasLength(1));
+      owed.retryNow();
+      box.hold!.complete();
+      box.hold = null;
+      expect(await sent, isTrue);
+      await settle();
+      expect(framesTo(4), hasLength(2));
+    });
+
+    test('no answer, and the try right after it is refused: it stands, for the '
+        'friend may have it', () async {
+      line.boxReady = true;
+      box.unanswered.addAll([4, 5]);
+      final holds = [Completer<void>(), Completer<void>()];
+      box.hold = holds[0];
+      final sent = edit('two');
+      await settle();
+      owed.retryNow();
+      box.hold = holds[1];
+      holds[0].complete();
+      await settle();
+      expect(framesTo(4), hasLength(2));
+      box
+        ..unanswered.clear()
+        ..refuse.addAll([4, 5]);
+      holds[1].complete();
+      expect(await sent, isTrue);
+      expect(await stored(), hasLength(1));
+    });
+
+    test('the encryption opens the records after the box looked: the next look '
+        'of any kind finds what waits, and two at once send it one '
+        'time', () async {
+      await edit('two');
+      closeTheApp();
+      encryption.ready = false;
+      await lineBack();
+      expect(box.delivered, isEmpty);
+      encryption.ready = true;
+      owed
+        ..kick()
+        ..kick();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+    });
+
+    test('the lookup of the lists fails under a try, and the next one is on '
+        'its way: it goes with that one', () async {
+      await edit('two');
+      final fails = lookupHeld = Completer<void>();
+      lookups
+        ..reset()
+        ..refresh();
+      await lineBack();
+      final works = lookupHeld = Completer<void>();
+      fails.completeError(Exception('no answer'));
+      lookups
+        ..invalidate(own)
+        ..invalidate(bob);
+      owed.kick();
+      await settle();
+      works.complete();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+    });
+
+    test('a device that did not take it is not asked again each time the list '
+        'of somebody is there, only when the box is', () async {
+      line.boxReady = true;
+      box.refuse.add(5);
+      await edit('two');
+      await settle();
+      box.delivered.clear();
+
+      owed.kick();
+      await settle();
+      expect(box.delivered, isEmpty);
+      owed.retryNow();
+      await settle();
+      expect(framesTo(5), hasLength(1));
+    });
+
     test('refused with a connection: undone as before, and nothing of it stays '
         'on the device', () async {
       line.boxReady = true;

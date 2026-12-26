@@ -195,7 +195,13 @@ final class ActionSender {
       case FirstTry.gone:
         return ActionDelivery.gone;
       case FirstTry.waits:
-        if (!action.replaced) reportFailure(BoxActionFailure.waits);
+        if (!action.replaced) {
+          reportFailure(
+            endsAt == null
+                ? BoxActionFailure.waits
+                : BoxActionFailure.waitsWhileThere,
+          );
+        }
         return ActionDelivery.unconfirmed;
       case FirstTry.refused:
         undo?.call(action.undone);

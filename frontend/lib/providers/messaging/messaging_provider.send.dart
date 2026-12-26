@@ -605,8 +605,12 @@ extension MessagingSend on MessagingProvider {
 
   /// A state change that concerns every friend (E2E ready, the journal
   /// judged, conversations loaded, a finished list refresh): kicks each
-  /// friend that has a waiting message or an owed timer.
-  void kickSendPumps() => _outbox.kickAll();
+  /// friend that has a waiting message or an owed timer, and the actions that
+  /// wait (decision 170).
+  void kickSendPumps() {
+    _outbox.kickAll();
+    _owed.kick();
+  }
 
   /// Why [row] waits now (read live: the calm line may be tapped meanwhile).
   /// The red key-change bar is never a reason: it holds nothing.

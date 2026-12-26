@@ -3230,7 +3230,7 @@ const MUTANTS = [
   },
   {
     id: 'L07', pr: '2.2-2', file: LADDER, what: 'a retry runs beside one in flight',
-    find: '    return retry.running ??= _try(\n', replace: '    return retry.running = _try(\n', tests: LADDER_TESTS,
+    find: '    return retry.running ??= _run(', replace: '    return retry.running = _run(', tests: ACTION_TESTS,
   },
   {
     id: 'L08', pr: '2.2-2', file: LADDER, what: "a sign-out forgets the owed frames but not their timers (a stale timer fires on the next entry)",
@@ -3313,7 +3313,7 @@ const MUTANTS = [
     ['KA02', LADDER, 'what an earlier start left is not read at a box ready', '    loadKept().then((_) {\n', '    Future<void>.value().then((_) {\n', ACTION_TESTS],
     ['KA03', ACT, 'two pins of two messages wait side by side', '    final key = pin\n        ? _pinKey(conversationId)\n        : _actionKey', '    final key = pin && false\n        ? _pinKey(conversationId)\n        : _actionKey', ACTION_TESTS],
     ['KA04', LADDER, 'an action that went stays on the device', '      _kept?.drop(retry.owner, action).ignore();\n', '', ACTION_TESTS],
-    ['KA05', ACT, 'nobody is told that it waits', '        if (!action.replaced) reportFailure(BoxActionFailure.waits);\n', '', ACTION_TESTS],
+    ['KA05', ACT, 'nobody is told that it waits', '        if (!action.replaced) {\n', '        if (false) {\n', ACTION_TESTS],
     ['KA06', LADDER, 'a refusal undoes an action though an earlier one waits', ' && !action.stood) {', ') {', ACTION_TESTS],
     ['KA07', LADDER, 'before the friend has it, it goes only to the devices known at the tap', '    final toFriend = action != null && !action.reached;\n', '    final toFriend = action != null && !action.out;\n', ACTION_TESTS],
     ['KA08', LADDER, 'the device is not asked before a kept action goes again', '      if (!fresh && !await _asOnDevice(key, retry)) return;\n', '', ACTION_TESTS],
@@ -3353,6 +3353,15 @@ const MUTANTS = [
     ['KA43', ACT, 'the copy of an action that waited does not name the peer', '      copyJsons: [for (final e in emojis) build(e, to: peer)],\n', '      copyJsons: [for (final e in emojis) build(e)],\n', T_BOX_ACTIONS],
     ['KA44', KEPT, 'a tap whose time lies ahead throws other waiting actions away', '        final held = (await _read(own))[action.name];\n        action.onDevice', '        for (final e in (await _read(own)).values) {\n          if (e.isOver(action.at)) await _rows.dropBoxUnsent(own, e.name);\n        }\n        final held = (await _read(own))[action.name];\n        action.onDevice', ACTION_TESTS],
     ['KA45', `${PART}box_actions.dart`, 'a pin whose chat was cleared keeps the banner', '      if (convs.getConversationById(conversationId)?.pinnedMessageId ==\n          messageId) {\n', '      if (false) {\n', SHELL_KEPT],
+    ['KA46', KEPT, 'the drawer is read before the records are open: the own row never shows the action', '  bool get recordsOpen => _rows.recordsOpen;\n', '  bool get recordsOpen => true;\n', SHELL_KEPT],
+    ['KA47', LADDER, 'a drawer that was not read yet counts as read', '    if (_kept?.recordsOpen == false) return Future.value();\n', '    if (_kept?.recordsOpen == false) {\n      _loaded = (own, Future.value());\n      return Future.value();\n    }\n', ACTION_TESTS],
+    ['KA48', `${PART}send.dart`, 'the lists are there at the second look: what waits is not told', '    _owed.kick();\n', '', SHELL_KEPT],
+    ['KA49', LADDER, 'a kick during a running try is forgotten', '        retry.again = true;\n', '', ACTION_TESTS],
+    ['KA50', LADDER, 'each list looked up asks a device again that refused', '      if (!line && !retry.early) continue;\n', '', ACTION_TESTS],
+    ['KA51', `${PART}box_actions.dart`, 'a waiting pin ends with the timer of its message', '      on: true,\n    );\n    if (delivery', '      on: true,\n      endsAt: target.expiresAt,\n    );\n    if (delivery', SHELL_KEPT],
+    ['KA52', ACT, 'the notice on a message with a timer promises that it goes', '                : BoxActionFailure.waitsWhileThere,\n', '                : BoxActionFailure.waits,\n', ACTION_TESTS],
+    ['KA53', LADDER, 'the count of failed tries stays after the box is back', '      retry.attempts = 0;\n', '', LADDER_TESTS],
+    ['KA54', LADDER, 'refused right after an unanswered try: undone though the friend may have it', '        if (left) retry.refused = false;\n', '', ACTION_TESTS],
     ['KA30', LADDER, 'our other devices get no copy of an action that waited', '    final toOurs = action != null && action.siblings == null;\n', '    final toOurs = action != null && action.siblings == null && action.peer < 0;\n', T_BOX_ACTIONS],
   ].map(([id, file, what, find, replace, tests]) => ({ id, pr: '#368', file, what, find, replace, tests })),
   {
