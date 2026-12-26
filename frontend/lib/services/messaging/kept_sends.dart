@@ -28,6 +28,11 @@ final class KeptSends {
   /// In ms: when the row turned red. It stands there in the chat.
   static const String redAt = 'ra';
 
+  /// The tempId of the picture these words were written under (#479): they go
+  /// after it, and are red with it. A release that does not know the key sends
+  /// them in the order they were written.
+  static const String under = 'u';
+
   Future<T> _alone<T>(int own, Future<T> Function() write) {
     final run = _tail.then((_) => _lock('fireplace-kept-sends-$own', write));
     _tail = run.then((_) {}, onError: (Object _) {});

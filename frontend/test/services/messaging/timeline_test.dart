@@ -286,6 +286,40 @@ void main() {
       expect([for (final m in t.cached(chat)) m.content], ['1', 'W', '2']);
     });
 
+    for (final order in ['BA', 'AB']) {
+      test('two red ones confirmed, ${order[0]} first: neither moves by '
+          'itself', () {
+        t.openChat(chat, [
+          for (final (name, stands) in [('A', 100), ('B', 110)])
+            ours(name, status: MessageDeliveryStatus.failed, stands: stands),
+        ], t0);
+        for (final (i, name) in order.split('').indexed) {
+          // The time of its first try.
+          final tried = name == 'A' ? 10 : 20;
+          final went = ours(
+            name,
+            id: 9 + i,
+            second: tried,
+            status: MessageDeliveryStatus.delivered,
+          );
+          t.promote(went.tempId!, went);
+          expect(shown(), ['A', 'B'], reason: '$name is confirmed');
+        }
+      });
+    }
+
+    test('a red one confirmed stays above one of ours that went after it, '
+        'whatever their times say', () {
+      t.openChat(chat, [
+        ours('A', status: MessageDeliveryStatus.failed, stands: 100),
+      ], t0);
+      show(ours('B', id: 9, second: 20, status: MessageDeliveryStatus.sent));
+      expect(shown(), ['A', 'B']);
+      final went = ours('A', id: 10, second: 50, status: MessageDeliveryStatus.delivered);
+      t.promote(went.tempId!, went);
+      expect(shown(), ['A', 'B']);
+    });
+
     test('a change and the end of an unsent row reach the cache of a chat '
         'that was left', () {
       t

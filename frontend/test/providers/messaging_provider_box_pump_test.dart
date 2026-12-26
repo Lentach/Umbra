@@ -399,7 +399,7 @@ void main() {
       2,
     );
     await h.pump();
-    expect(ok, isFalse, reason: 'the gate was closed');
+    expect(ok, isNull, reason: 'the gate was closed');
     expect(outbox.uploads, isEmpty, reason: 'nothing uploaded for a closed gate');
     final tempId = provider.messages.single.tempId!;
     expect(provider.messages.single.waitingToSend, isTrue);

@@ -19,7 +19,14 @@ Future<MediaPreviewMetadata?> _extractMediaPreviewMetadata(
 /// Optimistic send, send-retry and the typing signals — every send goes over
 /// the box.
 extension MessagingSend on MessagingProvider {
-  void sendMessage(String text, {int? expiresIn, int? replyToMessageId}) {
+  /// [behind]: the picture these words were written under (its tempId). They go
+  /// after it, and never without it.
+  void sendMessage(
+    String text, {
+    int? expiresIn,
+    int? replyToMessageId,
+    String? behind,
+  }) {
     // Our own text is data as well: a label's literal text must not become
     // the fake "unreadable" row on this device (A3-UTL-03).
     final content = neutralizeSentinelText(text);
@@ -75,6 +82,7 @@ extension MessagingSend on MessagingProvider {
       tempId: tempId,
       effectiveExpiresIn: effectiveExpiresIn,
       effectiveReplyToId: effectiveReplyToId,
+      behind: behind,
     );
   }
 
@@ -113,12 +121,19 @@ extension MessagingSend on MessagingProvider {
     );
   }
 
-  /// Returns true only AFTER the box took the image's frames (spec §3
-  /// ordering contract) — callers sequencing a caption must await this.
-  /// False = failed before that (no conversation, oversize, no box route,
-  /// upload/encrypt failure); the optimistic bubble is marked failed
-  /// internally.
-  Future<bool> sendImageMessage(XFile imageFile, int recipientId) async {
+  /// Sends a picture, with its [caption] under it as a message of its own: both
+  /// stand in the chat, and in the line, from the tap on (spec §3 ordering
+  /// contract). The words go after the picture and never without it: they turn
+  /// red with it.
+  ///
+  /// The answer, as of every attachment: true once the friend's box took it,
+  /// false when it is red, null as soon as it has to wait. It goes by itself
+  /// then, and its row says that it waits.
+  Future<bool?> sendImageMessage(
+    XFile imageFile,
+    int recipientId, {
+    String caption = '',
+  }) async {
     final activeConversationId = _conversationsProvider?.activeConversationId;
     if (activeConversationId == null || _account.userId == null) return false;
 
@@ -138,10 +153,11 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
-    // Before the first await (bytes read, a GIF download): a chat purged
-    // meanwhile must find this send (#380).
-    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
+    // Its place in the line, before the first await (bytes read, a GIF
+    // download): a chat purged meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
+    if (caption.isNotEmpty) sendMessage(caption, behind: tempId);
 
     try {
       final rawBytes = await imageFile.readAsBytes();
@@ -239,10 +255,10 @@ extension MessagingSend on MessagingProvider {
       optimisticMessage,
     );
     _clearReplyingToAfterSendStart();
-    // Before the first await (bytes read, a GIF download): a chat purged
-    // meanwhile must find this send (#380).
-    _outbox.sendStarted(tempId, effectiveConvId);
     notifyListeners();
+    // Its place in the line, before the first await (bytes read, a GIF
+    // download): a chat purged meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, effectiveConvId);
 
     try {
       final List<int> rawBytes;
@@ -285,10 +301,8 @@ extension MessagingSend on MessagingProvider {
   /// read it; [width]/[height] drive the receiving bubble's aspect ratio and
   /// [thumbHash] its placeholder, exactly as for images and GIFs.
   ///
-  /// Returns true only AFTER the box took the video's frames (same
-  /// caption-ordering contract as [sendImageMessage]); false = failed before
-  /// that (the optimistic bubble is marked failed internally).
-  Future<bool> sendVideoMessage(
+  /// The answer is that of [sendImageMessage].
+  Future<bool?> sendVideoMessage(
     List<int> videoBytes,
     int recipientId, {
     int? duration,
@@ -319,10 +333,10 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
-    // Before the first await (bytes read, a GIF download): a chat purged
-    // meanwhile must find this send (#380).
-    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
+    // Its place in the line, before the first await (bytes read, a GIF
+    // download): a chat purged meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
 
     try {
       if (videoBytes.length > MediaCryptoService.maxBytes) {
@@ -390,10 +404,10 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
-    // Before the first await (bytes read, a GIF download): a chat purged
-    // meanwhile must find this send (#380).
-    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
+    // Its place in the line, before the first await (bytes read, a GIF
+    // download): a chat purged meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
 
     try {
       // 2. Download GIF bytes from Giphy. Without a timeout a stalled fetch
@@ -437,9 +451,8 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Send a file (document) message over the box ([MessageOutbox.sendMedia]); the
-  /// file name rides in the envelope. True only when the send went out; a
-  /// refusal or failure marks the row failed and returns false.
-  Future<bool> sendFileMessage(
+  /// file name rides in the envelope. The answer is that of [sendImageMessage].
+  Future<bool?> sendFileMessage(
     List<int> fileBytes,
     String fileName,
     String fileMimeType,
@@ -463,10 +476,10 @@ extension MessagingSend on MessagingProvider {
       ),
     );
     _clearReplyingToAfterSendStart();
-    // Before the first await (bytes read, a GIF download): a chat purged
-    // meanwhile must find this send (#380).
-    _outbox.sendStarted(tempId, activeConversationId);
     notifyListeners();
+    // Its place in the line, before the first await (bytes read, a GIF
+    // download): a chat purged meanwhile must find this send (#380).
+    _outbox.sendStarted(tempId, activeConversationId);
 
     try {
       if (fileBytes.length > MediaCryptoService.maxBytes) {
@@ -586,8 +599,7 @@ extension MessagingSend on MessagingProvider {
   }
 
   /// Retry sending a failed message (any type). A waiting row only kicks the
-  /// pump; an ordinary failed row joins the end of the line while the gate is
-  /// closed for its friend or a line exists; otherwise it is sent now.
+  /// pump; a red one joins the end of its friend's line.
   Future<void> retryFailedMessage(String tempId) => _outbox.retry(tempId);
 
   /// A state change that may open the gate for [friend]: its pump looks
@@ -613,6 +625,7 @@ extension MessagingSend on MessagingProvider {
   SendWaitReason sendWaitReason(MessageModel row) {
     final own = _account.userId;
     if (own == null) return SendWaitReason.other;
+    if (_outbox.ranOut(row.tempId)) return SendWaitReason.timeRanOut;
     final friend = _friendOfConversation(row.conversationId, own);
     if (friend != null && hasCalmHold(friend)) {
       return SendWaitReason.calmLineUntapped;

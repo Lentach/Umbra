@@ -30,12 +30,12 @@ void main() {
 
   MessageModel lastRow() => h.provider.messages.last;
 
-  test('a text fails, is kept on the device, and its retry goes out once a '
-      'route exists', () async {
+  test('a text waits, is kept on the device, and goes out once a route '
+      'exists', () async {
     h.provider.sendMessage('no route yet');
     await h.pump();
 
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
     expect(await h.encryption.boxUnsent(1, 10), hasLength(1));
 
@@ -61,7 +61,7 @@ void main() {
     h.provider.sendMessage('offline cold start');
     await h.pump();
 
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
     final tempId = lastRow().tempId!;
     expect(
@@ -79,25 +79,25 @@ void main() {
     expect(await h.encryption.boxUnsent(1, 10), isEmpty);
   });
 
-  test('a ping fails the same way', () async {
+  test('a ping waits the same way', () async {
     h.provider.sendPing(2);
     await h.pump();
 
     expect(lastRow().messageType, MessageType.ping);
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
   });
 
   test(
-    'an image fails before any upload, and its retry uploads once',
+    'an image waits before any upload, and is uploaded once then',
     () async {
       final ok = await h.provider.sendImageMessage(
         XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
         2,
       );
 
-      expect(ok, isFalse);
-      expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+      expect(ok, isNull);
+      expect(lastRow().waitingToSend, isTrue);
       expectNothingLeft();
 
       h.bob([1]);
@@ -111,7 +111,7 @@ void main() {
     },
   );
 
-  test('a voice note fails before any upload', () async {
+  test('a voice note waits before any upload', () async {
     await h.provider.sendVoiceMessage(
       recipientId: 2,
       duration: 3,
@@ -120,31 +120,31 @@ void main() {
     );
 
     expect(lastRow().messageType, MessageType.voice);
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
   });
 
-  test('a video fails before any upload', () async {
+  test('a video waits before any upload', () async {
     final ok = await h.provider.sendVideoMessage([1, 2, 3], 2, duration: 2);
 
-    expect(ok, isFalse);
+    expect(ok, isNull);
     expect(lastRow().messageType, MessageType.video);
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
   });
 
-  test('a GIF fails before any upload', () async {
+  test('a GIF waits before any upload', () async {
     await http.runWithClient(
       () => h.provider.sendGif('https://giphy.test/a.gif', 2),
       () => MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
     );
 
     expect(lastRow().messageType, MessageType.gif);
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
   });
 
-  test('a file fails before any upload', () async {
+  test('a file waits before any upload', () async {
     final ok = await h.provider.sendFileMessage(
       [1, 2, 3],
       'a.pdf',
@@ -152,9 +152,9 @@ void main() {
       2,
     );
 
-    expect(ok, isFalse);
+    expect(ok, isNull);
     expect(lastRow().messageType, MessageType.file);
-    expect(lastRow().deliveryStatus, MessageDeliveryStatus.failed);
+    expect(lastRow().waitingToSend, isTrue);
     expectNothingLeft();
   });
 

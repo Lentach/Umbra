@@ -23,16 +23,15 @@ class AttachmentHandler {
 
   // ── image sending ─────────────────────────────────────────────────────────
 
-  /// Sends an image from bytes (already loaded by the caller).
-  ///
-  /// Returns true only after the image's socket emit (see
-  /// [MessagingProvider.sendImageMessage] ordering contract); false when the
-  /// send failed before the emit.
-  static Future<bool> sendImage(
+  /// Sends an image from bytes (already loaded by the caller), with its
+  /// [caption] under it ([MessagingProvider.sendImageMessage]). Done when it is
+  /// out, red, or has to wait.
+  static Future<void> sendImage(
     BuildContext context, {
     required Uint8List imageBytes,
     required String filename,
     required String mimeType,
+    String caption = '',
   }) async {
     final messaging = context.read<MessagingProvider>();
     final convs = context.read<ConversationsProvider>();
@@ -41,11 +40,11 @@ class AttachmentHandler {
     if (conversationId == null) {
       showTopSnackBar(
           context, AppLocalizations.of(context).snackbarNoActiveConversation);
-      return false;
+      return;
     }
 
     final conv = convs.getConversationById(conversationId);
-    if (conv == null) return false;
+    if (conv == null) return;
     final recipientId = convs.getOtherUserId(conv);
 
     try {
@@ -54,29 +53,26 @@ class AttachmentHandler {
         name: filename,
         mimeType: mimeType,
       );
-      return await messaging.sendImageMessage(xfile, recipientId);
+      await messaging.sendImageMessage(xfile, recipientId, caption: caption);
     } catch (e) {
-      if (!context.mounted) return false;
+      if (!context.mounted) return;
       showTopSnackBar(
           context, AppLocalizations.of(context).snackbarFailedToSendImage);
       debugPrint('AttachmentHandler.sendImage error: $e');
-      return false;
     }
   }
 
   // ── video sending ─────────────────────────────────────────────────────────
 
-  /// Sends a picked video from bytes — IMMEDIATELY, with no staging step.
-  /// Mirrors [sendImage]: returns true only after the video's socket emit
-  /// (caption ordering contract); false when the send failed before the emit
-  /// (the optimistic bubble owns retry).
+  /// Sends a picked video from bytes — IMMEDIATELY, with no staging step. Done
+  /// like [sendImage].
   ///
   /// [width], [height] and [thumbHash] come from the composer's single
   /// `probeVideoPreview` pass and ride inside the E2E envelope, so the
   /// receiving bubble can size itself to the real aspect ratio and paint a
   /// placeholder before fetching anything. Any of them may be null when the
   /// platform could not read the container.
-  static Future<bool> sendVideo(
+  static Future<void> sendVideo(
     BuildContext context, {
     required Uint8List videoBytes,
     int? durationSeconds,
@@ -91,15 +87,15 @@ class AttachmentHandler {
     if (conversationId == null) {
       showTopSnackBar(
           context, AppLocalizations.of(context).snackbarNoActiveConversation);
-      return false;
+      return;
     }
 
     final conv = convs.getConversationById(conversationId);
-    if (conv == null) return false;
+    if (conv == null) return;
     final recipientId = convs.getOtherUserId(conv);
 
     try {
-      return await messaging.sendVideoMessage(
+      await messaging.sendVideoMessage(
         videoBytes,
         recipientId,
         duration: durationSeconds,
@@ -108,17 +104,17 @@ class AttachmentHandler {
         thumbHash: thumbHash,
       );
     } on Object catch (e) {
-      if (!context.mounted) return false;
+      if (!context.mounted) return;
       showTopSnackBar(context, AppLocalizations.of(context).uploadFailed);
       debugPrint('AttachmentHandler.sendVideo error: $e');
-      return false;
     }
   }
 
   // ── document sending ──────────────────────────────────────────────────────
 
   /// Sends a picked document as a FILE message — immediately (documents never
-  /// stage), with an uploading toast and a sent / failed toast after.
+  /// stage), with an uploading toast and a sent / failed toast after; none when
+  /// it has to wait: its row says so.
   static Future<void> sendDocument(
     BuildContext context, {
     required Uint8List bytes,
@@ -147,7 +143,7 @@ class AttachmentHandler {
         mimeType,
         recipientId,
       );
-      if (context.mounted) {
+      if (context.mounted && sent != null) {
         if (sent) {
           showTopSnackBar(context, l10n.snackbarDocumentSent);
         } else {

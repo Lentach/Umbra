@@ -2833,8 +2833,8 @@ void main() {
 
     test('RED7: the send-path mismatch (a session build bounces on the '
         'anchor, warnings ON) raises the red bar; the next message is NOT '
-        'held by it: the gate lets it through (it ends as an ordinary '
-        'failed row, no session, with Retry; nothing is written)', () async {
+        'held by it: the gate lets it through (it waits for a session, like '
+        'any message without one; nothing is written)', () async {
       onTheBox();
       b.enc.keyChangeWarnings = () => true;
       final restored = await restoreA();
@@ -2853,10 +2853,9 @@ void main() {
 
       expect(b.reader.sendWaitReason(row), SendWaitReason.other);
       expect(b.reader.sendRefusedForIdentity(row.tempId), isFalse);
-      expect(_waits(b.reader, row.tempId), isFalse, reason: 'not a waiting row');
-      expect(row.deliveryStatus, MessageDeliveryStatus.failed);
+      expect(_waits(b.reader, row.tempId), isTrue);
       expect(outbox.delivered, isEmpty, reason: 'no usable session to seal on');
-      expect(await b.enc.boxUnsentWaiting(b.userId), isEmpty);
+      expect(await b.enc.boxUnsentWaiting(b.userId), hasLength(1));
     });
 
     // ---- Decision B: a friend whose identity is re-minted while it KEEPS
@@ -3009,11 +3008,12 @@ void main() {
       b.enc.afterSeal = null;
       await pumpEventQueue();
 
-      expect(outbox.delivered, isEmpty, reason: 'sealed under the old key');
-      final row = rowOf('sealed under the old key');
-      expect(row.deliveryStatus, MessageDeliveryStatus.failed);
-      await retry(row);
+      // What was sealed under the old key is not written; it is sealed again.
       expect(outbox.delivered, hasLength(1));
+      expect(
+        rowOf('sealed under the old key').deliveryStatus,
+        MessageDeliveryStatus.sent,
+      );
       expect(
         await readByRestored(restored, outbox.delivered.single.$2),
         contains('sealed under the old key'),

@@ -203,6 +203,57 @@ void main() {
     },
   );
 
+  test('a message the box takes after 20 s on a line that lives was taken '
+      '(#479)', () {
+    fakeAsync((clock) {
+      final box = client()..connect();
+      final socket = sockets.last..serverConnect('S1');
+      BoxResult<void>? result;
+      unawaited(
+        box
+            .send(_bytes(32, 1), _bytes(kBoxBlobBytes, 1), message: true)
+            .then((r) => result = r),
+      );
+      clock.elapse(const Duration(seconds: 20));
+      socket.emitted.last.answer({'ok': true});
+      clock.flushMicrotasks();
+      expect(result, isA<BoxOk<void>>());
+      clock.elapse(kBoxMessageAnswer);
+      expect(sockets.sockets, hasLength(1), reason: 'the connection stays');
+    });
+  });
+
+  test('a message nobody answers for two minutes is unknown, and the '
+      'connection is replaced (#479)', () {
+    fakeAsync((clock) {
+      final box = client()..connect();
+      sockets.last.serverConnect('S1');
+      clock.flushMicrotasks();
+      final before = box.connection;
+      BoxResult<void>? result;
+      unawaited(
+        box
+            .send(_bytes(32, 1), _bytes(kBoxBlobBytes, 1), message: true)
+            .then((r) => result = r),
+      );
+      clock.elapse(kBoxMessageAnswer - const Duration(seconds: 1));
+      expect(result, isNull);
+      clock.elapse(const Duration(seconds: 2));
+      expect(
+        result,
+        isA<BoxUnknown<void>>().having(
+          (u) => u.reason,
+          'reason',
+          BoxUnknownReason.timeout,
+        ),
+      );
+      clock.elapse(const Duration(seconds: 3));
+      expect(sockets.sockets, hasLength(2));
+      sockets.last.serverConnect('S2');
+      expect(box.connection, before + 1);
+    });
+  });
+
   test('a call nobody answers times out as unknown', () {
     fakeAsync((clock) {
       final box = client()..connect();

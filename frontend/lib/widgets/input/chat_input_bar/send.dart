@@ -8,7 +8,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
   /// Completes when the last queued [sendPickedFiles] batch has finished.
   Future<void> _pickedBatchTail = Future<void>.value();
 
-  bool _canAcceptPaste() => mounted && !_isRecording && !_isSendingStagedMedia;
+  bool _canAcceptPaste() => mounted && !_isRecording;
 
   void _onPastedImage(Uint8List bytes, String mimeType, String filename) {
     if (!mounted) return;
@@ -372,12 +372,9 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     });
   }
 
-  /// Media-then-caption send (spec §3 ordering contract): await the staged
-  /// item's post-emit completion, only then emit the caption; on media failure
-  /// the caption stands typed again in its chat (the failed bubble owns
-  /// retry). The provider sends into the ACTIVE chat, so the same happens when
-  /// the user left the chat during the image's send, with this composer
-  /// mounted (the desktop split view) or not.
+  /// Media-with-caption send (spec §3 ordering contract): the picture and the
+  /// words typed under it go into the chat together, and the composer is free
+  /// at once. Done when the picture is out, red, or has to wait.
   ///
   /// While an edit is active the field holds the EDIT, not a caption (A3-CMP-06):
   /// it is applied to the original message and the picture goes out on its
@@ -387,7 +384,6 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
   /// (which does nothing and stays in edit mode): the picture is the send, so
   /// edit mode is left.
   Future<void> _sendStaged() async {
-    if (_isSendingStagedMedia) return;
     final staged = _attachment.staged;
     if (staged == null) return;
     final messaging = context.read<MessagingProvider>();
@@ -410,51 +406,22 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
         messaging.editMessage(editing.id, fieldText);
       }
     }
-    final caption = editing != null ? '' : fieldText;
-    final expiresIn = convs.conversationDisappearingTimer;
-    // Captured once: on the desktop split view `widget.conversationId`
-    // follows the pane to the next chat while the image is still sending.
-    final conversationId = widget.conversationId;
-    // The composer may unmount during the send (mobile: the chat is popped);
-    // what the caption needs afterwards is captured while it is mounted.
-    final l10n = AppLocalizations.of(context);
-    final rootOverlay = Overlay.of(context, rootOverlay: true);
-
-    setState(() => _isSendingStagedMedia = true);
     _attachment.clear();
     // During and after an edit nothing in the field is a caption.
     if (editing == null) _controller.clear();
-    try {
-      final sent = await AttachmentHandler.sendImage(
-        context,
-        imageBytes: staged.bytes,
-        filename: staged.filename,
-        mimeType: staged.mimeType,
-      );
-      if (caption.isNotEmpty && !_accountLeft) {
-        if (sent && convs.activeConversationId == conversationId) {
-          messaging.sendMessage(caption, expiresIn: expiresIn);
-        } else {
-          convs.giveBackTypedText(conversationId, caption);
-          // The picture is there and its words are not: the chat was left.
-          if (sent && rootOverlay.mounted) {
-            showTopSnackBar(
-              rootOverlay.context,
-              l10n.attachmentBatchInterrupted,
-              overlay: rootOverlay,
-            );
-          }
-        }
-      }
-      if (!mounted) return;
-    } finally {
-      if (mounted) setState(() => _isSendingStagedMedia = false);
+    if (!keepEmojiPanel) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_focusNode.canRequestFocus) return;
+        _focusBox();
+      });
     }
-    if (keepEmojiPanel) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_focusNode.canRequestFocus) return;
-      _focusBox();
-    });
+    await AttachmentHandler.sendImage(
+      context,
+      imageBytes: staged.bytes,
+      filename: staged.filename,
+      mimeType: staged.mimeType,
+      caption: editing != null ? '' : fieldText,
+    );
   }
 
   /// Called by [RecordingController] when recording state changes.

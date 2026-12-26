@@ -36,6 +36,10 @@ enum BoxSendOutcome {
   bool get takenOrFull => this == taken || this == full;
 }
 
+/// The longest an inbox may hold up the line ([BoxLine.reading]), however much
+/// still comes.
+const Duration kBoxCatchUpLimit = Duration(minutes: 5);
+
 /// Where the box connection stands for the messages that wait in line (#479).
 enum BoxLine {
   /// There is none: nothing is asked for, and nothing sealed.

@@ -540,21 +540,6 @@ void main() {
     expect(field(tester), 'the next thought');
   });
 
-  testWidgets('a caption that comes back during an edit waits behind it', (
-    tester,
-  ) async {
-    await pumpApp(tester);
-    await open(tester, bobs);
-    await type(tester, 'half a thought');
-    await edit(tester);
-    await type(tester, 'words of the edit');
-    conversations.giveBackTypedText(bobs, 'caption');
-    await tester.pump();
-    expect(editOf(tester), 'words of the edit');
-
-    await giveUp(tester);
-    expect(field(tester), 'caption\nhalf a thought');
-  });
 
   testWidgets('Ctrl+Z brings back neither the words of another chat nor those '
       'of an edit', (tester) async {

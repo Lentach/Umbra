@@ -645,17 +645,6 @@ void main() {
         },
       );
 
-      test('a caption that comes back meanwhile is nothing new: the edit '
-          'stands before it', () async {
-        final mine = await editing();
-        await sendSlowly(mine);
-        conversations.giveBackTypedText(10, 'caption');
-        await refuse();
-
-        expect(edited(10), 'fixed');
-        conversations.endEdit(10);
-        expect(conversations.typedText(10), 'caption');
-      });
 
       test('a letter typed and taken away again is nothing new', () async {
         final mine = await editing();

@@ -51,7 +51,12 @@ extension BoxSessionDeliver on BoxSession {
       });
       return null;
     }
-    return _box.send(sid, blob, mode: mode);
+    return _box.send(
+      sid,
+      blob,
+      mode: mode,
+      message: friend != null && !request && mode == null,
+    );
   }
 
   /// Encrypts [envelope] for sibling [to] and seals it into its self-queue

@@ -18,8 +18,9 @@ extension MessagingBoxReceipts on MessagingProvider {
 
   /// The composer changed in [conversationId], a box chat with [peer]
   /// ([SignalSender.typing]).
-  void _sendBoxTyping(int peer, int conversationId) =>
-      _signalSender.typing(peer, conversationId);
+  void _sendBoxTyping(int peer, int conversationId) {
+    if (!_outbox.inLine(peer)) _signalSender.typing(peer, conversationId);
+  }
 
   /// A voice recording to [peer] in [conversationId] started or stopped
   /// ([SignalSender.recordingVoice]).

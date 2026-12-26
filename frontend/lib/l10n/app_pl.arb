@@ -198,6 +198,8 @@
   "@messageSendBlockedKeysChanged": {"description": "Sits on a failed own message when the account-anchor gate refused the send (amendments (xxxix)/(lv)). Without it the row offers only 'Retry', which silently fails again — the remedy is the fingerprint comparison the red pill opens, not another attempt. Deliberately direction-free: the pill is item 0 of a reverse:true list, so it renders BELOW the newest bubble, and 'above' would point the wrong way."},
   "messageWaitingTapCalmLine": "Czeka: dotknij linii o nowym urządzeniu",
   "@messageWaitingTapCalmLine": {"description": "Under an own message that waits to be sent while the friend's new-device line (the calm line, decision 152) is still untapped. Calm on purpose: grey, a clock, no Retry; the app sends it by itself after the tap. Also the row's screen-reader label."},
+  "messageTimeRanOutUnsent": "Czas minął, nie wysłano",
+  "@messageTimeRanOutUnsent": {"description": "Under an own message with a disappearing timer that ran out while it waited to be sent: it is not sent any more. Grey, a clock."},
   "messageWaitingOnlyWhileOpen": "Czeka na wysłanie. Nie zamykaj Umbry",
   "@messageWaitingOnlyWhileOpen": {"description": "Under an own photo, video or voice note that waits to be sent and is not on the server yet: closing the app loses it. Grey, a clock."},
   "messageMayHaveArrived": "Znajomy mógł ją już dostać.",

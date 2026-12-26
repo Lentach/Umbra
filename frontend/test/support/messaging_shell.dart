@@ -58,7 +58,11 @@ abstract interface class MessagingEntryPoints {
   // Sending.
   void sendMessage(String text, {int? expiresIn, int? replyToMessageId});
   void sendPing(int recipientId);
-  Future<bool> sendImageMessage(XFile imageFile, int recipientId);
+  Future<bool?> sendImageMessage(
+    XFile imageFile,
+    int recipientId, {
+    String caption,
+  });
   Future<void> sendVoiceMessage({
     required int recipientId,
     required int duration,
@@ -66,7 +70,7 @@ abstract interface class MessagingEntryPoints {
     String? localAudioPath,
     List<int>? localAudioBytes,
   });
-  Future<bool> sendVideoMessage(
+  Future<bool?> sendVideoMessage(
     List<int> videoBytes,
     int recipientId, {
     int? duration,
@@ -75,7 +79,7 @@ abstract interface class MessagingEntryPoints {
     String? thumbHash,
   });
   Future<void> sendGif(String gifUrl, int recipientId);
-  Future<bool> sendFileMessage(
+  Future<bool?> sendFileMessage(
     List<int> fileBytes,
     String fileName,
     String fileMimeType,
@@ -134,8 +138,11 @@ class _ProviderEntryPoints implements MessagingEntryPoints {
   void sendPing(int recipientId) => _p.sendPing(recipientId);
 
   @override
-  Future<bool> sendImageMessage(XFile imageFile, int recipientId) =>
-      _p.sendImageMessage(imageFile, recipientId);
+  Future<bool?> sendImageMessage(
+    XFile imageFile,
+    int recipientId, {
+    String caption = '',
+  }) => _p.sendImageMessage(imageFile, recipientId, caption: caption);
 
   @override
   Future<void> sendVoiceMessage({
@@ -153,7 +160,7 @@ class _ProviderEntryPoints implements MessagingEntryPoints {
   );
 
   @override
-  Future<bool> sendVideoMessage(
+  Future<bool?> sendVideoMessage(
     List<int> videoBytes,
     int recipientId, {
     int? duration,
@@ -174,7 +181,7 @@ class _ProviderEntryPoints implements MessagingEntryPoints {
       _p.sendGif(gifUrl, recipientId);
 
   @override
-  Future<bool> sendFileMessage(
+  Future<bool?> sendFileMessage(
     List<int> fileBytes,
     String fileName,
     String fileMimeType,

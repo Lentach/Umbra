@@ -423,12 +423,6 @@ class ConversationsProvider extends ChangeNotifier {
   void keepTypedText(int conversationId, String text) =>
       _typed.keep(conversationId, text);
 
-  /// [text] was taken out of the box of [conversationId] for a send that did
-  /// not happen: it stands there again, before what was typed since.
-  void giveBackTypedText(int conversationId, String text) {
-    _typed.giveBack(conversationId, text);
-    notifyListeners();
-  }
 
   /// The chat [conversationId] is cleared, what stood typed in it too.
   void dropTypedText(int conversationId) {

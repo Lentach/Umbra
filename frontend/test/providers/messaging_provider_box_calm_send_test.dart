@@ -98,7 +98,7 @@ void main() {
     provider.sendTypingIndicator(2, 10);
     await h.pump();
 
-    expect(ok, isFalse);
+    expect(ok, isNull, reason: 'it waits');
     expect(reacted, isFalse);
     expectNothingWentOut();
     expect(h.provider.messages.where((m) => m.waitingToSend), hasLength(2));

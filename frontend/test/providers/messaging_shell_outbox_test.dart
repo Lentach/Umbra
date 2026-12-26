@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
+import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,8 +27,8 @@ void main() {
   const bobDevice = 4;
   const chat = 10;
 
-  test('a dispose with the retry 4 seconds after a timeout armed: nothing is '
-      'sealed or shown after it', () {
+  test('a dispose while a message with a timer waits: no timer of the line '
+      'outlives the shell', () {
     fakeAsync((clock) {
       // Built in fake time: a future made in the real zone never completes
       // inside `fakeAsync`.
@@ -41,25 +42,20 @@ void main() {
       );
       clock.elapse(const Duration(seconds: 1));
       final shell = built!;
-      shell.encryption.encryptError = TimeoutException('seal timed out');
-      shell.messaging.sendMessage('slow');
+      shell.box.line = BoxLine.down;
+      shell.messaging.sendMessage('slow', expiresIn: 600);
       clock.elapse(const Duration(milliseconds: 10));
-      shell.encryption.encryptError = null;
+      bool ends() => clock.pendingTimers.any(
+        (t) =>
+            t.duration > const Duration(seconds: 590) &&
+            t.duration <= const Duration(seconds: 600),
+      );
+      expect(ends(), isTrue, reason: 'it says so when its time runs out');
 
       shell.dispose();
-      // Decided here, before the retry could fire: once it fires on a
-      // disposed provider, the notice throws in debug before the seal.
-      expect(
-        clock.pendingTimers.where(
-          (t) => t.duration == const Duration(seconds: 4),
-        ),
-        isEmpty,
-        reason: 'the 4 s retry ends with the shell',
-      );
-      clock.elapse(const Duration(seconds: 30));
-
-      expect(shell.encryption.encryptCalls, hasLength(1));
-      expect(shell.sentTo(bob), isEmpty);
+      // Decided here, before it could fire: on a disposed provider the notice
+      // throws in debug.
+      expect(ends(), isFalse);
     });
   });
 

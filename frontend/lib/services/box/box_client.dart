@@ -185,6 +185,12 @@ const Duration kBoxPingInterval = Duration(seconds: 25);
 /// missed a ping: its transport is dead whatever socket.io reports.
 const Duration kBoxSilenceLimit = Duration(seconds: 30);
 
+/// How long the box may take to answer a frame that brings a friend a message
+/// (#479). On a slow line it takes one long after the usual 15 seconds, and a
+/// message given up on then goes a second time. Nothing by then: the connection
+/// is replaced.
+const Duration kBoxMessageAnswer = Duration(minutes: 2);
+
 /// While a socket heard the server this lately, the box has not given it up:
 /// it does so once a ping went unanswered for this long (the socket.io
 /// default; the backend sets no `pingTimeout`), and sends a push for what
@@ -628,11 +634,13 @@ class BoxClient {
   /// One event, one ack. [frame] is built from the id of the socket it goes
   /// out on; null sends nothing after all and answers offline. Signing is
   /// asynchronous, so the socket is checked again once the frame is built: a
-  /// frame signed over an id that is gone never goes out.
+  /// frame signed over an id that is gone never goes out. The answer is waited
+  /// for as long as usual, or [within], after which the connection is replaced.
   Future<BoxResult<Map<String, Object?>>> _call(
     String event,
-    FutureOr<Map<String, Object?>?> Function(String sockId) frame,
-  ) async {
+    FutureOr<Map<String, Object?>?> Function(String sockId) frame, {
+    Duration? within,
+  }) async {
     final socket = _socket;
     final sockId = socket?.id;
     if (socket == null || !socket.connected || sockId == null) {
@@ -648,10 +656,10 @@ class BoxClient {
     if (body == null) return const BoxUnknown(BoxUnknownReason.offline);
     final pending = _Pending();
     _pending.add(pending);
-    pending.timer = Timer(
-      _timeout,
-      () => _settle(pending, const BoxUnknown(BoxUnknownReason.timeout)),
-    );
+    pending.timer = Timer(within ?? _timeout, () {
+      _settle(pending, const BoxUnknown(BoxUnknownReason.timeout));
+      if (within != null && identical(_socket, socket)) _lostConnection();
+    });
     socket.emitWithAck(
       event,
       body,
@@ -723,11 +731,13 @@ class BoxClient {
   /// Stores one sealed [blob] in the queue [sid] addresses. Unsigned: the sid
   /// is the bearer credential. An unknown or deleted sid ALSO answers
   /// [BoxOk] (the box has no block oracle). [mode] adds the frame's `mode`
-  /// (decision 61); without it the frame is today's.
+  /// (decision 61); without it the frame is today's. [message]: it brings a
+  /// friend a message ([kBoxMessageAnswer]).
   Future<BoxResult<void>> send(
     Uint8List sid,
     Uint8List blob, {
     BoxSendMode? mode,
+    bool message = false,
   }) async {
     _requireLength(sid, kBoxSidBytes, 'sid');
     _requireLength(blob, kBoxBlobBytes, 'blob');
@@ -739,6 +749,7 @@ class BoxClient {
         'blob': boxB64(blob),
         'mode': ?mode?.wire,
       },
+      within: message ? kBoxMessageAnswer : null,
     );
     return _void(result);
   }

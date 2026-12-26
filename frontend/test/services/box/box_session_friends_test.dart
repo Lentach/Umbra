@@ -2596,12 +2596,17 @@ void main() {
 
   group('the friend write gate (slice 2)', () {
     /// A second session on [a]'s store whose pinned identity is [anchor].
-    BoxSession gated(String? Function(int) anchor, {bool wired = true}) {
+    BoxSession gated(
+      String? Function(int) anchor, {
+      bool wired = true,
+      Duration timeout = const Duration(seconds: 15),
+    }) {
       final s = BoxSession(
         box: BoxClient(
           signer: hereSigner,
           baseUrl: 'http://box.test',
           socketFactory: box.sockets.call,
+          timeout: timeout,
         ),
         store: a.store,
         emit: (event, _) {},
@@ -2652,6 +2657,36 @@ void main() {
         ),
         BoxSendOutcome.taken,
       );
+    });
+
+    test('the box has longer to answer a frame that brings the friend a '
+        'message than any other (#479)', () async {
+      await met();
+      final to = await tagged('A');
+      final s = gated((_) => 'A', timeout: const Duration(milliseconds: 20));
+      box.sockets.last.serverConnect('S5.9');
+      await settle();
+      final permit = s.permitFor(5, to: [to]);
+      expect(permit, isNotNull);
+      final answers = box.sockets.respond;
+      box.sockets.respond = (socket, f) =>
+          f.event == 'send' ? null : answers!(socket, f);
+      final body = Uint8List.fromList([9]);
+      BoxSendOutcome? message;
+      unawaited(
+        s.deliverFriend(to, body, permit: permit).then((o) => message = o),
+      );
+      expect(
+        await s.deliverFriend(
+          to,
+          body,
+          permit: permit,
+          mode: BoxSendMode.quiet,
+        ),
+        BoxSendOutcome.unknown,
+      );
+      expect(message, isNull);
+      s.dispose();
     });
 
     test('send between E2E ready and the first journal drain waits; the '

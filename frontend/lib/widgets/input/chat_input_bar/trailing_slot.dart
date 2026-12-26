@@ -12,7 +12,6 @@ mixin _ComposerTrailingSlot on _ComposerSend {
         final showTextSend =
             !_isRecording &&
             !_isSendingVoice &&
-            !_isSendingStagedMedia &&
             (value.text.trim().isNotEmpty || _attachment.staged != null);
         final showVoiceSend = _isRecording && !_isSendingVoice;
 

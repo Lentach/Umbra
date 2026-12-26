@@ -1015,10 +1015,7 @@ class MessagingProvider extends ChangeNotifier {
   }
 
   /// Called on socket disconnect. Cancels timers.
-  void onDisconnect() {
-    _outbox.reset(OutboxReset.disconnect);
-    _signalSender.reset(SignalReset.disconnect);
-  }
+  void onDisconnect() => _signalSender.reset(SignalReset.disconnect);
 
   /// Full reset: logout, account deletion and a new device life. The open chat
   /// stays; the logout closes it by itself ([clearMessages]).
@@ -1076,10 +1073,11 @@ class MessagingProvider extends ChangeNotifier {
   void dispose() {
     _account.dispose();
     // Mirror onDisconnect: none of onDisconnect / onConnect / clearAll is
-    // guaranteed to run before teardown, so a pending typing / delayed-retry /
+    // guaranteed to run before teardown, so a pending typing / line /
     // live-decrypt-retry timer would fire past super.dispose() and notify a
     // disposed ChangeNotifier.
     onDisconnect();
+    _outbox.reset(OutboxReset.dispose);
     _signalSender.reset(SignalReset.dispose);
     _lists.reset(ListReset.dispose);
     _owed.reset(SendReset.dispose);

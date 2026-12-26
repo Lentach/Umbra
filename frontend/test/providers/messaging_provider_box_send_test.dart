@@ -1578,7 +1578,7 @@ void main() {
     MessageModel rowOf(MessageType type) =>
         provider.messages.lastWhere((m) => m.messageType == type);
 
-    Future<bool> sendImage() async {
+    Future<bool?> sendImage() async {
       // Distinct tempIds (`temp_<ms>_<user>`) between sends.
       await Future<void>.delayed(const Duration(milliseconds: 2));
       final ok = await provider.sendImageMessage(
@@ -1807,11 +1807,12 @@ void main() {
     );
 
     test(
-      'an image to a peer the box does not cover — no address, or a live '
-      'device without one — FAILS before any upload: nothing on the socket, '
-      'nothing in /box/media, and the row waits for its retry',
+      'an image to a peer the box does not cover: without any address it '
+      'waits (no contact record says that there is none), with a live device '
+      'that has none it FAILS, both before any upload: nothing on the socket, '
+      'nothing in /box/media',
       () async {
-        expect(await sendImage(), isFalse);
+        expect(await sendImage(), isNull);
         bob([1, 2], addressed: [1]);
         expect(await sendImage(), isFalse);
 
@@ -1930,7 +1931,7 @@ void main() {
       () async {
         bob([1, 2]);
         outbox.noLocalId = true;
-        expect(await sendImage(), isFalse);
+        expect(await sendImage(), isNull);
         final failed = rowOf(MessageType.image);
         expect(failed.mediaUrl, startsWith('box:'));
         expect(outbox.delivered, isEmpty);
@@ -2019,7 +2020,7 @@ void main() {
         final recording = File('${dir.path}/rec.m4a')
           ..writeAsBytesSync([1, 2, 3, 4]);
         bob([1], connected: false);
-        expect(await sendImage(), isFalse);
+        expect(await sendImage(), isNull);
         await Future<void>.delayed(const Duration(milliseconds: 2));
         await provider.sendVoiceMessage(
           recipientId: 2,

@@ -121,8 +121,10 @@ final class SignalSender {
   /// taken is `read` in its record for every later launch.
   final Set<String> _boxReadReported = {};
 
-  /// When this device last sent typing `on` into each chat (E61e).
+  /// When this device last sent typing `on` into each chat (E61e), and the chats
+  /// whose last one has no answer yet.
   final Map<int, DateTime> _boxTypingSentAt = {};
+  final Set<int> _boxTypingUnanswered = {};
 
   /// Per chat, while this device records a voice note: `typ v on` again
   /// every 5 s (E61e).
@@ -295,19 +297,22 @@ final class SignalSender {
       _boxReadReported.remove(_boxWireKey(peer, wire));
 
   /// The composer changed in [conversationId], a box chat with [peer]:
-  /// typing `on`, at most once per [_boxTypingEvery] per chat (E61e).
+  /// typing `on`, at most once per [_boxTypingEvery] per chat (E61e), and not
+  /// before the last one was answered: a slow line would carry nothing else
+  /// (#479).
   void typing(int peer, int conversationId) {
     if (!receiptsAndTyping()) return;
     final now = clock.now();
     final last = _boxTypingSentAt[conversationId];
     if (last != null && now.difference(last) < _boxTypingEvery) return;
+    if (!_boxTypingUnanswered.add(conversationId)) return;
     _boxTypingSentAt[conversationId] = now;
     unawaited(
       send(
         peer,
         E2eEnvelope.buildTyping(E2eTypingKind.text, on: true),
         BoxSendMode.live,
-      ),
+      ).whenComplete(() => _boxTypingUnanswered.remove(conversationId)),
     );
   }
 

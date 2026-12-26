@@ -37,7 +37,6 @@ mixin _ComposerCore on State<ChatInputBar> {
   // the input row; _sendStaged() drains it honoring the media-then-caption
   // ordering contract (spec §3).
   final _attachment = ComposerAttachmentController();
-  bool _isSendingStagedMedia = false;
 
   void _requestComposerFocus() {
     if (!mounted || !_focusNode.canRequestFocus) return;

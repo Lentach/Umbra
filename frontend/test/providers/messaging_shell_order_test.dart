@@ -101,6 +101,26 @@ void main() {
       expect(rowOf('late').waitingToSend, isFalse);
     });
 
+    test('no typing goes to him while a message of ours stands in the line '
+        '(#479)', () async {
+      shell.receiptsAndTyping(on: true);
+      shell.box.line = BoxLine.down;
+      shell.messaging.sendMessage('waits');
+      await shell.settle();
+      shell.typing(bob, chat);
+      await shell.settle();
+      expect(shell.box.delivered, isEmpty);
+
+      shell.box.line = BoxLine.open;
+      shell.messaging.kickSendPumps();
+      await shell.settle(120);
+      expect(shell.sentTo(bob), ['waits']);
+      shell.box.delivered.clear();
+      shell.typing(bob, chat);
+      await shell.settle();
+      expect(shell.box.delivered, isNotEmpty, reason: 'the line is empty');
+    });
+
     test('a kick after the pump finished starts a new one', () async {
       shell.box.gateClosed = true;
       shell.messaging.sendMessage('first');

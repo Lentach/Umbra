@@ -72,6 +72,7 @@ class FailedSendRetry extends StatelessWidget {
       (p) => p.sendWaitReason(message),
     );
     final why = switch (reason) {
+      SendWaitReason.timeRanOut => l10n.messageTimeRanOutUnsent,
       SendWaitReason.calmLineUntapped => l10n.messageWaitingTapCalmLine,
       SendWaitReason.onlyWhileOpen => l10n.messageWaitingOnlyWhileOpen,
       SendWaitReason.other => l10n.messageWaitingToSend,

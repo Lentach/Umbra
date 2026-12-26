@@ -67,15 +67,12 @@ void main() {
       expect(h.outbox.delivered, hasLength(2));
     });
 
-    test('returns false when E2E is not ready', () async {
+    test('returns null when E2E is not ready: it waits', () async {
       h.bob([1]);
       h.encryption.ready = false;
 
-      expect(await h.provider.sendImageMessage(image(), 2), isFalse);
-      expect(
-        rowOf(MessageType.image).deliveryStatus,
-        MessageDeliveryStatus.failed,
-      );
+      expect(await h.provider.sendImageMessage(image(), 2), isNull);
+      expect(rowOf(MessageType.image).waitingToSend, isTrue);
       expect(h.outbox.delivered, isEmpty);
     });
   });

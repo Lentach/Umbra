@@ -39,8 +39,6 @@ const Duration kRequestQueueRetry = Duration(minutes: 1);
 /// answer, and the answer to that, fit in.
 const Duration kBoxCatchUpStill = Duration(minutes: 1);
 
-/// The longest they wait for it, however much still comes.
-const Duration kBoxCatchUpLimit = Duration(minutes: 5);
 
 /// A look at the inbox, one a second, that comes this late says that the app
 /// slept: a phone, or a hidden page the browser slowed down.

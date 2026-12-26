@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show debugPrint, kIsWeb, visibleForTesting;
 
@@ -58,8 +59,8 @@ enum OutboxReset {
   /// go, a wire id only when no message in the line or on the box has it.
   reconnect,
 
-  /// The socket dropped (and a dispose): nothing.
-  disconnect,
+  /// The shell goes: no timer of the line outlives it.
+  dispose,
 
   /// Sign-out, account deletion and a new device life (`clearAll`):
   /// everything [freshConnect] forgets, the pump's state, the owed timers,
@@ -70,11 +71,11 @@ enum OutboxReset {
 }
 
 /// Every message this device sends, from its first attempt to the box
-/// answer (plan §3 step 2.3, release-3 design §3): the send itself, the
-/// attachment upload, the failed row and its Retry, the 4 s automatic
-/// retry, the line of waiting messages and its pump, the re-send of
-/// unconfirmed rows, the kept copies of sends that did not go out
-/// (decision 104) and the rows they stand for.
+/// answer (plan §3 step 2.3, release-3 design §3): the line every message
+/// takes its place in and its pump, the send itself, the attachment upload,
+/// the failed row and its Retry, the re-send of unconfirmed rows, the kept
+/// copies of sends that did not go out (decision 104) and the rows they stand
+/// for.
 abstract interface class MessageOutbox {
   /// The shell must notify now: a row this outbox owns changed (plan §2
   /// rule 4).
@@ -84,10 +85,10 @@ abstract interface class MessageOutbox {
   /// is kept on the device as waiting (decision 104, #479): the line alone
   /// sends, one at a time and in order, by itself when the connection is back
   /// and after a restart. The answer: true once a device of the friend took it,
-  /// false as soon as it has to wait for more than its turn, or is red.
-  /// [behind]: the picture these words were written under. They go after it,
-  /// and never without it.
-  Future<bool> send({
+  /// false when it is red or gone, null as soon as it has to wait for more than
+  /// its turn. [behind]: the picture these words were written under. They go
+  /// after it, and never without it.
+  Future<bool?> send({
     required int recipientId,
     required String content,
     required String tempId,
@@ -97,10 +98,11 @@ abstract interface class MessageOutbox {
     String? behind,
   });
 
-  /// The same for attachment [tempId], whose file goes up first: encrypted
-  /// once, held, uploaded once, then its frames (E17a, E17b). Until it is up it
-  /// waits in this process alone, and is gone with the app.
-  Future<bool> sendMedia({
+  /// The file of attachment [tempId], whose place [sendStarted] took. It goes up
+  /// first: encrypted once, held, uploaded once, then its frames (E17a, E17b).
+  /// Until it is up it waits in this process alone, and is gone with the app.
+  /// The answer is that of [send].
+  Future<bool?> sendMedia({
     required int recipientId,
     required String tempId,
     required String messageType,
@@ -197,6 +199,13 @@ abstract interface class MessageOutbox {
   /// The shell's attachment send [tempId] ended (see [sendStarted]).
   void sendEnded(String tempId);
 
+  /// Whether a message of ours to [friend] stands in the line.
+  bool inLine(int friend);
+
+  /// Whether [tempId] waited until its own timer ran out: it is never sent, and
+  /// its row is gone when its chat is opened again.
+  bool ranOut(String? tempId);
+
   /// Whether something runs or waits that a restart would cut or lose: a send
   /// from its start (reading the file included) to its end, an attachment
   /// that only this process holds, or work under [holding].
@@ -282,14 +291,13 @@ abstract interface class MessageOutbox {
 
   /// Every piece of state the outbox holds, by name: a reset test reads it
   /// (release-3 design §4). Sets and maps come as the keys they hold; the
-  /// send counter as its number; the 4 s retry as the tempId it is armed
-  /// for (null when none).
+  /// send counter as its number.
   @visibleForTesting
   Map<String, Object?> stateForTest();
 
   /// One entry in every piece of state [stateForTest] names, for account
-  /// [own] and [friend]: [tempId] in every tempId-keyed one, the 4 s retry
-  /// armed for it, the send counter at 7. The wire ids hold a second entry,
+  /// [own] and [friend]: [tempId] in every tempId-keyed one, the send counter
+  /// at 7. The wire ids hold a second entry,
   /// `'$tempId-unboxed'`, a send that never reached the box: the one a
   /// reconnect forgets while it keeps [tempId]'s.
   @visibleForTesting
@@ -308,9 +316,9 @@ const int kBoxResendCap = 64;
 
 /// How long a waiting message lets another tab of the app go on sending to the
 /// same friend (#479): longer than a send takes at most, whose answer is given
-/// up on after 15 s. A tab that never lets go is passed then; what goes twice
-/// for it, the friend's device drops by its wire id.
-const Duration kSendTurnWait = Duration(seconds: 30);
+/// up on after 2 minutes. A tab that never lets go is passed then; what goes
+/// twice for it, the friend's device drops by its wire id.
+const Duration kSendTurnWait = Duration(seconds: 150);
 
 /// The longest the line stands still behind what a message needs first: the
 /// page of its link (it goes without then), or its file (the ones behind it
@@ -319,6 +327,13 @@ const Duration kLineWaits = Duration(seconds: 8);
 
 /// After so many tries without an answer a message is red.
 const int kTriesWithoutAnswer = 3;
+
+/// A box that takes none now over a connection that stands (its limits, a fault
+/// of its own) is asked again after this, then after twice as long each time.
+/// After [kTriesAtBusyBox], some 20 minutes and more than its limits last, the
+/// message is red.
+const Duration kBoxBusyWait = Duration(seconds: 30);
+const int kTriesAtBusyBox = 8;
 
 /// `FriendshipNews.sendTimer`, as the outbox is handed it.
 typedef ChatTimerSend =
@@ -367,6 +382,9 @@ final class _Place {
   /// The picture these words were written under: they go behind it.
   final String? behind;
 
+  /// Runs while it says that it waits: its own timer ends it then.
+  Timer? ends;
+
   /// The box connection it was tapped on ([BoxLineOutbox.connection]). What
   /// stands in the line when a connection comes up waits for its inbox.
   final int? tapped;
@@ -384,19 +402,39 @@ final class _Place {
   /// Its file is going up; this never fails.
   Future<void>? upload;
 
-  /// The first [kLineWaits] of [upload]: the ones behind it wait for it.
-  Future<void>? holds;
+  /// The ones behind it wait for its file as long as this runs ([kLineWaits]).
+  Timer? holds;
 
-  /// Tries whose answer never came.
+  /// They have waited for it long enough.
+  bool late = false;
+
+  /// Nothing but the inbox held it up at the last look: the connection works,
+  /// and its own timer does not end it (C8).
+  bool heldByInbox = false;
+
+  /// Its file is being read or goes up: the end of that makes the pump look.
+  bool get onItsWay => upload != null || record == null && file == null;
+
+  /// Tries whose answer never came, and tries the box did not take although the
+  /// connection stood; [again] runs until the next one of these.
   int silent = 0;
+  int busy = 0;
+  Timer? again;
 
-  final Completer<bool> _answer = Completer<bool>();
+  /// No timer of it runs any more.
+  void stop() {
+    holds?.cancel();
+    ends?.cancel();
+    again?.cancel();
+  }
 
-  /// Whether a device of the friend took it: false as soon as it waits for
-  /// more than its turn, or is red.
-  Future<bool> get answer => _answer.future;
+  final Completer<bool?> _answer = Completer<bool?>();
 
-  void answered({required bool taken}) {
+  /// True once a device of the friend took it, false when it is red or gone,
+  /// null as soon as it has to wait for more than its turn.
+  Future<bool?> get answer => _answer.future;
+
+  void answered({required bool? taken}) {
     if (!_answer.isCompleted) _answer.complete(taken);
   }
 }
@@ -720,6 +758,14 @@ final class BoxMessageOutbox implements MessageOutbox {
   final Set<(int, int)> _pumpAgain = {};
   final Set<(int, int)> _joined = {};
 
+  /// Messages whose own timer ran out while they waited ([ranOut]).
+  final Set<String> _ranOutUnsent = {};
+
+  /// Messages that left the line here, sent or red: a storage that does not
+  /// take that shows them as waiting for ever, and they are not taken from it
+  /// again.
+  final Set<String> _leftHere = {};
+
   /// Friends whose pump was kicked before what the box held was read
   /// ([BoxLine.reading]): it looks again once that is ([caughtUp]).
   final Set<(int, int)> _tooEarly = {};
@@ -847,7 +893,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   // ---------- MessageOutbox ----------
 
   @override
-  Future<bool> send({
+  Future<bool?> send({
     required int recipientId,
     required String content,
     required String tempId,
@@ -859,34 +905,46 @@ final class BoxMessageOutbox implements MessageOutbox {
     final own = _account.userId;
     if (own == null || _abandoned(tempId)) return Future.value(false);
     final row = _rowOf(tempId);
-    final chat = row?.conversationId ?? _chatWith(recipientId, own);
-    final at = row?.createdAt ?? DateTime.now();
+    final place = _newPlace(tempId, own, recipientId, behind: behind);
     return _join(
-      _Place(
-        tempId: tempId,
-        own: own,
-        friend: recipientId,
-        chat: chat,
-        order: at.millisecondsSinceEpoch,
-        behind: behind,
-        tapped: _tappedOn(own, recipientId),
-        record: _recordOf(
+      place
+        ..record = _recordOf(
           tempId,
-          chat: chat,
-          at: at,
+          chat: place.chat,
+          at: DateTime.fromMillisecondsSinceEpoch(place.order),
           type: messageType,
           content: content,
           ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
           triedAt: row?.triedAt,
           replyToId: effectiveReplyToId,
           replyTo: row?.replyTo,
+          behind: behind,
         ),
-      ),
+    );
+  }
+
+  /// The place of a message written now.
+  _Place _newPlace(
+    String tempId,
+    int own,
+    int friend, {
+    int? chat,
+    String? behind,
+  }) {
+    final row = _rowOf(tempId);
+    return _Place(
+      tempId: tempId,
+      own: own,
+      friend: friend,
+      chat: row?.conversationId ?? chat ?? _chatWith(friend, own),
+      order: (row?.createdAt ?? DateTime.now()).millisecondsSinceEpoch,
+      behind: behind,
+      tapped: _tappedOn(own, friend),
     );
   }
 
   @override
-  Future<bool> sendMedia({
+  Future<bool?> sendMedia({
     required int recipientId,
     required String tempId,
     required String messageType,
@@ -911,19 +969,13 @@ final class BoxMessageOutbox implements MessageOutbox {
       return Future.value(false);
     }
     final row = _rowOf(tempId);
-    final at = row?.createdAt ?? DateTime.now();
+    final place = _places[tempId] ?? _newPlace(tempId, own, recipientId);
     return _join(
-      _Place(
-        tempId: tempId,
-        own: own,
-        friend: recipientId,
-        chat: row?.conversationId ?? _chatWith(recipientId, own),
-        order: at.millisecondsSinceEpoch,
-        tapped: _tappedOn(own, recipientId),
-        file: _File(
+      place
+        ..file = _File(
           type: messageType,
           content: content,
-          at: at,
+          at: DateTime.fromMillisecondsSinceEpoch(place.order),
           bytes: bytes,
           recording: recording,
           ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
@@ -935,12 +987,17 @@ final class BoxMessageOutbox implements MessageOutbox {
           height: mediaHeight,
           thumbHash: mediaThumbHash,
         ),
-      ),
     );
   }
 
   @override
-  void fail(String tempId, String reason) => _markMessageFailed(tempId, reason);
+  void fail(String tempId, String reason) {
+    _markMessageFailed(tempId, reason);
+    final place = _places[tempId];
+    if (place == null) return;
+    _endWaiting(place).ignore();
+    _look(place.own, place.friend);
+  }
 
   @override
   Future<void> retry(String tempId) => _retryFailed(tempId);
@@ -1041,14 +1098,27 @@ final class BoxMessageOutbox implements MessageOutbox {
       _endWaitingOfFriend(friend, conversationIds);
 
   @override
-  void sendStarted(String tempId, int conversationId) =>
-      _noteRunningSend(tempId, conversationId);
+  void sendStarted(String tempId, int conversationId) {
+    final own = _account.userId;
+    if (own == null || !_noteRunningSend(tempId, conversationId)) return;
+    final friend = _chats.peerOf(conversationId, own: own);
+    if (friend == null) return;
+    final place = _newPlace(tempId, own, friend, chat: conversationId);
+    _places[tempId] = place;
+    _hold(place);
+  }
 
   @override
   void sendEnded(String tempId) {
     _runningSends.remove(tempId);
     _tryEnded(tempId);
   }
+
+  @override
+  bool inLine(int friend) => _places.values.any((p) => p.friend == friend);
+
+  @override
+  bool ranOut(String? tempId) => _ranOutUnsent.contains(tempId);
 
   @override
   bool get busy =>
@@ -1140,15 +1210,18 @@ final class BoxMessageOutbox implements MessageOutbox {
         // The rows are gone with this clear, and the line is read again from
         // the storage; a pump running for the same account goes on.
         _leaveLine();
+        _leftHere.clear();
         _sendNeverGoes.clear();
-        _sendTokenByTempId.clear();
-        _boxTempIds.clear();
-        _keptIn.clear();
-        // What only this process has stays in the line, with its row: the first
-        // connection comes after a start without one.
-        _boxMediaBodies.removeWhere((id, _) => !_places.containsKey(id));
+        // What only this process has stays in the line, with its row and its
+        // wire id: the first connection comes after a start without one.
+        bool gone(String tempId) => !_places.containsKey(tempId);
+        _sendTokenByTempId.removeWhere((tempId, _) => gone(tempId));
+        _boxTempIds.removeWhere(gone);
+        _keptIn.removeWhere((tempId, _) => gone(tempId));
+        _boxMediaBodies.removeWhere((tempId, _) => gone(tempId));
         _confirmedMeanwhile.clear();
-        _rowsHeld.removeWhere((id, _) => !_places.containsKey(id));
+        _rowsHeld.removeWhere((tempId, _) => gone(tempId));
+        _ranOutUnsent.clear();
         _previews.clear();
       case OutboxReset.reconnect:
         // One whose send still runs keeps its latch, or a second try would
@@ -1164,8 +1237,10 @@ final class BoxMessageOutbox implements MessageOutbox {
               !_keptIn.containsKey(tempId) &&
               !_places.containsKey(tempId),
         );
-      case OutboxReset.disconnect:
-        break;
+      case OutboxReset.dispose:
+        for (final place in _places.values) {
+          place.stop();
+        }
       case OutboxReset.signOut:
         _emittedSendTempIds.clear();
         _identityRefusedSendTempIds.clear();
@@ -1175,6 +1250,8 @@ final class BoxMessageOutbox implements MessageOutbox {
         _tooEarly.clear();
         _pumpOwned.clear();
         _leaveLine(all: true);
+        _leftHere.clear();
+        _ranOutUnsent.clear();
         _sendNeverGoes.clear();
         _previews.clear();
         _userDeletedTempIds.clear();
@@ -1209,11 +1286,27 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
   }
 
+  /// [place] is out of the line: [taken] by the box, or red, gone, ended.
+  void _leave(_Place place, {required bool taken}) {
+    place.stop();
+    // Not one that took its place since: it was tapped on Retry.
+    if (identical(_places[place.tempId], place)) {
+      _places.remove(place.tempId);
+      _leftHere.add(place.tempId);
+    }
+    place.answered(taken: taken);
+  }
+
+  /// The words written under the picture [tempId], as long as they are in line.
+  List<_Place> _wordsUnder(String tempId) => [
+    for (final place in _places.values)
+      if (place.behind == tempId) place,
+  ];
+
   /// Nobody sends [place] any more: the recording it was made of does not stay.
   /// One that goes up deletes its own at its end.
   void _gone(_Place place) {
-    _places.remove(place.tempId);
-    place.answered(taken: false);
+    _leave(place, taken: false);
     final recording =
         place.file?.recording ?? _boxMediaBodies[place.tempId]?.recording;
     if (place.upload == null) _deleteRecording(place.tempId, recording).ignore();
@@ -1237,6 +1330,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     'pumping': {..._pumping},
     'pumpAgain': {..._pumpAgain},
     'joined': {..._joined},
+    'ranOut': {..._ranOutUnsent},
+    'leftHere': {..._leftHere},
     'pumpOwned': {..._pumpOwned},
     'places': {..._places.keys},
     'neverGoes': {..._sendNeverGoes},
@@ -1272,6 +1367,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     _pumping.add((own, friend));
     _pumpAgain.add((own, friend));
     _joined.add((own, friend));
+    _ranOutUnsent.add(tempId);
+    _leftHere.add(tempId);
     _tooEarly.add((own, friend));
     _previews[tempId] = null;
     _pumpOwned.add(tempId);
@@ -1508,9 +1605,13 @@ final class BoxMessageOutbox implements MessageOutbox {
             _markMessageFailed(tempId, 'Could not send. Try again.');
             return false;
         }
-        // The route starts no lookup, but it spends the one try a full device
-        // gets.
         if (_abandoned(tempId)) return false;
+        // The route starts no lookup, but it spends the one try a full device
+        // gets: not without a connection.
+        if (!_mayGo(place)) {
+          _markMessageFailed(tempId, 'Could not send. Try again.');
+          return false;
+        }
         final outbox = _boxLinks.outbox;
         // Numbered BEFORE the addresses are read: a handoff stored later than
         // this number may not have reached this send's route, so the re-send
@@ -1895,7 +1996,8 @@ final class BoxMessageOutbox implements MessageOutbox {
         }
         // Tried often enough: nobody says why it has no answer.
         if (theirs.contains(BoxSendOutcome.unknown) &&
-            ++place.silent >= kTriesWithoutAnswer) {
+                ++place.silent >= kTriesWithoutAnswer ||
+            place.busy >= kTriesAtBusyBox - 1 && _line == BoxLine.open) {
           _sendNeverGoes.add(tempId);
         }
         _markMessageFailed(tempId, 'Could not send. Try again.');
@@ -2091,7 +2193,10 @@ final class BoxMessageOutbox implements MessageOutbox {
       // and the ones behind it wait (C5).
       up = _line == BoxLine.down ? null : false;
     }
-    place.upload = null;
+    place
+      ..upload = null
+      ..holds?.cancel()
+      ..holds = null;
     if (_leftLine(place)) {
       // Nobody will try this one again: its plaintext does not stay.
       if (up != true) await _deleteRecording(tempId, recording);
@@ -2102,7 +2207,12 @@ final class BoxMessageOutbox implements MessageOutbox {
     _tryEnded(tempId);
     if (up == null) {
       // The other files as well, and the words under them.
-      _wait(_placesOf(own, friend).where((p) => p.file != null || p.behind != null));
+      _wait(
+        _placesOf(
+          own,
+          friend,
+        ).where((place) => place.file != null || place.behind != null),
+      );
     } else {
       _look(own, friend);
     }
@@ -2225,8 +2335,8 @@ final class BoxMessageOutbox implements MessageOutbox {
       ..kept = _keep(place);
     // The words written under it are kept as waiting from now on: without it
     // they would have gone alone after a restart.
-    for (final words in _places.values) {
-      if (words.behind == tempId) words.kept = _keep(words);
+    for (final words in _wordsUnder(tempId)) {
+      words.kept = _keep(words);
     }
     await _deleteRecording(tempId, body.recording);
     return true;
@@ -2436,11 +2546,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   /// `while the gate is open for the friend and a message is in his line: send
-  /// the oldest`, re-checking the account after every await. Each once in a
-  /// pass: a storage that does not take the end of its waiting shows it again.
-  /// True when what is left in the line has to wait.
+  /// the oldest`, re-checking the account after every await. True when what is
+  /// left in the line has to wait.
   Future<bool> _pumpOnce(int own, int friend) async {
-    final had = <String>{};
     final files = <String>{};
     while (_account.isLive(own)) {
       final outbox = _boxLinks.outbox;
@@ -2463,17 +2571,10 @@ final class BoxMessageOutbox implements MessageOutbox {
       final places = await _lineOf(own, friend);
       if (!_account.isLive(own)) return false;
       _putUpNext(places, files);
-      final (next, file) = _nextOf(places, had);
-      if (file != null) {
-        await file;
-        continue;
-      }
+      final next = _nextOf(places);
       if (next == null) {
-        // One of them may have been tapped on Retry since it had its turn.
-        if (places.isNotEmpty) {
-          return !_joined.contains((own, friend)) &&
-              places.every((p) => p.upload == null);
-        }
+        // The end of a file, or of the wait for it, looks again.
+        if (places.isNotEmpty) return !places.any((place) => place.onItsWay);
         // Nothing waits, so nothing can be overtaken: the rows the friend
         // never confirmed go again, once per address change.
         final since = open ? _boxResendDue.remove(friend) : null;
@@ -2482,48 +2583,81 @@ final class BoxMessageOutbox implements MessageOutbox {
         }
         return false;
       }
-      if (!_mayGo(next)) return true;
+      if (!_mayGo(next)) {
+        // The gate is open: nothing but the inbox holds them up.
+        if (_line == BoxLine.reading) {
+          for (final place in places) {
+            place.heldByInbox = true;
+          }
+        }
+        return true;
+      }
       final way = await _wayTo(friend, outbox);
       if (!_account.isLive(own)) return false;
       if (way == null) return true;
-      had.add(next.tempId);
+      if (_leftLine(next)) continue;
       final result = way ? await _sendPlace(next) : _WaiterResult.never;
       if (!_account.isLive(own)) return false;
       switch (result) {
         case _WaiterResult.sent:
-          _places.remove(next.tempId);
-          next.answered(taken: true);
+          _leave(next, taken: true);
         case _WaiterResult.never:
           await _endWaiting(next);
         case _WaiterResult.passing:
+          // Without a connection the next one wakes the line, and a shut gate
+          // does when it opens. A box that stands and takes none does not.
+          if (_line == BoxLine.open) _askAgain(next);
           return true;
       }
     }
     return false;
   }
 
-  /// The oldest of [places] that can go, or what it waits for first: a file on
-  /// its way up holds those behind it for a while, then they pass. Never the
-  /// words under a picture that did not go.
-  (_Place?, Future<void>?) _nextOf(List<_Place> places, Set<String> had) {
+  /// The box is asked for [place] again after [kBoxBusyWait], then after twice
+  /// as long each time, up to 8 times as long.
+  void _askAgain(_Place place) {
+    final wait = kBoxBusyWait * (1 << place.busy.clamp(0, 3));
+    place
+      ..busy += 1
+      ..again?.cancel()
+      ..again = Timer(wait, () => _startPump(place.own, place.friend));
+  }
+
+  /// The oldest of [places] that can go, null when there is none or a file
+  /// before it holds it up: that does for a while, then the ones behind it pass.
+  /// Never the words under a picture that did not go.
+  _Place? _nextOf(List<_Place> places) {
     for (final place in places) {
-      if (had.contains(place.tempId) || _places.containsKey(place.behind)) {
-        continue;
-      }
-      if (place.file == null) return (place, null);
-      if (place.holds case final holds?) return (null, holds);
+      if (_places.containsKey(place.behind)) continue;
+      if (place.record != null) return place;
+      if (place.holds != null) return null;
     }
-    return (null, null);
+    return null;
+  }
+
+  /// The ones behind [place] wait for its file from now on, for a while.
+  void _hold(_Place place) {
+    if (place.holds != null || place.late) return;
+    place.holds = Timer(kLineWaits, () {
+      place
+        ..holds = null
+        ..late = true;
+      _look(place.own, place.friend);
+    });
   }
 
   /// [places] do not go now: what shows the clock says that it waits.
   void _wait(Iterable<_Place> places) {
     var said = false;
     for (final place in places) {
-      if (place.upload != null || _pumpOwned.contains(place.tempId)) continue;
-      place.answered(taken: false);
+      if (place.onItsWay || _pumpOwned.contains(place.tempId)) continue;
+      place.answered(taken: null);
+      _endInTime(place);
       if (place.waits) continue;
-      place.waits = true;
+      // Those behind it wait for its file anew when that may go up.
+      place
+        ..waits = true
+        ..late = false;
       said |= _change(
         place.tempId,
         (m) => m.copyWith(
@@ -2542,10 +2676,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (line.any((place) => place.upload != null)) return;
     final place = line.where((place) => place.file != null).firstOrNull;
     if (place == null || !_mayGo(place) || !had.add(place.tempId)) return;
-    final upload = place.upload = _putUp(place);
-    place.holds = upload
-        .timeout(kLineWaits, onTimeout: () {})
-        .whenComplete(() => place.holds = null);
+    _hold(place);
+    place.upload = _putUp(place);
   }
 
   /// The chat timer a closed gate refused is sent once, now, as it stands.
@@ -2580,7 +2712,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       final place = _places[tempId];
       if (place == null) {
         _placeStored(own, friend, tempId, said);
-      } else if (place.file == null) {
+      } else if (place.record != null) {
         place.record = said;
       }
     }
@@ -2588,29 +2720,30 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final place in _placesOf(own, friend)) {
       final kept = _keptIn[place.tempId];
       if (stored.containsKey(place.tempId) ||
-          place.file != null ||
+          place.record == null ||
           _places.containsKey(place.behind) ||
           !(kept?.seen ?? false)) {
         line.add(place);
         continue;
       }
       if (_ranOut(kept)) {
-        if (place.waits) {
-          _endsUnsent(place);
-        } else {
+        if (_outlivesItsTimer(place, kept!.endsAt!)) {
           line.add(place);
+        } else {
+          _endsUnsent(place);
         }
         continue;
       }
       switch (await _elsewhere(place.tempId)) {
-        case null || _Elsewhere.deleted:
+        case null:
+          // Its copy can not be read now: nobody knows what became of it.
+          _wait([place]);
+        case _Elsewhere.deleted:
           break;
         case _Elsewhere.sent:
-          _places.remove(place.tempId);
-          place.answered(taken: true);
+          _leave(place, taken: true);
         case _Elsewhere.givenUp:
-          _places.remove(place.tempId);
-          place.answered(taken: false);
+          _leave(place, taken: false);
           _setRowWaiting(place.tempId, waiting: false);
       }
       if (!_account.isLive(own)) return const [];
@@ -2632,11 +2765,12 @@ final class BoxMessageOutbox implements MessageOutbox {
       _kept.drop(own, tempId).ignore();
       return;
     }
+    if (_leftHere.contains(tempId)) return;
     final chat = said['c'] as int;
     if (said['w'] case final String wire) _sendTokenByTempId[tempId] = wire;
     _boxTempIds.add(tempId);
     _keptIn[tempId] = _keptOf(chat, said, seen: true);
-    _places[tempId] = _Place(
+    final place = _places[tempId] = _Place(
       tempId: tempId,
       own: own,
       friend: friend,
@@ -2644,10 +2778,12 @@ final class BoxMessageOutbox implements MessageOutbox {
       order:
           (said[EncryptionService.boxUnsentQueuedAtKey] as int?) ??
           (said['at'] as int),
+      behind: said[KeptSends.under] as String?,
       record: said,
       stored: true,
       waits: true,
     );
+    _endInTime(place);
   }
 
   /// Whether the timer of the message [kept] is a copy of ran out: the storage
@@ -2657,13 +2793,45 @@ final class BoxMessageOutbox implements MessageOutbox {
     return endsAt != null && endsAt <= DateTime.now().millisecondsSinceEpoch;
   }
 
+  /// Whether [place], whose own timer ended it at [endsAt], goes all the same
+  /// (C8): the connection works. It shows the clock, for the ones before it take
+  /// their time; or nothing but the inbox held it up, as long as one may.
+  static bool _outlivesItsTimer(_Place place, int endsAt) =>
+      !place.waits ||
+      place.heldByInbox &&
+          clock.now().millisecondsSinceEpoch - endsAt <=
+              kBoxCatchUpLimit.inMilliseconds;
+
+  /// [place] says that it waits from now on, and stops in the moment its own
+  /// timer runs out, not at the next look. An attachment that is not up has no
+  /// copy whose time could run out: it goes whenever it can.
+  void _endInTime(_Place place) {
+    final endsAt = _keptIn[place.tempId]?.endsAt;
+    if (endsAt == null || place.ends != null) return;
+    final left = endsAt - DateTime.now().millisecondsSinceEpoch;
+    // A browser fires a timer of more than 24 days at once.
+    final wait = left.clamp(0, Duration.millisecondsPerDay);
+    place.ends = Timer(Duration(milliseconds: wait), () {
+      place.ends = null;
+      if (_leftLine(place) || !place.waits) return;
+      if (DateTime.now().millisecondsSinceEpoch < endsAt) {
+        _endInTime(place);
+      } else if (!_outlivesItsTimer(place, endsAt)) {
+        _endsUnsent(place);
+      }
+    });
+  }
+
   /// [place] waited until its own timer ran out: it is never sent, and its row
   /// says so until the chat is opened again.
   void _endsUnsent(_Place place) {
-    _places.remove(place.tempId);
-    place.answered(taken: false);
-    _sendTokenByTempId.remove(place.tempId);
-    _keptIn.remove(place.tempId);
+    for (final ended in [place, ..._wordsUnder(place.tempId)]) {
+      _ranOutUnsent.add(ended.tempId);
+      _leave(ended, taken: false);
+      _sendTokenByTempId.remove(ended.tempId);
+      _keptIn.remove(ended.tempId);
+    }
+    changed.raise();
   }
 
   /// One look at [place], the oldest that can go, and one try.
@@ -2688,15 +2856,12 @@ final class BoxMessageOutbox implements MessageOutbox {
       return _WaiterResult.sent;
     }
     if (!_account.isLive(own)) return _WaiterResult.passing;
-    // The one synchronous step: from here on nobody else may seal it.
-    if (!_claim(place)) {
-      // A confirmation is filing it: it kicks at its end.
-      if (!_userDeletedTempIds.contains(tempId)) return _WaiterResult.passing;
-      // The person deleted it after the pump read its record: the record goes
-      // (again, harmless) and the line goes on without it.
-      await _kept.drop(own, tempId);
-      return _WaiterResult.sent;
-    }
+    // It left the line after the pump read it: deleted, or red with the picture
+    // above it. The line goes on without it.
+    if (_leftLine(place)) return _WaiterResult.sent;
+    // The one synchronous step: from here on nobody else may seal it. Not
+    // while a confirmation is filing it, which kicks at its end.
+    if (!_claim(place)) return _WaiterResult.passing;
     try {
       final ok = await _encryptAndSend(place);
       if (!_account.isLive(own)) return _WaiterResult.passing;
@@ -2716,15 +2881,17 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// clock, so a tap on Retry (which needs a failed row) stands aside.
   bool _claim(_Place place) {
     final tempId = place.tempId;
-    if (_userDeletedTempIds.contains(tempId) ||
-        _boxInFlight.contains(tempId) ||
+    if (_boxInFlight.contains(tempId) ||
         _emittedSendTempIds.contains(tempId)) {
       return false;
     }
     _pumpOwned.add(tempId);
     _boxInFlight.add(tempId);
     if (place.waits) {
-      place.waits = false;
+      place
+        ..waits = false
+        ..ends?.cancel()
+        ..ends = null;
       _setRow(tempId, status: MessageDeliveryStatus.sending, waiting: false);
     }
     return true;
@@ -2793,9 +2960,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// [place] stands in the line from this step on, the tap's: it is kept on the
   /// device as waiting (decision 104), so a closed app loses nothing, and the
   /// pump looks. The answer is the place's.
-  Future<bool> _join(_Place place) {
+  Future<bool?> _join(_Place place) {
     final tempId = place.tempId;
-    if (_places.containsKey(tempId) || _emittedSendTempIds.contains(tempId)) {
+    if (!identical(_places[tempId] ?? place, place) ||
+        _emittedSendTempIds.contains(tempId)) {
       e2eFlowLog('SEND_DUPLICATE_BLOCKED', {
         'recipientId': place.friend,
         'tempId': tempId,
@@ -2804,6 +2972,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
     _sendNeverGoes.remove(tempId);
     _identityRefusedSendTempIds.remove(tempId);
+    _leftHere.remove(tempId);
     _places[tempId] = place;
     // Its chat may be left before its copy is written.
     if (_rowOf(tempId) case final row?) _rowsHeld[tempId] = row;
@@ -2850,8 +3019,10 @@ final class BoxMessageOutbox implements MessageOutbox {
     final now = DateTime.now();
     // The row of a chat that was left is not here to say what it was.
     var turnsRed = red;
+    var says = true;
     final held = _change(tempId, (m) {
       turnsRed = red && m.isOnItsWay;
+      says = m.deliveryStatus != status || m.waitingToSend != waiting;
       return m.copyWith(
         deliveryStatus: status,
         waitingToSend: waiting,
@@ -2864,7 +3035,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         (e) => {...e, KeptSends.redAt: now.millisecondsSinceEpoch},
       );
     }
-    if (held) changed.raise();
+    if (held && says) changed.raise();
     return held;
   }
 
@@ -2908,19 +3079,16 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   /// [place] leaves the line and is an ordinary failed row from now on, which
   /// stands at this time, also in a chat that was not opened yet. The words
-  /// written under a picture are red with it: they do not go alone.
+  /// written under a picture are red with it, in the same step: they do not go
+  /// alone.
   Future<void> _endWaiting(_Place place) async {
-    final _Place(:tempId, :own) = place;
-    _places.remove(tempId);
-    place.answered(taken: false);
-    _setRowWaiting(tempId, waiting: false);
-    final words = [
-      for (final p in _places.values)
-        if (p.behind == tempId) p,
-    ];
-    await _kept.setWaiting(own, tempId, waiting: false);
-    for (final place in words) {
-      if (!_leftLine(place)) await _endWaiting(place);
+    final ended = [place, ..._wordsUnder(place.tempId)];
+    for (final _Place(:tempId) in ended) {
+      if (_places[tempId] case final place?) _leave(place, taken: false);
+      _setRowWaiting(tempId, waiting: false);
+    }
+    for (final _Place(:tempId, :own) in ended) {
+      await _kept.setWaiting(own, tempId, waiting: false);
     }
   }
 
@@ -2952,8 +3120,7 @@ final class BoxMessageOutbox implements MessageOutbox {
           place.friend != friend && !ids.contains(place.chat)) {
         continue;
       }
-      _places.remove(place.tempId);
-      place.answered(taken: false);
+      _leave(place, taken: false);
       ended.add(place.tempId);
     }
     for (final m in _timeline.rows) {
@@ -2984,8 +3151,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// them. Every unsent row of those chats (shown, in their warm cache, or
   /// held nowhere but by a send still running) is marked deleted like a row
   /// the person deleted: a pump that read the record before this ran is
-  /// refused by [_claimWaiter], and a send still running (a link preview,
-  /// an upload) writes no kept copy when it fails later ([_keepBoxUnsent]).
+  /// refused by [_claim], and a file still going up leaves no kept copy
+  /// ([_keep]).
   Future<void> _dropKeptOfChats(Set<int> conversationIds) async {
     final own = _account.userId;
     if (own == null || conversationIds.isEmpty) return;
@@ -3277,6 +3444,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     required DateTime? triedAt,
     required int? replyToId,
     required ReplyToPreview? replyTo,
+    String? behind,
     Map<String, Object?> media = const {},
   }) {
     final quoted = _quotesGone(replyTo) ? replyTo!.withoutWords : replyTo;
@@ -3302,6 +3470,7 @@ final class BoxMessageOutbox implements MessageOutbox {
           ttl <= kDisappearingMaxSeconds)
         'ttl': ttl,
       KeptSends.triedAt: ?triedAt?.millisecondsSinceEpoch,
+      KeptSends.under: ?behind,
       'w': _sendTokenFor(tempId),
       'type': type,
       'content': content,
@@ -3326,7 +3495,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   Future<void> _keep(_Place place) async {
     final _Place(:tempId, :own, :chat, :record, :behind) = place;
     if (chat == null || record == null || _leftLine(place)) return;
-    final waits = _places[behind]?.file == null;
+    final before = _places[behind];
+    final waits = before == null || before.record != null;
     _keptIn[tempId] = _keptOf(chat, record, seen: false);
     final stored = await _kept.save(own, tempId, {
       ...record,
@@ -3677,7 +3847,7 @@ final class BoxMessageOutbox implements MessageOutbox {
         return;
       }
       _keptIn.remove(tempId);
-      _places.remove(tempId)?.answered(taken: true);
+      if (_places[tempId] case final place?) _leave(place, taken: true);
       _rowsHeld.remove(tempId);
       await _kept.drop(own, tempId);
       if (own != _account.userId || await _deletedWhileStored(tempId, localId)) {
@@ -3802,8 +3972,8 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (!_isRunning(tempId)) _deleteRecording(tempId, recording).ignore();
     _forgetKept([tempId]);
     // The words under a deleted picture do not go without it.
-    for (final words in [..._places.values]) {
-      if (words.behind == tempId) _endWaiting(words).ignore();
+    for (final words in _wordsUnder(tempId)) {
+      _endWaiting(words).ignore();
     }
     _timeline.removeUnsent(tempId);
     _kept.drop(own, tempId).ignore();

@@ -501,9 +501,8 @@ void main() {
     );
   });
 
-  testWidgets('image failure: caption restored, no TEXT emit, can retry send', (
-    tester,
-  ) async {
+  testWidgets('image failure: its caption is red with it and does not go alone; '
+      'its own Retry sends it', (tester) async {
     final h = await pumpComposer(tester, throwOnUpload: Exception('boom'));
 
     h.key.currentState!.attachmentControllerForTest.stage(
@@ -519,17 +518,26 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(h.emitted, isEmpty); // upload threw pre-emit; caption NOT auto-sent
+    final messaging = tester
+        .element(find.byType(ChatInputBar))
+        .read<MessagingProvider>();
+    final rows = messaging.loadedMessagesForTest;
     expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      'my caption', // ordering contract rule 3: user keeps their words
+      [for (final m in rows) (m.content, m.deliveryStatus, m.waitingToSend)],
+      [
+        ('', MessageDeliveryStatus.failed, false),
+        ('my caption', MessageDeliveryStatus.failed, false),
+      ], // ordering contract rule 3: user keeps their words
     );
+    expect(_fieldText(tester), isEmpty);
     expect(
       find.byKey(const ValueKey('composer_attachment_thumb')),
       findsNothing,
     ); // failed optimistic bubble owns retry, not the chip
 
-    // Guard reset: a plain text send still works afterwards.
-    await tester.runAsync(() => h.key.currentState!.sendForTest());
+    await tester.runAsync(
+      () => messaging.retryFailedMessage(rows.last.tempId!),
+    );
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 200));
     await _textSettled(tester);
@@ -1160,8 +1168,8 @@ void main() {
   // UI-05: the desktop split view keeps the composer mounted across a chat
   // switch, and the provider sends into the ACTIVE chat — a caption sent
   // after the image's await landed in whichever chat was open by then.
-  testWidgets('switching chats while a staged image sends keeps the caption '
-      'out of the new chat', (tester) async {
+  testWidgets('switching chats while a staged image sends: the caption goes '
+      'after it into its own chat, never into the new one', (tester) async {
     final gate = Completer<void>();
     var parked = false;
     final h = await pumpComposer(
@@ -1209,22 +1217,16 @@ void main() {
     await tester.pumpAndSettle();
     await _textSettled(tester);
 
-    expect(h.emitted, ['IMAGE']); // the image went to Bob, the caption nowhere
+    expect(h.emitted, ['IMAGE', 'TEXT']); // Carol has no address: both to Bob
     expect(
-      messaging.loadedMessagesForTest.where(
-        (m) => m.messageType == MessageType.text,
-      ),
+      messaging.loadedMessagesForTest.where((m) => m.conversationId == 11),
       isEmpty,
     );
-    // The words are not lost: they stand typed in their own chat again, and
-    // the user is told that the picture went without them.
-    expect(find.text(l10n.attachmentBatchInterrupted), findsOneWidget);
-    await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
     expect(_fieldText(tester), isEmpty, reason: "Carol's chat");
     h.convs.openConversation(10);
     _barChat.value = 10;
     await tester.pump();
-    expect(_fieldText(tester), 'my caption');
+    expect(_fieldText(tester), isEmpty);
   });
 
   // UI-05, second half: on mobile the user pops the chat, the composer
@@ -1278,10 +1280,8 @@ void main() {
     expect(h.emitted, ['IMAGE', 'TEXT']);
   });
 
-  testWidgets('composer unmounted mid-send and the chat left: no caption in '
-      'any chat, the user is told, and it stands typed in its chat', (
-    tester,
-  ) async {
+  testWidgets('composer unmounted mid-send and the chat left: the caption goes '
+      'all the same', (tester) async {
     final gate = Completer<void>();
     var parked = false;
     final h = await stageAndPark(tester, gate, () => parked = true);
@@ -1298,18 +1298,12 @@ void main() {
     gate.complete();
     await tester.runAsync(() => sending);
     await _textSettled(tester);
-    await tester.pump();
 
-    expect(h.emitted, ['IMAGE']);
-    expect(
-      find.text(l10n.attachmentBatchInterrupted),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+    expect(h.emitted, ['IMAGE', 'TEXT']);
     h.convs.openConversation(10);
     _barVisible.value = true;
     await tester.pump();
-    expect(_fieldText(tester), 'my caption');
+    expect(_fieldText(tester), isEmpty);
   });
 
   testWidgets('the friend is told of typing at a key, not when the app puts a '
@@ -1382,9 +1376,7 @@ void main() {
   });
 
   testWidgets('a picture that failed after its chat was closed and opened '
-      'again: the caption comes into the field, before what was typed since', (
-    tester,
-  ) async {
+      'again: what was typed since stays in the field', (tester) async {
     final gate = Completer<void>();
     var parked = false;
     final h = await stageAndPark(tester, gate, () => parked = true);
@@ -1405,8 +1397,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(h.emitted, isEmpty);
-    expect(_fieldText(tester), 'my caption\ntyped since');
-    await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+    expect(_fieldText(tester), 'typed since');
   });
 
   // Program §10 row 36: two sends go on after the composer's screen is gone,

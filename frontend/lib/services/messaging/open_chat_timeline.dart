@@ -267,8 +267,20 @@ final class OpenChatTimeline implements Timeline {
       rows.removeAt(at);
       // Read from the records already, while the unsent row still stood here.
       if (rows.any((m) => m.id == sent.id)) continue;
-      var to = _endOfSettled(rows);
-      while (to > 0 && _byPlace(rows[to - 1], sent) > 0) {
+      // Its time tells its place among what the other one wrote. Ours stand as
+      // the person saw them: none passes another by itself.
+      final settled = _endOfSettled(rows);
+      bool ours(int i) => rows[i].senderId == sent.senderId;
+      var above = at < settled ? at : settled;
+      var below = above;
+      while (above > 0 && !ours(above - 1)) {
+        above--;
+      }
+      while (below < settled && !ours(below)) {
+        below++;
+      }
+      var to = below;
+      while (to > above && _byPlace(rows[to - 1], sent) > 0) {
         to--;
       }
       rows.insert(to, sent);

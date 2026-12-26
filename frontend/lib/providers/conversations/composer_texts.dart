@@ -46,12 +46,6 @@ class ComposerTexts {
     _sent[chat] = (edit: sent.edit, own: sent.own, begun: begun);
   }
 
-  /// [text] was taken out of [chat]'s own text for a send that did not happen:
-  /// it stands there again, before what was typed since.
-  void giveBack(int chat, String text) {
-    final since = _own[chat];
-    _own[chat] = since == null ? text : '$text\n$since';
-  }
 
   /// [message] is edited in its chat from now on, in the place of any other
   /// one. The one that runs already keeps its words. Whether it is another.
