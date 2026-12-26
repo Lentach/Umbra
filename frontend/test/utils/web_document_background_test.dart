@@ -42,6 +42,14 @@ void main() {
       expect(indexCss, '#f7f4f0'); // documented default (Hot Stone)
     });
 
+    // iOS obeys the key since 27.3: with `overlays-content` the page hears
+    // nothing of the keyboard, and the message box stays behind it (#479).
+    test('index.html leaves the keyboard to the browser', () {
+      final html = File('web/index.html').readAsStringSync();
+      expect(html, contains('<meta name="viewport"'));
+      expect(html, isNot(contains('interactive-widget')));
+    });
+
     // Same contract for the PWA manifest: background_color paints the splash
     // and theme_color the Android task-switcher/browser chrome. index.html's
     // test alone missed these on the 2026-07-28 default flip — assert both so

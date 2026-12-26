@@ -152,7 +152,7 @@ Gaps to close:
 ---
 
 ## 5. True platform limits — accept, do not re-grind
-- **iOS WebKit ignores `interactive-widget`** — the meta is a no-op on iOS; the `visualViewport` inset source (`web_keyboard_inset_web.dart`) is the *correct* and necessary approach there. Don't try to make the meta drive iOS.
+- **iOS WebKit ignored `interactive-widget` until 27.3** (since then it obeys: with `overlays-content` the page hears nothing of the keyboard, so the key is gone from `index.html`, #479, 2026-12-26); the `visualViewport` inset source (`web_keyboard_inset_web.dart`) is the *correct* and necessary approach there. Don't try to make the meta drive iOS.
 - **`screen.orientation.lock` is unavailable on iOS WebKit and unreliable on Android Chrome** (`web_orientation_lock_web.dart` correctly swallows the failure) — a JS/Flutter-web hard orientation lock is not achievable; the overlay is the only enforcement, so it must be made keyboard-robust (A2) rather than expecting the lock to work.
 - **Android Chrome PWA has no Badging API** (already documented, out of scope here) — unrelated, listed only so it isn't conflated with viewport work.
 - **Flutter-web keyboard/viewport repaint bugs (#179208, #178431, #50382) are upstream** — the app can mitigate (meta value, repaint kick) but cannot *fix* them in Dart; treat A1's residual as platform-bounded once mitigated.
