@@ -1787,6 +1787,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t delete the message for everyone. Try again.';
 
   @override
+  String get snackbarBoxActionWaits =>
+      'Waiting to send. It goes out by itself when the connection is back.';
+
+  @override
+  String get snackbarBoxActionWaitsWhileThere =>
+      'Waiting to send. It goes out if the connection is back before the message disappears.';
+
+  @override
   String get snackbarPinnedMessageUnavailable =>
       'Message is no longer available';
 

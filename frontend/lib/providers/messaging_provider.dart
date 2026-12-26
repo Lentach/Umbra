@@ -46,6 +46,7 @@ import '../services/messaging/friendship_end.dart';
 import '../services/messaging/friendship_news.dart';
 import '../services/messaging/friendship_start.dart';
 import '../services/messaging/inbound_reader.dart';
+import '../services/messaging/kept_actions.dart';
 import '../services/messaging/late_goodbye.dart';
 import '../services/messaging/message_outbox.dart';
 import '../services/messaging/open_chat_timeline.dart';
@@ -422,15 +423,21 @@ class MessagingProvider extends ChangeNotifier {
   )..indicatorsChanged.listen(notifyListeners);
 
   /// The frames some device took and some did not, resent until taken or
-  /// 30 d (E19l), and the one send counter of actions and messages.
+  /// 30 d (E19l), and the one send counter of actions and messages. Our own
+  /// pins, edits and reactions wait on the device as well (decision 170).
   late final OwedFrameLadder _owed = OwedFrameLadder(
     account: _account,
     box: _boxLinks,
     frames: _frames,
+    kept: KeptActions(
+      rows: _signal,
+      open: () => _encryptionProvider!.encryptionService.contentKv,
+    ),
+    onRead: _showKept,
   );
 
-  /// Box message actions on their way out: the newest send per type and
-  /// target, and the failures the chat screen reports.
+  /// Box message actions on their way out, and the failures the chat screen
+  /// reports.
   late final ActionSender _actions = ActionSender(
     account: _account,
     box: _boxLinks,
@@ -488,6 +495,7 @@ class MessagingProvider extends ChangeNotifier {
     signals: _signalSender,
     chains: _chains,
     outbox: _outbox,
+    onDeleted: (chat, wire) => _actions.forget(chat, wire).ignore(),
   )..changed.listen(notifyListeners);
 
   /// The quiet frames that keep a friendship in step: our own other devices
@@ -1025,7 +1033,6 @@ class MessagingProvider extends ChangeNotifier {
     // named by it (decision 104).
     _outbox.reset(OutboxReset.signOut);
     _owed.reset(SendReset.signOut);
-    _actions.reset(SendReset.signOut);
     _frames.reset(SendReset.signOut);
     _catchUp.reset();
     _account.userId = null;
@@ -1076,7 +1083,7 @@ class MessagingProvider extends ChangeNotifier {
     _catchUp.reset();
     _alerts.dispose();
     countdownTickNotifier.dispose();
-    _actions.reset(SendReset.dispose);
+    _actions.dispose();
     super.dispose();
   }
 }

@@ -827,6 +827,15 @@ class E2eEnvelope {
       _keySenderListInfo: senderListInfo,
   };
 
+  /// [json], an action's envelope built without it, with [senderListInfo].
+  static String withListInfo(
+    String json,
+    Map<String, dynamic> senderListInfo,
+  ) => jsonEncode({
+    ...jsonDecode(json) as Map<String, dynamic>,
+    if (senderListInfo.isNotEmpty) _keySenderListInfo: senderListInfo,
+  });
+
   /// The action a peer's envelope carries; null — the whole action dropped
   /// — for any other type or a target, emoji or `on` that is not sound. An
   /// edit's words are [parse]'s `content`, its time `sentAt`.

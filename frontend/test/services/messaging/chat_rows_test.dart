@@ -80,6 +80,20 @@ class _RowsEncryption extends ScriptedSendEncryption {
     return record;
   }
 
+  /// The same, after the records of one chat were read.
+  Future<void> Function()? onChatRead;
+
+  @override
+  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
+    int conversationId,
+  ) async {
+    final records = await super.localMessageRecords(conversationId);
+    final then = onChatRead;
+    onChatRead = null;
+    await then?.call();
+    return records;
+  }
+
   /// Each read of every chat's records takes the next one: what it read is
   /// answered only once that completes.
   final List<Completer<void>> readHolds = [];
@@ -599,6 +613,43 @@ void main() {
     );
   });
 
+  group('two changes of a message whose chat is not open', () {
+    test('the second one read its record before the first was '
+        'written', () async {
+      final m = message(1);
+      await store(m);
+      encryption.onRecordRead = () => act(
+        E2eEnvelope.typeEdit,
+        m,
+        at: m.createdAt.add(const Duration(seconds: 1)),
+        content: 'new',
+      );
+      await act(E2eEnvelope.typeReact, m, emoji: 'A', on: true);
+      final record = (await recordOf(m))!;
+      expect(record['content'], 'new');
+      expect(record['reactions'], {
+        'A': [bob],
+      });
+    });
+
+    test('it is edited while the words of a deleted quote are taken out of '
+        'it', () async {
+      final quoted = message(1, text: 'secret');
+      final reply = message(2, quoting: quoted);
+      await store(reply);
+      encryption.onChatRead = () => act(
+        E2eEnvelope.typeEdit,
+        reply,
+        at: reply.createdAt.add(const Duration(seconds: 1)),
+        content: 'new',
+      );
+      await rows.deleteForEveryone(chat, wireOf(quoted));
+      final record = (await recordOf(reply))!;
+      expect(record['content'], 'new');
+      expect((record['replyTo'] as Map<String, dynamic>)['content'], '');
+    });
+  });
+
   group('a row that changed', () {
     test('is shown everywhere it is held, in the chat list and in the quotes '
         'of it, and is not written', () async {
@@ -745,15 +796,18 @@ void main() {
     test('takes off the reaction it names and no other; one that changes '
         'nothing writes nothing', () async {
       final row = message(1);
+      // One tap: an `off` may come in several envelopes, one for each emoji
+      // the friend may hold.
+      final tap = base.add(const Duration(minutes: 1));
       showChat([row]);
-      await react(row, '👍');
+      await react(row, '👍', at: tap);
       expect(shown(row)?.reactions, {
         '👍': [bob],
       });
       begin();
 
-      await react(row, '👍');
-      await react(row, '❤️', on: false);
+      await react(row, '👍', at: tap);
+      await react(row, '❤️', at: tap, on: false);
       expect(shown(row)?.reactions, {
         '👍': [bob],
       });
@@ -765,6 +819,64 @@ void main() {
         '❤️': [bob],
         '👍': [own],
       });
+    });
+
+    test('an older reaction of the same person that comes late changes '
+        'nothing, on their newer one or on none (E19p)', () async {
+      final row = message(1);
+      DateTime second(int n) => base.add(Duration(minutes: 1, seconds: n));
+      showChat([row]);
+      await react(row, '❤️', at: second(2));
+      await react(row, '👍', at: second(1));
+      expect(shown(row)?.reactions, {
+        '❤️': [bob],
+      });
+      await react(row, '👍', at: second(1), actor: own);
+      await react(row, '❤️', at: second(4), on: false);
+      await react(row, '❤️', at: second(3));
+      expect(shown(row)?.reactions, {
+        '👍': [own],
+      });
+    });
+
+    test('a reaction whose time lies ahead counts as the moment it came, also '
+        'from our own other device', () async {
+      final row = message(1);
+      showChat([row]);
+      final came = base.add(const Duration(minutes: 1));
+      for (final actor in [own, bob]) {
+        await act(
+          E2eEnvelope.typeReact,
+          row,
+          actor: actor,
+          at: came.add(const Duration(minutes: 3)),
+          cameAt: came,
+          emoji: '👍',
+          on: true,
+        );
+      }
+      expect(shown(row)?.reactionTimes, {
+        own: came.millisecondsSinceEpoch,
+        bob: came.millisecondsSinceEpoch,
+      });
+    });
+
+    test('a reaction taken off on one device goes whatever another one put on '
+        'before that, and what the other one still sends comes too '
+        'late (E19p)', () async {
+      final row = message(1);
+      DateTime second(int n) => base.add(Duration(minutes: 1, seconds: n));
+      showChat([row]);
+      await react(row, '👍', at: second(1));
+      await react(row, '❤️', at: second(2));
+      await react(row, '👍', at: second(3), on: false);
+      expect(shown(row)?.reactions, isEmpty);
+
+      final other = message(2);
+      showChat([row, other]);
+      await react(other, '👍', at: second(3), on: false);
+      await react(other, '👍', at: second(1));
+      expect(shown(other)?.reactions, isEmpty);
     });
   });
 
@@ -1344,6 +1456,20 @@ void main() {
           await settle();
         });
       }
+
+      test('one edited while the records are read is shown with its new '
+          'words', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        await rows.update(all[0], (row) => row.copyWith(content: 'new'));
+        hold.complete();
+        await settle();
+        expect(conversations.lastMessages[carolChat]?.content, 'new');
+      });
 
       test('its countdown is not lost when the chat is opened while the '
           'records are read', () async {

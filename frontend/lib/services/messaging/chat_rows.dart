@@ -136,11 +136,13 @@ abstract interface class ChatRows {
 
   /// The rows of [records], every chat's box records, that the chat list may
   /// show or count at [now], here and at a launch: not deleted here, nor for
-  /// everyone ([tombstoned], should a record outlive that), nor run out.
+  /// everyone ([tombstoned], should a record outlive that), nor run out. Each
+  /// as it stands by now ([latest], of [StoredRecords.reading]).
   List<MessageModel> showable(
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
+    MessageModel Function(MessageModel row) latest,
   );
 
   /// Destroys what this device holds of [chats] on disk: the sends kept for
@@ -218,6 +220,35 @@ Map<String, List<int>> reactorSet(
   }
   if (emoji != null) next[emoji] = [...?next[emoji], reactor];
   return next;
+}
+
+/// [row] after a tap [at] of [reactor], by their own clock: [on] puts [emoji]
+/// on in place of any other, else it takes their reaction off. Null when that
+/// changes nothing, or a newer tap of theirs is on it already: two devices of
+/// one person send each by itself, and what waited for a connection comes late
+/// (E19p).
+///
+/// A tap that takes off names what its device showed. The newest wish is "none"
+/// whatever another device put on before it, so it counts for that one too; on
+/// a row that knows no time yet it takes off only what it names.
+MessageModel? reacted(
+  MessageModel row,
+  int reactor, {
+  required String emoji,
+  required bool on,
+  required DateTime at,
+}) {
+  final last = row.reactionTimes[reactor];
+  final time = at.millisecondsSinceEpoch;
+  if (last != null && time < last) return null;
+  final before = reactionOf(row.reactions, reactor);
+  final off = before == emoji || (last != null && time > last);
+  final after = on ? emoji : (off ? null : before);
+  if (after == before && time == last) return null;
+  return row.copyWith(
+    reactions: reactorSet(row.reactions, reactor, after),
+    reactionTimes: {...row.reactionTimes, reactor: time},
+  );
 }
 
 /// The emoji [reactor] reacted with, if any.
@@ -333,7 +364,9 @@ final class BoxChatRows implements ChatRows {
     required SignalSender signals,
     required ReadChains chains,
     required MessageOutbox outbox,
-  }) : _account = account,
+    void Function(int conversationId, WireKey? wire)? onDeleted,
+  }) : _onDeleted = onDeleted,
+       _account = account,
        _rows = rows,
        _owed = owed,
        _box = box,
@@ -371,6 +404,10 @@ final class BoxChatRows implements ChatRows {
   @override
   final ShellNotice changed = ShellNotice();
 
+  /// A message is deleted here: what of ours still waits to go out on it goes
+  /// too (`ActionSender.forget`).
+  final void Function(int conversationId, WireKey? wire)? _onDeleted;
+
   /// Per chat, the seen mark this session last wrote (decision 73, E73a): a
   /// show that moves nothing writes nothing.
   final Map<int, int> _seenMarked = {};
@@ -396,25 +433,27 @@ final class BoxChatRows implements ChatRows {
     final shown = _timeline.heldWhere(conversationId, names);
     if (shown != null) return shown;
     if (!_rows.isWired) return null;
-    final id = await _rows.wireHolder(wire);
-    if (id == null) return null;
-    final record = await _rows.getDecryptedContent(id);
-    if (record == null ||
-        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
-      return null;
-    }
-    final row = _records.rowOf(
-      id,
-      conversationId,
-      record,
-      _chats.chat(conversationId),
-    );
-    // What the caller does next (an edit, a delete) cannot be undone, and local
-    // ids restart per account. Over a sign-in between the two looks this is
-    // another message's record; over one after the second, a row of the account
-    // that left (program §10 row 27).
-    if (row == null || _chains.stale || !names(row)) return null;
-    return row;
+    return _records.reading((latest) async {
+      final id = await _rows.wireHolder(wire);
+      if (id == null) return null;
+      final record = await _rows.getDecryptedContent(id);
+      if (record == null ||
+          record[PlaintextRecordCodec.conversationIdKey] != conversationId) {
+        return null;
+      }
+      final row = _records.rowOf(
+        id,
+        conversationId,
+        record,
+        _chats.chat(conversationId),
+      );
+      // What the caller does next (an edit, a delete) cannot be undone, and
+      // local ids restart per account. Over a sign-in between the two looks
+      // this is another message's record; over one after the second, a row of
+      // the account that left (program §10 row 27).
+      if (row == null || _chains.stale || !names(row)) return null;
+      return latest(row);
+    });
   }
 
   /// Row [id] of [conversationId] as this device holds it in RAM at this
@@ -653,17 +692,16 @@ final class BoxChatRows implements ChatRows {
           return null;
         });
       case E2eEnvelope.typeReact:
-        final actor = take.actor;
-        final emoji = take.emoji!;
-        await update(target, (row) {
-          final before = reactionOf(row.reactions, actor);
-          final after = take.on! ? emoji : (before == emoji ? null : before);
-          return after == before
-              ? null
-              : row.copyWith(
-                  reactions: reactorSet(row.reactions, actor, after),
-                );
-        });
+        await update(
+          target,
+          (row) => reacted(
+            row,
+            take.actor,
+            emoji: take.emoji!,
+            on: take.on!,
+            at: at,
+          ),
+        );
       case E2eEnvelope.typePin:
         final applied = takePin(
           target.conversationId,
@@ -764,6 +802,7 @@ final class BoxChatRows implements ChatRows {
 
   @override
   Future<void> deleteForEveryone(int conversationId, WireKey wire) async {
+    _onDeleted?.call(conversationId, wire);
     await _rows.addBoxTombstone(wire);
     // One of ours may still stand here unsent, or be on its way.
     await _outbox.withdrawWire(conversationId, wire);
@@ -814,29 +853,32 @@ final class BoxChatRows implements ChatRows {
       cleared,
     );
     if (shown.isNotEmpty) changed.raise();
-    final records = await _rows.localMessageRecords(conversationId);
-    if (records == null) return;
-    final conversation = _chats.chat(conversationId);
-    for (final MapEntry(key: id, value: record) in records.entries) {
-      final raw = record['replyTo'];
-      if (raw is! Map<String, dynamic> ||
-          !quotes(ReplyToPreview.fromJson(raw))) {
-        continue;
+    await _records.reading((latest) async {
+      final records = await _rows.localMessageRecords(conversationId);
+      if (records == null) return;
+      final conversation = _chats.chat(conversationId);
+      for (final MapEntry(key: id, value: record) in records.entries) {
+        final raw = record['replyTo'];
+        if (raw is! Map<String, dynamic> ||
+            !quotes(ReplyToPreview.fromJson(raw))) {
+          continue;
+        }
+        // As in [update]: the snapshot above and every earlier persist are
+        // awaits a removal or a change of this reply can land in (a purge
+        // already took its own snapshot), and a write now would rewrite the
+        // WHOLE record of a deleted message, or an older state of the row.
+        // Asked here, with no await before the write.
+        if (_timeline.isDeleted(id)) continue;
+        final stored = _records.rowOf(id, conversationId, record, conversation);
+        final row =
+            _inRam(id, conversationId) ??
+            (stored == null ? null : latest(stored));
+        if (row == null || row.replyTo == null) continue;
+        await _records.persist(
+          quotes(row.replyTo) ? cleared(row) : row,
+        );
       }
-      // As in [update]: the snapshot above and every earlier persist are
-      // awaits a removal or a change of this reply can land in (a purge
-      // already took its own snapshot), and a write now would rewrite the
-      // WHOLE record of a deleted message, or an older state of the row.
-      // Asked here, with no await before the write.
-      if (_timeline.isDeleted(id)) continue;
-      final row =
-          _inRam(id, conversationId) ??
-          _records.rowOf(id, conversationId, record, conversation);
-      if (row == null || row.replyTo == null) continue;
-      await _records.persist(
-        quotes(row.replyTo) ? cleared(row) : row,
-      );
-    }
+    });
   }
 
   /// The stored record is destroyed (the only copy of the message's words
@@ -852,7 +894,10 @@ final class BoxChatRows implements ChatRows {
     final wire = row == null
         ? null
         : _records.wireKeyOf(row.senderId, row.wireId);
-    if (wire != null) firePurge(_clearQuotes(conversationId, wire));
+    if (wire != null) {
+      _onDeleted?.call(conversationId, wire);
+      firePurge(_clearQuotes(conversationId, wire));
+    }
 
     // Fire-and-forget is safe only because purgeLocalPlaintext writes a
     // durable backlog entry first; an interrupted purge is retried on the next
@@ -895,7 +940,13 @@ final class BoxChatRows implements ChatRows {
     if (questions.isNotEmpty) unawaited(_answerFromStore(questions));
   }
 
-  Future<void> _answerFromStore(Map<int, Object> questions) async {
+  Future<void> _answerFromStore(Map<int, Object> questions) =>
+      _records.reading((latest) => _answerWith(questions, latest));
+
+  Future<void> _answerWith(
+    Map<int, Object> questions,
+    MessageModel Function(MessageModel row) latest,
+  ) async {
     final records = await _rows.allLocalMessageRecords();
     final tombstoned = await _rows.boxTombstoneSnapshot();
     // No store to ask: the rows stay where they are, without a line.
@@ -905,12 +956,11 @@ final class BoxChatRows implements ChatRows {
       (_, r) =>
           !questions.containsKey(r[PlaintextRecordCodec.conversationIdKey]),
     );
-    final left = newestPerChat(showable(records, DateTime.now(), tombstoned));
+    final left = newestPerChat(
+      showable(records, DateTime.now(), tombstoned, latest),
+    );
     for (final MapEntry(key: chat, value: question) in questions.entries) {
-      final row = left[chat];
-      // A chat opened meanwhile started its countdown on the row it holds.
-      final shown = row == null ? null : _inRam(row.id, chat) ?? row;
-      _chats.offerLastMessage(question, chat, shown);
+      _chats.offerLastMessage(question, chat, left[chat]);
     }
   }
 
@@ -919,6 +969,7 @@ final class BoxChatRows implements ChatRows {
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
+    MessageModel Function(MessageModel row) latest,
   ) {
     bool lives(MessageModel row) {
       if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) {
@@ -932,8 +983,10 @@ final class BoxChatRows implements ChatRows {
     for (final MapEntry(key: id, value: record) in records.entries) {
       final chat = record[PlaintextRecordCodec.conversationIdKey];
       if (chat is! int) continue;
-      final row = _records.rowOf(id, chat, record, _chats.chat(chat));
-      if (row != null && lives(row)) rows.add(row);
+      final stored = _records.rowOf(id, chat, record, _chats.chat(chat));
+      if (stored == null) continue;
+      final row = latest(stored);
+      if (lives(row)) rows.add(row);
     }
     return rows;
   }
@@ -946,6 +999,9 @@ final class BoxChatRows implements ChatRows {
     // made again must not open on a message the person discarded. Not in
     // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
     firePurge(_outbox.dropKeptOfChats(targets));
+    for (final chat in targets) {
+      _onDeleted?.call(chat, null);
+    }
     // Safe to fire and forget: it writes a durable backlog entry before it
     // touches anything, so an interrupted purge is retried on the next launch.
     final removal = _rows.purgeConversations(targets);
@@ -1155,7 +1211,13 @@ final class BoxChatRows implements ChatRows {
   /// A separate step on purpose: the page's own merge stays the single
   /// synchronous install it is on a warm entry.
   @override
-  Future<void> mergeStored(int conversationId) async {
+  Future<void> mergeStored(int conversationId) =>
+      _records.reading((latest) => _mergeStored(conversationId, latest));
+
+  Future<void> _mergeStored(
+    int conversationId,
+    MessageModel Function(MessageModel row) latest,
+  ) async {
     final open = _rows.recordsOpen;
     final reader = _account.userId;
     final rows = await _records.rowsOf(conversationId);
@@ -1186,7 +1248,7 @@ final class BoxChatRows implements ChatRows {
     );
     final now = DateTime.now();
     final live = [
-      for (final row in rows)
+      for (final row in rows.map(latest))
         if (!_timeline.isDeleted(row.id) && !isMessageExpired(row, now)) row,
     ];
     // An attachment whose download never finished (the app closed first)

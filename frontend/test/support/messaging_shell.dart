@@ -356,6 +356,31 @@ class ShellEncryption extends ScriptedSendEncryption {
     return records;
   }
 
+  // #368
+  /// While set, a read of a chat's records, or of every chat's, takes what the
+  /// store holds at that moment and answers it only once this completes.
+  Completer<void>? recordsReadHold;
+
+  // #368
+  @override
+  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
+    int conversationId,
+  ) async {
+    final hold = recordsReadHold;
+    final records = await super.localMessageRecords(conversationId);
+    await hold?.future;
+    return records;
+  }
+
+  // #368
+  @override
+  Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() async {
+    final hold = recordsReadHold;
+    final records = await super.allLocalMessageRecords();
+    await hold?.future;
+    return records;
+  }
+
   // PR 2.4-0
   /// Whether this device minted a new identity in this process.
   bool identityWasReset = false;
@@ -667,8 +692,9 @@ class ShellLinks implements BoxSiblingLink, BoxFriendLink, BoxFirstContactLink {
   @override
   Future<void> retireAccountQueues() async => acts.add('retireAccountQueues');
 
+  /// Whether the connection is there.
   @override
-  bool get boxReady => true;
+  bool boxReady = true;
 
   @override
   void firstContactFriend(int userId) => acts.add('firstContactFriend');
@@ -738,21 +764,46 @@ class MessagingShell {
   int contactsChanged = 0;
 
   /// A device on which account [user] has just signed in ([signIn]), with
-  /// the chat list [conversations] when a test brings its own.
+  /// the chat list [conversations] when a test brings its own. [again]: the
+  /// app was closed, and starts on what the device holds. [recordsLate]: as
+  /// the web starts, its records open with [recordsOpen].
   static Future<MessagingShell> start({
     int user = 1,
     ConversationsProvider? conversations,
+    bool again = false,
+    bool recordsLate = false,
   }) async {
-    FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({});
+    if (!again) {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+    }
     final shell = MessagingShell._(
       conversations ?? ConversationsProvider(),
       ShellEncryption(EncryptionService()),
       ShellBox(),
     );
+    shell.encryption.ready = !recordsLate;
     await shell.signIn(user);
     return shell;
   }
+
+  /// The encryption is ready, a while after the account's own socket: the
+  /// records open, the chat list and the chat on screen read them, the lists
+  /// are looked at once more and the pumps are kicked, all in one moment (as
+  /// `ConnectionProvider` does it).
+  Future<void> recordsOpen() async {
+    await _openStore(_user!);
+    encryption.ready = true;
+    unawaited(_provider.applyStoredBoxLastMessages());
+    unawaited(_provider.rereadOpenChat());
+    refreshDeviceLists();
+    messaging.kickSendPumps();
+  }
+
+  Future<void> _openStore(int user) => encryption.store.initialize(
+    user,
+    checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
+  );
 
   /// The provider under test, for this file alone.
   late final MessagingProvider _provider;
@@ -798,10 +849,7 @@ class MessagingShell {
       ..setToken('tok')
       ..boxLinks.attach(BoxLinks(outbox: box), alive: null);
     _user = user;
-    await encryption.store.initialize(
-      user,
-      checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
-    );
+    if (encryption.ready) await _openStore(user);
     // Box-ready a moment ago: a held peer list is kept (decision 51).
     await encryption.store.markBoxListsReady(
       DateTime.now().millisecondsSinceEpoch,
@@ -1002,6 +1050,19 @@ class MessagingShell {
   /// Each box action NO device took, as the chat screen hears of it.
   Stream<BoxActionFailure> get actionFailures => _provider.boxActionFailures;
 
+  // #368
+  /// The person puts [emoji] on a message, or takes it off; clears a chat.
+  Future<bool> react(int messageId, String emoji) =>
+      _provider.addReaction(messageId, emoji);
+  Future<bool> unreact(int messageId, String emoji) =>
+      _provider.removeReaction(messageId, emoji);
+  void clearChat(int chat) => _provider.clearChatHistory(chat);
+
+  /// The person pins [messageId] in [chat]; what the banner shows.
+  void pin(int chat, int messageId) => _provider.pinMessage(chat, messageId);
+  int? pinned(int chat) =>
+      conversations.getConversationById(chat)?.pinnedMessageId;
+
   // reset-tests
   /// Whether the chat shows friend [chat]'s peer typing (the typing dots).
   bool peerTyping(int chat) => _provider.isPartnerTyping(chat);
@@ -1135,6 +1196,7 @@ class MessagingShell {
     bool preKey = false,
     bool viaRequest = false,
     String? claim,
+    DateTime? deliveredAt,
   }) {
     final id = localId ?? _nextLocal++;
     final own = from == _user;
@@ -1148,7 +1210,7 @@ class MessagingShell {
       peerUserId: from,
       senderDeviceId: own ? siblingDevice : device,
       signal: preKey ? _preKeyFrame : '2:AQID',
-      receivedAt: receivedAt,
+      receivedAt: deliveredAt ?? receivedAt,
       acked: true,
       viaSelfQueue: own,
       viaRequestQueue: viaRequest,
@@ -1462,6 +1524,10 @@ class MessagingShell {
   /// The device-list refresh the session runs after an account socket
   /// reconnect ([reconnect] forgets the lists looked up this connect).
   void refreshDeviceLists() => _provider.refreshBoxDeviceLists();
+
+  /// The list of [id] is looked up once more, as the lookup does by itself a
+  /// few seconds after it failed.
+  void lookUpAgain(int id) => _provider.onDeviceListInvalidated(id);
 
   // PR 2.0-3
   /// The wire id (`msgId`) of every message frame written to friend [id]'s

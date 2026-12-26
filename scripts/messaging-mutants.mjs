@@ -88,6 +88,10 @@ const SIG = 'frontend/lib/services/messaging/signal_sender.dart';
 const LADDER_TESTS = ['test/services/messaging/owed_frame_ladder_test.dart'];
 const ACTION_TESTS = ['test/services/messaging/action_sender_test.dart'];
 const SHELL_OWED = [`${T}messaging_shell_owed_frames_test.dart`];
+const SHELL_KEPT = [`${T}messaging_shell_kept_actions_test.dart`];
+const T_BOX_ACTIONS = [`${T}messaging_provider_box_actions_test.dart`];
+const KEPT = 'frontend/lib/services/messaging/kept_actions.dart';
+const FS_KEPT = 'frontend/lib/services/messaging/frame_sender.dart';
 const LADDER = 'frontend/lib/services/messaging/owed_frames.dart';
 const ACT = 'frontend/lib/services/messaging/action_sender.dart';
 const CHATS = 'frontend/lib/services/messaging/chat_directory.dart';
@@ -98,10 +102,6 @@ const SHELL_UNANSWERED = [`${T}messaging_shell_unanswered_actions_test.dart`];
 const SEND_TESTS = [`${T}messaging_provider_box_send_test.dart`];
 const ALIVE_TESTS = [`${T}messaging_provider_box_alive_test.dart`];
 const SYNC_TESTS = [`${T}messaging_provider_box_sync_test.dart`];
-const ACT_STANDS = '        : answers.contains(BoxSendOutcome.taken) || unansweredStands\n';
-const ACT_MAYBE = '        answers.contains(BoxSendOutcome.unknown);\n';
-// The delete-only undo (E19o): a delete stands only on a device that took it.
-const DELETE_UNANSWERED = '        type != E2eEnvelope.typeDelete &&\n';
 // The F5 follow-up (E19n): a re-send at every box ready, and the file of a
 // delete only our own devices took left to the box's expiry.
 const CP = 'frontend/lib/providers/connection_provider.dart';
@@ -405,9 +405,9 @@ const CHAT_ROWS = [
   // CR05 and CR06 were CR04 and CR03 for a row found in its record: the same
   // question judges both since row 27.
   cr('CR07', "an action finds another chat's record",
-    '    if (record == null ||\n        record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n      return null;\n    }\n    final row = _records.rowOf(\n', '    if (record == null) {\n      return null;\n    }\n    final row = _records.rowOf(\n'),
+    '      if (record == null ||\n          record[PlaintextRecordCodec.conversationIdKey] != conversationId) {\n        return null;\n      }\n      final row = _records.rowOf(\n', '      if (record == null) {\n        return null;\n      }\n      final row = _records.rowOf(\n'),
   cr('CR08', "a message found in its record has lost its sender's name",
-    '      record,\n      _chats.chat(conversationId),\n    );\n', '      record,\n      null,\n    );\n'),
+    '        record,\n        _chats.chat(conversationId),\n      );\n', '        record,\n        null,\n      );\n'),
   cr('CR09', 'an action changes the record and nothing on screen',
     '    _timeline.replaceEverywhere(updated);\n', ''),
   cr('CR10', 'the quotes of an edited message keep its old words',
@@ -443,9 +443,9 @@ const CHAT_ROWS = [
   cr('CR25', 'of two edits at one time the later to arrive wins, so two devices disagree',
     '        } else if (lastEdit != null && !at.isAfter(lastEdit)) {\n', '        } else if (lastEdit != null && at.isBefore(lastEdit)) {\n'),
   cr('CR26', 'taking one emoji off takes whatever reaction is there',
-    '        final after = take.on! ? emoji : (before == emoji ? null : before);\n', '        final after = take.on! ? emoji : null;\n'),
+    '  final off = before == emoji || (last != null && time > last);\n', '  final off = true;\n'),
   cr('CR27', 'a reaction repeated writes the record again',
-    '          return after == before\n', '          return emoji.isEmpty\n'),
+    '  if (after == before && time == last) return null;\n', ''),
   cr('CR28', 'one person has several reactions on one message',
     '        if (u != reactor) u,\n', '        u,\n'),
   cr('CR29', 'an action on a message of neither party waits here',
@@ -489,7 +489,7 @@ const CHAT_ROWS = [
   cr('CR48', 'the quote of a deleted message stays on screen until something else redraws',
     '    if (shown.isNotEmpty) changed.raise();\n', ''),
   cr('CR49', 'after a restart the replies quote the deleted message again',
-    '      await _records.persist(\n        quotes(row.replyTo) ? cleared(row) : row,\n      );\n', ''),
+    '        await _records.persist(\n          quotes(row.replyTo) ? cleared(row) : row,\n        );\n', ''),
   cr('CR50', 'a reply deleted meanwhile comes back',
     '      if (_timeline.isDeleted(id)) continue;\n', '', ACTIONS_TESTS),
   cr('CR51', "a deleted message's record stays on the device",
@@ -503,7 +503,7 @@ const CHAT_ROWS = [
   cr('CR55', 'the chat list then shows the oldest message left',
     'row.createdAt.compareTo(held.createdAt)', 'held.createdAt.compareTo(row.createdAt)'),
   cr('CR56', 'replies keep the words of a message deleted for me',
-    '    if (wire != null) firePurge(_clearQuotes(conversationId, wire));\n', ''),
+    '      firePurge(_clearQuotes(conversationId, wire));\n    }\n', '    }\n'),
   cr('CR57', 'a hidden app tells the friend his messages were read',
     '    if (_chats.isClientVisible == false) return;\n    if (conversationId != _viewing) return;\n    final peer', '    if (conversationId != _viewing) return;\n    final peer'),
   cr('CR58', 'a chat that is not on screen is reported read',
@@ -1334,11 +1334,9 @@ const LAST_LINE = [
   ll('LL18', 'the store takes the place of a newer line a catch-up brought',
     '      applyNewerLastMessages({conversationId: message});\n', '      updateLastMessage(conversationId, message);\n', CR_TESTS, CONVS),
   ll('LL19', 'a message that runs out during the read is shown',
-    'showable(records, DateTime.now(), tombstoned)', 'showable(records, DateTime.now().subtract(const Duration(seconds: 1)), tombstoned)'),
+    'showable(records, DateTime.now(), tombstoned, latest)', 'showable(records, DateTime.now().subtract(const Duration(seconds: 1)), tombstoned, latest)'),
   ll('LL20', 'a cleared message comes back while its chat is being cleared',
     'if (_cleared[chat] case final over?) {', 'if (_cleared[-1] case final over?) {', LL_START),
-  ll('LL24', 'a countdown that began during the read is lost in the list',
-    'row == null ? null : _inRam(row.id, chat) ?? row;\n', 'row;\n'),
   ll('LL25', 'a chat being cleared never gets a last line again',
     '          unawaited(over.then((_) => _answerFromStore({chat: question})));\n', '', LL_START),
   ll('LL21', 'nobody tells the lookup that a chat is being cleared',
@@ -1350,7 +1348,7 @@ const LAST_LINE = [
   ll('LL26', 'the row jumps to the day the chat was made while the store is read',
     '        _lastMessages[conversationId]?.createdAt ??\n        _lastSought[conversationId]?.at;\n', '        _lastMessages[conversationId]?.createdAt;\n', CR_TESTS, CONVS),
   ll('LL27', 'the row keeps the place of a message that went, for nobody says that none is left',
-    '      _chats.offerLastMessage(question, chat, shown);\n', '      if (shown != null) _chats.offerLastMessage(question, chat, shown);\n'),
+    '      _chats.offerLastMessage(question, chat, left[chat]);\n', '      if (left[chat] != null) {\n        _chats.offerLastMessage(question, chat, left[chat]);\n      }\n'),
   ll('LL28', 'the list is not drawn anew when no message is left',
     '    if (message == null) {\n      notifyListeners();\n', '    if (message == null) {\n', CR_TESTS, CONVS),
   ll('LL29', 'the pinned text of an erased chat comes back with it',
@@ -3355,7 +3353,7 @@ const MUTANTS = [
   },
   {
     id: 'S09', pr: '2.1-3', file: FRAMES, what: 'a paused device is admitted',
-    find: '            : _pause.admit(peer, t.peerDeviceId))', replace: '            : true)', tests: FRAMES_TESTS,
+    find: '            : admit(peer, t.peerDeviceId))', replace: '            : true)', tests: FRAMES_TESTS,
   },
   {
     id: 'S10', pr: '2.1-3', file: FRAMES, what: "receipts and typing spend a paused device's probe",
@@ -3593,19 +3591,19 @@ const MUTANTS = [
   },
   {
     id: 'L04', pr: '2.2-2', file: LADDER, what: 'owed frames survive another account signing in',
-    find: '    if (retry.owner != _account.userId ||\n        clock', replace: '    if (clock', tests: LADDER_TESTS,
+    find: '    if (retry.owner != _account.userId) {\n', replace: '    if (false) {\n', tests: LADDER_TESTS,
   },
   {
     id: 'L05', pr: '2.2-2', file: LADDER, what: 'a retry goes to every peer device, owed or not',
-    find: '        if (retry.peerDevices.contains(t.peerDeviceId)) t,\n', replace: '        t,\n', tests: LADDER_TESTS,
+    find: 'if (toFriend || retry.peerDevices.contains(t.peerDeviceId)) t,', replace: 't,', tests: LADDER_TESTS,
   },
   {
     id: 'L06', pr: '2.2-2', file: LADDER, what: 'a device that refuses a retry is owed nothing more',
-    find: '      if (!answers[i].takenOrFull) continue;\n', replace: '', tests: LADDER_TESTS,
+    find: '(answers[i].takenOrFull ? got : left).add((', replace: 'got.add((', tests: LADDER_TESTS,
   },
   {
     id: 'L07', pr: '2.2-2', file: LADDER, what: 'a retry runs beside one in flight',
-    find: '    if (retry == null || retry.running) return;\n', replace: '    if (retry == null) return;\n', tests: LADDER_TESTS,
+    find: '    return retry.running ??= _run(', replace: '    return retry.running = _run(', tests: ACTION_TESTS,
   },
   {
     id: 'L08', pr: '2.2-2', file: LADDER, what: "a sign-out forgets the owed frames but not their timers (a stale timer fires on the next entry)",
@@ -3629,10 +3627,6 @@ const MUTANTS = [
     find: '    _owed.reset(SendReset.signOut);\n', replace: '', tests: SHELL_OWED,
   },
   {
-    id: 'A01', pr: '2.2-2', file: ACT, what: 'an older send settling after a newer one is owed anyway',
-    find: '    if ((_newestTaken[key] ?? 0) > send) return delivery;\n', replace: '', tests: ACTION_TESTS,
-  },
-  {
     id: 'A02', pr: '2.2-2', file: ACT, what: 'the first sibling that refused is owed as a peer device',
     find: '(i < route.targets.length ? owedPeers : owedSiblings)', replace: '(i <= route.targets.length ? owedPeers : owedSiblings)', tests: ACTION_TESTS,
   },
@@ -3649,24 +3643,12 @@ const MUTANTS = [
     find: '    if (!_failures.isClosed) _failures.add(failure);\n', replace: '    _failures.add(failure);\n', tests: ACTION_TESTS,
   },
   {
-    id: 'A06', pr: '2.2-2', file: ACT, what: 'a sign-out ends the failure stream',
-    find: '      case SendReset.signOut:\n        _newestTaken.clear();\n      case SendReset.dispose:', replace: '      case SendReset.signOut:\n      case SendReset.dispose:', tests: ACTION_TESTS,
-  },
-  {
     id: 'A07', pr: '2.2-2', file: CHATS, what: "a chat's peer is read as the own account",
     find: 'c == null ? null : conv_helpers.getOtherUserId(c, own);', replace: 'c == null ? null : own;', tests: ACTION_TESTS,
   },
   {
-    id: 'A08', pr: '2.2-2', file: ACT, what: 'a sign-out keeps the newest sends (an older send in flight across it owes nothing)',
-    find: '      case SendReset.signOut:\n        _newestTaken.clear();\n', replace: '      case SendReset.signOut:\n        break;\n', tests: ACTION_TESTS,
-  },
-  {
     id: 'A09', pr: '2.2-2', file: MP, what: 'clearAll resets the action sender as a dispose (the chat screen hears no more failures)',
-    find: '    _actions.reset(SendReset.signOut);\n', replace: '    _actions.reset(SendReset.dispose);\n', tests: SHELL_OWED,
-  },
-  {
-    id: 'A10', pr: '2.2-2', file: MP, what: 'clearAll does not reset the action sender (an older action in flight across it owes nothing)',
-    find: '    _actions.reset(SendReset.signOut);\n', replace: '', tests: SHELL_OWED,
+    find: '    _owed.reset(SendReset.signOut);\n', replace: '    _owed.reset(SendReset.signOut);\n    _actions.dispose();\n', tests: SHELL_OWED,
   },
   // F5 (#365): a frame that went out without an answer may be stored; a box
   // action stands on it, and every other reader treats it as not taken.
@@ -3679,16 +3661,16 @@ const MUTANTS = [
     find: '    BoxUnknown(reason: BoxUnknownReason.offline) ||\n', replace: '', tests: SESSION_TESTS,
   },
   {
-    id: 'F503', pr: 'F5', file: ACT, what: 'an action no device answered is undone (F5 back)',
-    find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken)\n', tests: ACTION_TESTS,
+    id: 'F503', pr: 'F5', file: LADDER, what: 'an action no device answered is undone (F5 back)',
+    find: '      if (answers.contains(BoxSendOutcome.taken) ||\n          answers.contains(BoxSendOutcome.unknown)) {\n', replace: '      if (answers.contains(BoxSendOutcome.taken)) {\n', tests: ACTION_TESTS,
   },
   {
-    id: 'F504', pr: 'F5', file: ACT, what: 'the same, seen through the shell: an edit reverted and reported',
-    find: ACT_STANDS, replace: '        : answers.contains(BoxSendOutcome.taken)\n', tests: SHELL_UNANSWERED,
+    id: 'F504', pr: 'F5', file: LADDER, what: 'the same, seen through the shell: an edit reverted and reported',
+    find: '      if (answers.contains(BoxSendOutcome.taken) ||\n          answers.contains(BoxSendOutcome.unknown)) {\n', replace: '      if (answers.contains(BoxSendOutcome.taken)) {\n', tests: SHELL_UNANSWERED,
   },
   {
-    id: 'F505', pr: 'F5', file: ACT, what: 'an action stands only when EVERY frame went unanswered',
-    find: ACT_MAYBE, replace: '        answers.every((a) => a == BoxSendOutcome.unknown);\n', tests: ACTION_TESTS,
+    id: 'F505', pr: 'F5', file: LADDER, what: 'an action stands only when EVERY frame went unanswered',
+    find: '      if (answers.contains(BoxSendOutcome.taken) ||\n          answers.contains(BoxSendOutcome.unknown)) {\n', replace: '      if (answers.contains(BoxSendOutcome.taken) ||\n          answers.every((a) => a == BoxSendOutcome.unknown)) {\n', tests: ACTION_TESTS,
   },
   {
     id: 'F506', pr: 'F5', file: ACT, what: 'a device whose answer never came is not owed the action',
@@ -3696,8 +3678,74 @@ const MUTANTS = [
   },
   {
     id: 'F507', pr: 'F5', file: LADDER, what: 'a retry whose answer never came stops owing that device',
-    find: '      if (!answers[i].takenOrFull) continue;\n', replace: '      if (answers[i] == BoxSendOutcome.failed) continue;\n', tests: LADDER_TESTS,
+    find: '(answers[i].takenOrFull ? got : left).add((', replace: '(answers[i] == BoxSendOutcome.failed ? left : got).add((', tests: LADDER_TESTS,
   },
+  // #368 (decision 170): a pin, an edit and a reaction wait on the device for the line.
+  ...[
+    ['KA01', LADDER, 'an action is not kept on the device before its first frame', '    _retries[action.key] = retry;\n    await _write(retry);\n', '    _retries[action.key] = retry;\n', ACTION_TESTS],
+    ['KA02', LADDER, 'what an earlier start left is not read at a box ready', '    loadKept().then((_) {\n', '    Future<void>.value().then((_) {\n', ACTION_TESTS],
+    ['KA03', ACT, 'two pins of two messages wait side by side', '    final key = pin\n        ? _pinKey(conversationId)\n        : _actionKey', '    final key = pin && false\n        ? _pinKey(conversationId)\n        : _actionKey', ACTION_TESTS],
+    ['KA04', LADDER, 'an action that went stays on the device', '      _kept?.drop(retry.owner, action).ignore();\n', '', ACTION_TESTS],
+    ['KA05', ACT, 'nobody is told that it waits', '        if (!action.replaced) {\n', '        if (false) {\n', ACTION_TESTS],
+    ['KA06', LADDER, 'a refusal undoes an action though an earlier one waits', ' && !action.stood) {', ') {', ACTION_TESTS],
+    ['KA07', LADDER, 'before the friend has it, it goes only to the devices known at the tap', '    final toFriend = action != null && !action.reached;\n', '    final toFriend = action != null && !action.out;\n', ACTION_TESTS],
+    ['KA08', LADDER, 'the device is not asked before a kept action goes again', '      if (!fresh && !await _asOnDevice(key, retry)) return;\n', '', ACTION_TESTS],
+    ['KA09', ACT, 'taken back in silence though a frame may have left', '        waiting.out ||\n', '', ACTION_TESTS],
+    ['KA10', ACT, 'taken back in silence though a second device of ours is to hear of it', '        (_box.outbox?.siblingAddresses().isNotEmpty ?? true) ||\n', '', ACTION_TESTS],
+    ['KA11', ACT, 'a reaction taken off names only the emoji shown here', '? {...may.whereType<String>(), if (may.every((e) => e == null)) emoji}', '? {emoji}', ACTION_TESTS],
+    ['KA12', KEPT, 'an entry looks like a waiting message to the reader of the drawer', "    'c': conversationId,\n", "    'c': conversationId,\n    'w': key,\n    'type': 'text',\n    'content': '',\n    'q': 1,\n", ACTION_TESTS],
+    ['KA13', KEPT, 'an action outlives its message', '      final int seconds => Duration(seconds: seconds),\n', '      final int _ => _life,\n', ACTION_TESTS],
+    ['KA14', ACT, 'an edit of a deleted message still goes', '    for (final type in [E2eEnvelope.typeEdit, E2eEnvelope.typeReact]) {\n', '    for (final type in [E2eEnvelope.typeReact]) {\n', ACTION_TESTS],
+    ['KA15', ACT, 'the pin of a message deleted here does not go: the friend keeps the one before it', '    for (final type in [E2eEnvelope.typeEdit, E2eEnvelope.typeReact]) {\n', '    _owed.drop(_pinKey(conversationId));\n    for (final type in [E2eEnvelope.typeEdit, E2eEnvelope.typeReact]) {\n', ACTION_TESTS],
+    ['KA16', ACT, 'an action on its way lies on the device again after its chat was cleared', '    if (target == null) return _owed.dropChat(conversationId);\n', '    if (target == null) return;\n', SHELL_KEPT],
+    ['KA17', MP, 'the row of an action whose app ended early never shows it', '    onRead: _showKept,\n', '', SHELL_KEPT],
+    ['KA18', `${PART}box_actions.dart`, 'an older reaction comes back over the newer one', '        if (sent) return tapped(row) ?? row;\n', '        if (sent) return row.copyWith(reactions: reactorSet(row.reactions, own, after));\n', SHELL_KEPT],
+    ['KA19', `${PART}box_actions.dart`, 'an edit taken back leaves the mark of an edit', '            clearEditedAt: editedAt == null,\n', '', SHELL_KEPT],
+    ['KA20', KEPT, 'a look and the drop it decides let a newer write between them', '    final turn = _last.then((_) => run());\n', '    final turn = run();\n', ACTION_TESTS],
+    ['KA21', KEPT, 'a write that stood in the queue lands after a sign-out swept', '      if (!still()) return;\n', '', ACTION_TESTS],
+    ['KA22', LADDER, 'the second envelope of an older action goes after a newer one', '      if (n > 0 && gone()) return;\n', '', ACTION_TESTS],
+    ['KA23', MP, 'the shell keeps nothing on the device', '    kept: KeptActions(\n      rows: _signal,\n      open: () => _encryptionProvider!.encryptionService.contentKv,\n    ),\n', '', SHELL_KEPT],
+    ['KA24', MP, 'a message deleted here leaves what waits on it', '    onDeleted: (chat, wire) => _actions.forget(chat, wire).ignore(),\n', '', SHELL_KEPT],
+    ['KA25', LADDER, 'without a connection it is sealed and handed over all the same', '    if (!_onBox) return;\n', '', ACTION_TESTS],
+    ['KA26', KEPT, 'after a restart a device that has it gets it again', '        ..reached = reached\n', '', ACTION_TESTS],
+    ['KA27', `${PART}box_actions.dart`, 'a refused reaction takes the newer one off the row', '        return row.reactionTimes[own] != at.millisecondsSinceEpoch\n', '        return false\n', SHELL_KEPT],
+    ['KA28', ROWS_FILE, 'a chat cleared leaves what is on its way', '      _onDeleted?.call(chat, null);\n', '', SHELL_KEPT],
+    ['KA29', FS_KEPT, 'an action for a friend whose key waits for a yes waits too, instead of being undone', '    if (_holds.containsKey(peer)) return SealFailure.calmHeld.name;\n', '', ACTION_TESTS],
+    ['KA31', LADDER, 'what was dropped while the lists were looked up is sealed and sent', '    if (gone()) return;\n    final toFriend', '    final toFriend', ACTION_TESTS],
+    ['KA32', FS_KEPT, 'a look at the way spends the probe of a full device', '    final admit = look ? _pause.wouldAdmit : _pause.admit;\n', '    final admit = _pause.admit;\n', ACTION_TESTS],
+    ['KA33', ROWS_FILE, 'an older reaction that comes late wins', '  if (last != null && time < last) return null;\n', '', ['test/services/messaging/chat_rows_test.dart']],
+    ['KA34', 'frontend/lib/services/messaging/stored_records.dart', 'a restart forgets when a reaction was made', "        'reactedAt': {\n", "        'reactedAtt': {\n", SHELL_KEPT],
+    ['KA35', ACT, 'the action is kept only once the lists are there', '    await _owed.oweKept(action);\n    final never = await _frames.neverGoes(peer, outbox, addresses);\n', '    final never = await _frames.neverGoes(peer, outbox, addresses);\n    await _owed.oweKept(action);\n', ACTION_TESTS],
+    ['KA36', `${PART}box_actions.dart`, 'a reaction shown already does not reach its record', '        if (sent) return tapped(row) ?? row;\n', '        if (sent) return tapped(row);\n', T_BOX_ACTIONS],
+    ['KA37', ROWS_FILE, 'a newer "off" leaves the reaction of the other device of that person', '  final off = before == emoji || (last != null && time > last);\n', '  final off = before == emoji;\n', ['test/services/messaging/chat_rows_test.dart']],
+    ['KA38', ROWS_FILE, 'a tap that changes nothing leaves no time: an older one that comes late wins', '  if (after == before && time == last) return null;\n', '  if (after == before) return null;\n', ['test/services/messaging/chat_rows_test.dart']],
+    ['KA39', `${PART}box_actions.dart`, 'an edit taken back while the lists were looked up comes back on the own row', '    if (delivery == ActionDelivery.gone) {\n      _conversationsProvider?.editSettled(original, tryAgain: false);\n      return;\n    }\n', '', SHELL_KEPT],
+    ['KA40', ROWS_FILE, 'our own other device may set a time that lies ahead (decision 13)', '    final at = sentAt == null || sentAt.isAfter(receivedAt)\n', '    final at = sentAt == null || (sentAt.isAfter(receivedAt) && actor != _account.userId)\n', ['test/services/messaging/chat_rows_test.dart']],
+    ['KA41', `${PART}box_actions.dart`, 'our next tap may be older than the one the message has', '    final at = now.millisecondsSinceEpoch > last\n', '    final at = now.millisecondsSinceEpoch > 0\n', SHELL_KEPT],
+    ['KA42', KEPT, 'two of a kind refused one after the other: the first one comes back', '    final older? when older.refused || !older.out => older.undone,\n', '', SHELL_KEPT],
+    ['KA43', ACT, 'the copy of an action that waited does not name the peer', '      copyJsons: [for (final e in emojis) build(e, to: peer)],\n', '      copyJsons: [for (final e in emojis) build(e)],\n', T_BOX_ACTIONS],
+    ['KA44', KEPT, 'a tap whose time lies ahead throws other waiting actions away', '        final held = (await _read(own))[action.name];\n        action.onDevice', '        for (final e in (await _read(own)).values) {\n          if (e.isOver(action.at)) await _rows.dropBoxUnsent(own, e.name);\n        }\n        final held = (await _read(own))[action.name];\n        action.onDevice', ACTION_TESTS],
+    ['KA45', `${PART}box_actions.dart`, 'a pin whose chat was cleared keeps the banner', '      if (convs.getConversationById(conversationId)?.pinnedMessageId ==\n          messageId) {\n', '      if (false) {\n', SHELL_KEPT],
+    ['KA46', KEPT, 'the drawer is read before the records are open: the own row never shows the action', '  bool get recordsOpen => _rows.recordsOpen;\n', '  bool get recordsOpen => true;\n', SHELL_KEPT],
+    ['KA47', LADDER, 'a drawer that was not read yet counts as read', '    if (_kept?.recordsOpen == false) return Future.value();\n', '    if (_kept?.recordsOpen == false) {\n      _loaded = (own, Future.value());\n      return Future.value();\n    }\n', ACTION_TESTS],
+    ['KA48', `${PART}send.dart`, 'the lists are there at the second look: what waits is not told', '    _owed.kick();\n', '', SHELL_KEPT],
+    ['KA49', LADDER, 'a kick during a running try is forgotten', '        retry.again = true;\n', '', ACTION_TESTS],
+    ['KA50', LADDER, 'each list looked up asks a device again that refused', '      if (!line && !retry.early) continue;\n', '', ACTION_TESTS],
+    ['KA51', `${PART}box_actions.dart`, 'a waiting pin ends with the timer of its message', '      on: true,\n    );\n    if (delivery', '      on: true,\n      endsAt: target.expiresAt,\n    );\n    if (delivery', SHELL_KEPT],
+    ['KA52', ACT, 'the notice on a message with a timer promises that it goes', '                : BoxActionFailure.waitsWhileThere,\n', '                : BoxActionFailure.waits,\n', ACTION_TESTS],
+    ['KA53', LADDER, 'the count of failed tries stays after the box is back', '      retry.attempts = 0;\n', '', LADDER_TESTS],
+    ['KA54', LADDER, 'refused right after an unanswered try: undone though the friend may have it', '        if (left) retry.refused = false;\n', '', ACTION_TESTS],
+    ['KA55', LADDER, 'a message frame owed while the kept actions are read goes again at once', '        if (value.action == null || here.contains(key)) continue;\n', '        if (here.contains(key)) continue;\n', SHELL_KEPT],
+    ['KA56', SR_FILE, 'a read does not hear of a write that ran when it began', '    final written = {..._writing};\n', '    final written = <(int?, int), MessageModel>{};\n', SR],
+    ['KA57', SR_FILE, 'a read does not hear of what is written until it ends', '      written[key] = decrypted;\n', '      if (written.containsKey(key)) written[key] = decrypted;\n', SR],
+    ['KA58', SR_FILE, 'what is written stays for ever: a later change starts from it', '      if (identical(_writing[key], decrypted)) _writing.remove(key);\n', '', SR],
+    ['KA59', SR_FILE, "a row is another account's of the same id", '    final own = _account.userId;\n    final written', '    final own = _writing.keys.firstOrNull?.$1;\n    final written', SR],
+    ['KA60', ROWS_FILE, 'the chat is read while its row changes: the old row stands, and is written back', '      for (final row in rows.map(latest))\n', '      for (final row in rows)\n', SHELL_KEPT],
+    ['KA61', ROWS_FILE, 'a row looked up while it changes is the old one', '      return latest(row);\n', '      return row;\n', CR_TESTS],
+    ['KA62', ROWS_FILE, 'a reply that changes while its quote is cleared is written back as it was', '            (stored == null ? null : latest(stored));\n', '            stored;\n', CR_TESTS],
+    ['KA63', ROWS_FILE, 'the chat list takes a line that changed while it was read', '      final row = latest(stored);\n', '      final row = stored;\n', [...CR_TESTS, ...SHELL_KEPT]],
+    ['KA30', LADDER, 'our other devices get no copy of an action that waited', '    final toOurs = action != null && action.siblings == null;\n', '    final toOurs = action != null && action.siblings == null && action.peer < 0;\n', T_BOX_ACTIONS],
+  ].map(([id, file, what, find, replace, tests]) => ({ id, pr: '#368', file, what, find, replace, tests })),
   {
     id: 'F508', pr: 'F5', file: OBX, what: 'a message frame whose answer never came is not owed',
     find: '        if (answers[i].takenOrFull) continue;\n', replace: '        if (answers[i] != BoxSendOutcome.failed) continue;\n', tests: SEND_TESTS,
@@ -3750,15 +3798,15 @@ const MUTANTS = [
   // The delete-only undo (E19o, program §2.1 item 30).
   {
     id: 'F531', pr: 'F5c', file: ACT, what: 'a delete no device answered stands again (E19o undone)',
-    find: DELETE_UNANSWERED, replace: '', tests: ACTION_TESTS,
+    find: '        : answers.contains(BoxSendOutcome.taken)\n', replace: '        : answers.any((a) => a == BoxSendOutcome.taken || a == BoxSendOutcome.unknown)\n', tests: ACTION_TESTS,
   },
   {
     id: 'F532', pr: 'F5c', file: ACT, what: 'the same, seen through the shell: the delete done, not reported, re-sent',
-    find: DELETE_UNANSWERED, replace: '', tests: SHELL_UNANSWERED,
+    find: '        : answers.contains(BoxSendOutcome.taken)\n', replace: '        : answers.any((a) => a == BoxSendOutcome.taken || a == BoxSendOutcome.unknown)\n', tests: SHELL_UNANSWERED,
   },
   {
     id: 'F533', pr: 'F5c', file: ACT, what: 'a delete only our sibling took is undone too',
-    find: ACT_STANDS, replace: '        : (type != E2eEnvelope.typeDelete &&\n                  answers.contains(BoxSendOutcome.taken)) ||\n              unansweredStands\n', tests: ACTION_TESTS,
+    find: '        : answers.contains(BoxSendOutcome.taken)\n', replace: '        : false\n', tests: ACTION_TESTS,
   },
   {
     id: 'F534', pr: 'F5c', file: ACT, what: 'a failed delete still owes its frames to the devices that did not answer',
@@ -3887,7 +3935,7 @@ const MUTANTS = [
   },
   {
     id: 'X04', pr: 'reset-tests', file: MP, what: 'a dispose does not reset the action sender (the failure stream stays open)',
-    find: '    _actions.reset(SendReset.dispose);\n', replace: '', tests: SHELL_RESET_CALLS,
+    find: '    _actions.dispose();\n', replace: '', tests: SHELL_RESET_CALLS,
   },
   {
     id: 'X05', pr: 'reset-tests', file: SIG, what: "a disconnect stops only the voice timers (the peer's typing expiry runs on)",
@@ -4165,8 +4213,8 @@ const MUTANTS = [
   },
   {
     id: 'KR9', pr: '2.3-2', file: MP, what: 'sign-out resets the outbox after the account is forgotten (its kept copies stay)',
-    find: '    _outbox.reset(OutboxReset.signOut);\n    _owed.reset(SendReset.signOut);\n    _actions.reset(SendReset.signOut);\n    _frames.reset(SendReset.signOut);\n    _catchUp.reset();\n    _account.userId = null;\n',
-    replace: '    _owed.reset(SendReset.signOut);\n    _actions.reset(SendReset.signOut);\n    _frames.reset(SendReset.signOut);\n    _catchUp.reset();\n    _account.userId = null;\n    _outbox.reset(OutboxReset.signOut);\n',
+    find: '    _outbox.reset(OutboxReset.signOut);\n    _owed.reset(SendReset.signOut);\n    _frames.reset(SendReset.signOut);\n    _catchUp.reset();\n    _account.userId = null;\n',
+    replace: '    _owed.reset(SendReset.signOut);\n    _frames.reset(SendReset.signOut);\n    _catchUp.reset();\n    _account.userId = null;\n    _outbox.reset(OutboxReset.signOut);\n',
     tests: RESETS,
   },
   {

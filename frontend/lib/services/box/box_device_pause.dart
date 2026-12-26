@@ -29,15 +29,18 @@ class BoxDevicePause {
   bool isPaused(int userId, int deviceId) =>
       _paused.containsKey((userId, deviceId));
 
+  /// What [admit] would answer now, spending nothing.
+  bool wouldAdmit(int userId, int deviceId) {
+    final pause = _paused[(userId, deviceId)];
+    return pause == null || !clock.now().isBefore(pause.probeAt);
+  }
+
   /// Whether a frame may be sealed to [deviceId] of [userId] now. Answering
   /// yes for a paused device spends its probe: the next one is a doubled
   /// wait away.
   bool admit(int userId, int deviceId) {
-    final pause = _paused[(userId, deviceId)];
-    if (pause == null) return true;
-    final now = clock.now();
-    if (now.isBefore(pause.probeAt)) return false;
-    pause.spendProbe(now);
+    if (!wouldAdmit(userId, deviceId)) return false;
+    _paused[(userId, deviceId)]?.spendProbe(clock.now());
     return true;
   }
 
