@@ -20,6 +20,21 @@ Tag `v0.2.151` on `ef14677e`, the commit of web 0.2.151. Against 0.2.145 (the co
 
 Offered since 20:36 UTC. Minutes before, the published 0.2.137 was signed in on the live server with a friend, ten texts, two photos and two voice notes, and closed. After the offer: a cold start, "Nowa wersja aplikacji, 0.2.151, Pobierz" above the chats, Chrome, the install, "Open". The pages are those of `docs/runbooks/android-update-signs.md`, word for word. Still signed in, the line gone, also at the second start; the installed file has the signed hash. The server was healthy after 10 s, and the web server's error log has no line of that evening.
 
+## On a real phone, after the offer
+
+A Xiaomi with Android 11 and MIUI 12.5, by the owner's yes, 21:08 to 21:36 UTC. The published 0.2.145 with a real account in it took the offer by taps alone: the pages are in `docs/runbooks/android-update-signs.md`. Signed in as before, the same chat list at the first and at the second start (the app swiped away in between), first install date kept, the installed file has the signed hash. Then with one throwaway friend on the live server:
+
+| What | Seen |
+|---|---|
+| Texts, replies, edits, photo, voice note, short video, ping, both ways; an invitation, a heart and a deletion for both from the phone | right |
+| A file and a GIF from the friend | right. From the phone not played: MIUI drops a script's tap on a file in Android's picker, and the GIF search was off |
+| Push: the app behind; swiped away; swiped away and the screen off for 5 minutes | the card after 0.5 s, 3.7 s, 3.3 s. The phone hung on its charger, so it never slept deeply |
+| Keyboard and message box | one tap opens it, the box goes up with it and back down, also after Home |
+| A text without a line (Wi-Fi off for a minute) | red with "Ponów" at once; it does not go by itself when the line is back; one tap, at the friend once |
+| The app's log | no line of a loss |
+
+**A phone whose clock is ahead shows quick answers the wrong way round, on its own screen only.** Its clock was 1.9 s ahead of the friend's, and the friend's answer came sooner than that: it stood above the text it answered, twice. At the friend the order was right.
+
 ## What Android gets for the first time
 
 Android 16, the tag's code built for the test server, friends in browsers on 0.2.151. 47 numbered checks, 46 right; the other one stands under "Two things" below.
@@ -53,6 +68,6 @@ Android 16, the tag's code built for the test server, friends in browsers on 0.2
 
 ## Not shown
 
-- A real phone, a month of history, a phone on its side.
-- GIF, file, video and ping on Android. They were not in the plan, and nothing under `frontend/android` changed.
+- A month of history, a phone on its side, a phone that sleeps deeply on its battery.
+- A file and a GIF sent from an Android phone.
 - An update from anything older than 0.2.137.

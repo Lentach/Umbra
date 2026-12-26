@@ -332,8 +332,8 @@ SHA256 `a6469506a5e500785c6f7cf74157107af1add7752484731179574a6cee05bf65`. Signe
 `fc3bcd1e346875f59ac66ed6490a896366798441c97b6391d11a1470ff0ed9ea`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the
 signature.
 - **Tried:** `messaging-refactor-archive/release-0.2.151/android.md`. The signed file against the live server over 0.2.145, and over 0.2.137 by the
-  line in the app and taps alone. The tag's code on Android 16 against the test server: 47 checks, 46 right, the other one is old (#479). **Not on a real
-  phone.**
+  line in the app and taps alone. The tag's code on Android 16 against the test server: 47 checks, 46 right, the other one is old (#479). After the offer on a
+  real phone, a Xiaomi with MIUI 12.5: over 0.2.145 by taps alone, then the everyday things with one throwaway friend.
 - **0.2.152 is taken** by the way-back file (20152, the plain code of `v0.2.145`; `way-back.md` there), so the next version is 0.2.153, the web's
   included. The offer goes back by `.env.bak.pre-apk-0.2.151`, the server image is `rollback-166b4add`.
 
