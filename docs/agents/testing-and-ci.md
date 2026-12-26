@@ -40,7 +40,9 @@ These spend the shared `/auth/register` bucket, so they are opt-in and run on th
 - The enrolled-lock probe also runs in that job.
 
 Origin-wide Web Lock probe: `node scripts/verify-session-lock-probe.mjs` (also the `session-lock`
-CI job).
+CI job). The iPhone's focus guard: `node scripts/verify-focus-guard-probe.mjs`, the same job. Both
+run a page of `frontend/tool` through `scripts/browser-probe.mjs`: seconds, where
+`flutter test --platform chrome` hangs.
 
 ## The everyday situations (`scripts/situations`), by hand, before a web release
 
