@@ -385,8 +385,8 @@ final class FrameSender {
   /// our own siblings', as [seal] builds them — all at once, each kept as
   /// [boxFrameMode] says for a [message] or an action, and applies the
   /// answers to the pause ([noteAnswers]). A delivery that threw is a frame
-  /// not taken, as `deliver` answers a failed seal: the frames other devices
-  /// took still stand (E19l). The answers, in [frames]' order.
+  /// that never left: the frames other devices took still stand (E19l). The
+  /// answers, in [frames]' order.
   Future<List<BoxSendOutcome>> deliver(
     BoxOutbox outbox,
     int peer,
@@ -402,7 +402,7 @@ final class FrameSender {
           frames[i],
           mode: boxFrameMode(message: message, toPeer: i < peerFrames),
           permit: i < peerFrames ? permit : null,
-        ).catchError((Object _) => BoxSendOutcome.failed),
+        ).catchError((Object _) => BoxSendOutcome.notSent),
     ]);
     noteAnswers(peer, frames, answers, peerFrames: peerFrames);
     return answers;

@@ -1635,7 +1635,7 @@ void main() {
       await storeSent(record);
       await encryption.store.dropBoxUnsent(own, 't1');
       lookup.complete();
-      expect(await running, isFalse);
+      expect(await running, isTrue, reason: 'the friend has it');
       expect(box.delivered, isEmpty);
       expect([for (final m in rows()) m.wireId], [wire]);
     });
@@ -2061,10 +2061,10 @@ void main() {
     ]);
     box.gateClosed = true;
     await send('t1');
-    // The pump tries it and the box does not take it: it waits on.
+    // The pump tries it and the connection is gone: it waits on.
     box
       ..gateClosed = false
-      ..refuse.add(4);
+      ..offline.add(4);
     outbox.kickAll();
     await settle();
     expect(seen, {
@@ -2471,6 +2471,25 @@ void main() {
       showChat([pending('t1')]);
       expect(await send('t1'), isTrue);
     });
+
+    for (final (name, shut) in [
+      ('a gate that is shut', () => box.gateClosed = true),
+      ('an old address of his', () => box.staleAddresses.add('sid-4')),
+    ]) {
+      test('that it is read, or given up on, opens nothing else: $name still '
+          'holds the message', () async {
+        await twoWait();
+        shut();
+        box.line = BoxLine.reading;
+        outbox.kick(bob);
+        await settle();
+        box.line = BoxLine.open;
+        outbox.caughtUp();
+        await settle(80);
+        expect(told(rows()), [('A', 'waits'), ('B', 'waits')]);
+        expect(encryption.encryptCalls, isEmpty);
+      });
+    }
   });
 
   group('a try of a message that waits (#479)', () {
@@ -2559,6 +2578,28 @@ void main() {
       });
     }
 
+    test('one of our own devices has no address: what waits is red, as a '
+        'message sent at once is already today, and not more often', () async {
+      encryption.lists[own] = enrolledList([1, 3]);
+      await keepWaiting(first, text: 'A');
+      showChat([
+        ...await outbox.unsentRows(chat),
+        pending('t1', id: -102, text: 'at once'),
+      ]);
+      outbox.kick(bob);
+      await settle(80);
+      expect(await send('t1', text: 'at once'), isFalse);
+      expect(told(rows()), [('A', 'failed'), ('at once', 'failed')]);
+
+      box.siblings[3] = boxAddress(3);
+      encryption.sessions.add((own, 3));
+      outbox
+        ..kick(bob)
+        ..kickAll();
+      await settle(80);
+      expect(box.delivered, isEmpty, reason: 'both ask for the tap');
+    });
+
     for (final (name, lose, find) in [
       (
         'the contact store is closed',
@@ -2637,6 +2678,55 @@ void main() {
         expect(frame.contains('A page'), status == 200);
       });
     }
+
+    test('is asked for once as well when the message was sent at the tap and '
+        'then had to wait', () async {
+      showChat([pending('t1', text: 'https://example.com/a')]);
+      final times = await asked(() async {
+        box.gateClosed = true;
+        await send('t1', text: 'https://example.com/a');
+        expect(rowOf('t1').waitingToSend, isTrue);
+        box.gateClosed = false;
+        outbox.kick(bob);
+        await settle(80);
+      }, () => http.Response('', 404));
+      expect(times, 1);
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
+    });
+
+    test('is asked for again by a Retry when there was no connection to ask '
+        'over', () async {
+      showChat([pending('t1', text: 'https://example.com/a')]);
+      var reached = false;
+      final times = await asked(
+        () async {
+          box
+            ..line = BoxLine.down
+            ..offline.add(4);
+          await send('t1', text: 'https://example.com/a');
+          expect(told(rows()), [('https://example.com/a', 'failed')]);
+          box
+            ..line = BoxLine.open
+            ..offline.clear()
+            ..delivered.clear();
+          reached = true;
+          await outbox.retry('t1');
+          await settle(80);
+        },
+        () => reached
+            ? http.Response(
+                '<html><head><title>A page</title></head></html>',
+                200,
+                headers: {'content-type': 'text/html'},
+              )
+            : throw http.ClientException('no connection'),
+      );
+      expect(times, 2);
+      expect(
+        utf8.decode(box.delivered.single.$2.signal),
+        contains('A page'),
+      );
+    });
 
     test('is not asked for without a connection, and nothing is sealed', () async {
       await keepWaiting('w1', text: 'https://example.com/a');
@@ -2747,6 +2837,8 @@ void main() {
       other.outbox.kick(bob);
       await settle();
       expect(wordsIn(other.box), ['A']);
+      // It sends nothing after this one.
+      other.box.line = BoxLine.down;
 
       showChat([pending('temp_2_1_5', text: 'B')]);
       unawaited(send('temp_2_1_5', text: 'B'));
@@ -2756,6 +2848,7 @@ void main() {
       answer.complete();
       await settle(200);
       expect(wordsIn(box), ['B']);
+      expect(told(rows()), [('B', 'sent')]);
       expect(encryption.encryptCalls, hasLength(2));
     });
 

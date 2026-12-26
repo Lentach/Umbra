@@ -611,6 +611,8 @@ class ConnectionProvider extends ChangeNotifier {
               messaging.resendOwedFrames();
               _conversationsProvider?.boxConnected();
             }
+            // What the box held is read: the line of waiting messages goes.
+            ..onCaughtUp = messaging.onBoxCaughtUp
             // The journal was judged: the last clause of the gate.
             ..onJournalJudged = messaging.kickSendPumps
             // The labelling of untagged addresses ended: what waited for it

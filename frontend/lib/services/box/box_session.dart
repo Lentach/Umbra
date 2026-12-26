@@ -34,6 +34,14 @@ part 'box_session_wiring.dart';
 /// sent again. The event is throttled at 30 / 15 min.
 const Duration kRequestQueueRetry = Duration(minutes: 1);
 
+/// How long the inbox may stand still before our waiting messages go without
+/// the rest of it (#479): one more try of a `subscribe` or an ack that got no
+/// answer, and the answer to that, fit in.
+const Duration kBoxCatchUpStill = Duration(minutes: 1);
+
+/// The longest they wait for it, however much still comes.
+const Duration kBoxCatchUpLimit = Duration(minutes: 5);
+
 /// One account session's link to the box (metadata-privacy PR3.1 slice (a)):
 /// owns the [BoxClient] and keeps this device's REQUEST queue published on
 /// the account socket (`setRequestQueue`, wire.md "First contact").
@@ -516,9 +524,9 @@ class BoxSession
   }) async => switch (await _sealAndSend(to, body, mode, permit: permit)) {
     BoxOk() => BoxSendOutcome.taken,
     BoxRefused(code: BoxCode.queueFull) => BoxSendOutcome.full,
-    BoxRefused() ||
+    BoxRefused() => BoxSendOutcome.failed,
     BoxUnknown(reason: BoxUnknownReason.offline) ||
-    null => BoxSendOutcome.failed,
+    null => BoxSendOutcome.notSent,
     // Emitted, then no answer (F5). `BoxClient.send` builds its frame
     // without an await, so its `disconnected` always follows the emit.
     BoxUnknown() => BoxSendOutcome.unknown,
@@ -919,7 +927,16 @@ class BoxSession
       : _receiving == 0 && _box.followsAll && _inbox.quietFor(kBoxQuiet);
 
   @override
-  BoxLine get line => boxReady ? BoxLine.open : BoxLine.down;
+  BoxLine get line => !_box.connected
+      ? BoxLine.down
+      : _inboxRead
+      ? BoxLine.open
+      : BoxLine.reading;
+
+  /// What the box held for this device when its connection came up is read, or
+  /// was given up on ([_watchCatchUp]).
+  bool _inboxRead = false;
+  Timer? _catchUpLook;
 
   @override
   Future<bool> whenBoxReady() => _box.states.any((s) => s == BoxState.ready);
@@ -1053,6 +1070,7 @@ class BoxSession
     if (_disposed) return;
     _disposed = true;
     _retry?.cancel();
+    _catchUpLook?.cancel();
     _swap.dispose();
     _rotation.dispose();
     _friends.dispose();

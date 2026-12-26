@@ -50,7 +50,7 @@ void main() {
   late ContactQueue bobs;
   late DateTime now;
   final cipher = _SlowCipher();
-  final seal = QueueSeal(cipher: cipher, away: hereAway);
+  late QueueSeal seal;
 
   /// While false, no `subscribe` is answered.
   late bool answering;
@@ -64,9 +64,15 @@ void main() {
   /// While set, the read of a delivery is under way.
   Completer<void>? reading;
 
-  /// The session over its fakes, its clock [at] (the hand-set [now] unless
-  /// given).
-  Future<void> build([DateTime Function()? at]) async {
+  /// How many were read.
+  late int reads;
+
+  /// The session over its fakes, its clock the hand-set [now]; in [fakeTime]
+  /// that of the zone, and nothing made outside of it: a future of another zone
+  /// never completes there, and the seals and signatures wait for the last one.
+  Future<void> build({bool fakeTime = false}) async {
+    seal = QueueSeal(cipher: cipher, away: hereAway);
+    reads = 0;
     SharedPreferences.setMockInitialValues({});
     final kv = await PrefsContentKv.open();
     final store = ContactStore(
@@ -117,17 +123,18 @@ void main() {
       };
     session = BoxSession(
       box: BoxClient(
-        signer: hereSigner,
+        signer: fakeTime ? const Ed25519BoxSigner() : hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: sockets.call,
       ),
       store: store,
       emit: (_, _) {},
       seal: seal,
-      now: at ?? () => now,
+      now: fakeTime ? () => clock.now() : () => now,
     )
       ..consumer = ((_) async {
         await reading?.future;
+        reads++;
         return true;
       })
       ..start();
@@ -321,7 +328,7 @@ void main() {
     }) {
       session.dispose();
       fakeAsync((time) {
-        unawaited(build(() => clock.now()));
+        unawaited(build(fakeTime: true));
         time.elapse(const Duration(seconds: 1));
         told = [];
         session.onCaughtUp = () => told.add(session.line);
@@ -348,6 +355,7 @@ void main() {
         expect(told, [BoxLine.open]);
         unawaited(delivered(1));
         time.elapse(const Duration(minutes: 10));
+        expect(reads, 1);
         expect(told, hasLength(1), reason: 'what comes later is no inbox');
         expect(session.line, BoxLine.open);
 
@@ -379,6 +387,7 @@ void main() {
           unawaited(delivered(n));
           time.elapse(const Duration(seconds: 2));
         }
+        expect(reads, 40);
         expect(told, isEmpty);
         time.elapse(const Duration(seconds: 2));
         expect(told, [BoxLine.open]);
@@ -402,7 +411,14 @@ void main() {
       inFakeTime((time) {
         acked = null;
         unawaited(delivered(1));
+        // It is read once its ack is given up on: the last thing that comes.
+        time.elapse(const Duration(seconds: 16));
+        expect(reads, 1);
         givenUpAfterAMinute(time);
+        expect(
+          sockets.last.emitted.where((f) => f.event == 'ack').length,
+          greaterThan(1),
+        );
       });
     });
 
@@ -412,6 +428,7 @@ void main() {
           unawaited(delivered(n));
           time.elapse(const Duration(milliseconds: 2500));
         }
+        expect(reads, 118);
         expect(told, isEmpty);
         for (var n = 119; n <= 124; n++) {
           unawaited(delivered(n));
