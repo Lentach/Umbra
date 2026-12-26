@@ -9,7 +9,7 @@ import 'web_focus_guard_stub.dart'
 // web implementation (which only loads under dart.library.js_interop).
 void Function(String id, Rect rect) _registerImpl = _register;
 void Function(String id) _unregisterImpl = impl.unregisterFocusGuardRect;
-void Function() _messageBoxTapImpl = impl.keepFocusAfterMessageBoxTap;
+void Function() _keepFocusImpl = impl.keepMessageBoxFocus;
 
 // The web half knows nothing of Flutter: a plain browser page plays it
 // (scripts/verify-focus-guard-probe.mjs).
@@ -31,24 +31,25 @@ void registerFocusGuardRect(String id, Rect rect) => _registerImpl(id, rect);
 /// Removes the guard rect for [id].
 void unregisterFocusGuardRect(String id) => _unregisterImpl(id);
 
-/// To be called at every tap on the message box: the mousedown iOS still owes
-/// the tap then cannot take the focus the tap has just given.
-void keepFocusAfterMessageBoxTap() => _messageBoxTapImpl();
+/// To be called wherever a tap gives the message box the focus, the tap on the
+/// box itself or one on "Reply": the mousedown iOS still owes that tap then
+/// cannot take the focus away again.
+void keepMessageBoxFocus() => _keepFocusImpl();
 
 @visibleForTesting
 void setFocusGuardHooksForTest({
   void Function(String id, Rect rect)? register,
   void Function(String id)? unregister,
-  void Function()? messageBoxTap,
+  void Function()? keepFocus,
 }) {
   if (register != null) _registerImpl = register;
   if (unregister != null) _unregisterImpl = unregister;
-  if (messageBoxTap != null) _messageBoxTapImpl = messageBoxTap;
+  if (keepFocus != null) _keepFocusImpl = keepFocus;
 }
 
 @visibleForTesting
 void resetFocusGuardHooksForTest() {
   _registerImpl = _register;
   _unregisterImpl = impl.unregisterFocusGuardRect;
-  _messageBoxTapImpl = impl.keepFocusAfterMessageBoxTap;
+  _keepFocusImpl = impl.keepMessageBoxFocus;
 }

@@ -70,7 +70,7 @@ final _promises = <String, bool Function()>{
     _fingerTaps(_box);
     _heldBack('touchstart', _view);
     final first = _heldBack('mousedown', _view);
-    keepFocusAfterMessageBoxTap();
+    keepMessageBoxFocus();
     _heldBack('touchend', _view);
     return first && _heldBack('mousedown', _view);
   },
@@ -110,7 +110,7 @@ final _promises = <String, bool Function()>{
   },
   "an iPad's mouse is no finger": () {
     _press('mouse');
-    keepFocusAfterMessageBoxTap();
+    keepMessageBoxFocus();
     _box.focus();
     return !_heldBack('mousedown', _view);
   },
@@ -164,7 +164,7 @@ void _press(String kind) => _view.dispatchEvent(
 void _fingerTaps(web.HTMLElement field) {
   _press('touch');
   _heldBack('touchstart', _view);
-  if (field == _box) keepFocusAfterMessageBoxTap();
+  if (field == _box) keepMessageBoxFocus();
   field.focus();
   _heldBack('touchend', _view);
 }

@@ -41,6 +41,9 @@ mixin _ComposerCore on State<ChatInputBar> {
 
   void _requestComposerFocus() {
     if (!mounted || !_focusNode.canRequestFocus) return;
+    // The tap that asks for it is somewhere else, on "Reply" for one: its late
+    // mousedown would hit the view there.
+    keepMessageBoxFocus();
     if (!_focusNode.hasFocus) {
       _focusNode.requestFocus();
     }

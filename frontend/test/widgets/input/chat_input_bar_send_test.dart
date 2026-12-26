@@ -248,7 +248,7 @@ void main() {
     'the focus guard hears every tap on the message box, and nothing else',
     (tester) async {
       var taps = 0;
-      setFocusGuardHooksForTest(messageBoxTap: () => taps++);
+      setFocusGuardHooksForTest(keepFocus: () => taps++);
       addTearDown(resetFocusGuardHooksForTest);
       await _pump(tester);
       final box = find.byType(TextField);

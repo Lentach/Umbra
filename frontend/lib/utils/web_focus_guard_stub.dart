@@ -11,4 +11,4 @@ void registerFocusGuardRect(
 
 void unregisterFocusGuardRect(String id) {}
 
-void keepFocusAfterMessageBoxTap() {}
+void keepMessageBoxFocus() {}

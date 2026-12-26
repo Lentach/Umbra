@@ -24,12 +24,12 @@ web.Element? _savedElement;
 // focus away: no keyboard, or one that goes again. Counted on an iPhone with iOS
 // 27.3 (#479): 34 of 34 such taps went wrong, 0 of 11 with it held back.
 //
-// So for a second after a tap on the message box no mousedown moves the focus
-// away from the field that has it. Not one mousedown for one tap: with quick
+// So for a second after a tap has given the message box the focus no mousedown
+// moves the focus away from the field that has it. Not one mousedown for one tap: with quick
 // taps the first one's comes when the second finger is down already. A tap on
 // the chat still ends the typing: Flutter does that at the pointerdown.
 const _lateMouseDownMs = 1000;
-double _messageBoxTappedAt = double.negativeInfinity;
+double _focusGivenAt = double.negativeInfinity;
 
 /// Whether the last press was a mouse's (an iPad can have one): it owes nothing.
 bool _mouse = false;
@@ -65,8 +65,8 @@ void unregisterFocusGuardRect(String id) {
   _rects.remove(id);
 }
 
-void keepFocusAfterMessageBoxTap() {
-  if (!_mouse) _messageBoxTappedAt = web.window.performance.now();
+void keepMessageBoxFocus() {
+  if (!_mouse) _focusGivenAt = web.window.performance.now();
 }
 
 void _onPointerDownCapture(web.Event event) {
@@ -74,7 +74,7 @@ void _onPointerDownCapture(web.Event event) {
 }
 
 void _onMouseDownCapture(web.Event event) {
-  if (web.window.performance.now() - _messageBoxTappedAt < _lateMouseDownMs) {
+  if (web.window.performance.now() - _focusGivenAt < _lateMouseDownMs) {
     final active = web.document.activeElement;
     if (_isEditable(active) && event.target != active) event.preventDefault();
     return;
