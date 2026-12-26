@@ -236,7 +236,8 @@ class MemorySecureKv implements SecureKv {
 }
 
 /// Reversible keyed stand-in for AES-GCM: enough to prove that a wrong KEK
-/// fails to open, without needing the native webcrypto library.
+/// fails to open, without needing the native webcrypto library. The WHOLE key
+/// goes in front: with a part of it two keys could pass for one.
 class FakeContentSealer implements ContentSealer {
   @override
   Future<Uint8List?> seal(Uint8List key, Uint8List plaintext) async =>

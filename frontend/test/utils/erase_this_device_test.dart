@@ -49,13 +49,18 @@ void main() {
     return page;
   }
 
-  Future<void> erase(_Page page) => eraseThisDevice(
+  /// [before] runs right before the first wipe, [after] right after each one.
+  Future<void> erase(
+    _Page page, {
+    Future<void> Function()? before,
+    Future<void> Function(int round)? after,
+  }) => eraseThisDevice(
     signOut: () async => true,
     disconnect: () {},
-    forgetKeys: page.lock.beforeErase,
-    eraser: _Eraser(passcodes),
+    forgetKeys: page.lock.forgetKeysForErase,
+    eraser: _Eraser(passcodes, before: before, after: after),
     reportPartial: () {},
-    rereadPasscode: page.lock.afterErase,
+    rereadPasscode: page.lock.initialize,
   );
 
   for (final locked in [false, true]) {
@@ -109,14 +114,12 @@ void main() {
     'a tab that starts while everything is being erased starts once more',
     () async {
       final here = await open();
-      await here.lock.beforeErase();
-      final late = await open();
+      late _Page started;
 
-      await _Eraser(passcodes).eraseEverything();
-      await here.lock.afterErase();
+      await erase(here, before: () async => started = await open());
       await pumpEventQueue();
 
-      expect(late.restarts, 1);
+      expect(started.restarts, 1);
     },
   );
 
@@ -132,8 +135,8 @@ void main() {
 
       var done = false;
       unawaited(erase(page).then((_) => done = true));
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 6)); // before the first wipe
+      await tester.pump(const Duration(seconds: 6)); // before the second one
 
       expect(done, isTrue);
       expect(page.lock.state, PasscodeLockState.disabled);
@@ -163,19 +166,7 @@ class _Page {
       siteAnswers: () async => true,
     );
     _service
-      ..debugSetDualStorage(
-        DualStorage(
-          const FlutterSecureStorage(),
-          sigKeys: ContentKeyManager(
-            _secure,
-            keyPrefix: ContentKeyManager.sigKeyPrefix,
-            wrap: _vault,
-          ),
-          sigSealer: FakeContentSealer(),
-          sigLock: <T>(name, action) => action(),
-          debugForceSealedWeb: true,
-        ),
-      )
+      ..debugSetDualStorage(keys)
       ..debugSetContentKvOpener(
         () async => SealedWebContentKv.open(
           prefs: await SharedPreferences.getInstance(),
@@ -191,6 +182,19 @@ class _Page {
     meta: _secure,
   );
   final EncryptionService _service = EncryptionService();
+
+  /// The store of the Signal keys and sessions.
+  late final DualStorage keys = DualStorage(
+    const FlutterSecureStorage(),
+    sigKeys: ContentKeyManager(
+      _secure,
+      keyPrefix: ContentKeyManager.sigKeyPrefix,
+      wrap: _vault,
+    ),
+    sigSealer: FakeContentSealer(),
+    sigLock: <T>(name, action) => action(),
+    debugForceSealedWeb: true,
+  );
   final PasscodeUnlockGate gate = PasscodeUnlockGate();
   late final PasscodeProvider lock;
   late Future<void> Function() revoke;
@@ -223,16 +227,21 @@ class _Page {
 
 /// Empties the disk, as the real one does in the browser.
 class _Eraser implements LocalDataEraser {
-  _Eraser(this._passcodes);
+  _Eraser(this._passcodes, {this.before, this.after});
 
   final MemoryPasscodeStore _passcodes;
+  final Future<void> Function()? before;
+  final Future<void> Function(int round)? after;
+  int _round = 0;
 
   @override
   Future<LocalDataEraseReport> eraseEverything() async {
+    if (++_round == 1) await before?.call();
     await (await SharedPreferences.getInstance()).clear();
     await SharedPreferencesAsync().clear();
     await const FlutterSecureStorage().deleteAll();
     _passcodes.record = PasscodeRecord.disabled;
+    await after?.call(_round);
     return const LocalDataEraseReport(failed: []);
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/services/contacts/contact_backup.dart';
@@ -110,10 +111,10 @@ void main() {
       );
 
       // Read the plaintext the codec produced, not the model: the promise is
-      // about the BYTES the server is handed. Strip the fake sealer's 4-byte
-      // key prefix, then the codec's own `uint32be(length)` pad frame.
+      // about the BYTES the server is handed, past the codec's own
+      // `uint32be(length)` pad frame.
       final blob = await codec.sealPayload(ck, payload);
-      final framed = base64Decode(blob).sublist(4);
+      final framed = (await FakeContentSealer().unseal(ck, base64Decode(blob)))!;
       final length = (framed[0] << 24) |
           (framed[1] << 16) |
           (framed[2] << 8) |
@@ -156,12 +157,13 @@ void main() {
       // straight into a contact count for anyone holding a database dump.
       // One contact and ten must be indistinguishable by length.
       expect(await sealedLength(1), await sealedLength(10));
-      // And every bucket is a whole number of blocks (+ the fake sealer's
-      // 4-byte prefix), never the payload's natural size.
-      expect((await sealedLength(1) - 4) % kContactBackupPadBlock, 0);
+      // And every bucket is a whole number of blocks (+ what the fake sealer
+      // puts in front), never the payload's natural size.
+      final front = (await FakeContentSealer().seal(ck, Uint8List(0)))!.length;
+      expect((await sealedLength(1) - front) % kContactBackupPadBlock, 0);
       // A graph big enough to need a second block gets one, not a refusal.
       expect(await sealedLength(200), greaterThan(await sealedLength(1)));
-      expect((await sealedLength(200) - 4) % kContactBackupPadBlock, 0);
+      expect((await sealedLength(200) - front) % kContactBackupPadBlock, 0);
     });
 
     test('a wrap opens under its own secret and refuses every other', () async {

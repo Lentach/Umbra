@@ -630,7 +630,7 @@ void main() {
       final eraser = _WatchedEraser(kv);
       await pumpLocked(tester, auth, eraser: eraser);
       bool? wipedBefore;
-      E2eLockRevoker.instance.onRevoke = () async => wipedBefore = eraser.ran;
+      E2eLockRevoker.instance.onRevoke = () async => wipedBefore ??= eraser.ran;
 
       await eraseFromLockScreen(tester);
       await tester.pump(const Duration(seconds: 1));

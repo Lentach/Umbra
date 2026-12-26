@@ -437,10 +437,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final report = await eraseThisDevice(
         signOut: auth.logoutForErase,
         disconnect: () => conn.disconnect(isLogout: true),
-        forgetKeys: passcode.beforeErase,
+        forgetKeys: passcode.forgetKeysForErase,
         eraser: widget._eraser ?? DeviceLocalDataEraser(),
         reportPartial: () => auth.showNotice(l10n.logoutErasePartial),
-        rereadPasscode: passcode.afterErase,
+        rereadPasscode: passcode.initialize,
       );
       if (!report.started && mounted) {
         showTopSnackBar(

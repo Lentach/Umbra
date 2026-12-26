@@ -11,7 +11,9 @@ import '../services/local_data_eraser.dart';
 /// 3. [forgetKeys] drops the open stores with the keys they hold in memory,
 ///    and the lock's: the next person's messages would be sealed with keys that
 ///    are gone from the disk.
-/// 4. [eraser] empties the stores.
+/// 4. [eraser] empties the stores. Then both once more: a row that was just
+///    being sealed, here or in another tab, has landed on the emptied disk by
+///    then, and something may have opened a store again in between.
 /// 5. [reportPartial] when one of them refused, for the login screen: the
 ///    screen that asked for the erase is gone by then.
 /// 6. [rereadPasscode] reads the emptied store and lifts the lock screen.
@@ -26,6 +28,8 @@ Future<LocalDataEraseReport> eraseThisDevice({
 }) async {
   if (!await signOut()) return const LocalDataEraseReport.notStarted();
   disconnect();
+  await forgetKeys();
+  await eraser.eraseEverything();
   await forgetKeys();
   final report = await eraser.eraseEverything();
   if (!report.complete) reportPartial();

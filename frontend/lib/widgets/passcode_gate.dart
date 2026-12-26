@@ -177,12 +177,12 @@ class _PasscodeGateState extends State<PasscodeGate>
     return eraseThisDevice(
       signOut: auth.logoutForErase,
       disconnect: () => connection.disconnect(isLogout: true),
-      forgetKeys: passcode.beforeErase,
+      forgetKeys: passcode.forgetKeysForErase,
       eraser: widget._eraser ?? DeviceLocalDataEraser(),
       reportPartial: () => auth.showNotice(
         kIsWeb ? l10n.logoutErasePartial : l10n.erasePartialDevice,
       ),
-      rereadPasscode: passcode.afterErase,
+      rereadPasscode: passcode.initialize,
     );
   }
 }

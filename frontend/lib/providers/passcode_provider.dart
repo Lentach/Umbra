@@ -370,17 +370,10 @@ class PasscodeProvider extends ChangeNotifier {
   /// their content keys in memory, and the vault its salt: what the next person
   /// writes would be sealed with keys that are gone from the disk, and lost at
   /// the next start. So both go first, here and in the other tabs.
-  Future<void> beforeErase() async {
+  Future<void> forgetKeysForErase() async {
     _lockSignal.announceErase();
     await _dropStores();
     if (_wrapKeys) await _vault.disableWrapping();
-  }
-
-  /// Everything was erased. Said again for a tab that has started in between
-  /// and may have read the old keys.
-  Future<void> afterErase() {
-    _lockSignal.announceErase();
-    return initialize();
   }
 
   /// Another tab is erasing everything. Whatever the lock says here, a row this
@@ -391,10 +384,10 @@ class PasscodeProvider extends ChangeNotifier {
     _gate.close();
     _vault.lock();
     await _dropStores();
-    while (true) {
-      await _startAnew();
+    while (!await _siteAnswers()) {
       await Future<void>.delayed(const Duration(seconds: 5));
     }
+    _relaunch();
   }
 
   /// An erase goes on whatever becomes of this: a store that does not close
