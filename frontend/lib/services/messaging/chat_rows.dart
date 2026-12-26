@@ -374,6 +374,7 @@ final class BoxChatRows implements ChatRows {
        _signals = signals,
        _chains = chains,
        _outbox = outbox {
+    _outbox.withdrawn = _unsentGone;
     _outbox.confirmedAgain = (conversationId, own, wireId, to, by) =>
         unawaited(
           _confirm(
@@ -559,6 +560,17 @@ final class BoxChatRows implements ChatRows {
     required Future<Map<String, Map<String, dynamic>>> Function() kept,
     required Set<int> by,
   }) async {
+    // Its own answer first, also when its record is there already: the row that
+    // is filed right now would be shown over this tick.
+    if (_outbox.confirmedWhileRunning(
+      conversationId,
+      own,
+      wireId,
+      to,
+      by: by,
+    )) {
+      return;
+    }
     final target = await held((
       senderId: own,
       wireId: wireId,
@@ -795,6 +807,8 @@ final class BoxChatRows implements ChatRows {
   Future<void> deleteForEveryone(int conversationId, WireKey wire) async {
     _onDeleted?.call(conversationId, wire);
     await _rows.addBoxTombstone(wire);
+    // One of ours may still stand here unsent, or be on its way.
+    await _outbox.withdrawWire(conversationId, wire);
     final target = await held(wire, conversationId);
     if (target != null) {
       _timeline.releaseUnsaved(target.id);
@@ -808,6 +822,17 @@ final class BoxChatRows implements ChatRows {
       // Unpinned AT the pin's own time: a copy of that pin arriving again
       // ties, and a tie keeps it unpinned.
       _chats.applyBoxPin(conversationId, BoxPin(at: pin.at));
+    }
+  }
+
+  /// An unsent message of ours is gone: as with one that was sent
+  /// ([deleteHere]), its words leave the replies to it, and the chat list.
+  void _unsentGone(Withdrawn gone) {
+    if (gone.wire case final wire?) {
+      firePurge(_clearQuotes(gone.conversationId, wire));
+    }
+    if (_chats.lastMessage(gone.conversationId)?.tempId == gone.tempId) {
+      showLastLeft([gone.conversationId]);
     }
   }
 
