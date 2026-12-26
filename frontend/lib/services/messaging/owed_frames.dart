@@ -417,8 +417,11 @@ final class OwedFrameLadder implements OwedFrames {
       }
     }
     loadKept().then((_) {
-      for (final key in _retries.keys.toList()) {
-        if (!here.contains(key)) _retry(key).ignore();
+      for (final MapEntry(:key, :value) in _retries.entries.toList()) {
+        // What the device had kept. A message's frames owed meanwhile wait
+        // their first step.
+        if (value.action == null || here.contains(key)) continue;
+        _retry(key).ignore();
       }
     }).ignore();
   }

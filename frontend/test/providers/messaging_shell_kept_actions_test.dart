@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/services/messaging/box_action_failure.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -423,5 +424,55 @@ void main() {
     shell.signOut();
     await shell.settle(80);
     expect(await kept(), isEmpty);
+  });
+
+  test("a message that one device of the friend confirmed without the box's "
+      'answer: his other one gets it 30 s later, one time, however often the '
+      'waiting actions are looked for meanwhile', () {
+    fakeAsync((clock) {
+      late final String wire;
+      var confirmed = false;
+      unawaited(() async {
+        await open();
+        await shell.openChat(chat);
+        shell.box.unanswered.addAll([4, 7]);
+        shell.messaging.sendMessage('one');
+        await shell.settle(80);
+        shell.box.unanswered.clear();
+        shell.box.delivered.clear();
+        wire = (await kept()).values.single['w'] as String;
+        await shell.offer(
+          shell.inboundReceipt(
+            E2eReceiptKind.delivered,
+            [wire],
+            from: bob,
+            device: 4,
+          ),
+        );
+        for (var i = 0; i < 80; i++) {
+          shell.messaging.kickSendPumps();
+          await Future<void>.delayed(Duration.zero);
+        }
+        confirmed = true;
+      }());
+      List<(String, String?)> told() => [
+        for (final (to, frame) in shell.box.delivered)
+          if (E2eEnvelope.parse(utf8.decode(frame.signal)) case final fields
+              when fields.type == E2eEnvelope.typeMessage)
+            (to.sid, fields.msgId),
+      ];
+
+      clock.elapse(const Duration(seconds: 29));
+      expect(confirmed, isTrue);
+      expect(shell.messaging.messages.single.id, greaterThan(0));
+      expect(told(), isEmpty);
+
+      clock.elapse(const Duration(seconds: 2));
+      expect(told(), [('sid-$bob-7', wire)]);
+
+      shell.messaging.kickSendPumps();
+      clock.elapse(const Duration(hours: 1));
+      expect(told(), hasLength(1));
+    });
   });
 }

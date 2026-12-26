@@ -3635,6 +3635,7 @@ const MUTANTS = [
     ['KA52', ACT, 'the notice on a message with a timer promises that it goes', '                : BoxActionFailure.waitsWhileThere,\n', '                : BoxActionFailure.waits,\n', ACTION_TESTS],
     ['KA53', LADDER, 'the count of failed tries stays after the box is back', '      retry.attempts = 0;\n', '', LADDER_TESTS],
     ['KA54', LADDER, 'refused right after an unanswered try: undone though the friend may have it', '        if (left) retry.refused = false;\n', '', ACTION_TESTS],
+    ['KA55', LADDER, 'a message frame owed while the kept actions are read goes again at once', '        if (value.action == null || here.contains(key)) continue;\n', '        if (here.contains(key)) continue;\n', SHELL_KEPT],
     ['KA30', LADDER, 'our other devices get no copy of an action that waited', '    final toOurs = action != null && action.siblings == null;\n', '    final toOurs = action != null && action.siblings == null && action.peer < 0;\n', T_BOX_ACTIONS],
   ].map(([id, file, what, find, replace, tests]) => ({ id, pr: '#368', file, what, find, replace, tests })),
   {
