@@ -51,6 +51,11 @@ extension MessagingHistory on MessagingProvider {
     unawaited(_chatRows.mergeStored(conversationId));
   }
 
+  /// Whether what this device keeps for [conversationId] was read
+  /// ([ChatRows.storedRead]).
+  bool storedRead(int conversationId) =>
+      _chatRows.storedRead(conversationId);
+
   /// E2E is ready (every connect): the chat on screen reads its stored
   /// messages again. A launch with no network opens its chat while the
   /// record store has no signed-in user, which answers "none stored"

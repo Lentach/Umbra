@@ -46,6 +46,12 @@ class SocketService {
     _socket?.onConnect((_) => callback());
   }
 
+  /// Register a callback for a failed attempt to connect: no network, or no
+  /// server that answers.
+  void onConnectError(void Function() callback) {
+    _socket?.onConnectError((_) => callback());
+  }
+
   /// Register a callback for the 'disconnect' event.
   void onDisconnect(void Function(dynamic) callback) {
     _socket?.onDisconnect(callback);
