@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:web/web.dart' as web;
 
 bool canRelaunchApp() => true;
@@ -8,4 +10,23 @@ bool canRelaunchApp() => true;
 /// the best-tested path this app has.
 void relaunchApp() {
   web.window.location.reload();
+}
+
+/// Asks for the page itself, past every cache: what the reload would fetch.
+Future<bool> ownSiteAnswers() async {
+  try {
+    final answer = await web.window
+        .fetch(
+          web.document.baseURI.toJS,
+          web.RequestInit(
+            method: 'HEAD',
+            cache: 'no-store',
+            signal: web.AbortSignal.timeout(5000),
+          ),
+        )
+        .toDart;
+    return answer.ok;
+  } on Object catch (_) {
+    return false;
+  }
 }

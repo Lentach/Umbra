@@ -65,6 +65,12 @@ extension ConnectionResume on ConnectionProvider {
     _resyncAfterResume();
   }
 
+  /// Whether this tab follows the box now.
+  bool get followsBox => _box?.following ?? false;
+
+  /// A page of this browser that followed the box is gone (`BoxTabs`).
+  void takeOverBox() => _box?.takeOver();
+
   static const _kResumeProbeWindow = Duration(seconds: 6);
 
   void _resyncAfterResume() {

@@ -4,3 +4,5 @@
 bool canRelaunchApp() => false;
 
 void relaunchApp() {}
+
+Future<bool> ownSiteAnswers() async => false;

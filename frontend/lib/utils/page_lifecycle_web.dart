@@ -55,6 +55,18 @@ StreamSubscription<web.Event>? registerPageShowRecoveryListener(
   });
 }
 
+/// Fires [onLeaving] when the page goes away: it starts anew, its tab is
+/// closed, or the browser puts it aside for "back".
+StreamSubscription<web.Event>? registerPageHideListener(
+  void Function() onLeaving,
+) {
+  final jsHandler = ((web.Event _) => onLeaving()).toJS;
+  web.window.addEventListener('pagehide', jsHandler);
+  return _CancelOnlySubscription(() {
+    web.window.removeEventListener('pagehide', jsHandler);
+  });
+}
+
 /// Installs the freeze-reload guard:
 /// - `freeze` flips [FrozenPageReloadState] (the JS heap survives a tab
 ///   freeze, so the state survives to `resume` — this is what distinguishes a

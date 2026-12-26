@@ -19,3 +19,8 @@ bool canRelaunchApp() => impl.canRelaunchApp();
 /// be ignored), so callers MUST have already made the app safe to leave
 /// running.
 void relaunchApp() => impl.relaunchApp();
+
+/// Whether our own site answers right now, so that [relaunchApp] would land on
+/// the app and not on the browser's page for a missing line. At most 5 s;
+/// never throws.
+Future<bool> ownSiteAnswers() => impl.ownSiteAnswers();
