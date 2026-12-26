@@ -1497,9 +1497,6 @@ final class BoxMessageOutbox implements MessageOutbox {
       // both sides has a box address, as does an attachment already uploaded
       // to the box (`box:<id>`, item 3 / media wiring).
       Future<bool> overBox() async {
-        // The route starts no lookup, but it spends the one try a full device
-        // gets.
-        if (_abandoned(tempId)) return false;
         switch (waitingRecord == null ? null : await _elsewhere(tempId)) {
           case null:
             break;
@@ -1511,6 +1508,8 @@ final class BoxMessageOutbox implements MessageOutbox {
             _sendNeverGoes.add(tempId);
             return false;
         }
+        // The route starts no lookup, but it spends the one try a full device
+        // gets.
         if (_abandoned(tempId)) return false;
         final outbox = _boxLinks.outbox;
         // Numbered BEFORE the addresses are read: a handoff stored later than
@@ -3523,9 +3522,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (_abandoned(tempId)) return _Try.gone;
     if (there || !couldBeGone) return marked ? _Try.first : _Try.again;
     if (await _wentAlready(own, tempId, kept.chat, wire)) return _Try.sent;
-    if (!_abandoned(tempId) && _account.isLive(own)) {
-      _withdraw(tempId, kept.chat, wireId: wire);
-    }
+    if (!_abandoned(tempId)) _withdraw(tempId, kept.chat, wireId: wire);
     return _Try.gone;
   }
 

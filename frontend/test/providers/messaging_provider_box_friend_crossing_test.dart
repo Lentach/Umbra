@@ -257,7 +257,7 @@ class _LearnedOutbox extends SendOutbox implements BoxFriendGateOutbox {
     BoxSendMode? mode,
     FriendPermit? permit,
   }) async => _gate.refusalOf(permit, to.sid) != null
-      ? BoxSendOutcome.failed
+      ? BoxSendOutcome.notSent
       : deliver(to, body, mode: mode);
 
   @override
@@ -2310,7 +2310,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2));
       final second = await writeFromB('second');
       outbox.beforeDeliver = (call) async {
-        if (call == 0) outbox.refuse.add(1); // the box refuses the first
+        if (call == 0) outbox.offline.add(1); // it breaks at the first
       };
 
       await tap(b);

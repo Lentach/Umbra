@@ -164,7 +164,7 @@ const LR_ARMS = {
     `${LR_P}_boxTempIds.clear();\n`,
     `${LR_P}_keptIn.clear();\n`,
     `${LR_P}_boxMediaBodies.clear();\n`,
-    { text: `${LR_P}_confirmedMeanwhile.clear();\n${LR_P}_rowsHeld.clear();\n` },
+    { text: `${LR_P}_confirmedMeanwhile.clear();\n${LR_P}_rowsHeld.clear();\n${LR_P}_previews.clear();\n` },
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
   reconnect: [
@@ -181,9 +181,11 @@ const LR_ARMS = {
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     `${LR_P}_pumping.clear();\n`,
     `${LR_P}_pumpAgain.clear();\n`,
+    { text: `${LR_P}_tooEarly.clear();\n` },
     `${LR_P}_pumpOwned.clear();\n`,
     `${LR_P}_ramWaiting.clear();\n`,
     `${LR_P}_sendNeverGoes.clear();\n`,
+    { text: `${LR_P}_previews.clear();\n` },
     `${LR_P}_userDeletedTempIds.clear();\n`,
     `${LR_P}_timerOwed.clear();\n`,
     `${LR_P}_boxResendDue.clear();\n`,
@@ -1034,7 +1036,7 @@ const CATCH_UP = [
   cu('CU11', 'a request that could not be sealed counts as sent',
     '      if (frame == null) return BoxSendOutcome.failed;\n', '      if (frame == null) return BoxSendOutcome.taken;\n'),
   cu('CU12', 'a request the box did not take counts as asked',
-    '        case BoxSendOutcome.failed:\n        case BoxSendOutcome.unknown:\n', '        case BoxSendOutcome.failed:\n          return true;\n        case BoxSendOutcome.unknown:\n'),
+    '        case BoxSendOutcome.failed:\n        case BoxSendOutcome.notSent:\n', '        case BoxSendOutcome.failed:\n          return true;\n        case BoxSendOutcome.notSent:\n'),
   cu('CU13', 'a catch-up is owed for ever by the only device of an account',
     "      e2eFlowLog('BOX_SYNC_NO_SIBLING', const {});\n      return true;\n", "      e2eFlowLog('BOX_SYNC_NO_SIBLING', const {});\n      return false;\n"),
   cu('CU14', "a tick goes on for the account that left: the new one's devices are asked",
@@ -1269,7 +1271,7 @@ const SEND_OUTLIVED = [
   so('SO14', "a voice note whose recording was deleted over a sign-out is kept as the next account's unsent one",
     '    if (_abandoned(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
   so('SO15', "a stopped text uses up the next account's one try at a full device",
-    '      // gets.\n      if (_abandoned(tempId)) return false;\n', '      // gets.\n'),
+    '        // gets.\n        if (_abandoned(tempId)) return false;\n', '        // gets.\n'),
   so('SO16', "a stopped attachment uses up the next account's one try at a full device",
     '      // The route spends the one try a full device gets.\n      if (_abandoned(tempId)) return false;\n', ''),
   so('SO23', 'the plaintext recording of a voice note stopped while it is tried again stays on the device',
@@ -2219,8 +2221,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR04', pr: '479-1', file: OBX, what: 'one deleted in another tab goes out',
-    find: '    if (there || !couldBeGone) return (marked: marked);\n',
-    replace: '    if (0 == 0) return (marked: marked);\n', tests: MO,
+    find: '    if (there || !couldBeGone) return marked ? _Try.first : _Try.again;\n',
+    replace: '    if (0 == 0) return marked ? _Try.first : _Try.again;\n', tests: MO,
   },
   {
     id: 'TR06', pr: '479-1', file: OBX, what: 'a copy whose timer ran out counts as deleted',
@@ -2384,13 +2386,13 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR38', pr: '479-1', file: OBX, what: 'a confirmed message is the last one of its chat though newer ones are there',
-    find: '      if (last == null || !last.createdAt.isAfter(shown.createdAt)) {\n',
-    replace: '      if (true) {\n', tests: MO,
+    find: '    if (last == null || !last.createdAt.isAfter(shown.createdAt)) {\n',
+    replace: '    if (true) {\n', tests: MO,
   },
   {
     id: 'TR39', pr: '479-1', file: OBX, what: 'a message another tab has sent vanishes here',
-    find: '    if (_timeline.removeUnsent(tempId)) changed.raise();\n    _showSent(sent);\n    return null;\n',
-    replace: '    if (_timeline.removeUnsent(tempId)) changed.raise();\n    return null;\n', tests: MO,
+    find: '    _keptIn.remove(tempId);\n    _standsSent(tempId, sent);\n    return true;\n',
+    replace: '    _keptIn.remove(tempId);\n    _timeline.removeUnsent(tempId);\n    return true;\n', tests: MO,
   },
   {
     id: 'TR40', pr: '479-1', file: ROWS_FILE, what: 'the outbox does not hear that a quoted message is gone',
@@ -2424,7 +2426,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR47', pr: '479-1', file: OBX, what: 'a message deleted while the storage is asked whether it works goes out',
-    find: '    if (_abandoned(tempId)) return null;\n    if (there || !couldBeGone)',
+    find: '    if (_abandoned(tempId)) return _Try.gone;\n    if (there || !couldBeGone)',
     replace: '    if (there || !couldBeGone)', tests: MO,
   },
   {
@@ -2536,8 +2538,8 @@ const TELL_TRUTH = [
   },
   {
     id: 'WD16', pr: '479-1b', file: OBX, what: 'the replies and the chat list are not told of a delete in another tab',
-    find: '      _withdraw(tempId, kept.chat, wireId: wire);\n      return null;\n',
-    replace: '      _forgetKept([tempId]);\n      _timeline.removeUnsent(tempId);\n      return null;\n', tests: MO,
+    find: '    if (!_abandoned(tempId)) _withdraw(tempId, kept.chat, wireId: wire);\n    return _Try.gone;\n',
+    replace: '    _forgetKept([tempId]);\n    _timeline.removeUnsent(tempId);\n    return _Try.gone;\n', tests: MO,
   },
   {
     id: 'WD17', pr: '479-1b', file: KEPT_SENDS, what: 'a reply that is being saved keeps the words of a deleted quote',
@@ -2566,7 +2568,90 @@ const TELL_TRUTH = [
   },
 ];
 
+// #479, part 2a: what waits in line goes after the inbox, one tab at a time,
+// and is red only when it can not go.
+const SESSION_LINE = 'frontend/lib/services/box/box_session_connection.dart';
+const LINE_TESTS = ['test/services/box/box_session_caught_up_test.dart'];
+const line = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: '479-2a', file, what, find, replace, tests });
+const LINE_WAITS = [
+  line('LT01', 'what waits goes while the inbox is still being read',
+    '        case BoxLine.reading:\n          _tooEarly.add((own, friend));\n          return;\n', '        case BoxLine.reading:\n          break;\n', [...MO, ...ORDER]),
+  line('LT02', 'a wake-up that came before the inbox was read is lost',
+    '          _tooEarly.add((own, friend));\n          return;\n', '          return;\n'),
+  line('LT03', 'an inbox that is read wakes every line, also one nobody woke',
+    '    final due = [..._tooEarly];\n', '    unawaited(_kickAllPumps());\n    final due = [..._tooEarly];\n'),
+  line('LT04', 'what waits is sealed and its page asked for without a connection',
+    '        case BoxLine.down:\n          return;\n', '        case BoxLine.down:\n          break;\n'),
+  line('LT05', 'an inbox that stands still holds the line until the five minutes are over',
+    '          now.difference(from) < kBoxCatchUpStill &&\n', '', LINE_TESTS, SESSION_LINE),
+  line('LT06', 'an inbox that never ends holds the line for good',
+    '          now.difference(from) < kBoxCatchUpStill &&\n          now.difference(since) < kBoxCatchUpLimit) {\n', '          now.difference(from) < kBoxCatchUpStill) {\n', LINE_TESTS, SESSION_LINE),
+  line('LT07', 'the minute counts from the connection: a long inbox is cut in the middle',
+    '      final from = moved == null || moved.isBefore(since) ? since : moved;\n', '      final from = moved == since ? since : since;\n', LINE_TESTS, SESSION_LINE),
+  line('LT08', 'an ack asked for again counts as a sign that more comes',
+    '          _steps--;\n          _doneAt = _now();\n', '          _steps--;\n          _doneAt = _movedAt = _now();\n', LINE_TESTS, `${BOX}box_inbox.dart`),
+  line('LT09', 'an inbox read on the last connection counts for the next one',
+    '          _inboxRead = false;\n', '', LINE_TESTS, SESSION_LINE),
+  line('LT10', 'the end of the inbox is told of a connection that broke',
+    '          _catchUpLook?.cancel();\n          _inboxRead = false;\n', '          _inboxRead = false;\n', LINE_TESTS, SESSION_LINE),
+  line('LT11', 'a frame that never left this device counts as refused',
+    '    null => BoxSendOutcome.notSent,\n', '    null => BoxSendOutcome.failed,\n', [...SESSION_TESTS, 'test/services/box/box_session_friends_test.dart'], SESSION),
+  line('LT12', 'an address that is none counts as a frame that may still go',
+    '      return const BoxRefused(BoxCode.invalidPayload);\n    }\n    // Friend lane', '      return null;\n    }\n    // Friend lane', SESSION_TESTS, `${BOX}box_session_deliver.dart`),
+  line('LT13', 'a message the box refused goes on waiting, and holds up the next',
+    '          _sendNeverGoes.add(tempId);\n        }\n        _markMessageFailed', '        }\n        _markMessageFailed'),
+  line('LT14', 'one device that refuses makes it red though the other was not reached',
+    '        if (theirs.every(\n', '        if (theirs.any(\n'),
+  line('LT15', 'a message to a friend whose every queue is full goes on waiting',
+    "    _sendNeverGoes.add(tempId);\n    e2eFlowLog('BOX_SEND_PEERS_FULL'", "    e2eFlowLog('BOX_SEND_PEERS_FULL'"),
+  line('LT16', 'with no way to the friend a message says for good that it waits',
+    '      if (way == null) return false;\n', '      if (way == null) return null;\n'),
+  line('LT17', 'a closed contact store counts as no way to the friend',
+    '    if (addresses.isEmpty && _boxLinks.friends?.contactOf(friend) == null) {\n      return null;\n    }\n', ''),
+  line('LT18', 'a list not looked up counts as no way to the friend',
+    '      if (way == null) return false;\n    } on Object {\n      return null;\n', '      if (way == null) return false;\n    } on Object {\n      return false;\n'),
+  line('LT19', 'the page of a link is asked for at every try',
+    '    if (_previews.containsKey(tempId)) return _previews[tempId];\n', ''),
+  line('LT20', 'a page that has no preview is asked again at every try',
+    '    if (!_abandoned(tempId) && (preview != null || asked)) {\n', '    if (!_abandoned(tempId) && preview != null) {\n'),
+  line('LT21', 'a page that could not be asked for counts as one without a preview',
+    '    if (!_abandoned(tempId) && (preview != null || asked)) {\n', '    if (!_abandoned(tempId) && (asked || 0 == 0)) {\n'),
+  line('LT22', 'two tabs send to one friend at a time each',
+    '          ? _inTurn(sendOwner, recipientId, overBox)\n', '          ? overBox()\n'),
+  line('LT23', 'a tab that never lets go of the turn stops the line for good',
+    '    final wait = Timer(kSendTurnWait, begin);\n', '    final wait = Timer(const Duration(days: 1), begin);\n'),
+  line('LT24', 'a turn that comes too late sends once more',
+    '      if (begun) return;\n      begun = true;\n      try {\n        sent.complete(await send());\n', '      begun = true;\n      try {\n        final went = await send();\n        if (!sent.isCompleted) sent.complete(went);\n'),
+  line('LT25', 'the turn is held while the page of a link is waited for',
+    '      final linkPreview = await _previewOf(tempId, messageType, content);\n',
+    "      final linkPreview = await _lock(\n        'fireplace-send-line-$sendOwner-$recipientId',\n        () => _previewOf(tempId, messageType, content),\n      );\n"),
+  line('LT26', 'what another tab sent while this one waited for its turn is sealed again',
+    '        switch (waitingRecord == null ? null : await _elsewhere(tempId)) {\n', '        switch (null as _Elsewhere?) {\n'),
+  line('LT27', 'a message another tab sent says here for good that it waits',
+    '      await _learnFromOtherTabs(own, friend, {for (final w in line) w.tempId});\n', ''),
+  line('LT28', 'a message another tab sent counts as deleted here',
+    '    _keptIn.remove(tempId);\n    _standsSent(tempId, sent);\n', '    _keptIn.remove(tempId);\n    _userDeletedTempIds.add(tempId);\n    _standsSent(tempId, sent);\n'),
+  line('LT29', 'a message another tab gave up on says here for good that it waits',
+    '      if (await _elsewhere(tempId) == _Elsewhere.givenUp) {\n', '      if (await _elsewhere(tempId) == _Elsewhere.givenUp && false) {\n'),
+  line('LT30', 'the number of a send is taken after its route: a new address misses it',
+    '        final sendNumber = ++_boxSendSeq;\n        final addresses = outbox?.addressesFor(recipientId) ?? const {};\n',
+    '        final addresses = outbox?.addressesFor(recipientId) ?? const {};\n        await Future<void>.delayed(Duration.zero);\n        final sendNumber = ++_boxSendSeq;\n', RESEND),
+  line('LT31', 'the end of the inbox does not reach the line',
+    '            ..onCaughtUp = messaging.onBoxCaughtUp\n', '', ['test/providers/connection_provider_labelled_wiring_test.dart'], 'frontend/lib/providers/connection_provider.dart'),
+  line('LT32', 'the message stands twice when its record was read before its row was gone',
+    '      if (rows.any((m) => m.id == sent.id)) continue;\n', '', TIMELINE_TESTS, TIMELINE),
+  line('LT33', 'a sent message whose record could not be proven is sent again by another tab',
+    '        await _kept.setWaiting(ownUserId, tempId, waiting: false);\n', ''),
+  line('LT34', 'a new account signed in keeps the wake-ups of the last one',
+    '        _tooEarly.clear();\n', ''),
+  line('LT35', 'a new account signed in keeps the previews of the last one',
+    '        _sendNeverGoes.clear();\n        _previews.clear();\n        _userDeletedTempIds.clear();\n', '        _sendNeverGoes.clear();\n        _userDeletedTempIds.clear();\n'),
+  line('LT36', 'a connection whose queues are not answered for yet counts as none: a wake-up then is lost',
+    '  BoxLine get line => !_box.connected\n', '  BoxLine get line => !boxReady\n', LINE_TESTS, SESSION),
+];
+
 const MUTANTS = [
+  ...LINE_WAITS,
   ...TELL_TRUTH,
   {
     id: 'M01', pr: 'phase 0', file: OBX,
@@ -2814,8 +2899,8 @@ const MUTANTS = [
     id: 'M17', pr: '2.0-2', file: OBX,
     what: 'sign-out does not clear the pump state',
     find:
-      '        _pumping.clear();\n        _pumpAgain.clear();\n        _pumpOwned.clear();\n' +
-      '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _userDeletedTempIds.clear();\n' +
+      '        _pumping.clear();\n        _pumpAgain.clear();\n        _tooEarly.clear();\n        _pumpOwned.clear();\n' +
+      '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _previews.clear();\n        _userDeletedTempIds.clear();\n' +
       '        _timerOwed.clear();\n        _boxResendDue.clear();\n        _boxSentSeq.clear();\n',
     replace: '',
     tests: RESETS,
@@ -3060,8 +3145,8 @@ const MUTANTS = [
   },
   {
     id: 'U04', pr: '2.0-5', file: OBX, what: 'a fresh connect does not cancel the 4 s retry',
-    find: '        _rowsHeld.clear();\n        _cancelDelayedRetryIfAny();\n      case OutboxReset.reconnect:\n',
-    replace: '        _rowsHeld.clear();\n      case OutboxReset.reconnect:\n', tests: UNRUN,
+    find: '        _previews.clear();\n        _cancelDelayedRetryIfAny();\n      case OutboxReset.reconnect:\n',
+    replace: '        _previews.clear();\n      case OutboxReset.reconnect:\n', tests: UNRUN,
   },
   {
     id: 'U05', pr: '2.0-5', file: OBX, what: 'a same-account reconnect does not cancel the 4 s retry',
@@ -3095,12 +3180,12 @@ const MUTANTS = [
   },
   {
     id: 'U11', pr: '2.0-5', file: OBX, what: 'a text is kept as an unsent copy BEFORE its link-preview fetch',
-    find: '      Map<String, String?>? linkPreview;\n',
+    find: '      final linkPreview = await _previewOf(tempId, messageType, content);\n',
     replace:
       '      if (row != null && waitingRecord == null) {\n' +
       '        await _keepBoxUnsent(tempId, owner: sendOwner, conversationId: row.conversationId, createdAt: row.createdAt,\n' +
-      '            content: content, messageType: messageType, ttl: null, replyToId: effectiveReplyToId, replyTo: replyTo);\n' +
-      '      }\n      Map<String, String?>? linkPreview;\n',
+      '            triedAt: null, content: content, messageType: messageType, ttl: null, replyToId: effectiveReplyToId, replyTo: replyTo);\n' +
+      '      }\n      final linkPreview = await _previewOf(tempId, messageType, content);\n',
     tests: DEFECTS,
   },
   // F1 of the 0.2.128 device baseline: a peer's receipt for a send kept red
@@ -3396,7 +3481,7 @@ const MUTANTS = [
   },
   {
     id: 'S19', pr: '2.1-3', file: FRAMES, what: 'a delivery that throws fails every frame of the send',
-    find: '        ).catchError((Object _) => BoxSendOutcome.failed),\n', replace: '        ),\n', tests: FRAMES_TESTS,
+    find: '        ).catchError((Object _) => BoxSendOutcome.notSent),\n', replace: '        ),\n', tests: FRAMES_TESTS,
   },
   {
     id: 'S20', pr: '2.1-3', file: FRAMES, what: "an action's peer frames may wake the device",

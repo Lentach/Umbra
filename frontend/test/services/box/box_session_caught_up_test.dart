@@ -371,6 +371,25 @@ void main() {
       });
     });
 
+    test('not on a connection that stands while the box has not answered for '
+        'our queues yet: that is one being read, not none', () {
+      inFakeTime((time) {
+        time.elapse(const Duration(seconds: 4));
+        expect(told, [BoxLine.open]);
+        sockets.last.serverDrop();
+        time.elapse(const Duration(seconds: 5));
+        answering = false;
+        sockets.last.serverConnect('S2');
+        time.elapse(const Duration(seconds: 10));
+        expect(session.line, BoxLine.reading);
+        expect(told, hasLength(1));
+
+        unawaited(answered());
+        time.elapse(const Duration(seconds: 5));
+        expect(told, [BoxLine.open, BoxLine.open]);
+      });
+    });
+
     test('never for a connection that broke before that', () {
       inFakeTime((time) {
         time.elapse(const Duration(seconds: 2));
