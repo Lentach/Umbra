@@ -4534,6 +4534,50 @@ void main() {
     expect(await bob.textsFrom(1), ['from alice']);
   });
 
+  /// The chat has the same id when the two are friends again.
+  group('a friendship ends while their chat is open here:', () {
+    for (final (who, ends) in <(String, Future<void> Function())>[
+      ('we remove them', () => alice.endWith(5, block: false)),
+      ('they remove us', () => bob.endWith(1, block: false)),
+    ]) {
+      for (final edit in [true, false]) {
+        test('$who, and what stood typed there is gone with the '
+            '${edit ? 'edit' : 'quote'}, also when we are friends '
+            'again', () async {
+          await befriend();
+          final chat = localConversationIdFor(5);
+          alice.chats.openConversation(chat);
+          alice.reader
+            ..setActiveConversationIdForTest(chat)
+            ..sendMessage('ours');
+          await settle();
+          final ours = alice.reader.messages.single;
+          alice.chats.keepTypedText(chat, 'half a sentence');
+          if (edit) {
+            alice.reader.beginEditMessage(ours);
+            alice.chats.keepTypedText(chat, 'ours, changed');
+            expect(alice.chats.typedText(chat), 'ours, changed');
+          } else {
+            alice.reader.setReplyingTo(ours);
+            expect(alice.reader.replyingToMessage, isNotNull);
+          }
+
+          await ends();
+          await settle();
+          expect(alice.recordOf(5), isNull);
+          await befriend();
+          expect(alice.recordOf(5)?.chatId, chat);
+          alice.chats.openConversation(chat);
+          alice.reader.setActiveConversationIdForTest(chat);
+
+          expect(alice.chats.typedText(chat), isEmpty);
+          expect(alice.chats.editedIn(chat), isNull);
+          expect(alice.reader.replyingToMessage, isNull);
+        });
+      }
+    }
+  });
+
   test('a request that came in is shown at once', () async {
     final shown = <ContactState?>[];
     bob.reader.onBoxContactsChanged = () => shown.add(bob.recordOf(1)?.state);
