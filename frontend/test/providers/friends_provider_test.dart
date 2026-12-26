@@ -584,7 +584,7 @@ void main() {
         final ended = <(int, bool)>[];
         final purged = <int>[];
         final friends = provider()
-          ..boxEndFriendship = ((userId, {required block}) async =>
+          ..boxEndFriendship = ((userId, {required block, name}) async =>
               ended.add((userId, block)))
           ..onRemoveConversationsForUser = purged.add;
         expect(await friends.unfriend(7), isTrue);
@@ -601,7 +601,7 @@ void main() {
           await seed([record(7, ContactState.friend)]);
           final purged = <int>[];
           final friends = provider()
-            ..boxEndFriendship = ((userId, {required block}) async =>
+            ..boxEndFriendship = ((userId, {required block, name}) async =>
                 throw StateError('a sibling was not told'))
             ..onRemoveConversationsForUser = purged.add;
 
@@ -634,7 +634,7 @@ void main() {
               await seed([preBox()]);
               final ended = <(int, bool)>[];
               final friends = provider()
-                ..boxEndFriendship = ((userId, {required block}) async =>
+                ..boxEndFriendship = ((userId, {required block, name}) async =>
                     ended.add((userId, block)));
 
               expect(
@@ -654,7 +654,7 @@ void main() {
           var boxEnds = 0;
           final purged = <int>[];
           final friends = provider()
-            ..boxEndFriendship = ((userId, {required block}) async => boxEnds++)
+            ..boxEndFriendship = ((userId, {required block, name}) async => boxEnds++)
             ..onRemoveConversationsForUser = purged.add;
 
           expect(await friends.blockUser(7), isTrue);
@@ -680,7 +680,7 @@ void main() {
           var boxEnds = 0;
           final purged = <int>[];
           final friends = provider()
-            ..boxEndFriendship = ((userId, {required block}) async => boxEnds++)
+            ..boxEndFriendship = ((userId, {required block, name}) async => boxEnds++)
             ..onRemoveConversationsForUser = purged.add;
 
           expect(await friends.unfriend(7), isTrue);
@@ -695,12 +695,109 @@ void main() {
         test('a box end that failed leaves the record', () async {
           await seed([preBox()]);
           final friends = provider()
-            ..boxEndFriendship = ((userId, {required block}) async =>
+            ..boxEndFriendship = ((userId, {required block, name}) async =>
                 throw StateError('a sibling was not told'));
 
           expect(await friends.unfriend(7), isFalse);
           expect(events(), isEmpty);
           expect(store.byUserId(7)?.state, ContactState.friend);
+        });
+      });
+
+      // On a slow line a second tap comes while the first end still waits.
+      group('two ends of one person at a time (#468):', () {
+        const name = (username: 'user7', tag: '0007');
+        late List<(bool, ContactName?)> begun;
+        late List<Completer<void>> over;
+        late FriendsProvider friends;
+
+        setUp(() async {
+          await seed([record(7, ContactState.friend)]);
+          begun = [];
+          over = [];
+          friends = provider()
+            ..boxEndFriendship = (userId, {required block, name}) {
+              begun.add((block, name));
+              over.add(Completer());
+              return over.last.future;
+            };
+        });
+
+        test('a block waits for the removal before it, and then blocks one who '
+            'is no contact any more, by name', () async {
+          final removal = friends.unfriend(7);
+          final block = friends.blockUser(7, name: name);
+          await pumpEventQueue();
+          expect(begun.map((e) => e.$1), [false]);
+          expect(friends.endingOf(7), ContactEnd.block);
+
+          await store.remove(7);
+          over[0].complete();
+          expect(await removal, isTrue);
+          await pumpEventQueue();
+          expect(begun.last, (true, name));
+          expect(friends.endingOf(7), ContactEnd.block);
+
+          over[1].complete();
+          expect(await block, isTrue);
+          expect(friends.endingOf(7), isNull);
+        });
+
+        test('a removal after a block takes nothing back', () async {
+          final block = friends.blockUser(7);
+          final removal = friends.unfriend(7);
+          expect(friends.endingOf(7), ContactEnd.block);
+          await store.update(
+            7,
+            (r) => r!.copyWith(state: ContactState.blocked),
+          );
+          over.single.complete();
+
+          expect(await block, isTrue);
+          expect(await removal, isTrue);
+          expect(begun, hasLength(1));
+          expect(store.byUserId(7)?.state, ContactState.blocked);
+          expect(friends.endingOf(7), isNull);
+        });
+
+        test('one that fails lets the next one have its turn', () async {
+          final removal = friends.unfriend(7);
+          final block = friends.blockUser(7);
+          over[0].completeError(StateError('a sibling was not told'));
+          expect(await removal, isFalse);
+          await pumpEventQueue();
+          over[1].complete();
+
+          expect(await block, isTrue);
+          expect(begun.map((e) => e.$1), [false, true]);
+        });
+
+        test('a block that waits while the contacts are closed did not happen, '
+            'and says so', () async {
+          final removal = friends.unfriend(7);
+          final block = friends.blockUser(7, name: name);
+          friends.contactStore = null;
+          over.single.complete();
+          await removal;
+
+          expect(await block, isFalse);
+          expect(begun, hasLength(1));
+        });
+
+        test('what waits when the account goes ends nothing of the next one, '
+            'who has the same friend', () async {
+          final removal = friends.unfriend(7);
+          final block = friends.blockUser(7);
+          friends.clearAll();
+          await store.open(2);
+          await seed([record(7, ContactState.friend)]);
+          friends.setCurrentUserId(2);
+          over.single.complete();
+          await removal;
+          await block;
+
+          expect(begun, hasLength(1));
+          expect(friends.endingOf(7), isNull);
         });
       });
 
@@ -722,7 +819,7 @@ void main() {
             await seed([record(8, state).copyWith(queues: const [queue])]);
             final ended = <(int, bool)>[];
             final friends = provider()
-              ..boxEndFriendship = ((userId, {required block}) async =>
+              ..boxEndFriendship = ((userId, {required block, name}) async =>
                   ended.add((userId, block)));
 
             expect(await friends.blockUser(8), isTrue);
@@ -744,7 +841,7 @@ void main() {
             final ended = <(int, bool)>[];
             final purged = <int>[];
             final friends = provider()
-              ..boxEndFriendship = ((userId, {required block}) async =>
+              ..boxEndFriendship = ((userId, {required block, name}) async =>
                   ended.add((userId, block)))
               ..onRemoveConversationsForUser = purged.add;
 

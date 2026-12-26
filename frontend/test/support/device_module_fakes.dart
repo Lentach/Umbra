@@ -265,8 +265,12 @@ class DeviceFirstContactLink extends Fake implements BoxFirstContactLink {
   ) => send();
 
   @override
-  Future<void> endBoxFriendship(int userId, {required bool block}) async =>
-      onEnd?.call();
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactRecord? began,
+    ContactName? name,
+  }) async => onEnd?.call();
 }
 
 class _HeldContacts extends Fake implements BoxFirstContact {

@@ -804,8 +804,12 @@ class _RetireSpy implements BoxFirstContactLink {
   }
 
   @override
-  Future<void> endBoxFriendship(int userId, {required bool block}) =>
-      _inner.endBoxFriendship(userId, block: block);
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactRecord? began,
+    ContactName? name,
+  }) => _inner.endBoxFriendship(userId, block: block, began: began, name: name);
 
   @override
   Future<T> whileParting<T>(
@@ -863,8 +867,18 @@ class _SwitchingLink extends _RetireSpy {
   Future<void> Function()? afterEnded;
 
   @override
-  Future<void> endBoxFriendship(int userId, {required bool block}) async {
-    await super.endBoxFriendship(userId, block: block);
+  Future<void> endBoxFriendship(
+    int userId, {
+    required bool block,
+    ContactRecord? began,
+    ContactName? name,
+  }) async {
+    await super.endBoxFriendship(
+      userId,
+      block: block,
+      began: began,
+      name: name,
+    );
     await afterEnded?.call();
   }
 
@@ -2386,9 +2400,13 @@ void main() {
     });
 
     /// A `goodbye` for [peer] read on Alice's self-queue from her device 3.
-    Future<bool> goodbyeCopy(int peer) {
+    Future<bool> goodbyeCopy(
+      int peer, {
+      bool block = false,
+      ContactName? name,
+    }) {
       alice.enc.plaintextOf = jsonEncode(
-        E2eEnvelope.buildGoodbye(sentTo: peer),
+        E2eEnvelope.buildGoodbye(sentTo: peer, block: block, name: name),
       );
       return alice.reader.consumeBoxEntry(
         BoxInboxEntry(
@@ -2415,6 +2433,61 @@ void main() {
       expect(alice.recordOf(9), isNull);
       expect(ended, isEmpty);
       expect(_queuesDeletedBy(alice), isEmpty);
+    });
+
+    group('that is a block, heard after the removal beside it (#468),', () {
+      const name = (username: 'bob', tag: '0005');
+
+      setUp(() async {
+        // The other device joins once they are friends.
+        alice.enc.ownLive = [1];
+        await befriend();
+        alice.enc.ownLive = [1, 3];
+        expect(await goodbyeCopy(5), isTrue);
+        await settle();
+        expect(alice.recordOf(5), isNull);
+      });
+
+      test('blocks them here too, by the name it brings', () async {
+        expect(await goodbyeCopy(5, block: true, name: name), isTrue);
+        await settle();
+
+        expect(alice.recordOf(5)?.state, ContactState.blocked);
+        expect(alice.recordOf(5)?.name, name);
+      });
+
+      test('blocks them also when they have asked again by then', () async {
+        await bob.endWith(1, block: false);
+        await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+        await settle();
+        expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+
+        expect(await goodbyeCopy(5, block: true, name: name), isTrue);
+        await settle();
+
+        expect(alice.recordOf(5)?.state, ContactState.blocked);
+      });
+
+      test('changes nothing when an app that brings no name sent it', () async {
+        expect(await goodbyeCopy(5, block: true), isTrue);
+        await settle();
+
+        expect(alice.recordOf(5), isNull);
+      });
+    });
+
+    test('that is a removal takes no block of ours back: that device had not '
+        'heard of the block yet (#468)', () async {
+      alice.enc.ownLive = [1];
+      await befriend();
+      await alice.endWith(5, block: true);
+      await settle();
+      alice.enc.ownLive = [1, 3];
+
+      expect(await goodbyeCopy(5), isTrue);
+      await settle();
+
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
     });
 
     test('for a friend this device holds no box route for changes nothing, '
@@ -4127,6 +4200,76 @@ void main() {
       expect(await alice.textsFrom(5), ['still here']);
     },
   );
+
+  /// An end waits for the network before it writes, up to 15 s for each
+  /// device. Here it waits until [goodbyesGo].
+  group('while the goodbyes of our own end hang (#468),', () {
+    final held = <EmittedFrame>[];
+    late Object? Function(FakeBoxSocket, EmittedFrame) inner;
+
+    setUp(() async {
+      await befriend();
+      held.clear();
+      inner = box.sockets.respond!;
+      box.sockets.respond = (socket, f) {
+        if (f.event != 'send' || !identical(socket, alice.socket)) {
+          return inner(socket, f);
+        }
+        held.add(f);
+        return null;
+      };
+    });
+
+    Future<void> goodbyesGo() async {
+      expect(held, isNotEmpty);
+      box.sockets.respond = inner;
+      for (final f in held) {
+        f.answer(inner(alice.socket, f));
+      }
+      await settle();
+    }
+
+    test('they end it and ask again: a removal leaves the new invitation '
+        'alone', () async {
+      unawaited(alice.endWith(5, block: false));
+      await settle();
+      await bob.endWith(1, block: false);
+      await settle();
+      expect(alice.recordOf(5), isNull);
+      await bob.reader.sendBoxFriendRequest(alice.searchEntry);
+      await settle();
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+
+      await goodbyesGo();
+
+      expect(alice.recordOf(5)?.state, ContactState.pendingIn);
+    });
+
+    test('they end it: a block holds all the same', () async {
+      unawaited(alice.endWith(5, block: true));
+      await settle();
+      await bob.endWith(1, block: false);
+      await settle();
+      expect(alice.recordOf(5), isNull);
+
+      await goodbyesGo();
+
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+      expect(alice.recordOf(5)?.username, 'bob');
+    });
+
+    test('another device of ours blocks them: a removal does not take it '
+        'back', () async {
+      unawaited(alice.endWith(5, block: false));
+      await settle();
+      await alice.session.endBoxFriendship(5, block: true);
+      await settle();
+
+      await goodbyesGo();
+
+      expect(alice.recordOf(5)?.state, ContactState.blocked);
+    });
+  });
 
   /// The app can end after any write of an end. What lies on the disk then has
   /// to lead to the same end at the next start: a goodbye is read again, and
