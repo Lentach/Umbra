@@ -288,7 +288,6 @@ abstract interface class MessageOutbox {
   @visibleForTesting
   void markRefusedForIdentityForTest(String tempId);
 
-
   /// Every piece of state the outbox holds, by name: a reset test reads it
   /// (release-3 design §4). Sets and maps come as the keys they hold; the
   /// send counter as its number.
@@ -518,7 +517,6 @@ typedef _BoxMediaBody = ({
   String? recording,
 });
 
-
 /// An unsent message of ours that was deleted here, and the wire id it would
 /// have gone under, if it had one yet.
 typedef Withdrawn = ({String tempId, int conversationId, WireKey? wire});
@@ -740,7 +738,6 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   final ShellNotice changed = ShellNotice();
-
 
   /// tempIds whose send attempt is running or has gone out — a second
   /// attempt for the same optimistic message would advance the ratchet again
@@ -1332,7 +1329,6 @@ final class BoxMessageOutbox implements MessageOutbox {
   @override
   void markRefusedForIdentityForTest(String tempId) =>
       _identityRefusedSendTempIds.add(tempId);
-
 
   @override
   Map<String, Object?> stateForTest() => {
@@ -2410,7 +2406,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (!_leftLine(place)) _boxMediaBodies[place.tempId] = body;
     return body;
   }
-
 
   // ---------- Kicks ----------
 

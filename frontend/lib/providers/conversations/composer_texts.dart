@@ -46,7 +46,6 @@ class ComposerTexts {
     _sent[chat] = (edit: sent.edit, own: sent.own, begun: begun);
   }
 
-
   /// [message] is edited in its chat from now on, in the place of any other
   /// one. The one that runs already keeps its words. Whether it is another.
   bool beginEdit(MessageModel message) {

@@ -540,7 +540,6 @@ void main() {
     expect(field(tester), 'the next thought');
   });
 
-
   testWidgets('Ctrl+Z brings back neither the words of another chat nor those '
       'of an edit', (tester) async {
     Future<void> undo() async {

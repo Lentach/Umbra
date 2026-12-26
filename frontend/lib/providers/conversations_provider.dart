@@ -423,7 +423,6 @@ class ConversationsProvider extends ChangeNotifier {
   void keepTypedText(int conversationId, String text) =>
       _typed.keep(conversationId, text);
 
-
   /// The chat [conversationId] is cleared, what stood typed in it too.
   void dropTypedText(int conversationId) {
     if (_typed.drop(conversationId)) notifyListeners();

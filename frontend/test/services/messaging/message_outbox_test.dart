@@ -71,7 +71,6 @@ class _OutboxEncryption extends ScriptedSendEncryption {
   /// The storage takes no write that ends a wait in line, and says nothing.
   bool waitEndRefused = false;
 
-
   @override
   Future<void> saveBoxUnsent(
     int userId,
@@ -617,8 +616,6 @@ void main() {
       outbox.sendEnded('m1');
     }
   }
-
-
 
   MessageModel rowOf(String tempId) =>
       rows().singleWhere((m) => m.tempId == tempId);
