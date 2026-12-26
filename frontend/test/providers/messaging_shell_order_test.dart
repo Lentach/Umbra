@@ -1,11 +1,6 @@
 import 'dart:async';
 
 import 'package:fireplace/models/message_model.dart';
-import 'package:fireplace/services/box/box_outbox.dart';
-import 'package:fireplace/services/device_list/device_list_cache.dart';
-import 'package:fireplace/services/encryption/prekey_identity.dart';
-import 'package:fireplace/services/messaging/calm_holds.dart';
-import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/messaging_shell.dart';
@@ -120,101 +115,6 @@ void main() {
 
       expect(shell.sentTo(bob), ['first', 'second']);
       expect(rowOf('second').deliveryStatus, MessageDeliveryStatus.sent);
-    });
-  });
-
-  group('the line and the inbox, when the box is back (#479)', () {
-    /// Message [text] waits for Bob, [tried] once without an answer or never.
-    /// The box is back, its inbox is still being read, and the lists that were
-    /// read meanwhile have woken the line.
-    Future<void> back(String text, {bool tried = false}) async {
-      shell.box.gateClosed = true;
-      shell.messaging.sendMessage(text);
-      await shell.settle();
-      shell.box.gateClosed = false;
-      if (tried) {
-        shell.box.unanswered.add(1);
-        shell.messaging.kickSendPump(bob);
-        await shell.settle();
-        shell.box.unanswered.clear();
-        expect(shell.sentTo(bob), [text]);
-      }
-      shell.box.line = BoxLine.reading;
-      shell.messaging.kickSendPumps();
-      await shell.settle();
-      expect(rowOf(text).waitingToSend, isTrue);
-    }
-
-    test("a frame of his new install lay there: nothing goes under the old "
-        'key, the message asks for the tap', () async {
-      await back('waits');
-      shell.encryption
-        ..lists[bob] = const VerifiedDeviceList.notEnrolled()
-        ..mayWaitCalmly = true
-        ..frameIdentity = FriendFrameIdentity.foreign
-        ..frameFromNewIdentity = true;
-      await shell.offer(shell.inboundHandoff(from: bob));
-      expect(shell.calmLine(bob), CalmHoldState.waiting);
-
-      shell.inboxRead();
-      await shell.settle(120);
-      expect(shell.sentTo(bob), isEmpty);
-      expect(shell.encryption.encryptCalls, isEmpty);
-      expect(rowOf('waits').waitingToSend, isTrue);
-    });
-
-    test('his receipt and his answer to a message whose ok was lost lay there: '
-        'it does not go again, and stands once, above the answer', () async {
-      await back('question', tried: true);
-      final wire = shell.wireIdsTo(bob).single!;
-      await shell.offer(
-        shell.inboundReceipt(E2eReceiptKind.delivered, [wire], from: bob),
-      );
-      await shell.offer(
-        shell.inbound('answer', from: bob, sentAt: DateTime.now().toUtc()),
-      );
-
-      shell.inboxRead();
-      await shell.settle(120);
-      expect(shell.sentTo(bob), ['question']);
-      expect(shown(), ['question', 'answer']);
-      expect(
-        rowOf('question').deliveryStatus,
-        MessageDeliveryStatus.delivered,
-      );
-    });
-
-    test('his new address lay there: the message is not red before that, and '
-        'goes to it', () async {
-      shell.alsoOn(const []);
-      final his = shell.box.addresses[bob]!;
-      shell.box.gateClosed = true;
-      shell.messaging.sendMessage('waits');
-      await shell.settle();
-      shell.box
-        ..gateClosed = false
-        ..addresses[bob] = {}
-        ..line = BoxLine.reading;
-      shell.messaging.kickSendPumps();
-      await shell.settle();
-      expect(rowOf('waits').waitingToSend, isTrue);
-
-      shell.box.addresses[bob] = his;
-      final queue = MessagingShell.requestQueueOf(7);
-      await shell.offer(
-        shell.inboundOf(
-          E2eEnvelope.buildQueueHandoff(sid: queue, sealPub: queue),
-          from: bob,
-        ),
-      );
-      await shell.settle();
-      expect(shell.links.handoffsTaken, [(bob, 1)]);
-      expect(shell.sentTo(bob), isEmpty, reason: 'more may lie there');
-
-      shell.inboxRead();
-      await shell.settle(120);
-      expect(shell.sentTo(bob), ['waits']);
-      expect(rowOf('waits').deliveryStatus, MessageDeliveryStatus.sent);
     });
   });
 

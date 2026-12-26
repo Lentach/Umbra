@@ -34,16 +34,6 @@ part 'box_session_wiring.dart';
 /// sent again. The event is throttled at 30 / 15 min.
 const Duration kRequestQueueRetry = Duration(minutes: 1);
 
-/// How long the inbox may stand still before our waiting messages go without
-/// the rest of it (#479): one more try of a `subscribe` or an ack that got no
-/// answer, and the answer to that, fit in.
-const Duration kBoxCatchUpStill = Duration(minutes: 1);
-
-
-/// A look at the inbox, one a second, that comes this late says that the app
-/// slept: a phone, or a hidden page the browser slowed down.
-const Duration kBoxCatchUpAsleep = Duration(seconds: 10);
-
 /// One account session's link to the box (metadata-privacy PR3.1 slice (a)):
 /// owns the [BoxClient] and keeps this device's REQUEST queue published on
 /// the account socket (`setRequestQueue`, wire.md "First contact").
@@ -91,7 +81,6 @@ class BoxSession
     implements
         BoxOutbox,
         BoxFriendGateOutbox,
-        BoxLineOutbox,
         BoxSiblingLink,
         BoxFriendLink,
         BoxFirstContactLink {
@@ -286,10 +275,6 @@ class BoxSession
   /// and each reconnect, once the account confirmed the session (#206):
   /// what a device is still owed goes out again (E19n).
   void Function()? onEachReady;
-
-  /// Called once on each connection, when what the box held for this device is
-  /// read ([line] turns open): what waits in line may go now.
-  void Function()? onCaughtUp;
 
   /// Called when the journal was judged for the first time this session (the
   /// last clause of the friend write gate): what the gate refused may go now.
@@ -526,13 +511,9 @@ class BoxSession
   }) async => switch (await _sealAndSend(to, body, mode, permit: permit)) {
     BoxOk() => BoxSendOutcome.taken,
     BoxRefused(code: BoxCode.queueFull) => BoxSendOutcome.full,
-    // Not a word about this frame: the box takes none now.
-    BoxRefused(
-      code: BoxCode.rateLimited || BoxCode.quotaExceeded || BoxCode.internal,
-    ) => BoxSendOutcome.notSent,
-    BoxRefused() => BoxSendOutcome.failed,
+    BoxRefused() ||
     BoxUnknown(reason: BoxUnknownReason.offline) ||
-    null => BoxSendOutcome.notSent,
+    null => BoxSendOutcome.failed,
     // Emitted, then no answer (F5). `BoxClient.send` builds its frame
     // without an await, so its `disconnected` always follows the emit.
     BoxUnknown() => BoxSendOutcome.unknown,
@@ -933,18 +914,6 @@ class BoxSession
       : _receiving == 0 && _box.followsAll && _inbox.quietFor(kBoxQuiet);
 
   @override
-  BoxLine get line => !_box.connected
-      ? BoxLine.down
-      : _inboxRead
-      ? BoxLine.open
-      : BoxLine.reading;
-
-  /// What the box held for this device when its connection came up is read, or
-  /// was given up on ([_watchCatchUp]).
-  bool _inboxRead = false;
-  Timer? _catchUpLook;
-
-  @override
   Future<bool> whenBoxReady() => _box.states.any((s) => s == BoxState.ready);
 
   @override
@@ -1076,7 +1045,6 @@ class BoxSession
     if (_disposed) return;
     _disposed = true;
     _retry?.cancel();
-    _catchUpLook?.cancel();
     _swap.dispose();
     _rotation.dispose();
     _friends.dispose();

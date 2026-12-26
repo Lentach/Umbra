@@ -6,7 +6,6 @@ import 'package:fireplace/models/profile_photo.dart';
 import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
-import 'package:fireplace/providers/messaging_box_wiring.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_client.dart';
 import 'package:fireplace/services/box/box_first_contact.dart';
@@ -542,8 +541,17 @@ class _Side {
       // `ConnectionProvider`: the chat goes, and its history with it.
       ..onBoxFriendshipEnded = removeChatWith;
     enc.lookupBoxPeerList = reader.lookupBoxPeerList;
-    wireMessagingToBox(session, reader, store);
-    session.e2eReady();
+    session
+      ..consumer = ((entry) =>
+          reader.consumeBoxEntry(entry, store.byUserId(entry.peerUserId)))
+      ..encryptForOwnDevice = reader.encryptForOwnDevice
+      ..ownLiveDevices = reader.ownLiveDevices
+      ..encryptForFriend = reader.encryptForFriend
+      ..friendLiveDevices = reader.friendLiveDevices
+      ..ownDeviceList = reader.ownDeviceList
+      ..friendRevokedDevices = reader.friendRevokedDevices
+      ..friendAddressLookup = reader.lookupFriendAddresses
+      ..e2eReady();
     box.sockets.last.serverConnect('S$userId');
     socket = box.sockets.last;
     await settle();
@@ -559,15 +567,6 @@ class _Side {
       ..ownId = userId
       ..ownLive = ([enc.device, device]..sort());
     await store.learnSibling(device, sid: queue.sid, sealPub: queue.sealPub);
-  }
-
-  /// What the box held when the connection came up is read (a few seconds).
-  Future<void> inboxRead() async {
-    final end = DateTime.now().add(const Duration(seconds: 20));
-    while (session.line != BoxLine.open && DateTime.now().isBefore(end)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    await settle();
   }
 
   /// The box connection breaks.
@@ -1235,31 +1234,7 @@ void main() {
 
       held = false;
       alice.reader.kickSendPump(5); // the state change that opens the gate
-      await alice.inboxRead();
-
-      expect(bob.recordOf(1)!.settings.disappearingTimer, 3600);
-    },
-  );
-
-  test(
-    'and is not used up by a wake-up while the box is away (#479): it is sent '
-    'once it is back and what it held is read',
-    () async {
-      await befriend();
-      var held = true;
-      alice.session.calmHeld = (_) => held;
-      final at = DateTime.now().toUtc();
-      await alice.chats.applyLocalChatTimer(5, 3600, at);
-      await alice.reader.sendBoxChatTimer(5, 3600, at);
       await settle();
-
-      alice.boxGoes();
-      held = false;
-      alice.reader.kickSendPump(5);
-      await settle();
-      await alice.boxComes();
-      alice.reader.kickSendPump(5);
-      await alice.inboxRead();
 
       expect(bob.recordOf(1)!.settings.disappearingTimer, 3600);
     },

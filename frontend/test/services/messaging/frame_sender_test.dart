@@ -418,7 +418,7 @@ void main() {
         );
 
         expect(answers, [
-          BoxSendOutcome.notSent,
+          BoxSendOutcome.failed,
           BoxSendOutcome.taken,
           BoxSendOutcome.taken,
         ]);

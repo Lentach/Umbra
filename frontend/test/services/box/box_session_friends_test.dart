@@ -2640,7 +2640,7 @@ void main() {
       final to = a.friend.outbound.single;
       expect(
         await a.session.deliver(to, Uint8List.fromList([1, 2, 3])),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
       );
       final permit = a.session.permitFor(5, to: [to]);
       expect(permit, isNotNull);
@@ -2678,7 +2678,7 @@ void main() {
       expect(s.permitFor(5, to: [to]), isNull, reason: 'old address is stale');
       expect(
         await s.deliverFriend(to, Uint8List.fromList([9]), permit: permit),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
         reason: 'sealed under A, written after the move to B',
       );
       s.dispose();
@@ -2732,7 +2732,7 @@ void main() {
       expect(a.session.permitFor(5, to: [to]), isNotNull, reason: 'current');
       expect(
         await write(to, permit),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
         reason: 'sealed under A, written after the pin moved to B',
       );
     });
@@ -2748,7 +2748,7 @@ void main() {
       expect(a.session.permitFor(5, to: [to]), isNull, reason: 'none held');
       expect(
         await write(to, permit),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
         reason: 'sealed before the hold, written during it',
       );
       held = false;
@@ -2770,7 +2770,7 @@ void main() {
       expect(a.session.permitFor(5, to: [to]), isNull, reason: 'none given');
       expect(
         await write(to, permit),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
         reason: 'sealed before the hold, written during it',
       );
       final framed = Uint8List.fromList(List.filled(kBoxMediaLadder.first, 1));
@@ -2814,7 +2814,7 @@ void main() {
       expect(a.session.permitFor(5, to: [to]), isNull, reason: 'not held');
       expect(
         await write(to, permit),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
         reason: "the old queue is no longer the friend's",
       );
       final framed = Uint8List.fromList(List.filled(kBoxMediaLadder.first, 1));
@@ -2833,7 +2833,7 @@ void main() {
       expect(a.session.permitFor(5, to: [friendTo]), isNull, reason: 'closed');
       expect(
         await write(friendTo, null),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
         reason: 'a friend write is refused',
       );
       final self = a.store.selfQueue!;
@@ -2881,7 +2881,7 @@ void main() {
         'deliver with no permit to the replaced old sid is refused',
         () async {
           final old = await replacedOld();
-          expect(await a.session.deliver(old, body), BoxSendOutcome.notSent);
+          expect(await a.session.deliver(old, body), BoxSendOutcome.failed);
           expect(box.sent, isNot(contains(old.sid)), reason: 'the OLD queue');
           expect(box.sent, isEmpty);
         },
@@ -2907,7 +2907,7 @@ void main() {
           sealPub: old.sealPub,
           idk: null,
         );
-        expect(await a.session.deliver(random, body), BoxSendOutcome.notSent);
+        expect(await a.session.deliver(random, body), BoxSendOutcome.failed);
         expect(
           await a.session.deliverRequest(random, body),
           BoxRequestSend.failed,
@@ -3129,7 +3129,7 @@ void main() {
       expect(a.session.permitFor(5, to: [to]), isNull);
       expect(
         await a.session.deliverFriend(to, Uint8List(1)),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
       );
       expect(box.sent, isEmpty);
     });
@@ -3763,7 +3763,7 @@ void main() {
         expect(a.session.permitFor(5, to: [to]), isNull);
         expect(
           await a.session.deliverFriend(to, Uint8List(1)),
-          BoxSendOutcome.notSent,
+          BoxSendOutcome.failed,
         );
         expect(writesTo(to.sid), 0, reason: 'nothing at all is written to it');
         expect(a.lookups, isEmpty);
@@ -3801,7 +3801,7 @@ void main() {
       };
       expect(
         await a.session.deliverFriend(to, Uint8List(1), permit: permit),
-        BoxSendOutcome.notSent,
+        BoxSendOutcome.failed,
       );
       expect(writesTo(to.sid), 0);
     });

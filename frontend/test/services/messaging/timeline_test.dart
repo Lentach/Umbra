@@ -183,18 +183,6 @@ void main() {
       expect(ids(t.rows), [9]);
       expect(ids(t.cached(chat)), [9]);
     });
-
-    test('one whose record was read already, while its unsent row still stood '
-        'there, stands once', () {
-      t
-        ..openChat(chat, [row(9, senderId: me)], t0)
-        ..addRow(row(-1, senderId: me, tempId: 'temp_a'))
-        ..cacheChat(chat, t0)
-        ..promote('temp_a', row(9, senderId: me, tempId: 'temp_a'));
-
-      expect(ids(t.rows), [9]);
-      expect(ids(t.cached(chat)), [9]);
-    });
   });
 
   group('one order on the screen (#479)', () {

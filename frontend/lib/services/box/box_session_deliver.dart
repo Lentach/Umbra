@@ -4,9 +4,8 @@ part of 'box_session.dart';
 /// [BoxSiblingLink] and [BoxFriendLink] members (those stay in the class: an
 /// extension cannot implement an interface).
 extension BoxSessionDeliver on BoxSession {
-  /// The box's answer to [body] sealed to [to]. An address that is none, and a
-  /// seal that failed, are refused here, as the box would. Null when this device
-  /// held the frame back: the friend gate is shut, or the session is over.
+  /// The box's answer to [body] sealed to [to]; null when nothing was sent
+  /// (a bad address, a failed seal, a disposed session).
   Future<BoxResult<void>?> _sealAndSend(
     ContactOutbound to,
     Uint8List body,
@@ -16,10 +15,7 @@ extension BoxSessionDeliver on BoxSession {
   }) async {
     final sid = boxB64Decode(to.sid, kBoxSidBytes);
     final sealPub = boxB64Decode(to.sealPub, 32);
-    if (_disposed) return null;
-    if (sid == null || sealPub == null) {
-      return const BoxRefused(BoxCode.invalidPayload);
-    }
+    if (_disposed || sid == null || sealPub == null) return null;
     // Friend lane: a write that carries a permit is a friend write whatever
     // the stored addresses say now (the handoff may have replaced the one it
     // was sealed for: then it is refused, not let through as "nobody's"). A
@@ -41,8 +37,7 @@ extension BoxSessionDeliver on BoxSession {
       return null;
     }
     final blob = await _seal.seal(sealPub, body);
-    if (_disposed) return null;
-    if (blob == null) return const BoxRefused(BoxCode.invalidPayload);
+    if (blob == null || _disposed) return null;
     // After the last await, in the step of the write.
     final late = friend == null ? null : _gate.refusalOf(p, to.sid);
     if (late != null) {

@@ -2,10 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/services/box/box_client.dart';
 import 'package:fireplace/services/box/box_frame.dart';
-import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_session.dart';
 import 'package:fireplace/services/box/box_signer.dart';
 import 'package:fireplace/services/box/box_wire.dart';
@@ -47,11 +45,10 @@ void main() {
 
   late FakeBoxSockets sockets;
   late BoxSession session;
-  late ContactStore contacts;
   late ContactQueue bobs;
   late DateTime now;
   final cipher = _SlowCipher();
-  late QueueSeal seal;
+  final seal = QueueSeal(cipher: cipher, away: hereAway);
 
   /// While false, no `subscribe` is answered.
   late bool answering;
@@ -59,24 +56,16 @@ void main() {
   /// What the box answers a `subscribe`.
   late Map<String, Object?> subscribed;
 
-  /// What the box answers an `ack`; null: nothing.
-  late Map<String, Object?>? acked;
+  /// What the box answers an `ack`.
+  late Map<String, Object?> acked;
 
   /// While set, the read of a delivery is under way.
   Completer<void>? reading;
 
-  /// How many were read.
-  late int reads;
-
-  /// The session over its fakes, its clock the hand-set [now]; in [fakeTime]
-  /// that of the zone, and nothing made outside of it: a future of another zone
-  /// never completes there, and the seals and signatures wait for the last one.
-  Future<void> build({bool fakeTime = false}) async {
-    seal = QueueSeal(cipher: cipher, away: hereAway);
-    reads = 0;
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
     final kv = await PrefsContentKv.open();
-    final store = contacts = ContactStore(
+    final store = ContactStore(
       open: () async => kv,
       lock: <T>(_, action) => action(),
       accepts: (_) => true,
@@ -124,24 +113,22 @@ void main() {
       };
     session = BoxSession(
       box: BoxClient(
-        signer: fakeTime ? const Ed25519BoxSigner() : hereSigner,
+        signer: hereSigner,
         baseUrl: 'http://box.test',
         socketFactory: sockets.call,
       ),
       store: store,
       emit: (_, _) {},
       seal: seal,
-      now: fakeTime ? () => clock.now() : () => now,
+      now: () => now,
     )
       ..consumer = ((_) async {
         await reading?.future;
-        reads++;
         return true;
       })
       ..start();
-  }
+  });
 
-  setUp(build);
   tearDown(() => session.dispose());
 
   void pass(int seconds) => now = now.add(Duration(seconds: seconds));
@@ -314,171 +301,5 @@ void main() {
     await connected('S1');
     pass(60);
     expect(session.caughtUp, isFalse, reason: 'no encryption yet');
-  });
-
-  group('is told once on each connection, for the messages that wait in line '
-      '(#479)', () {
-    /// How often it was told, each time with the line as it stood then.
-    late List<BoxLine> told;
-
-    /// [body] on a signed-in session built again in fake time, connected as
-    /// S1, whose server pings; [answers]: and answers a `subscribe`.
-    void inFakeTime(
-      void Function(FakeAsync time) body, {
-      bool answers = true,
-    }) {
-      session.dispose();
-      fakeAsync((time) {
-        unawaited(build(fakeTime: true));
-        time.elapse(const Duration(seconds: 1));
-        told = [];
-        session.onCaughtUp = () => told.add(session.line);
-        unawaited(signedIn());
-        time.elapse(const Duration(seconds: 1));
-        Timer.periodic(
-          const Duration(seconds: 5),
-          (_) => sockets.last.serverPing(),
-        );
-        expect(session.line, BoxLine.down);
-        answering = answers;
-        sockets.last.serverConnect('S1');
-        time.elapse(const Duration(milliseconds: 100));
-        expect(session.line, BoxLine.reading);
-        body(time);
-      });
-    }
-
-    test('an empty inbox as well; the next connection begins anew', () {
-      inFakeTime((time) {
-        time.elapse(const Duration(seconds: 2));
-        expect(told, isEmpty);
-        time.elapse(const Duration(seconds: 2));
-        expect(told, [BoxLine.open]);
-        unawaited(delivered(1));
-        time.elapse(const Duration(minutes: 10));
-        expect(reads, 1);
-        expect(told, hasLength(1), reason: 'what comes later is no inbox');
-        expect(session.line, BoxLine.open);
-
-        sockets.last.serverDrop();
-        expect(session.line, BoxLine.down);
-        // The box's own backoff opens the next connection.
-        time.elapse(const Duration(seconds: 5));
-        sockets.last.serverConnect('S2');
-        time.elapse(const Duration(milliseconds: 100));
-        expect(session.line, BoxLine.reading);
-        time.elapse(const Duration(seconds: 4));
-        expect(told, [BoxLine.open, BoxLine.open]);
-      });
-    });
-
-    test('not on a connection that stands while the box has not answered for '
-        'our queues yet: that is one being read, not none', () {
-      inFakeTime((time) {
-        time.elapse(const Duration(seconds: 4));
-        expect(told, [BoxLine.open]);
-        sockets.last.serverDrop();
-        time.elapse(const Duration(seconds: 5));
-        answering = false;
-        sockets.last.serverConnect('S2');
-        time.elapse(const Duration(seconds: 10));
-        expect(session.line, BoxLine.reading);
-        expect(told, hasLength(1));
-
-        unawaited(answered());
-        time.elapse(const Duration(seconds: 5));
-        expect(told, [BoxLine.open, BoxLine.open]);
-      });
-    });
-
-    test('never for a connection that broke before that', () {
-      inFakeTime((time) {
-        time.elapse(const Duration(seconds: 2));
-        sockets.last.serverDrop();
-        time.elapse(const Duration(minutes: 10));
-        expect(told, isEmpty);
-      });
-    });
-
-    test('not while the inbox is still coming in, a message every two seconds '
-        'for longer than it may stand still', () {
-      inFakeTime((time) {
-        for (var n = 1; n <= 40; n++) {
-          unawaited(delivered(n));
-          time.elapse(const Duration(seconds: 2));
-        }
-        expect(reads, 40);
-        expect(told, isEmpty);
-        time.elapse(const Duration(seconds: 2));
-        expect(told, [BoxLine.open]);
-      });
-    });
-
-    void givenUpAfterAMinute(FakeAsync time) {
-      time.elapse(const Duration(seconds: 50));
-      expect(told, isEmpty);
-      time.elapse(const Duration(seconds: 15));
-      expect(told, [BoxLine.open]);
-    }
-
-    test('an inbox that stands still behind a subscribe without an answer is '
-        'given up on after a minute', () {
-      inFakeTime(givenUpAfterAMinute, answers: false);
-    });
-
-    test('a phone that slept meanwhile did not wait: the minute begins anew', () {
-      inFakeTime((time) {
-        time.elapse(const Duration(seconds: 2));
-        time.elapseBlocking(const Duration(minutes: 10));
-        givenUpAfterAMinute(time);
-      }, answers: false);
-    });
-
-    test('nor does it wait while the app is locked: what comes is read after '
-        'that, and not given up on before', () {
-      inFakeTime((time) {
-        contacts.close();
-        time.elapse(const Duration(minutes: 10));
-        expect(told, isEmpty);
-
-        unawaited(contacts.open(1).then((_) => session.storeOpened()));
-        time.elapse(const Duration(seconds: 1));
-        expect(told, isEmpty);
-        time.elapse(const Duration(seconds: 5));
-        expect(told, [BoxLine.open]);
-      });
-    });
-
-    test('and so is one behind an ack without an answer, though that is asked '
-        'for again and again', () {
-      inFakeTime((time) {
-        acked = null;
-        unawaited(delivered(1));
-        // It is read once its ack is given up on: the last thing that comes.
-        time.elapse(const Duration(seconds: 16));
-        expect(reads, 1);
-        givenUpAfterAMinute(time);
-        expect(
-          sockets.last.emitted.where((f) => f.event == 'ack').length,
-          greaterThan(1),
-        );
-      });
-    });
-
-    test('one that never ends is given up on after five minutes', () {
-      inFakeTime((time) {
-        for (var n = 1; n <= 118; n++) {
-          unawaited(delivered(n));
-          time.elapse(const Duration(milliseconds: 2500));
-        }
-        expect(reads, 118);
-        expect(told, isEmpty);
-        for (var n = 119; n <= 124; n++) {
-          unawaited(delivered(n));
-          time.elapse(const Duration(milliseconds: 2500));
-        }
-        expect(told, [BoxLine.open]);
-      });
-    });
   });
 }

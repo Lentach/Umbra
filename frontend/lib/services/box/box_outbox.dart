@@ -14,15 +14,9 @@ enum BoxSendOutcome {
   /// every frame sealed to it moves its Signal chain further ahead.
   full,
 
-  /// The box refused it, or it could not be sealed: a person may try again,
-  /// nothing here does.
+  /// Not taken: a refusal, no connection (nothing emitted), a seal that
+  /// failed. A retry may still get through.
   failed,
-
-  /// Nobody has it, and it may go later: it never left this device (no
-  /// connection, or the friend gate closed while it was sealed), or the box
-  /// could not take it now (its limits, a fault of its own). Owed like
-  /// [failed].
-  notSent,
 
   /// The frame went out but its answer never came: the box's timeout, a
   /// socket that dropped meanwhile, an answer this client cannot read. The
@@ -34,28 +28,6 @@ enum BoxSendOutcome {
   /// The box took this frame or answered that its queue is full: nothing
   /// more is owed to that device for it (a full one is paused, E93a).
   bool get takenOrFull => this == taken || this == full;
-}
-
-/// The longest an inbox may hold up the line ([BoxLine.reading]), however much
-/// still comes.
-const Duration kBoxCatchUpLimit = Duration(minutes: 5);
-
-/// Where the box connection stands for the messages that wait in line (#479).
-enum BoxLine {
-  /// There is none: nothing is asked for, and nothing sealed.
-  down,
-
-  /// It is there, and what the box held for this device is still being read.
-  reading,
-
-  /// That is read, once on this connection: what waits goes.
-  open,
-}
-
-/// The connection as the line of waiting messages asks for it. `BoxSession` is
-/// the one implementation; a stand-in outbox that is not one is always open.
-abstract interface class BoxLineOutbox {
-  BoxLine get line;
 }
 
 /// The send side of the box (metadata-privacy PR3.1 slice (c)): what the

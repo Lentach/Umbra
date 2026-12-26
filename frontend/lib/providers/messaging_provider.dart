@@ -268,10 +268,6 @@ class MessagingProvider extends ChangeNotifier {
   /// is sent again now (E19n, program §10 row 9).
   void resendOwedFrames() => _owed.retryNow();
 
-  /// What the box held for this device when its connection came up is read: what
-  /// was to leave the line of waiting messages before that goes now (#479).
-  void onBoxCaughtUp() => _outbox.caughtUp();
-
   /// The E2E layer dropped [userId]'s verified list (a rebuild request, an
   /// identity change, the own account's `deviceListChanged`): a box send
   /// that reads it waits for a fresh lookup.
