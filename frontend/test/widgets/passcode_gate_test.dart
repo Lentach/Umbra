@@ -222,6 +222,31 @@ void main() {
     }
   });
 
+  testWidgets('a file menu that answers before the page is back does not lock '
+      'behind it (#479); the next departure locks as ever', (tester) async {
+    final withPicker = PasscodeProvider(
+      store: store,
+      kdf: kdf,
+      nowMs: () => now,
+      nativePickerActive: () => composerNativePickerActive.value,
+    );
+    await withPicker.initialize();
+    await withPicker.enable(passcode: '1234', mode: PasscodeMode.digits4);
+    await withPicker.setAutoLockSeconds(0);
+
+    beginComposerNativePicker();
+    await withPicker.noteBackgrounded(); // the menu takes the focus
+    now += 6000;
+    endComposerNativePickerOnceBack(); // the iPhone: first the answer…
+    await tester.pump(const Duration(milliseconds: 22));
+    await withPicker.evaluateOnForeground(); // …then the page's focus
+    expect(withPicker.state, PasscodeLockState.unlocked);
+
+    await tester.pump(const Duration(seconds: 1));
+    await withPicker.noteBackgrounded();
+    expect(withPicker.state, PasscodeLockState.locked);
+  });
+
   testWidgets('with no passcode there is no curtain: departures are nobody\'s '
       'business', (tester) async {
     await passcode.initialize();

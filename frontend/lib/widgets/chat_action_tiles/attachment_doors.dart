@@ -58,21 +58,42 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
       return;
     }
 
+    if (isIOSWebKit()) {
+      await _pickFromApplesMenu(_tileAnchorRect(tileContext), pickedIn);
+      return;
+    }
+
     beginComposerNativePicker();
     final List<PickedAttachment>? picked;
     try {
-      picked = isIOSWebKit()
-          ? _fromWebFiles(
-              await pickFilesViaAnchoredInput(
-                anchorRect: _tileAnchorRect(tileContext),
-                accept: _dotAccept(_pickableExtensions),
-                multiple: true,
-              ),
-            )
-          : await _pickWithFilePicker();
+      picked = await _pickWithFilePicker();
     } finally {
       endComposerNativePicker();
     }
+    if (picked == null) return;
+    await onPickedFiles?.call(picked, pickedIn: pickedIn);
+  }
+
+  /// Whether Apple's menu still owes an answer.
+  static bool _applesMenuOpen = false;
+
+  /// The iPhone's one door. The input is clicked before the first await: Safari
+  /// opens nothing outside of the tap.
+  Future<void> _pickFromApplesMenu(Rect anchor, int pickedIn) async {
+    // A quick second tap: WebKit opens no second menu, and the second input
+    // would wait for ever, with the picker span up. The span's own cap frees
+    // the door again should an answer ever stay away.
+    if (_applesMenuOpen && composerNativePickerActive.value) return;
+    _applesMenuOpen = true;
+    beginComposerNativePicker();
+    final files = await pickFilesViaAnchoredInput(
+      anchorRect: anchor,
+      accept: _dotAccept(_pickableExtensions),
+      multiple: true,
+    );
+    _applesMenuOpen = false;
+    endComposerNativePickerOnceBack();
+    final picked = _fromWebFiles(files);
     if (picked == null) return;
     await onPickedFiles?.call(picked, pickedIn: pickedIn);
   }

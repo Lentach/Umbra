@@ -86,6 +86,13 @@ void endComposerNativePicker() {
   }
 }
 
+/// Ends the span of a picker that answers BEFORE the page is back: Safari sends
+/// the file input's `cancel` some 20 ms before the page's focus (recorded on an
+/// iPhone, #479). Ended at once, that return would count as one from anywhere,
+/// and the passcode would lock behind the menu.
+void endComposerNativePickerOnceBack() =>
+    Timer(const Duration(seconds: 1), endComposerNativePicker);
+
 // 2026-07-07 device-probe verdicts (see the composer-viewport session
 // summary): the DOM focus guard is LOAD-BEARING (FG-OFF made every send tap
 // dismiss the keyboard) — never remove it. The `_sendJustFired` fast-refocus
