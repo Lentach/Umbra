@@ -8,17 +8,13 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
   static String _dotAccept(List<String> extensions) =>
       extensions.map((e) => '.$e').join(',');
 
-  /// Paperclip door, per platform (owner rulings 2026-08-19/21/30):
+  /// Paperclip door, per platform (owner rulings 2026-08-19/21/30, 12-26):
   ///
-  /// - iOS PWA: file_picker fallback (owner ruling 2026-08-30), several files
-  ///   per pick since 2026-10-27. The anchored-input path was removed after a
-  ///   9-variant on-device probe proved the opening mechanism is NOT what
-  ///   causes the standalone orb/flash — the real app orbs identically on
-  ///   both paths, and only in the installed standalone shell. Parked until
-  ///   macOS Web Inspector can observe the presentation (PR #151 comment,
-  ///   2026-08-30 session summary). The native-picker span still wraps the
-  ///   fallback: the dismiss-slide gate and freeze-reload pick protection are
-  ///   mechanism-independent wins.
+  /// - iOS PWA: Apple's own menu, right at the paperclip (owner ruling
+  ///   2026-12-26, undoing the one of 2026-08-30 for file_picker). Since iOS
+  ///   27.3 WebKit lets the menu grow out of the file input's box; an input
+  ///   without one (file_picker's) gets a grey circle and a menu far away
+  ///   (#479). In August, on an older iOS, both ways had looked the same.
   /// - Android PWA: Chrome's chooser for a mixed image+video accept lists the
   ///   camera twice (stills + camcorder; emulator s27 AND owner's real device
   ///   2026-08-30) and offers no gallery door, so the paperclip opens an
@@ -65,7 +61,15 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
     beginComposerNativePicker();
     final List<PickedAttachment>? picked;
     try {
-      picked = await _pickWithFilePicker();
+      picked = isIOSWebKit()
+          ? _fromWebFiles(
+              await pickFilesViaAnchoredInput(
+                anchorRect: _tileAnchorRect(tileContext),
+                accept: _dotAccept(_pickableExtensions),
+                multiple: true,
+              ),
+            )
+          : await _pickWithFilePicker();
     } finally {
       endComposerNativePicker();
     }
@@ -73,16 +77,18 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
     await onPickedFiles?.call(picked, pickedIn: pickedIn);
   }
 
+  static const List<String> _pickableExtensions = [
+    ...kPickableImageExtensions,
+    ...kSendableVideoExtensions,
+    ...kPickableDocumentExtensions,
+  ];
+
   /// The system file picker (images, videos, documents); null when nothing
   /// was picked.
   static Future<List<PickedAttachment>?> _pickWithFilePicker() async {
     final pickResult = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: [
-        ...kPickableImageExtensions,
-        ...kSendableVideoExtensions,
-        ...kPickableDocumentExtensions,
-      ],
+      allowedExtensions: _pickableExtensions,
       allowMultiple: true,
       // Web has no path, so file_picker reads EVERY picked file into RAM
       // before it returns; native reads each file from its path when its
@@ -95,6 +101,15 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
         PickedAttachment(name: file.name, readBytes: () => _readBytes(file)),
     ];
   }
+
+  /// What the anchored input picked; null when nothing was.
+  static List<PickedAttachment>? _fromWebFiles(List<WebPickedFile>? files) =>
+      files == null || files.isEmpty
+      ? null
+      : [
+          for (final file in files)
+            PickedAttachment(name: file.name, readBytes: file.readBytes),
+        ];
 
   static Future<Uint8List?> _readBytes(PlatformFile file) async {
     if (file.bytes != null) return file.bytes;
@@ -346,12 +361,10 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
           capture: capture,
           multiple: multiple,
         )
-        .then((picked) async {
-          if (picked == null || picked.isEmpty) return;
-          await onPickedFiles?.call([
-            for (final file in picked)
-              PickedAttachment(name: file.name, readBytes: file.readBytes),
-          ], pickedIn: pickedIn);
+        .then((files) async {
+          final picked = _fromWebFiles(files);
+          if (picked == null) return;
+          await onPickedFiles?.call(picked, pickedIn: pickedIn);
         })
         .whenComplete(endComposerNativePicker)
         .ignore();
