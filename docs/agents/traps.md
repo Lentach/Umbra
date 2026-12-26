@@ -376,6 +376,10 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **Two chats beside each other need a window of 900 or more on both sides** — a lower one shows "Obróć urządzenie" (2026-12-25).
 - **A search answer has a one-time key for the first five searches of a device in an hour only (`SEARCH_OTP_BUDGET`)** — a drive that counts used keys needs fresh accounts; an invitation without one works all the same (2026-12-26).
 - **A line that stands for 2.5 s is judged by a row of pictures, never by one** — a single picture on a busy computer came seven seconds late and read as "the line is missing" (web 0.2.149).
+- **A `timeout` around a browser try kills the browser first** — the log then says "Target crashed", which is no crash of the app; give the try its own end instead (`2026-12-26-what-waits-for-the-line.md`).
+- **A widget test that saves to the device crosses between the test's clock and the outside at every step** — one `runAsync` and one `pump` are not enough, take turns until it is done (`2026-12-26-what-waits-for-the-line.md`).
+- **A test shell that starts the app step after step hides what the app does at once** — at a ready encryption `ConnectionProvider` lets the chat list, the open chat, the lists and the pumps go in one moment; `MessagingShell.recordsOpen` does the same, and only then two hard faults of #368 were red (`2026-12-26-what-waits-for-the-line.md`).
+- **A planted fault that no test can catch may stand in a guard nothing can reach** — watch the order of the steps first; then take the guard out, not a test in (`2026-12-26-what-waits-for-the-line.md`).
 
 ## E2E / multi-device / recovery
 - **A search answer carries a one-time pre-key of each device: send from it once, never from one that was kept** — their device throws its half away with the first message, so a second request opens nowhere, for ever (`InvalidKeyIdException`, `BOX_REQUEST_FRAME_SKIPPED`), and a request without an answer may have arrived; `FriendsProvider._sendOverBox` takes the answer out, and what is kept (`ContactBoxOrigin.bundles`, the siblings' copy) has no one-time key (`2026-12-26-an-answer-invites-once.md`).
@@ -591,6 +595,7 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **Two of our own devices may each end the same person before either has heard of the other** — so the write itself decides (`BoxSession.endBoxFriendship`: a removal never touches a `blocked` record, nor a friendship it did not begin with), never the order of the taps or of the copies; an unblock is told to no other device (#468).
 - **`Navigator.pop` in a callback closes whatever lies on top by then**, a question or a card, not the screen that calls it: a screen that closes itself uses `closeOwnRoute` (#468).
 - **Whatever is put into the drawer of the unsent messages (`boxunsent_v1_`) is read by the release before too** — an entry with `q: 1` and the type of a photo goes out as an EMPTY photo there; a new kind of entry has none of `w`, `type`, `content`, `q` at its top (`KeptActions`, #368, 2026-12-26).
+- **No `await` between `ChatRows.held(...)` and `update(...)`, nor in `update` before the row is shown** — both are one step today, and that alone keeps two changes of one message from undoing each other; a read of stored rows that shows them or writes them back goes through `StoredRecords.reading` (`2026-12-26-what-waits-for-the-line.md`).
 
 ## Auth
 - A 409 the client could not SPEAK created a duplicate account — `ApiException` carries the STATUS, `classifyAuthFailure` maps per door, registration signs in and tries the typed credentials on 409 BEFORE refusing (`2026-09-06-session-register-409-diagnosis.md`).
