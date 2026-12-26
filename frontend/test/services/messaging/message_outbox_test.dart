@@ -2472,6 +2472,34 @@ void main() {
       expect(await send('t1'), isTrue);
     });
 
+    for (final (name, now, goes) in [
+      ('there is a new one, whose inbox is still being read', BoxLine.reading, 1),
+      ('there is none', BoxLine.down, 0),
+    ]) {
+      test('the connection breaks while a page is asked for, and then $name: '
+          'nothing is sealed, the message waits', () async {
+        await keepWaiting('w1', text: 'https://example.com/a');
+        final page = Completer<http.Response>();
+        await http.runWithClient(() async {
+          outbox.kick(bob);
+          await settle();
+          box.line = now;
+          page.complete(http.Response('', 404));
+          await settle(80);
+          expect(encryption.encryptCalls, isEmpty);
+          expect(
+            (await encryption.store.boxUnsentWaiting(own))?.keys,
+            ['w1'],
+          );
+
+          box.line = BoxLine.open;
+          outbox.caughtUp();
+          await settle(80);
+        }, () => MockClient((_) => page.future));
+        expect(box.delivered, hasLength(goes));
+      });
+    }
+
     for (final (name, shut) in [
       ('a gate that is shut', () => box.gateClosed = true),
       ('an old address of his', () => box.staleAddresses.add('sid-4')),

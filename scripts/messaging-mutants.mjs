@@ -1243,7 +1243,7 @@ const so = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: 'row 
 const SIGN_OUT_CELLS = '        _emittedSendTempIds.clear();\n        _identityRefusedSendTempIds.clear();\n        _pumping.clear();\n';
 const SEND_OUTLIVED = [
   so('SO01', 'a message is sealed by the account signed in when its waits are over',
-    '    if (_abandoned(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
+    '    if (_abandoned(tempId)) return false;\n    // One from the line waited', '    // One from the line waited'),
   so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
     '      if (_abandoned(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
   so('SO04', 'an attachment that was encrypted over a sign-out is uploaded',
@@ -2575,13 +2575,13 @@ const LINE_TESTS = ['test/services/box/box_session_caught_up_test.dart'];
 const line = (id, what, find, replace, tests = MO, file = OBX) => ({ id, pr: '479-2a', file, what, find, replace, tests });
 const LINE_WAITS = [
   line('LT01', 'what waits goes while the inbox is still being read',
-    '        case BoxLine.reading:\n          _tooEarly.add((own, friend));\n          return;\n', '        case BoxLine.reading:\n          break;\n', [...MO, ...ORDER]),
+    '      case BoxLine.reading:\n        _tooEarly.add((own, friend));\n        return false;\n', '      case BoxLine.reading:\n        return true;\n', [...MO, ...ORDER]),
   line('LT02', 'a wake-up that came before the inbox was read is lost',
-    '          _tooEarly.add((own, friend));\n          return;\n', '          return;\n'),
+    '        _tooEarly.add((own, friend));\n        return false;\n', '        return false;\n'),
   line('LT03', 'an inbox that is read wakes every line, also one nobody woke',
     '    final due = [..._tooEarly];\n', '    unawaited(_kickAllPumps());\n    final due = [..._tooEarly];\n'),
   line('LT04', 'what waits is sealed and its page asked for without a connection',
-    '        case BoxLine.down:\n          return;\n', '        case BoxLine.down:\n          break;\n'),
+    '      case BoxLine.down:\n        return false;\n', '      case BoxLine.down:\n        return true;\n'),
   line('LT05', 'an inbox that stands still holds the line until the five minutes are over',
     '          now.difference(from) < kBoxCatchUpStill &&\n', '', LINE_TESTS, SESSION_LINE),
   line('LT06', 'an inbox that never ends holds the line for good',
@@ -2647,6 +2647,8 @@ const LINE_WAITS = [
     '        _sendNeverGoes.clear();\n        _previews.clear();\n        _userDeletedTempIds.clear();\n', '        _sendNeverGoes.clear();\n        _userDeletedTempIds.clear();\n'),
   line('LT36', 'a connection whose queues are not answered for yet counts as none: a wake-up then is lost',
     '  BoxLine get line => !_box.connected\n', '  BoxLine get line => !boxReady\n', LINE_TESTS, SESSION),
+  line('LT37', 'a message goes over a connection that came up while its page was waited for, before that inbox is read',
+    '    if (_pumpOwned.contains(tempId) &&\n        !_lineOpenFor(_account.userId!, recipientId)) {\n', '    if (_pumpOwned.contains(tempId) &&\n        !_lineOpenFor(_account.userId!, recipientId) &&\n        0 == 1) {\n'),
 ];
 
 const MUTANTS = [

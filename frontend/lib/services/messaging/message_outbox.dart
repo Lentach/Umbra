@@ -1880,6 +1880,13 @@ final class BoxMessageOutbox implements MessageOutbox {
     // After the last wait before the seal, the route's: the account signed in
     // at that moment is the one that seals.
     if (_abandoned(tempId)) return false;
+    // One from the line waited for a page and for its turn: the connection may
+    // be a new one by now, or gone.
+    if (_pumpOwned.contains(tempId) &&
+        !_lineOpenFor(_account.userId!, recipientId)) {
+      _markMessageFailed(tempId, 'Could not send. Try again.');
+      return false;
+    }
     _boxInFlight.add(tempId);
     try {
       if (_peersAllPaused(route, recipientId, tempId)) return false;
@@ -2540,24 +2547,30 @@ final class BoxMessageOutbox implements MessageOutbox {
     return (_gateFor(friend) ?? false) ? true : null;
   }
 
+  /// Whether what waits for [friend] may go over the connection as it is now:
+  /// nothing without one, and nothing before what the box held when it came up
+  /// is read (C1). His new key may lie there, and what goes under the old one
+  /// is lost under one tick; or his receipt for what would go twice. A look
+  /// that comes too early is made good then ([caughtUp]).
+  bool _lineOpenFor(int own, int friend) {
+    switch (_line) {
+      case BoxLine.down:
+        return false;
+      case BoxLine.reading:
+        _tooEarly.add((own, friend));
+        return false;
+      case BoxLine.open:
+        return true;
+    }
+  }
+
   /// `while the gate is open for the friend and a waiting message exists:
-  /// send the oldest`, re-checking the account after every await. Nothing
-  /// without a connection, and nothing before what the box held when that came
-  /// up is read (C1): his new key may lie there, and what goes under the old
-  /// one is lost under one tick; or his receipt for what would go twice.
+  /// send the oldest`, re-checking the account after every await.
   Future<void> _pumpOnce(int own, int friend) async {
     while (_account.isLive(own)) {
       final outbox = _boxLinks.outbox;
       if (!_signal.isE2EReady || outbox == null) return;
-      switch (_line) {
-        case BoxLine.down:
-          return;
-        case BoxLine.reading:
-          _tooEarly.add((own, friend));
-          return;
-        case BoxLine.open:
-          break;
-      }
+      if (!_lineOpenFor(own, friend)) return;
       final gate = _gateFor(friend);
       if (gate == false) return;
       if (gate ?? false) {
