@@ -243,6 +243,13 @@ class SendOutbox implements BoxOutbox {
   /// timeout, or a socket that dropped meanwhile (F5).
   final Set<int> unanswered = {};
 
+  /// Devices whose frame does not leave this one: no connection.
+  final Set<int> offline = {};
+
+  /// What the box answers the next frames, in order, whoever they are for;
+  /// after them the sets above decide.
+  final List<BoxSendOutcome> answers = [];
+
   /// A slow box: awaited before a frame is taken, with the number of the
   /// call (0 first).
   Future<void> Function(int call)? beforeDeliver;
@@ -284,6 +291,8 @@ class SendOutbox implements BoxOutbox {
   /// What the box answers a frame to [device]: a refusal, no answer, or
   /// taken.
   BoxSendOutcome _answer(int device) {
+    if (answers.isNotEmpty) return answers.removeAt(0);
+    if (offline.contains(device)) return BoxSendOutcome.notSent;
     if (refuse.contains(device)) return BoxSendOutcome.failed;
     if (unanswered.contains(device)) return BoxSendOutcome.unknown;
     return BoxSendOutcome.taken;
@@ -449,9 +458,13 @@ Map<String, dynamic> boxSendConversation({int? timer}) => {
 /// ([gateClosed]; open unless a test closes it, for [staleAddresses] alone or
 /// for everybody, or keeps it at the start of a session, before
 /// [journalJudged]: then only an account's goodbyes pass).
-class ShellBox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
+class ShellBox extends ScriptedSendOutbox
+    implements BoxFriendGateOutbox, BoxLineOutbox {
   bool gateClosed = false;
   bool journalJudged = true;
+
+  @override
+  BoxLine line = BoxLine.open;
 
   /// Queue ids learned under another identity of the friend.
   final Set<String> staleAddresses = {};
@@ -475,7 +488,7 @@ class ShellBox extends ScriptedSendOutbox implements BoxFriendGateOutbox {
     BoxSendMode? mode,
     FriendPermit? permit,
   }) async =>
-      gateClosed ? BoxSendOutcome.failed : deliver(to, body, mode: mode);
+      gateClosed ? BoxSendOutcome.notSent : deliver(to, body, mode: mode);
 
   @override
   Future<BoxResult<BoxMediaRef>> uploadMediaFriend(

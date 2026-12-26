@@ -50,7 +50,7 @@ Every outbound frame (message, edit, delete, reaction, receipt, typing, re-send)
 
 Order of writes for a text message [map; the marked lines lead]:
 1. Row appears in the open chat (RAM).
-2. For a text WITH A LINK only: link-preview network calls (`M/send.dart:827-838`; since PR 2.3-2 `BoxMessageOutbox._encryptAndSend` in `services/messaging/message_outbox.dart`) [lead].
+2. For a text WITH A LINK only: link-preview network calls (`M/send.dart:827-838`; now `BoxMessageOutbox._previewOf` in `services/messaging/message_outbox.dart`, asked for once per message, #479) [lead].
 3. Kept copy written (`boxunsent_v1_<tempId>`, `M/send.dart:879`; since PR 2.3-2 `keep()` in the same function) [lead]. From here the text survives a kill.
 4. Duplicate latch (`_emittedSendTempIds`, `M/send.dart:786`; since PR 2.3-2 the same function) [lead]; friend-gate permit; route.
 5. Seal for every target device (each seal moves that device's ratchet), the mark of the try in the kept copy (`ta`, #479: a last look whether it was deleted), wire `send`.
@@ -58,7 +58,7 @@ Order of writes for a text message [map; the marked lines lead]:
 
 **The order on the screen** (`OpenChatTimeline`, #479): above, what went or came, each added at the end of those and sorted by time when the chat is opened, red rows by the moment they turned red; below, ours still on their way (clock or waiting) in the order the pump sends them. Every change of an unsent row goes through `MessageOutbox` (`_change`, for the shell `changeRow`) and reaches the warm caches as well (`Timeline.changeUnsent`, `removeUnsent`, `putRow`): its chat may have been left.
 
-Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer); a timer ladder for frames some device did not take (`OwedFrameLadder`), in RAM only for a message and a delete; our own pins, edits and reactions wait on the device as well (`KeptActions`, decision 170). A retry always seals again; nothing keeps a ciphertext. The receiver drops a repeat by `(sender, wire id)`.
+Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer; not before the inbox of the connection is read, `BoxSession.line`, and one tab of the app at a time, `_inTurn`: decision E154a); a timer ladder for frames some device did not take (`OwedFrameLadder`), in RAM only for a message and a delete; our own pins, edits and reactions wait on the device as well (`KeptActions`, decision 170). A retry always seals again; nothing keeps a ciphertext. The receiver drops a repeat by `(sender, wire id)`.
 
 Guards on one send [map; `_boxInFlight` lead]: `_emittedSendTempIds` (cleared on every connect; on a same-account reconnect a send that still runs keeps its own, #479), `_boxInFlight` (never cleared by a reset; released by each send's `finally`), `_pumpOwned` and `_userDeletedTempIds` (cleared by `clearAll` only), and the row's own `failed` status among the open chat's rows (`OpenChatTimeline` since PR 2.1-1). `_runningSends` (cleared by nothing; released by each send's end) says for which account a send began: one that outlived its sign-out stops (`_abandoned`, program §10 row 36).
 

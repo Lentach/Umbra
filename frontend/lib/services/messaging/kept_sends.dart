@@ -44,6 +44,14 @@ final class KeptSends {
   Future<Map<String, Map<String, dynamic>>> waiting(int own) async =>
       await _rows.boxUnsentWaiting(own) ?? const {};
 
+  /// Entry [tempId] of [conversationId] once every write asked for before this
+  /// one is done, in this tab and in every other; null when there is none.
+  Future<Map<String, dynamic>?> entry(
+    int own,
+    int conversationId,
+    String tempId,
+  ) => _alone(own, () async => (await of(own, conversationId))[tempId]);
+
   /// Keeps [entry] for [tempId]. True when it can be read again: a full or
   /// failing storage says nothing by itself.
   Future<bool> save(int own, String tempId, Map<String, Object?> entry) =>

@@ -312,6 +312,10 @@ class BoxClient {
 
   Stream<BoxState> get states => _states.stream;
   BoxState get state => _state;
+
+  /// Whether a frame can leave now: the socket stands, its queues followed
+  /// already ([BoxState.ready]) or not yet.
+  bool get connected => _socket?.connected ?? false;
   Stream<BoxDelivery> get deliveries => _deliveries.stream;
   Stream<BoxRefusal> get lostQueues => _lost.stream;
 
