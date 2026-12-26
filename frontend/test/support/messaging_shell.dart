@@ -356,6 +356,31 @@ class ShellEncryption extends ScriptedSendEncryption {
     return records;
   }
 
+  // #368
+  /// While set, a read of a chat's records, or of every chat's, takes what the
+  /// store holds at that moment and answers it only once this completes.
+  Completer<void>? recordsReadHold;
+
+  // #368
+  @override
+  Future<Map<int, Map<String, dynamic>>> localMessageRecords(
+    int conversationId,
+  ) async {
+    final hold = recordsReadHold;
+    final records = await super.localMessageRecords(conversationId);
+    await hold?.future;
+    return records;
+  }
+
+  // #368
+  @override
+  Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() async {
+    final hold = recordsReadHold;
+    final records = await super.allLocalMessageRecords();
+    await hold?.future;
+    return records;
+  }
+
   // PR 2.4-0
   /// Whether this device minted a new identity in this process.
   bool identityWasReset = false;
@@ -763,11 +788,16 @@ class MessagingShell {
   }
 
   /// The encryption is ready, a while after the account's own socket: the
-  /// records open, and the lists are looked at once more.
+  /// records open, the chat list and the chat on screen read them, the lists
+  /// are looked at once more and the pumps are kicked, all in one moment (as
+  /// `ConnectionProvider` does it).
   Future<void> recordsOpen() async {
     await _openStore(_user!);
     encryption.ready = true;
+    unawaited(_provider.applyStoredBoxLastMessages());
+    unawaited(_provider.rereadOpenChat());
     refreshDeviceLists();
+    messaging.kickSendPumps();
   }
 
   Future<void> _openStore(int user) => encryption.store.initialize(

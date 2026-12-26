@@ -158,6 +158,143 @@ void main() {
     });
   }
 
+  /// The line died in silence under [act] on our message 'one', and the app
+  /// was closed before an answer: no row has what was done.
+  Future<String> closedAtOnce(void Function(MessageModel) act) async {
+    final wire = await sent('one');
+    shell.links.boxReady = true;
+    shell.box.hold = Completer();
+    act(row(wire));
+    await shell.settle(80);
+    await open(again: true, recordsLate: true);
+    return wire;
+  }
+
+  /// The encryption is ready with the chat open; its rows are read then, and
+  /// that read answers only after [meanwhile].
+  Future<void> readLate(Future<void> Function() meanwhile) async {
+    await shell.openChat(chat);
+    expect(shell.messaging.messages, isEmpty);
+    final late = shell.encryption.recordsReadHold = Completer<void>();
+    await shell.recordsOpen();
+    await shell.settle(80);
+    shell.encryption.recordsReadHold = null;
+    await meanwhile();
+    late.complete();
+    await shell.settle(80);
+  }
+
+  Future<void> delivered(String wire) async {
+    await shell.offer(
+      shell.inboundReceipt(
+        E2eReceiptKind.delivered,
+        [wire],
+        from: bob,
+        device: 4,
+      ),
+    );
+    await shell.settle(80);
+  }
+
+  for (final MapEntry(key: type, value: (act, stands)) in kinds.entries) {
+    test('$type: its chat is open, empty for want of a connection, when that '
+        'comes back: the row has it', () async {
+      final wire = await closedAtOnce(act);
+      await readLate(lineBack);
+      expect(stands(wire), isTrue);
+      expect(toBob(type), hasLength(1));
+    });
+
+    test('$type: the next receipt after that does not take it out of the '
+        'record', () async {
+      final wire = await closedAtOnce(act);
+      await readLate(lineBack);
+      await delivered(wire);
+      await open(again: true);
+      await shell.openChat(chat);
+      expect(row(wire).deliveryStatus, MessageDeliveryStatus.delivered);
+      expect(stands(wire), isTrue);
+    });
+  }
+
+  test("a friend's edit, a receipt and a friend's delete that come while the "
+      'chat is read: the row that is read then changes none of them, nor does '
+      'the next change of it', () async {
+    await open();
+    await shell.openChat(chat);
+    shell.messaging.sendMessage('ours');
+    await shell.settle(80);
+    final ours = shell.messaging.messages.single.wireId!;
+    final id = shell.messaging.messages.single.id;
+    for (final (n, wire) in ['wire-edited', 'wire-gone-1'].indexed) {
+      await shell.offer(
+        shell.inbound(
+          wire,
+          from: bob,
+          device: 4,
+          localId: id + 100 + n,
+          wireId: wire,
+        ),
+      );
+    }
+    await shell.settle(80);
+
+    await open(again: true, recordsLate: true);
+    await readLate(() async {
+      await delivered(ours);
+      final later = shell.receivedAt.add(const Duration(minutes: 1));
+      for (final (type, target) in [
+        (E2eEnvelope.typeEdit, 'wire-edited'),
+        (E2eEnvelope.typeDelete, 'wire-gone-1'),
+      ]) {
+        final frame = E2eEnvelope.buildAction(
+          type,
+          targetSender: bob,
+          targetWire: target,
+          sentAt: later,
+          content: type == E2eEnvelope.typeEdit ? 'new' : '',
+        );
+        await shell.offer(
+          shell.inboundOf(frame, from: bob, device: 4, deliveredAt: later),
+        );
+      }
+      await shell.settle(80);
+    });
+    void right() {
+      expect(row(ours).deliveryStatus, MessageDeliveryStatus.delivered);
+      expect(row('wire-edited').content, 'new');
+      expect(shell.messaging.messages, hasLength(2));
+    }
+
+    right();
+    unawaited(shell.react(row('wire-edited').id, 'A'));
+    unawaited(shell.react(row(ours).id, 'A'));
+    await shell.settle(80);
+    await open(again: true);
+    await shell.openChat(chat);
+    right();
+    expect(row('wire-edited').reactions['A'], contains(alice));
+  });
+
+  test('an edit and a reaction on one message, both waiting: at the next '
+      'start its record has both, and the chat list the new words', () async {
+    final wire = await closedAtOnce((m) {
+      shell.messaging.editMessage(m.id, 'two');
+      unawaited(shell.react(m.id, 'A'));
+    });
+    final late = shell.encryption.recordsReadHold = Completer<void>();
+    await shell.recordsOpen();
+    await shell.settle(80);
+    late.complete();
+    shell.encryption.recordsReadHold = null;
+    await lineBack();
+    expect(shell.conversations.lastMessages[chat]?.content, 'two');
+    await open(again: true);
+    await shell.openChat(chat);
+    expect(row(wire).content, 'two');
+    expect(row(wire).reactions['A'], contains(alice));
+  });
+
   test('the first look at the lists fails and the next one does not: what '
       'waits goes then, not minutes later', () async {
     final wire = await sent('one');

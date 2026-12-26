@@ -599,6 +599,49 @@ void main() {
     );
   });
 
+  group('two changes of a message whose chat is not open', () {
+    test('the second one read its record before the first was '
+        'written', () async {
+      final m = message(1);
+      await store(m);
+      encryption.onRecordRead = () => act(
+        E2eEnvelope.typeEdit,
+        m,
+        at: m.createdAt.add(const Duration(seconds: 1)),
+        content: 'new',
+      );
+      await act(E2eEnvelope.typeReact, m, emoji: 'A', on: true);
+      final record = (await recordOf(m))!;
+      expect(record['content'], 'new');
+      expect(record['reactions'], {
+        'A': [bob],
+      });
+    });
+
+    test('the second one comes while a deleted quote is taken out of it and '
+        'of another one', () async {
+      final quoted = message(1, text: 'secret');
+      final replies = [
+        for (final n in [2, 3]) message(n, quoting: quoted),
+      ];
+      for (final m in replies) {
+        await store(m);
+      }
+      late Future<void> edited;
+      encryption.onStore = () => edited = act(
+        E2eEnvelope.typeEdit,
+        replies[1],
+        at: replies[1].createdAt.add(const Duration(seconds: 1)),
+        content: 'new',
+      );
+      await rows.deleteForEveryone(chat, wireOf(quoted));
+      await edited;
+      final record = (await recordOf(replies[1]))!;
+      expect(record['content'], 'new');
+      expect((record['replyTo'] as Map<String, dynamic>)['content'], '');
+    });
+  });
+
   group('a row that changed', () {
     test('is shown everywhere it is held, in the chat list and in the quotes '
         'of it, and is not written', () async {
@@ -1405,6 +1448,20 @@ void main() {
           await settle();
         });
       }
+
+      test('one edited while the records are read is shown with its new '
+          'words', () async {
+        final all = [carols(1), carols(2)];
+        await stored(all);
+        final hold = Completer<void>();
+        encryption.readHolds.add(hold);
+        rows.deleteHere(all[1].id, carolChat);
+        await settle();
+        await rows.update(all[0], (row) => row.copyWith(content: 'new'));
+        hold.complete();
+        await settle();
+        expect(conversations.lastMessages[carolChat]?.content, 'new');
+      });
 
       test('its countdown is not lost when the chat is opened while the '
           'records are read', () async {
