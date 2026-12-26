@@ -371,6 +371,74 @@ void main() {
         expect(sends(), isEmpty);
         expect(friends.consumeInvitationFailure()?.reason, 'send_failed');
       });
+
+      test('what was searched while it ran stays, also "nobody of that name"',
+          () async {
+        for (final (other, left) in [
+          ([user(3)], [3]),
+          (<Map<String, dynamic>>[], <int>[]),
+        ]) {
+          final answer = Completer<FirstContactSend>();
+          final friends = searched(FirstContactSend.sent, [])
+            ..boxSendRequest = ((_) => answer.future)
+            ..sendFriendRequest(2)
+            ..searchUsers('user3#0003')
+            ..onSearchUsersResult(other);
+          answer.complete(FirstContactSend.sent);
+          await pumpEventQueue();
+
+          expect(friends.searchResults?.map((u) => u.id), left);
+        }
+      });
+
+      test('the same person searched again while it ran is gone when it was '
+          'sent', () async {
+        final answer = Completer<FirstContactSend>();
+        final friends = searched(FirstContactSend.sent, [])
+          ..boxSendRequest = ((_) => answer.future)
+          ..sendFriendRequest(2)
+          ..onConnect(true)
+          ..setCurrentUserId(1)
+          ..searchUsers('user2#0002')
+          ..onSearchUsersResult([bob]);
+        expect(friends.searchResults?.single.id, 2);
+        answer.complete(FirstContactSend.sent);
+        await pumpEventQueue();
+
+        expect(friends.searchResults, isNull);
+      });
+
+      test("one that ends after a change of account leaves the new account's "
+          'search alone', () async {
+        final answer = Completer<FirstContactSend>();
+        final friends = searched(FirstContactSend.sent, [])
+          ..boxSendRequest = ((_) => answer.future)
+          ..sendFriendRequest(2)
+          ..clearAll()
+          ..setCurrentUserId(7)
+          ..searchUsers('user2#0002')
+          ..onSearchUsersResult([bob]);
+        answer.complete(FirstContactSend.sent);
+        await pumpEventQueue();
+
+        expect(friends.searchResults?.single.id, 2);
+      });
+
+      test('a sign-out while the second try asks for the person sends nothing',
+          () async {
+        final seen = <Object>[];
+        final friends = searched(FirstContactSend.failed, seen)
+          ..sendFriendRequest(2);
+        await pumpEventQueue();
+        friends
+          ..sendFriendRequest(2)
+          ..clearAll()
+          ..setCurrentUserId(7)
+          ..onSearchUsersResult([bob]);
+        await pumpEventQueue();
+
+        expect(seen, hasLength(1));
+      });
     });
 
     group('lookupHandle', () {
@@ -389,7 +457,6 @@ void main() {
         expect(event, 'searchUsers');
         expect(payload, {'handle': 'User2#0002'});
         expect(friends.searchResults, isNull);
-        expect(friends.searchEntryFor(2), isNull);
         expect(notified, 0);
       });
 
@@ -425,7 +492,6 @@ void main() {
 
         friends.onSearchUsersResult([hit(4)]);
         expect(friends.searchResults?.single.id, 4);
-        expect(friends.searchEntryFor(4), hit(4));
 
         friends.onSearchUsersResult([hit(2)]);
         expect(await lookup, [hit(2)]);

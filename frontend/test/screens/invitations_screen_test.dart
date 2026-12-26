@@ -735,4 +735,246 @@ void main() {
     expect(find.text(l10n.userNotFound), findsOneWidget);
     expect(find.text(l10n.userSearchNoAnswer), findsNothing);
   });
+
+  // An answer carries a one-time key of each of the person's devices. The
+  // first request uses them up; one more made with them is never opened, and
+  // the person who sent it waits for an answer for ever (#476).
+  group('an answer is good for one invitation', () {
+    final row = find.byKey(const Key('invitation-send-2'));
+    late ContactStore store;
+    late FriendsProvider friends;
+
+    /// What the server was asked, and how many answers it has given: each
+    /// carries a key of its own.
+    late List<Object?> asked;
+    late int answers;
+
+    /// The key each request was made with, and how the next one ends.
+    late List<Object?> requests;
+    late FirstContactSend outcome;
+
+    Future<void> enter(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('open-invitations')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> leave(WidgetTester tester) async {
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      store = await _store(tester, []);
+      asked = [];
+      answers = 0;
+      requests = [];
+      outcome = FirstContactSend.sent;
+      friends = friendsOver(store)
+        ..setEmitCallback((_, data) => asked.add(data))
+        ..boxSendRequest = (entry) async {
+          requests.add(entry['key']);
+          return outcome;
+        };
+      await _pumpInvitations(
+        tester,
+        friends,
+        home: _InvitationRouteHost(onPopped: (_) {}),
+      );
+      await enter(tester);
+    }
+
+    Future<void> search(WidgetTester tester, String handle) async {
+      await tester.enterText(
+        find.byKey(const Key('invitation-handle-field')),
+        handle,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+    }
+
+    Future<void> answer(WidgetTester tester, {int id = 2}) async {
+      friends.onSearchUsersResult([
+        {..._user(2, 'bob'), 'id': id, 'key': ++answers},
+      ]);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> tapInvite(WidgetTester tester) async {
+      await tester.tap(row);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('invited, friends, removed: nobody stands there until '
+        'somebody searches, and then the invitation has a key of its own', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      await _put(tester, store, [_friend(2, 'bob')]);
+      friends.onBoxFriendshipMade(2, outgoing: true);
+      await tester.pump();
+      await tester.runAsync(() => store.remove(2));
+      friends.onBoxFriendshipEnded(2);
+      await tester.pump();
+
+      expect(row, findsNothing);
+      expect(find.text(l10n.userNotFound), findsNothing);
+      await leave(tester);
+      await enter(tester);
+      expect(row, findsNothing);
+
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      expect(requests, [1, 2]);
+    });
+
+    testWidgets('one that did not go out: the button stays, and the next tap '
+        'sends with a new answer', (tester) async {
+      await open(tester);
+      outcome = FirstContactSend.failed;
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      expect(find.text(l10n.invitationSendFailed), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(row).enabled, isTrue);
+
+      outcome = FirstContactSend.sent;
+      await tapInvite(tester);
+      expect(asked.last, {'handle': 'bob#0002'});
+      expect(
+        find.byKey(const Key('invitation-send-progress')),
+        findsOneWidget,
+      );
+      expect(requests, [1], reason: 'the used answer goes nowhere');
+      await answer(tester);
+
+      expect(requests, [1, 2]);
+      expect(row, findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('nobody answers the second try, or somebody else has the name '
+        'by then: nothing is sent, and the button stays', (tester) async {
+      await open(tester);
+      outcome = FirstContactSend.failed;
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      await tester.pump(const Duration(seconds: 5));
+
+      await tapInvite(tester);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(find.text(l10n.invitationSendFailed), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(row).enabled, isTrue);
+      await tester.pump(const Duration(seconds: 5));
+
+      await tapInvite(tester);
+      await answer(tester, id: 9);
+      expect(find.text(l10n.invitationSendFailed), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(row).enabled, isTrue);
+      expect(requests, [1]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('left while it goes out: no second button on the next visit, '
+        'and searched again it still goes out', (tester) async {
+      await open(tester);
+      final ends = Completer<FirstContactSend>();
+      friends.boxSendRequest = (entry) {
+        requests.add(entry['key']);
+        return ends.future;
+      };
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      await leave(tester);
+      await enter(tester);
+      expect(row, findsNothing);
+
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      expect(tester.widget<ElevatedButton>(row).enabled, isFalse);
+      ends.complete(FirstContactSend.sent);
+      await tester.pump();
+      await tester.pump();
+      expect(row, findsNothing);
+      expect(requests, [1]);
+    });
+
+    testWidgets('one whose 30 days are over can be invited again', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      final sent = _sent(2, 'bob');
+      await _put(tester, store, [sent]);
+      friends.onContactsChanged();
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      expect(row, findsNothing, reason: 'it waits');
+
+      await _put(tester, store, [
+        sent.copyWith(
+          boxOrigin: ContactBoxOrigin(
+            at: DateTime.now().toUtc().subtract(const Duration(days: 31)),
+          ),
+        ),
+      ]);
+      friends.onContactsChanged();
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      await tapInvite(tester);
+      expect(requests, [1, 3]);
+    });
+
+    // #461, point 1.
+    testWidgets('the page opens without the answer of the last visit', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'nobody#0009');
+      friends.onSearchUsersResult(<dynamic>[]);
+      await tester.pump();
+      expect(find.text(l10n.userNotFound), findsOneWidget);
+      await leave(tester);
+      await enter(tester);
+      expect(find.text(l10n.userNotFound), findsNothing);
+
+      await search(tester, 'bob#0002');
+      await answer(tester);
+      expect(row, findsOneWidget);
+      await leave(tester);
+      await enter(tester);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('a search still running when the page is left is over: its '
+        'answer is not shown on the next visit, and the button searches', (
+      tester,
+    ) async {
+      await open(tester);
+      await search(tester, 'bob#0002');
+      await leave(tester);
+      await enter(tester);
+      await search(tester, 'cat#0003');
+      expect(asked, [
+        {'handle': 'bob#0002'},
+        {'handle': 'cat#0003'},
+      ]);
+
+      await answer(tester);
+      expect(row, findsNothing);
+      friends.onSearchUsersResult([_user(3, 'cat')]);
+      await tester.pump();
+      expect(find.byKey(const Key('invitation-send-3')), findsOneWidget);
+    });
+  });
 }

@@ -37,6 +37,12 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
   bool _handlingProviderChange = false;
 
   @override
+  void initState() {
+    super.initState();
+    context.read<FriendsProvider>().forgetSearch();
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final friends = context.read<FriendsProvider>();

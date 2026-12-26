@@ -44,8 +44,9 @@ class FriendsProvider extends ChangeNotifier {
 
   /// The raw entries of the answer [_searchResults] shows, by user id: what a
   /// first contact over the box needs (devices, request addresses, the signed
-  /// list), which [UserModel] drops.
-  Map<int, Map<String, dynamic>> _searchEntries = const {};
+  /// list), which [UserModel] drops. Each is good for ONE send, which takes it
+  /// out ([_sendOverBox]).
+  final Map<int, Map<String, dynamic>> _searchEntries = {};
 
   /// Every `searchUsers` still owed an answer, oldest first (see
   /// [onSearchUsersResult] for how an answer is attributed).
@@ -143,9 +144,6 @@ class FriendsProvider extends ChangeNotifier {
   void setSearchResultsForTest(List<UserModel>? results) =>
       _searchResults = results;
 
-  /// The raw entry for [userId] in the answer [searchResults] shows; null
-  /// once the results are cleared.
-  Map<String, dynamic>? searchEntryFor(int userId) => _searchEntries[userId];
   int? get currentUserId => _currentUserId;
 
   InvitationActionStatus? invitationActionFor(int requestId) {
@@ -284,8 +282,7 @@ class FriendsProvider extends ChangeNotifier {
   }
 
   /// A `searchUsersResult`, kept RAW: the server answers a friend like anyone
-  /// (owner decision 4), and the invitations view hides known contacts. The
-  /// raw entries stay readable through [searchEntryFor].
+  /// (owner decision 4), and the invitations view hides known contacts.
   ///
   /// The answer carries no correlation id. The server answers in emit order
   /// per socket, `[]` for an unknown handle or self, and an `error` INSTEAD
@@ -303,9 +300,13 @@ class FriendsProvider extends ChangeNotifier {
     // non-empty one is shown as before: the view hides a known contact,
     // which is all a lookup ever names.
     if (waiter == null && list.isEmpty) return;
+    // A search the page has given up since ([forgetSearch]).
+    if (waiter != null && !identical(waiter, _uiSearch)) return;
     final entries = [for (final u in list) u as Map<String, dynamic>];
     _searchResults = [for (final e in entries) UserModel.fromJson(e)];
-    _searchEntries = {for (final e in entries) e['id'] as int: e};
+    _searchEntries
+      ..clear()
+      ..addAll({for (final e in entries) e['id'] as int: e});
     notifyListeners();
   }
 
@@ -370,8 +371,7 @@ class FriendsProvider extends ChangeNotifier {
   /// server; the other two say what is wrong with the handle.
   HandleSearch searchUsers(String typed) {
     final handle = typed.trim().replaceAll(_kSpacedHash, '#');
-    _searchResults = null;
-    _searchEntries = const {};
+    forgetSearch();
     if (!_kSearchedHandle.hasMatch(handle)) {
       notifyListeners();
       return _kHandleNumber.hasMatch(handle)
@@ -406,10 +406,10 @@ class FriendsProvider extends ChangeNotifier {
   }
 
   /// One `searchUsers` for [handle] whose answer goes to the caller only
-  /// (the accept-time check of decision 53, a box peer's list refresh): the
-  /// raw answer list, `[]` for an unknown handle, null when no answer came
-  /// within [timeout] (or the session reset first). [searchResults] and the
-  /// listeners are never touched.
+  /// (the accept-time check of decision 53, a box peer's list refresh, a send
+  /// after one that failed): the raw answer list, `[]` for an unknown handle,
+  /// null when no answer came within [timeout] (or the session reset first).
+  /// [searchResults] and the listeners are never touched.
   Future<List<Object?>?> lookupHandle(
     String handle, {
     Duration timeout = _kSearchAnswerTimeout,
@@ -426,10 +426,13 @@ class FriendsProvider extends ChangeNotifier {
     return waiter.lookup!.future;
   }
 
-  void clearSearchResults() {
+  /// The last search is over, with what it found and if it still runs. The
+  /// page that shows it calls this when it opens and tells nobody: no other
+  /// screen shows a search.
+  void forgetSearch() {
+    _uiSearch = null;
     _searchResults = null;
-    _searchEntries = const {};
-    notifyListeners();
+    _searchEntries.clear();
   }
 
   /// Bounds an in-flight invitation action. On expiry the row's buttons come
@@ -488,8 +491,8 @@ class FriendsProvider extends ChangeNotifier {
   }
 
   /// A stranger found by this session's search is sent a request over the
-  /// box; with no box wired or no raw search entry the send fails, as when
-  /// the box cannot take it.
+  /// box; with no box wired, or nobody of that id found, the send fails, as
+  /// when the box cannot take it.
   void sendFriendRequest(int userId) {
     // One send per stranger: a second tap joins the one running, even when a
     // reconnect already gave the row its button back.
@@ -497,31 +500,24 @@ class FriendsProvider extends ChangeNotifier {
     _sendActions[userId] = InvitationActionStatus.inFlight;
     _armSendActionTimeout(userId);
     notifyListeners();
-    if (joined) return;
-    final boxSend = boxSendRequest;
-    final entry = searchEntryFor(userId);
-    if (boxSend == null || entry == null) {
-      _sendRunning.remove(userId);
-      _failSend(userId);
-      return;
-    }
-    unawaited(_sendOverBox(boxSend, userId, entry));
+    if (!joined) unawaited(_sendOverBox(userId));
   }
 
-  Future<void> _sendOverBox(
-    Future<FirstContactSend> Function(Map<String, dynamic>) boxSend,
-    int userId,
-    Map<String, dynamic> entry,
-  ) async {
+  /// Sends the request with an answer nobody has sent with yet. An answer
+  /// carries a one-time key of each device, which the first request uses up:
+  /// one more made with it can never be opened (#476). So a try after one that
+  /// failed asks the server anew; nobody knows whether that one arrived.
+  Future<void> _sendOverBox(int userId) async {
     final account = _currentUserId;
-    FirstContactSend result;
+    var result = FirstContactSend.failed;
     try {
-      result = await boxSend(entry);
+      final entry = _searchEntries.remove(userId) ?? await _askAgain(userId);
+      final boxSend = boxSendRequest;
+      if (boxSend != null && entry != null) result = await boxSend(entry);
     } on Object catch (e) {
       E2ePersistentDiag.record('BOX_FRIEND_SEND_THREW', {
         'error': e.runtimeType.toString(),
       });
-      result = FirstContactSend.failed;
     } finally {
       _sendRunning.remove(userId);
     }
@@ -530,12 +526,28 @@ class FriendsProvider extends ChangeNotifier {
       case FirstContactSend.sent:
         // The record is `pendingOut` in the store already: the getters show it.
         _clearSendAction(userId);
+        // Gone, not left empty: that reads as "nobody of that name".
+        if (_shown(userId) != null) forgetSearch();
         notifyListeners();
       case FirstContactSend.busy:
         _failSend(userId, reason: InvitationFailure.serversBusy);
       case FirstContactSend.failed:
         _failSend(userId);
     }
+  }
+
+  UserModel? _shown(int userId) =>
+      _searchResults?.where((user) => user.id == userId).firstOrNull;
+
+  /// The server's answer of now for the person [userId] who is shown; null
+  /// when none comes, or somebody else has that name by now.
+  Future<Map<String, dynamic>?> _askAgain(int userId) async {
+    final handle = _shown(userId)?.displayHandle;
+    if (handle == null) return null;
+    final entry = (await lookupHandle(handle))?.firstOrNull;
+    return entry is Map<String, dynamic> && entry['id'] == userId
+        ? entry
+        : null;
   }
 
   /// A send the ack timeout already released was reported already.
@@ -766,8 +778,7 @@ class FriendsProvider extends ChangeNotifier {
     _sendActions.clear();
     _lastInvitationFailure = null;
     _pendingFriendAccepted = null;
-    _searchResults = null;
-    _searchEntries = const {};
+    forgetSearch();
     // A new socket answers none of the old one's searches.
     _abandonSearchWaiters();
     if (!isReconnect) _acceptedOutcomes.clear();
@@ -789,8 +800,7 @@ class FriendsProvider extends ChangeNotifier {
     _acceptedOutcomes.clear();
     _lastInvitationFailure = null;
     _pendingFriendAccepted = null;
-    _searchResults = null;
-    _searchEntries = const {};
+    forgetSearch();
     _abandonSearchWaiters();
     _currentUserId = null;
     notifyListeners();

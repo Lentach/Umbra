@@ -349,6 +349,7 @@ void main() {
 
         expect(sends, 1);
         expect(friends.sendActionFor(2), isNull);
+        expect(friends.consumeInvitationFailure(), isNull);
       });
 
       test('a tap after a reconnect joins the accept still running',
