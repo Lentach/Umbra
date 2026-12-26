@@ -544,6 +544,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Waiting: tap the line about the new device';
 
   @override
+  String get messageTimeRanOutUnsent => 'Time ran out, not sent';
+
+  @override
   String get messageWaitingOnlyWhileOpen => 'Waiting to send. Keep Umbra open';
 
   @override

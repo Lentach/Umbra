@@ -547,6 +547,9 @@ class AppLocalizationsPl extends AppLocalizations {
       'Czeka: dotknij linii o nowym urządzeniu';
 
   @override
+  String get messageTimeRanOutUnsent => 'Czas minął, nie wysłano';
+
+  @override
   String get messageWaitingOnlyWhileOpen =>
       'Czeka na wysłanie. Nie zamykaj Umbry';
 

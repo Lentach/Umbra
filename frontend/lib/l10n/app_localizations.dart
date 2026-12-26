@@ -1028,6 +1028,12 @@ abstract class AppLocalizations {
   /// **'Czeka: dotknij linii o nowym urządzeniu'**
   String get messageWaitingTapCalmLine;
 
+  /// Under an own message with a disappearing timer that ran out while it waited to be sent: it is not sent any more. Grey, a clock.
+  ///
+  /// In pl, this message translates to:
+  /// **'Czas minął, nie wysłano'**
+  String get messageTimeRanOutUnsent;
+
   /// Under an own photo, video or voice note that waits to be sent and is not on the server yet: closing the app loses it. Grey, a clock.
   ///
   /// In pl, this message translates to:
