@@ -271,6 +271,25 @@ void main() {
     });
   });
 
+  test('the store fails when the time is up: it looks again and locks', () {
+    fakeAsync((async) {
+      final slow = _SlowStore();
+      final tab = _Tab(async, slow, vaultStore)..withPasscode();
+      settle(async, tab.lock.noteBackgrounded());
+      final reading = slow.hold();
+      async.elapse(const Duration(seconds: 61));
+      reading.completeError(StateError('the store is busy'));
+      async.flushMicrotasks();
+      expect(tab.lock.state, PasscodeLockState.unlocked);
+
+      slow.release();
+      async.elapse(const Duration(seconds: 5));
+
+      expect(tab.lock.state, PasscodeLockState.locked);
+      expect(tab.restarts, 1);
+    });
+  });
+
   test('back at the code screen after a lock without a line: nothing starts '
       'anew under the fingers', () {
     fakeAsync((async) {
@@ -343,6 +362,8 @@ class _SlowStore extends MemoryPasscodeStore {
   Completer<void>? _reading;
 
   Completer<void> hold() => _reading = Completer<void>();
+
+  void release() => _reading = null;
 
   @override
   Future<PasscodeRecord> load() async {
