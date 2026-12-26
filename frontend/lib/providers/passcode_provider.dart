@@ -857,8 +857,8 @@ class PasscodeProvider extends ChangeNotifier {
 
   /// The time is up for the departure of [left]. Waits for what the person has
   /// started; the picker and the linking ceremony are no leaving at all. A
-  /// window that is still seen beside another one stays as it is: it goes on
-  /// receiving and tells of new messages.
+  /// window that is still seen beside another one stays as it is and goes on
+  /// receiving.
   Future<void> _lockWhileAway(int left) async {
     bool over() => _leftAtMs != left || _state != PasscodeLockState.unlocked;
     void lookAgain() => _awayTimer = Timer(
