@@ -323,7 +323,7 @@ signature.
 - **Not tried:** the signed file with an account in it, and the line in the app that offers the update.
 - **Merged without the iPhone jobs, by the owner's decision:** GitHub had no Mac free, no file under `frontend/ios` changed. The lock is shared
   code, so the next iPhone build needs a green Mac run on its commit first.
-- **0.2.146 is taken** by the way-back file (20146, the plain code of `v0.2.140`), so the next Android version is 0.2.147. The offer goes back by
+- **0.2.146 is taken** by the way-back file (20146, the plain code of `v0.2.140`), so it is no version anybody may use. The next Android version takes the number after the newest release, the web's included. The offer goes back by
   `.env.bak.pre-apk-0.2.145`, the server image is `rollback-4ba7a4d7`.
 
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a

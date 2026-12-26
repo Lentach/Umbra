@@ -3,6 +3,7 @@ paths:
   - "frontend/lib/widgets/input/chat_input_bar*"
   - "frontend/lib/widgets/input/chat_input_bar/**"
   - "frontend/lib/widgets/input/composer*"
+  - "frontend/lib/providers/conversations/composer_texts.dart"
   - "frontend/lib/widgets/chat_action_tiles.dart"
   - "frontend/lib/widgets/chat_action_tiles/**"
   - "frontend/lib/utils/web_file_input.dart"
