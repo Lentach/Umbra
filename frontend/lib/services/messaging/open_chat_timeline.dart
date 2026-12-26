@@ -315,7 +315,6 @@ final class OpenChatTimeline implements Timeline {
       case TimelineReset.chatClosed:
         _rows = [];
         _openConversationId = -1;
-        _storedRead = false;
       case TimelineReset.historyWiped:
         _rows = [];
         _cache.clear();

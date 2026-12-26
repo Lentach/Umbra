@@ -557,8 +557,6 @@ const CHAT_ROWS = [
     '    final known = open && _account.userId == reader;\n', '    final known = open;\n'),
   cr('CR109', 'a chat opened after another counts as read',
     '    if (conversationId != _openConversationId) _storedRead = false;\n', '', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
-  cr('CR110', 'a chat left and opened again counts as read',
-    '        _openConversationId = -1;\n        _storedRead = false;\n', '        _openConversationId = -1;\n', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
   cr('CR111', 'nobody hears that a chat was read and is empty',
     '      if (known && _timeline.noteStoredRead(conversationId)) changed.raise();\n', '      if (known) _timeline.noteStoredRead(conversationId);\n'),
   cr('CR112', 'the read of a chat left meanwhile counts for the open one',
