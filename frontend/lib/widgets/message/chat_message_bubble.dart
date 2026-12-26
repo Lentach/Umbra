@@ -182,6 +182,8 @@ class ChatMessageBubble extends StatelessWidget {
     }
     // The line below can be wider than the words. They stay at the left, where
     // a sent message has them (#479); the line ends at the right.
+    // [IntrinsicWidth] dies over a [LayoutBuilder]: nothing with one may come into
+    // [content] here (a photo or clip takes the branch above).
     return IntrinsicWidth(
       child: Column(
         mainAxisSize: MainAxisSize.min,
