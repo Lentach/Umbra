@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/providers/auth_provider.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
@@ -128,6 +130,36 @@ void main() {
 
     expect(find.byType(ChatDetailScreen), findsNothing);
     expect(conversations.typedText(10), isEmpty);
+    await tester.pump(const Duration(seconds: 3)); // the notice's own timer
+  });
+
+  testWidgets('the chat closes itself alone: what lies over it, a card with a '
+      'question open, stays (#468)', (tester) async {
+    final conversations = await _pumpChat(tester, otherChatRemains: true);
+    final chat = tester.element(find.byType(ChatDetailScreen));
+    unawaited(
+      Navigator.of(chat).push(
+        MaterialPageRoute<void>(builder: (_) => const Text('the card')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.text('the card')),
+        builder: (_) => const Text('the question'),
+      ),
+    );
+    await tester.pump();
+
+    await _unfriendBob(tester, conversations);
+
+    expect(find.text('the question'), findsOneWidget);
+    expect(find.text('the card'), findsOneWidget);
+    expect(
+      find.byType(ChatDetailScreen, skipOffstage: false),
+      findsNothing,
+    );
     await tester.pump(const Duration(seconds: 3)); // the notice's own timer
   });
 

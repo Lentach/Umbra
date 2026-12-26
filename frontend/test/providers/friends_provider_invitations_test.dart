@@ -249,7 +249,7 @@ void main() {
         test('$verb over the box drops it', () async {
           await put(2, ContactState.friend);
           final friends = provider()
-            ..boxEndFriendship = ((userId, {required block}) async {})
+            ..boxEndFriendship = ((userId, {required block, name}) async {})
             ..onBoxFriendshipMade(2, outgoing: false);
           expect(friends.acceptedOutcomeForPeer(2), isNotNull);
 
@@ -274,7 +274,7 @@ void main() {
         await put(2, ContactState.friend);
         final friends = provider()
           ..boxEndFriendship =
-              ((userId, {required block}) async => throw StateError('down'))
+              ((userId, {required block, name}) async => throw StateError('down'))
           ..onBoxFriendshipMade(2, outgoing: false);
 
         expect(await friends.unfriend(2), isFalse);
