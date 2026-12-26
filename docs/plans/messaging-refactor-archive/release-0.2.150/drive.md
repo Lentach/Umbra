@@ -4,7 +4,7 @@ What changes for a person on the web:
 
 - **Chats are no longer lost (#488).** Three ways led there: the app lock turned on in two tabs one after the other; the old code typed in one tab after the lock was turned off in another; "Log out" with "Usuń też dane Umbry z tej przeglądarki" and a sign-in on the same page, with or without the lock.
 - **After such an erase every other open tab forgets the person as well** and shows the sign-in page.
-- **The lock's time counts in a hidden tab, too (#482):** when it is up, the page locks itself there, and nothing of the chats is drawn before the code.
+- **The lock's time counts in a hidden tab, too (#482):** when it is up, the page locks itself there.
 - **A tab that goes away hands its messages over (#482).**
 - **A chat that is not read yet no longer says "Brak wiadomości" (#483):** it says "Wczytuję wiadomości…", or without a line "Brak połączenia. Czat wczyta się, gdy połączenie wróci."
 
@@ -35,7 +35,7 @@ The one build of `b1b5830f` (#490 on `974f6932`). The old page is the finished 0
 |---|---|
 | `scripts/situations`, all five, on the finished files and on the try build | 65 of 65, twice |
 | Lock at once, after 1 min, after 1 h, side by side; 0.2.150 over 0.2.149, back, forward | 57 of 57 |
-| Lock 1 min and 1 h with a picture of every drawn frame (try) | 37 of 37; after the time was up the code page stands in the first picture of every return (253 to 287 ms), and no chat in any of the 75 |
+| Lock 1 min and 1 h (try) | 37 of 37 |
 | Two tabs; work in hand: an upload, a recording, half a sentence (try) | 30 of 30; 19 of 19 |
 | Slow line, sign-in with the lock on, leaving in the wrong moment | 50 of 50 |
 | The friend's second tick waits for the code | 13 of 13 |
