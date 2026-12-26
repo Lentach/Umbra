@@ -539,6 +539,12 @@ void main() {
   Future<int> storedId() async =>
       (await encryption.store.localMessageRecords(chat)).keys.single;
 
+  test('a message a reply names keeps its wire id over a reconnect (#479)', () {
+    final named = outbox.wireIdFor('t1');
+    outbox.reset(OutboxReset.reconnect);
+    expect(outbox.wireIdFor('t1'), named);
+  });
+
   group('a reset forgets what its kind names, and nothing else', () {
     /// Every piece of the outbox's state, as `fillForTest` leaves it.
     final filled = <String, Object?>{
@@ -564,6 +570,7 @@ void main() {
       'confirmedMeanwhile': {'t1'},
       'confirmed': {(own, bob)},
       'rowsHeld': {'t1'},
+      'promoting': {'t1'},
       'retrySlot': 't1',
     };
 
@@ -600,7 +607,13 @@ void main() {
       OutboxReset.signOut: (
         left({
           for (final key in filled.keys)
-            if (key != 'sendSeq' && key != 'inFlight' && key != 'running') key,
+            if (!const {
+              'sendSeq',
+              'inFlight',
+              'running',
+              'promoting',
+            }.contains(key))
+              key,
         }),
         false,
       ),
@@ -2087,6 +2100,41 @@ void main() {
       expect(crypto.encrypted, isEmpty);
       await nothingLeft();
       expect(recording.existsSync(), isFalse);
+    });
+
+    test('a voice note tried again that Bob confirmed meanwhile: that is '
+        'offered again at its end', () async {
+      final recording = await recorded();
+      showChat([
+        media(
+          'v1',
+          MessageType.voice,
+          url: recording.path,
+          status: MessageDeliveryStatus.failed,
+        ),
+      ]);
+      final offered = <MessageDeliveryStatus>[];
+      outbox.confirmedAgain = (_, _, _, status, _) => offered.add(status);
+      box.refuse.add(1);
+      final answer = box.hold = Completer<void>();
+      final retrying = outbox.retry('v1');
+      await settle();
+      final kept = await encryption.store.boxUnsent(own, chat);
+      final wire = kept['v1']!['w'] as String;
+      expect(
+        outbox.confirmedWhileRunning(
+          chat,
+          own,
+          wire,
+          MessageDeliveryStatus.delivered,
+        ),
+        isTrue,
+      );
+      answer.complete();
+      await retrying;
+      await settle();
+
+      expect(offered, [MessageDeliveryStatus.delivered]);
     });
 
     test('a voice note that was being encrypted: its recording goes '

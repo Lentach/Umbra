@@ -786,6 +786,116 @@ void main() {
         wireId: wireId,
       );
 
+  group('an own message that never went out, deleted (#479)', () {
+    /// 'my secret', red here.
+    Future<MessageModel> red() async {
+      bob([1]);
+      await pump();
+      outbox.refuse.add(1);
+      provider.sendMessage('my secret');
+      await pump();
+      return provider.messages.single;
+    }
+
+    String sentWords() => [
+      for (final (_, frame) in outbox.delivered) utf8.decode(frame.signal),
+    ].join();
+
+    test('no longer stands over the message being written, and its words go '
+        'with no reply', () async {
+      final target = await red();
+      provider
+        ..setReplyingTo(target)
+        ..deleteMessage(target.id, forEveryone: false);
+      expect(provider.replyingToMessage, isNull);
+
+      outbox
+        ..refuse.clear()
+        ..delivered.clear();
+      provider.sendMessage('an answer');
+      await pump();
+      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
+    });
+
+    test('its words go with no reply that waited for it, and leave it here', () async {
+      final target = await red();
+      provider
+        ..setReplyingTo(target)
+        ..sendMessage('an answer');
+      await pump();
+      final reply = provider.messages.last;
+      expect(reply.replyTo?.content, 'my secret');
+
+      provider.deleteMessage(target.id, forEveryone: false);
+      await pump();
+      expect(provider.messages.single.replyTo?.content, isEmpty);
+      outbox
+        ..refuse.clear()
+        ..delivered.clear();
+      await provider.retryFailedMessage(reply.tempId!);
+      await pump();
+      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
+      expect(
+        '${await encryption.store.localMessageRecords(10)}',
+        isNot(contains('secret')),
+      );
+    });
+
+    test('a reply names it, so that deleting it for everyone later takes its '
+        'words out of the reply', () async {
+      final target = await red();
+      provider.setReplyingTo(target);
+      outbox.refuse.clear();
+      provider.sendMessage('an answer');
+      await pump();
+      await provider.retryFailedMessage(target.tempId!);
+      await pump();
+      final sent = provider.messages.singleWhere((m) => m.content == 'my secret');
+      final reply = provider.messages.singleWhere((m) => m.content == 'an answer');
+      expect(reply.replyTo?.wireId, sent.wireId);
+      expect(sent.wireId, isNotNull);
+    });
+
+    test('leaves the chat list as well: the newest one left stands there', () async {
+      bob([1]);
+      await pump();
+      provider.sendMessage('first');
+      await pump();
+      final first = provider.messages.single;
+      outbox.refuse.add(1);
+      provider.sendMessage('my secret');
+      await pump();
+      final secret = provider.messages.last;
+      provider.deleteMessage(first.id, forEveryone: false);
+      await pump();
+      expect(conversations.lastMessages[10]?.content, 'my secret');
+
+      provider.deleteMessage(secret.id, forEveryone: false);
+      await pump();
+      expect(conversations.lastMessages[10], isNull);
+    });
+
+    test('a voice note leaves the chat list as well (#496)', () async {
+      bob([1]);
+      await pump();
+      provider.sendMessage('first');
+      await pump();
+      outbox.refuse.add(1);
+      await provider.sendVoiceMessage(
+        recipientId: 2,
+        duration: 3,
+        localAudioBytes: [1, 2, 3],
+      );
+      await pump();
+      final voice = provider.messages.last;
+      expect(conversations.lastMessages[10]?.messageType, MessageType.voice);
+
+      provider.deleteMessage(voice.id, forEveryone: false);
+      await pump();
+      expect(conversations.lastMessages[10]?.content, 'first');
+    });
+  });
+
   test('a reply that did not go out forgets the words of a message deleted '
       'here (#479)', () async {
     bob([1]);
