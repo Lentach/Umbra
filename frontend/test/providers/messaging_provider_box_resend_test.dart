@@ -568,6 +568,27 @@ void main() {
     expect(sentWords(), ['hello']);
   });
 
+  test('a re-send that breaks off for want of a connection goes on at the next '
+      'one (#479)', () async {
+    await proof();
+    await typed('one');
+    await typed('two');
+    outbox.delivered.clear();
+    outbox.answers.addAll([BoxSendOutcome.taken, BoxSendOutcome.notSent]);
+    await addressChanged();
+    expect(sentWords(), ['one', 'two']);
+
+    outbox.delivered.clear();
+    provider.kickSendPumps();
+    await settle();
+    expect(sentWords(), contains('two'));
+
+    outbox.delivered.clear();
+    provider.kickSendPumps();
+    await settle();
+    expect(outbox.delivered, isEmpty, reason: 'and not again');
+  });
+
   test('the gate closed: nothing is written, and the one re-send goes when '
       'it opens (no lookup)', () async {
     await proof();

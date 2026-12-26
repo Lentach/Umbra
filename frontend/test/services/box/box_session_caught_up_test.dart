@@ -62,6 +62,9 @@ void main() {
   /// What the box answers an `ack`; null: nothing.
   late Map<String, Object?>? acked;
 
+  /// While false, no `send` is answered.
+  late bool taking;
+
   /// While set, the read of a delivery is under way.
   Completer<void>? reading;
 
@@ -106,6 +109,7 @@ void main() {
     answering = true;
     subscribed = {'ok': true, 'refused': <Object>[]};
     acked = {'ok': true};
+    taking = true;
     reading = null;
     cipher.opening = null;
     now = DateTime.utc(2026, 12, 25, 9);
@@ -120,6 +124,7 @@ void main() {
         },
         'subscribe' => answering ? subscribed : null,
         'ack' => acked,
+        'send' => taking ? {'ok': true} : null,
         _ => {'ok': true},
       };
     session = BoxSession(
@@ -391,6 +396,35 @@ void main() {
       });
     });
 
+    test('a message to a friend that the box answers after 20 seconds was '
+        'taken', () {
+      inFakeTime((time) {
+        final his = ContactOutbound(
+          peerDeviceId: 3,
+          sid: boxB64(_bytes(32, 0x21)),
+          sealPub: bobs.sealPub,
+          idk: null,
+        );
+        contacts.update(42, (c) => c!.copyWith(outbound: [his])).ignore();
+        time.elapse(const Duration(seconds: 5));
+        taking = false;
+        BoxSendOutcome? answer;
+        session
+            .deliverFriend(
+              his,
+              Uint8List(4),
+              permit: session.permitFor(42, to: [his]),
+            )
+            .then((said) => answer = said)
+            .ignore();
+        time.elapse(const Duration(seconds: 20));
+        expect(answer, isNull);
+        sockets.last.emitted.last.answer({'ok': true});
+        time.elapse(const Duration(seconds: 1));
+        expect(answer, BoxSendOutcome.taken);
+      });
+    });
+
     test('never for a connection that broke before that', () {
       inFakeTime((time) {
         time.elapse(const Duration(seconds: 2));
@@ -432,6 +466,24 @@ void main() {
         time.elapseBlocking(const Duration(minutes: 10));
         givenUpAfterAMinute(time);
       }, answers: false);
+    });
+
+    test('a page that stood still for some seconds was not quiet: what came '
+        'meanwhile is read first', () {
+      inFakeTime((time) {
+        time
+          ..elapse(const Duration(seconds: 1))
+          ..elapseBlocking(const Duration(seconds: 6))
+          // The overdue look comes before what queued up meanwhile.
+          ..elapse(Duration.zero);
+        expect(told, isEmpty);
+        unawaited(delivered(1));
+        time.elapse(const Duration(seconds: 2));
+        expect(reads, 1);
+        expect(told, isEmpty);
+        time.elapse(const Duration(seconds: 5));
+        expect(told, [BoxLine.open]);
+      });
     });
 
     test('nor does it wait while the app is locked: what comes is read after '

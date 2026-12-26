@@ -178,12 +178,20 @@ extension BoxSessionConnection on BoxSession {
   void _watchCatchUp() {
     var since = _now();
     var looked = since;
+    DateTime? thawed;
     _catchUpLook = Timer.periodic(const Duration(seconds: 1), (look) {
       final now = _now();
-      if (!_inbox.readable || now.difference(looked) > kBoxCatchUpAsleep) {
-        since = now;
-      }
+      final late = now.difference(looked);
       looked = now;
+      if (!_inbox.readable || late > kBoxCatchUpAsleep) since = now;
+      // The page stood still, which is no quiet: what came meanwhile is handled
+      // only after this look. One that comes a second later judges.
+      if (thawed == null && late > kBoxQuiet) thawed = now;
+      if (thawed case final at?
+          when now.difference(at) < const Duration(seconds: 1)) {
+        return;
+      }
+      thawed = null;
       final moved = _inbox.movedAt;
       final from = moved == null || moved.isBefore(since) ? since : moved;
       final read = caughtUp ?? false;

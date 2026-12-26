@@ -547,8 +547,8 @@ enum _ResendResult {
   /// stops, the row stays `sent`.
   failed,
 
-  /// Nothing was sealed (the gate or the route is not ready): the pass stops
-  /// and the mark stays.
+  /// Nobody got it now, and it may go later (the gate or the route is not
+  /// ready, there is no connection): the pass stops and the mark stays.
   notNow,
 }
 
@@ -1626,12 +1626,18 @@ final class BoxMessageOutbox implements MessageOutbox {
           final route = await _frames.route(friend, outbox, addresses);
           if (route != null) {
             routed = true;
-            return _sendOverBox(
+            final ok = await _sendOverBox(
               route,
               place,
               linkPreview: linkPreview,
               seq: sendNumber,
             );
+            // Written while this tab has the turn: the next one would send it
+            // once more.
+            if (!ok && _sendNeverGoes.contains(tempId)) {
+              await _kept.setWaiting(own, tempId, waiting: false);
+            }
+            return ok;
           }
         }
         e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
@@ -2653,11 +2659,15 @@ final class BoxMessageOutbox implements MessageOutbox {
       if (place.onItsWay || _pumpOwned.contains(place.tempId)) continue;
       place.answered(taken: null);
       _endInTime(place);
+      if (place.file != null) {
+        // Those behind it wait for it from when it may go up, not from the tap.
+        place.holds?.cancel();
+        place
+          ..holds = null
+          ..late = false;
+      }
       if (place.waits) continue;
-      // Those behind it wait for its file anew when that may go up.
-      place
-        ..waits = true
-        ..late = false;
+      place.waits = true;
       said |= _change(
         place.tempId,
         (m) => m.copyWith(
@@ -3277,7 +3287,7 @@ final class BoxMessageOutbox implements MessageOutbox {
           case _ResendResult.failed:
             failed++;
           case _ResendResult.notNow:
-            // Nothing was sealed: the gate or the route may open later.
+            // A row that went already is dropped there by its wire id.
             _markBoxResend(friend, since);
             failed++;
         }
@@ -3387,8 +3397,9 @@ final class BoxMessageOutbox implements MessageOutbox {
       message: true,
       permit: sealed.permit,
     );
-    return answers.contains(BoxSendOutcome.taken)
-        ? _ResendResult.sent
+    if (answers.contains(BoxSendOutcome.taken)) return _ResendResult.sent;
+    return answers.contains(BoxSendOutcome.notSent)
+        ? _ResendResult.notNow
         : _ResendResult.failed;
   }
 

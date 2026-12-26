@@ -2951,18 +2951,25 @@ void main() {
     });
 
     test('that waits when the connection is back keeps the text written then '
-        'behind it until the inbox is read', () async {
-      box.line = BoxLine.down;
-      showChat([photo(), pending(third, id: -103, text: 'C')]);
-      expect(await sendImage(), isNull);
-      box.line = BoxLine.reading;
-      expect(await send(third, text: 'C'), isNull);
-      expect(box.delivered, isEmpty);
+        'behind it, however long the inbox is read', () {
+      inFakeTime((clock) {
+        box.line = BoxLine.down;
+        showChat([photo(), pending(third, id: -103, text: 'C')]);
+        unawaited(sendImage());
+        clock.elapse(const Duration(seconds: 1));
+        box.line = BoxLine.reading;
+        unawaited(send(third, text: 'C'));
+        clock.elapse(const Duration(seconds: 10));
+        expect(box.delivered, isEmpty);
 
-      box.line = BoxLine.open;
-      outbox.caughtUp();
-      await settle(120);
-      expect(wordsIn(box), ['', 'C']);
+        final up = box.uploadHold = Completer<void>();
+        box.line = BoxLine.open;
+        outbox.caughtUp();
+        clock.elapse(const Duration(seconds: 1));
+        up.complete();
+        clock.elapse(const Duration(seconds: 1));
+        expect(wordsIn(box), ['', 'C']);
+      });
     });
 
     test('that can not be read is red, and the text behind it goes', () async {
@@ -3123,12 +3130,19 @@ void main() {
     test('a message whose own timer runs out behind it goes all the same: the '
         'connection works', () async {
       final up = box.uploadHold = Completer<void>();
-      showChat([photo(), endsInASecond()]);
+      showChat([
+        photo().copyWith(
+          createdAt: DateTime.now().subtract(const Duration(seconds: 5)),
+        ),
+        endsInASecond(),
+      ]);
       final sends = [sendImage(), send(third, text: 'C')];
       await Future<void>.delayed(const Duration(milliseconds: 1100));
       expect(await encryption.store.boxUnsent(own, chat), isEmpty);
+      expect(box.delivered, isEmpty);
       up.complete();
       expect(await Future.wait(sends), [true, true]);
+      expect(wordsIn(box), ['', 'C']);
     });
 
     test('one that waits for a connection ends with its timer', () async {
@@ -3444,6 +3458,25 @@ void main() {
         expect(other.outbox.isGone(first), isFalse);
       });
     }
+
+    test('given up on in one while the other waits for its turn: it is not '
+        'sent again there', () async {
+      await keepWaiting(first, text: 'A');
+      showChat(await outbox.unsentRows(chat));
+      other.showChat(await other.outbox.unsentRows(chat), at: chat);
+      final answer = box.hold = Completer<void>();
+      box.refuse.add(4);
+      outbox.kick(bob);
+      await settle(80);
+      other.outbox.kick(bob);
+      await settle(80);
+      answer.complete();
+      await settle(200);
+      expect(box.delivered, hasLength(1));
+      expect(other.box.delivered, isEmpty);
+      expect(told(rows()), [('A', 'failed')]);
+      expect(told(other.timeline.rows), [('A', 'failed')]);
+    });
 
     test('deleted in one, a message leaves the other as well; refused in one, it '
         'is red in the other', () async {

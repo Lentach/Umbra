@@ -403,6 +403,28 @@ void main() {
       );
     });
 
+    test('the next one waits until the last was answered: on a slow line they '
+        'would pile up before a message (#479)', () {
+      inFakeTime((clock) {
+        signals.receiptsAndTyping = () => true;
+        final answer = box.hold = Completer<void>();
+        signals.typing(bob, 10);
+        clock.elapse(const Duration(seconds: 6));
+        final went = typingFrames();
+        expect(went, isNotEmpty);
+        signals.typing(bob, 10);
+        clock.elapse(const Duration(seconds: 6));
+        expect(typingFrames(), went);
+
+        box.hold = null;
+        answer.complete();
+        clock.elapse(const Duration(seconds: 1));
+        signals.typing(bob, 10);
+        clock.elapse(const Duration(seconds: 1));
+        expect(typingFrames(), hasLength(4));
+      });
+    });
+
     test('with the switch off no typing or voice frame goes', () async {
       signals
         ..receiptsAndTyping = (() => false)
