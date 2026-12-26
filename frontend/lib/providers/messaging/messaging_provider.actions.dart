@@ -30,7 +30,7 @@ extension MessagingActions on MessagingProvider {
     // "For me" is this device's copy, "for everyone" goes over the box
     // (item 4).
     if (forEveryone) {
-      _deleteOverBox(messageId).ignore();
+      _outbox.holding(() => _deleteOverBox(messageId)).ignore();
       return;
     }
     final conversationId = messageById(messageId)?.conversationId;
@@ -87,12 +87,12 @@ extension MessagingActions on MessagingProvider {
     _conversationsProvider?.editSent(original);
     notifyListeners();
 
-    _editOverBox(original, trimmed, editedAt).ignore();
+    _outbox.holding(() => _editOverBox(original, trimmed, editedAt)).ignore();
   }
 
   void pinMessage(int conversationId, int messageId) {
     if (!isLocalMessageId(messageId)) return;
-    _pinOverBox(conversationId, messageId).ignore();
+    _outbox.holding(() => _pinOverBox(conversationId, messageId)).ignore();
   }
 
   void unpinMessage(int conversationId) {
@@ -101,7 +101,7 @@ extension MessagingActions on MessagingProvider {
     final pin = convs?.boxPinOf(conversationId);
     final shown = convs?.getConversationById(conversationId)?.pinnedMessageId;
     if (pin != null && pin.pinned && shown != null && isLocalMessageId(shown)) {
-      _unpinOverBox(conversationId, pin).ignore();
+      _outbox.holding(() => _unpinOverBox(conversationId, pin)).ignore();
     }
   }
 
@@ -110,14 +110,14 @@ extension MessagingActions on MessagingProvider {
   /// a silent no-op looks like a dead tap.
   Future<bool> addReaction(int messageId, String emoji) =>
       isLocalMessageId(messageId)
-      ? _reactOverBox(messageId, emoji, on: true)
+      ? _outbox.holding(() => _reactOverBox(messageId, emoji, on: true))
       : Future.value(false);
 
   /// Removes a reaction, as [addReaction] adds one. False has the same
   /// meaning.
   Future<bool> removeReaction(int messageId, String emoji) =>
       isLocalMessageId(messageId)
-      ? _reactOverBox(messageId, emoji, on: false)
+      ? _outbox.holding(() => _reactOverBox(messageId, emoji, on: false))
       : Future.value(false);
 
   /// Remove messages whose expiresAt has passed, from the open chat, the

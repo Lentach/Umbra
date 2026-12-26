@@ -19,6 +19,8 @@ import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/passcode_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/main_shell.dart';
+import 'package:fireplace/services/backup/history_backup_service.dart';
+import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -48,6 +50,20 @@ class _Auth extends AuthProvider {
   @override
   Future<void> ensureSessionReady() =>
       released ? Future<void>.value() : Completer<void>().future;
+}
+
+class _Encryption extends EncryptionProvider {
+  IdentityRestoreStage stage = IdentityRestoreStage.idle;
+
+  @override
+  IdentityRestoreStage get restoreStage => stage;
+}
+
+class _Messaging extends MessagingProvider {
+  bool busy = false;
+
+  @override
+  bool get hasUnfinishedWork => busy;
 }
 
 /// Records what the shell tells the lock and lets the test flip its verdict.
@@ -104,6 +120,8 @@ void main() {
   Future<void> pumpShell(
     WidgetTester tester, {
     PasscodeLockState initial = PasscodeLockState.unlocked,
+    MessagingProvider? messaging,
+    EncryptionProvider? encryption,
   }) async {
     auth = _Auth();
     passcode = _Passcode().._fake = initial;
@@ -115,12 +133,16 @@ void main() {
         providers: [
           ChangeNotifierProvider<AuthProvider>.value(value: auth),
           ChangeNotifierProvider(create: (_) => SettingsProvider()),
-          ChangeNotifierProvider(create: (_) => EncryptionProvider()),
+          ChangeNotifierProvider(
+            create: (_) => encryption ?? EncryptionProvider(),
+          ),
           ChangeNotifierProvider(create: (_) => FriendsProvider()),
           ChangeNotifierProvider<ConversationsProvider>.value(
             value: conversations,
           ),
-          ChangeNotifierProvider(create: (_) => MessagingProvider()),
+          ChangeNotifierProvider(
+            create: (_) => messaging ?? MessagingProvider(),
+          ),
           ChangeNotifierProvider(create: (_) => ConnectionProvider()),
           ChangeNotifierProvider<PasscodeProvider>.value(value: passcode),
         ],
@@ -153,6 +175,41 @@ void main() {
     expect(passcode.calls, isEmpty);
     await lifecycle(tester, AppLifecycleState.resumed);
     expect(passcode.calls, ['evaluateOnForeground']);
+  });
+
+  testWidgets('the lock can ask whether a send, an action, a copy of the '
+      'history or a restore still runs', (tester) async {
+    final messaging = _Messaging();
+    final encryption = _Encryption();
+    await pumpShell(tester, messaging: messaging, encryption: encryption);
+    final running = passcode.unfinishedWork!;
+    expect(running(), isFalse);
+
+    messaging.busy = true;
+    expect(running(), isTrue);
+    messaging.busy = false;
+
+    final opening = Completer<ContentKv>();
+    final copy = HistoryBackupService(
+      open: () => opening.future,
+    ).exportAndShare(userId: 7, passphrase: 'a pass phrase');
+    expect(running(), isTrue);
+    opening.completeError(StateError('no store'));
+    await expectLater(copy, throwsStateError);
+    expect(running(), isFalse);
+
+    for (final stage in IdentityRestoreStage.values) {
+      encryption.stage = stage;
+      expect(
+        running(),
+        !const {
+          IdentityRestoreStage.idle,
+          IdentityRestoreStage.done,
+          IdentityRestoreStage.failed,
+        }.contains(stage),
+        reason: stage.name,
+      );
+    }
   });
 
   testWidgets('no passcode: a resume counts the app as visible, as before', (

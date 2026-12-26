@@ -4,6 +4,9 @@ import 'lock_signal.dart';
 LockSignal openLockSignal(void Function() onPeerLocked) =>
     const _NoLockSignal();
 
+LockSignal openBoxLeftSignal(void Function() onPeerLeft) =>
+    const _NoLockSignal();
+
 class _NoLockSignal implements LockSignal {
   const _NoLockSignal();
 

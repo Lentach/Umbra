@@ -1044,6 +1044,10 @@ class MessagingProvider extends ChangeNotifier {
   /// must check this instead of notifying a disposed ChangeNotifier.
   bool get isDisposed => _account.disposed;
 
+  /// Whether something the person has started still runs, so that a restart of
+  /// the app would cut it ([MessageOutbox.busy]).
+  bool get hasUnfinishedWork => _outbox.busy;
+
   @override
   void dispose() {
     _account.dispose();

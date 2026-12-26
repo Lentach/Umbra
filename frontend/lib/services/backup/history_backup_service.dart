@@ -101,6 +101,20 @@ class HistoryBackupService {
     return 'umbra-backup-$stamp.$kHistoryBackupFileExtension';
   }
 
+  /// Whether a copy is being written or read right now, whoever asked for it:
+  /// a restart of the app would cut it.
+  static bool get working => _working > 0;
+  static int _working = 0;
+
+  static Future<T> _counted<T>(Future<T> Function() work) async {
+    _working++;
+    try {
+      return await work();
+    } finally {
+      _working--;
+    }
+  }
+
   /// Seals everything this device holds for [userId] and hands the file to
   /// the platform. Returns what went in, and whether the file was handed on:
   /// the export is not saved because it was made.
@@ -112,7 +126,12 @@ class HistoryBackupService {
   Future<HistoryBackupExport> exportAndShare({
     required int userId,
     required String passphrase,
-  }) async {
+  }) => _counted(() => _exportAndShare(userId, passphrase));
+
+  Future<HistoryBackupExport> _exportAndShare(
+    int userId,
+    String passphrase,
+  ) async {
     final kv = await _open();
     final rows = await _readAll(kv);
     final records = <String, String>{};
@@ -179,7 +198,13 @@ class HistoryBackupService {
     required int userId,
     required Uint8List bytes,
     required String passphrase,
-  }) async {
+  }) => _counted(() => _importBytes(userId, bytes, passphrase));
+
+  Future<HistoryBackupCounts> _importBytes(
+    int userId,
+    Uint8List bytes,
+    String passphrase,
+  ) async {
     final payload = await _codec.open(bytes, passphrase);
     if (payload.userId != userId) throw HistoryBackupForeignAccount();
 

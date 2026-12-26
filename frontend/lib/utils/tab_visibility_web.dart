@@ -3,6 +3,8 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+bool tabHidden() => web.document.visibilityState == 'hidden';
+
 /// Fires when the browser tab becomes hidden or visible (non-PWA tabs included).
 StreamSubscription<web.Event>? registerTabVisibilityListener(
   void Function(bool isVisible) onChanged,

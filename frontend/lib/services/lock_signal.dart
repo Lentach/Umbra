@@ -5,7 +5,8 @@
 /// second tab (or an installed PWA beside a browser tab) keeps its keys and
 /// its decrypted rows after the first one was locked. The message carries
 /// nothing: no secret, no account, no device id. Hearing it means "run your
-/// own lock".
+/// own lock". The same kind of word on a channel of its own tells the other
+/// tabs that a page which followed the box goes away (`BoxTabs`).
 abstract interface class LockSignal {
   /// Tells the other tabs. Never reaches the sender itself.
   void announce();

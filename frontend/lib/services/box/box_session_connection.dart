@@ -178,6 +178,14 @@ extension BoxSessionConnection on BoxSession {
     if (!_disposed) _box.checkAlive();
   }
 
+  /// Whether this tab receives: its box connection stands and has subscribed.
+  bool get following => !_disposed && _box.state == BoxState.ready;
+
+  /// See [BoxClient.takeOver].
+  void takeOver() {
+    if (!_disposed) _box.takeOver();
+  }
+
   /// Drops the box connection; [resume] brings it back.
   void close() => _box.close();
 

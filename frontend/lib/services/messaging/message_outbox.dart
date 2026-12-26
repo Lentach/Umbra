@@ -162,6 +162,16 @@ abstract interface class MessageOutbox {
   /// The shell's attachment send [tempId] ended (see [sendStarted]).
   void sendEnded(String tempId);
 
+  /// Whether something runs or waits that a restart would cut or lose: a send
+  /// from its start (reading the file included) to its end, an attachment
+  /// that only this process holds, or work under [holding].
+  bool get busy;
+
+  /// Runs [work] and counts it for [busy] to its end: an edit, a delete for
+  /// everyone, a reaction or a pin of ours until its row is settled in the
+  /// store, or the reading of an arrived message.
+  Future<T> holding<T>(Future<T> Function() work);
+
   /// The chats [conversationIds] were purged from this device (clear chat,
   /// unfriend, block, goodbye): the sends kept for them (decision 104) go,
   /// waiting ones included, and so does everything this outbox holds for
@@ -695,6 +705,23 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   void sendEnded(String tempId) => _runningSends.remove(tempId);
+
+  @override
+  bool get busy =>
+      _held > 0 || _runningSends.isNotEmpty || _ramWaiting.isNotEmpty;
+
+  /// What runs under [holding].
+  int _held = 0;
+
+  @override
+  Future<T> holding<T>(Future<T> Function() work) async {
+    _held++;
+    try {
+      return await work();
+    } finally {
+      _held--;
+    }
+  }
 
   @override
   Future<void> dropKeptOfChats(Set<int> conversationIds) =>
