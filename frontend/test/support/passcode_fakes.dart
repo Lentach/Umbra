@@ -42,6 +42,9 @@ class MemoryPasscodeStore implements PasscodeStore {
   @override
   Future<PasscodeRecord> load() async => record;
 
+  @override
+  Future<PasscodeRecord> loadFresh() => load();
+
   /// Mirrors `DevicePasscodeStore`: the flag lives in the non-secret store,
   /// so it is readable even when the credential is not.
   @override
@@ -126,6 +129,73 @@ class MemoryPasscodeStore implements PasscodeStore {
     failedAttempts: failedAttempts ?? record.failedAttempts,
     lockoutUntilMs:
         clearLockout ? null : (lockoutUntilMs ?? record.lockoutUntilMs),
+  );
+}
+
+/// What one tab sees of a [disk] that all tabs share, as SharedPreferences
+/// keeps it in the browser: read once, kept, written through. What another tab
+/// has written since is in [loadFresh] alone.
+class TabPasscodeStore implements PasscodeStore {
+  TabPasscodeStore(this.disk);
+
+  final MemoryPasscodeStore disk;
+  MemoryPasscodeStore? _kept;
+
+  MemoryPasscodeStore get _own =>
+      _kept ??= MemoryPasscodeStore()..record = disk.record;
+
+  Future<void> _write(Future<void> Function(PasscodeStore store) what) async {
+    await what(_own);
+    await what(disk);
+  }
+
+  @override
+  Future<PasscodeRecord> load() => _own.load();
+
+  @override
+  Future<PasscodeRecord> loadFresh() {
+    _kept = null;
+    return load();
+  }
+
+  @override
+  Future<bool> readEnabledFlag() => _own.readEnabledFlag();
+
+  @override
+  Future<void> saveCredential({
+    required PasscodeMode mode,
+    required Uint8List salt,
+    required Uint8List verifier,
+    required int iterations,
+  }) => _write(
+    (store) => store.saveCredential(
+      mode: mode,
+      salt: salt,
+      verifier: verifier,
+      iterations: iterations,
+    ),
+  );
+
+  @override
+  Future<void> clearCredential() => _write((store) => store.clearCredential());
+
+  @override
+  Future<void> saveAutoLockSeconds(int seconds) =>
+      _write((store) => store.saveAutoLockSeconds(seconds));
+
+  @override
+  Future<void> saveLastActiveAt(int? epochMs) =>
+      _write((store) => store.saveLastActiveAt(epochMs));
+
+  @override
+  Future<void> saveAttemptState({
+    required int failedAttempts,
+    required int? lockoutUntilMs,
+  }) => _write(
+    (store) => store.saveAttemptState(
+      failedAttempts: failedAttempts,
+      lockoutUntilMs: lockoutUntilMs,
+    ),
   );
 }
 

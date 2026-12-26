@@ -439,7 +439,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         disconnect: () => conn.disconnect(isLogout: true),
         eraser: widget._eraser ?? DeviceLocalDataEraser(),
         reportPartial: () => auth.showNotice(l10n.logoutErasePartial),
-        rereadPasscode: passcode.initialize,
+        rereadPasscode: passcode.rereadErased,
       );
       if (!report.started && mounted) {
         showTopSnackBar(

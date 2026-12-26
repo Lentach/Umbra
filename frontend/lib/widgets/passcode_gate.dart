@@ -180,7 +180,7 @@ class _PasscodeGateState extends State<PasscodeGate>
       reportPartial: () => auth.showNotice(
         kIsWeb ? l10n.logoutErasePartial : l10n.erasePartialDevice,
       ),
-      rereadPasscode: context.read<PasscodeProvider>().initialize,
+      rereadPasscode: context.read<PasscodeProvider>().rereadErased,
     );
   }
 }

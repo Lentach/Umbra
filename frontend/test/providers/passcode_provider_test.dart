@@ -99,6 +99,7 @@ void main() {
     wrapKeys: wrapKeys,
     canRelaunch: () => canRelaunch,
     relaunch: () => relaunches++,
+    vaultRecordOnDisk: () => ContentKeyWrap(meta: vaultStore).readMeta(),
     nativePickerActive: () => pickerActive,
   );
 
@@ -160,6 +161,7 @@ void main() {
         wrapKeys: true,
         canRelaunch: () => true,
         relaunch: () => relaunchesB++,
+        vaultRecordOnDisk: () => ContentKeyWrap(meta: vaultStore).readMeta(),
         nativePickerActive: () => false,
         openLockSignalFn: tabs.open,
       );
@@ -1724,6 +1726,9 @@ class _ThrowingStore implements PasscodeStore {
 
   @override
   Future<PasscodeRecord> load() async => throw StateError('storage down');
+
+  @override
+  Future<PasscodeRecord> loadFresh() => load();
 
   @override
   Future<void> clearCredential() async {}

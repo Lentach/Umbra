@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../services/e2e_lock_revoker.dart';
 import '../services/encryption/content_key_manager.dart';
@@ -13,6 +14,7 @@ import '../services/passcode_kdf.dart';
 import '../services/passcode_store.dart';
 import '../services/passcode_unlock_gate.dart';
 import '../services/passcode_wrap_hook.dart';
+import '../services/secure_kv.dart';
 import '../utils/app_relaunch.dart';
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/passcode_autolock.dart';
@@ -47,6 +49,10 @@ enum PasscodeUnlockResult {
   /// The KDF itself is unavailable (no webcrypto native on this host). NOT a
   /// wrong code — it must never consume an attempt.
   unavailable,
+
+  /// Another tab has changed the lock, and only a page that starts anew knows
+  /// the new one, but our site does not answer. No code was checked.
+  needsConnection,
 }
 
 /// Shortest accepted custom alphanumeric passcode.
@@ -120,6 +126,7 @@ class PasscodeProvider extends ChangeNotifier {
     bool? wrapKeys,
     @visibleForTesting bool Function()? canRelaunch,
     @visibleForTesting void Function()? relaunch,
+    @visibleForTesting Future<PasscodeKekMeta?> Function()? vaultRecordOnDisk,
     @visibleForTesting Future<bool> Function()? siteAnswers,
     @visibleForTesting bool Function()? pageHidden,
     @visibleForTesting bool Function()? nativePickerActive,
@@ -136,6 +143,7 @@ class PasscodeProvider extends ChangeNotifier {
        // suite; the explicit override covers a test that forces `wrapKeys`.
        _canRelaunch = canRelaunch ?? canRelaunchApp,
        _relaunch = relaunch ?? relaunchApp,
+       _vaultRecordOnDisk = vaultRecordOnDisk ?? _readVaultRecord,
        _siteAnswers = siteAnswers ?? ownSiteAnswers,
        _pageHidden = pageHidden ?? tabHidden,
        _nativePickerActive =
@@ -174,9 +182,19 @@ class PasscodeProvider extends ChangeNotifier {
   final bool Function() _canRelaunch;
   final void Function() _relaunch;
 
+  /// [web-only: retire with §7] The vault's record as it lies on the disk:
+  /// [_vault] reads it once and keeps it for as long as the page lives.
+  final Future<PasscodeKekMeta?> Function() _vaultRecordOnDisk;
+
+  static Future<PasscodeKekMeta?> _readVaultRecord() => ContentKeyWrap(
+    meta: const FlutterSecureStorageKv(
+      FlutterSecureStorage(webOptions: WebOptions(dbName: 'FireplaceE2E')),
+    ),
+  ).readMeta();
+
   /// Whether a restart would find our site: without it the browser would put
-  /// its own error page in the app's place. Asked only by a lock that comes
-  /// while the app is away ([_lockWhileAway]).
+  /// its own error page in the app's place. Asked by a lock that comes while
+  /// the app is away ([_lockWhileAway]) and by [_startAnew].
   final Future<bool> Function() _siteAnswers;
 
   /// Whether the page is out of sight, not only without the focus. Asked only
@@ -345,6 +363,16 @@ class PasscodeProvider extends ChangeNotifier {
     await (lock ? _forgetDeparture() : _storeDeparture());
   }
 
+  /// Everything on this device was erased, the vault's record with it. The
+  /// vault forgets it, too: it would seal the keys of whoever signs in next on
+  /// this page with a salt that is gone, and after a restart nothing could open
+  /// them. The other tabs remember the same record and start anew.
+  Future<void> rereadErased() async {
+    await _vault.disableWrapping();
+    _lockSignal.announce();
+    await initialize();
+  }
+
   /// The flag alone, never throwing: a store that cannot even answer this is
   /// the "nothing readable" case, and that one is allowed to fail open.
   Future<bool> _readFlagQuiet() async {
@@ -433,10 +461,10 @@ class PasscodeProvider extends ChangeNotifier {
   /// Turns the lock on. Returns false — changing nothing — when the code does
   /// not fit its mode, when the mode is not allowed under wrapping, or when
   /// the KDF is unavailable.
-  Future<bool> enable({
-    required String passcode,
-    required PasscodeMode mode,
-  }) async {
+  Future<bool> enable({required String passcode, required PasscodeMode mode}) =>
+      _movingCredential(() => _enable(passcode, mode));
+
+  Future<bool> _enable(String passcode, PasscodeMode mode) async {
     if (!isValidPasscode(passcode, mode, keyMaterial: _wrapKeys)) return false;
     if (!_modeAllowed(mode)) return false;
     final salt = generatePasscodeSalt();
@@ -457,14 +485,44 @@ class PasscodeProvider extends ChangeNotifier {
     return true;
   }
 
+  /// Whether the lock on the disk is still the one this page knows.
+  ///
+  /// Nothing is ever sealed under a lock that the disk does not know at that
+  /// moment: such a key can never be opened again, and every chat is lost with
+  /// it. Another tab may have turned the lock on or off or changed the code,
+  /// and no tab tells the others. So whoever takes a code, moves the lock or
+  /// seals a key asks here first. The two salts tell: a new lock and a new code
+  /// make new ones, and turning it off deletes them.
+  Future<bool> _knowsTheLock() async {
+    if (!_canRelaunch()) return true; // no tabs, so nobody else
+    try {
+      final disk = await _store.loadFresh();
+      final record = await _vaultRecordOnDisk();
+      return listEquals(disk.salt, _record.salt) &&
+          record?.saltB64 == (await _vault.readMeta())?.saltB64;
+    } on Object catch (_) {
+      return false;
+    }
+  }
+
+  /// This page knows another lock than the disk: a fresh one takes its place.
+  /// Comes back only when our site does not answer; nothing was changed then.
+  Future<void> _startAnew() async {
+    if (!await _siteAnswers()) return;
+    _relaunch();
+    await Completer<void>().future; // the page goes, nobody needs an answer
+  }
+
   /// True while a new code takes the old one's place, or the lock is being
-  /// turned off: a restart in between would leave keys and code at odds.
+  /// turned on or off: a restart in between would leave keys and code at odds.
   bool _credentialMoves = false;
 
   Future<bool> _movingCredential(Future<bool> Function() move) async {
     _credentialMoves = true;
     try {
-      return await move();
+      if (await _knowsTheLock()) return await move();
+      await _startAnew();
+      return false;
     } finally {
       _credentialMoves = false;
     }
@@ -584,6 +642,10 @@ class PasscodeProvider extends ChangeNotifier {
     // Whoever enters a code is here. The derivation takes its time, so they
     // may be gone again when it answers: then [noteBackgrounded] has said so.
     _leftAtMs = null;
+    if (!await _knowsTheLock()) {
+      await _startAnew();
+      return PasscodeUnlockResult.needsConnection;
+    }
     final matched = await _matches(passcode);
     if (matched == null) return PasscodeUnlockResult.unavailable;
 
@@ -994,7 +1056,8 @@ class PasscodeProvider extends ChangeNotifier {
     final meta = await _vault.readMeta();
     if (meta == null) return false;
     final kek = await _derive(passcode, meta.salt, meta.iterations);
-    if (kek == null) return false;
+    // Asked again: working the key out takes its time.
+    if (kek == null || !await _knowsTheLock()) return false;
     _vault.unlock(kek: kek, kekId: meta.kekId);
     await _vault.wrapRawKeys(kPasscodeWrappedKeyPrefixes);
     return true;
@@ -1011,7 +1074,7 @@ class PasscodeProvider extends ChangeNotifier {
   Future<void> wrapRawKeysNow() async {
     if (!_wrapKeys) return;
     if (!await _vault.isWrappingOn()) return;
-    if (_vault.isLocked) return;
+    if (_vault.isLocked || !await _knowsTheLock()) return;
     await _vault.wrapRawKeys(kPasscodeWrappedKeyPrefixes);
   }
 

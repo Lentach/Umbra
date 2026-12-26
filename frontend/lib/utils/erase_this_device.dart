@@ -11,8 +11,8 @@ import '../services/local_data_eraser.dart';
 /// 3. [eraser] empties the stores.
 /// 4. [reportPartial] when one of them refused, for the login screen: the
 ///    screen that asked for the erase is gone by then.
-/// 5. [rereadPasscode] reads the emptied store and lifts the lock screen.
-///    Last, so what comes into view is the login screen.
+/// 5. [rereadPasscode] forgets the erased lock, reads the emptied store and
+///    lifts the lock screen. Last, so what comes into view is the login screen.
 Future<LocalDataEraseReport> eraseThisDevice({
   required Future<bool> Function() signOut,
   required void Function() disconnect,
