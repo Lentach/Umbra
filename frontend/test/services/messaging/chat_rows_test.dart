@@ -1871,6 +1871,12 @@ void main() {
       expect(rows.storedRead(chat), isTrue);
       expect(rows.storedRead(carolChat), isFalse);
       expect(raises, 1);
+
+      // A later read that finds more (a history import) is told again.
+      await store(message(1));
+      await rows.mergeStored(chat);
+      expect(timeline.rows, hasLength(1));
+      expect(raises, 2);
     });
 
     test('are known until the chat is left, not for the next opening, and a '

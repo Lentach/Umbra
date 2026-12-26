@@ -557,6 +557,8 @@ const CHAT_ROWS = [
     '    final known = open && _account.userId == reader;\n', '    final known = open;\n'),
   cr('CR109', 'a chat opened after another counts as read',
     '    if (conversationId != _openConversationId) _storedRead = false;\n', '', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
+  cr('CR110', 'messages a later read finds in the open chat are not told',
+    '    if (missing.isNotEmpty || news) changed.raise();\n', '    if (news) changed.raise();\n'),
   cr('CR111', 'nobody hears that a chat was read and is empty',
     '      if (known && _timeline.noteStoredRead(conversationId)) changed.raise();\n', '      if (known) _timeline.noteStoredRead(conversationId);\n'),
   cr('CR112', 'the read of a chat left meanwhile counts for the open one',
@@ -2572,7 +2574,7 @@ const MUTANTS = [
   {
     id: 'N19', pr: '2.0-4', file: ROWS_FILE, what: 'rows stored on disk merged into the opened chat do not notify',
     find: '    if (missing.isNotEmpty || news) changed.raise();\n',
-    replace: '    if (news) changed.raise();\n',
+    replace: '',
     tests: NOTIFY,
   },
 
