@@ -1275,7 +1275,7 @@ const SEND_OUTLIVED = [
   so('SO15', "a stopped text uses up the next account's one try at a full device",
     '        if (_abandoned(tempId)) return false;\n        // The route starts no lookup', '        // The route starts no lookup'),
   so('SO23', 'the plaintext recording of a voice note stopped while it is tried again stays on the device',
-    '    final recording = file.recording ?? _boxMediaBodies[tempId]?.recording;\n    if (place.waits) {\n', '    final recording = file.recording;\n    if (place.waits) {\n'),
+    '      if (up != true) await _deleteRecording(tempId, recording);\n', ''),
   so('SO19', 'a recording that was being stopped over a sign-in is sent by the account signed in now',
     '      if (_accountLeft) {\n', '      if (_accountLeft && false) {\n', CIB_TESTS, `${CIB}send.dart`),
   so('SO20', 'the plaintext of a recording nobody may send stays on the device',

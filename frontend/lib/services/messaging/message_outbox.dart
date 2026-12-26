@@ -1319,9 +1319,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// One that goes up deletes its own at its end.
   void _gone(_Place place) {
     _leave(place, taken: false);
-    final recording =
-        place.file?.recording ?? _boxMediaBodies[place.tempId]?.recording;
-    if (place.upload == null) _deleteRecording(place.tempId, recording).ignore();
+    if (place.upload != null) return;
+    _deleteRecording(place.tempId, place.file?.recording).ignore();
   }
 
   @override
@@ -2193,7 +2192,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   Future<void> _putUp(_Place place) async {
     final _Place(:tempId, :own, :friend) = place;
     final file = place.file!;
-    final recording = file.recording ?? _boxMediaBodies[tempId]?.recording;
+    final recording = file.recording;
     if (place.waits) {
       place.waits = false;
       _setRow(tempId, status: MessageDeliveryStatus.sending, waiting: false);
