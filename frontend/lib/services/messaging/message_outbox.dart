@@ -409,6 +409,16 @@ final class _Place {
     return endsAt != null && endsAt <= clock.now().millisecondsSinceEpoch;
   }
 
+  /// Whether the ones behind it wait for it alone: for its file or its page, or
+  /// for its next try at the box. Nothing else wakes them when it leaves.
+  bool get holdsUp => upload != null || holds != null || again != null;
+
+  /// Whether it was tapped on "Retry" when its own time was over already.
+  bool get tappedLate {
+    final endsAt = this.endsAt;
+    return endsAt != null && endsAt <= order;
+  }
+
   /// Its copy is written, or the storage did not take it.
   Future<void> kept = Future<void>.value();
 
@@ -2750,7 +2760,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final place in _placesOf(own, friend)) {
       if (_leftLine(place)) continue;
       if (_isOver(place)) {
-        _endsUnsent(place);
+        _runsOut(place);
         continue;
       }
       if (stored.containsKey(place.tempId) ||
@@ -2851,11 +2861,23 @@ final class BoxMessageOutbox implements MessageOutbox {
       place.ends = null;
       if (_leftLine(place) || !place.waits) return;
       if (_isOver(place)) {
-        _endsUnsent(place);
+        _runsOut(place);
       } else {
         _endInTime(place);
       }
     });
+  }
+
+  /// The own timer of [place] ended it. One that was tapped on "Retry" after its
+  /// time is red again, with its file: that tap was for one try.
+  void _runsOut(_Place place) {
+    final holdsUp = place.holdsUp;
+    if (place.tappedLate) {
+      _endWaiting(place).ignore();
+    } else {
+      _endsUnsent(place);
+    }
+    if (holdsUp) _look(place.own, place.friend);
   }
 
   /// [place] waited until its own timer ran out: it is never sent, with the
@@ -4041,6 +4063,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     final own = _account.userId!;
     final wire = _sendTokenByTempId[tempId] ?? wireId;
     final place = _places[tempId];
+    final holdsUp = place?.holdsUp ?? false;
     final recording =
         _boxMediaBodies[tempId]?.recording ?? place?.file?.recording;
     // A running send deletes its own recording when it stops.
@@ -4058,6 +4081,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       wire: wire == null ? null : (senderId: own, wireId: wire),
     ));
     changed.raise();
+    if (holdsUp) _look(place!.own, place.friend);
   }
 
   Future<void> _withdrawWire(int conversationId, WireKey wire) async {

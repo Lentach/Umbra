@@ -479,26 +479,47 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
         _conversationsProvider ?? context.read<ConversationsProvider>();
     final targetConversationId = conversationId ?? convs.activeConversationId;
 
-    if (mounted) setState(() => _isSendingVoice = true);
-    try {
-      if (_accountLeft) {
-        // Nobody may send it any more, so its plaintext does not stay.
-        if (localAudioPath != null) {
-          await file_utils.deleteFileIfExists(localAudioPath);
-        }
-        return;
+    if (_accountLeft) {
+      // Nobody may send it any more, so its plaintext does not stay.
+      if (localAudioPath != null) {
+        await file_utils.deleteFileIfExists(localAudioPath);
       }
-      if (targetConversationId == null) {
-        if (!mounted) return;
-        showTopSnackBar(
-          context,
-          AppLocalizations.of(context).snackbarNoActiveConversation,
-        );
-        return;
-      }
+      return;
+    }
+    if (targetConversationId == null) {
+      if (!mounted) return;
+      showTopSnackBar(
+        context,
+        AppLocalizations.of(context).snackbarNoActiveConversation,
+      );
+      return;
+    }
 
+    // It has its place in the line in this step. The answer may be minutes away,
+    // behind a file that goes up: the composer does not wait for it.
+    unawaited(
+      _sendVoice(
+        messaging,
+        convs,
+        conversationId: targetConversationId,
+        duration: duration,
+        localAudioPath: localAudioPath,
+        audioBytes: audioBytes,
+      ),
+    );
+  }
+
+  Future<void> _sendVoice(
+    MessagingProvider messaging,
+    ConversationsProvider convs, {
+    required int conversationId,
+    required int duration,
+    String? localAudioPath,
+    Uint8List? audioBytes,
+  }) async {
+    try {
       final conversation = convs.conversations.firstWhere(
-        (c) => c.id == targetConversationId,
+        (c) => c.id == conversationId,
       );
       final recipientId = conversation.userOne.id == convs.currentUserId
           ? conversation.userTwo.id
@@ -507,7 +528,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       await messaging.sendVoiceMessage(
         recipientId: recipientId,
         duration: duration,
-        conversationId: targetConversationId,
+        conversationId: conversationId,
         localAudioPath: localAudioPath,
         localAudioBytes: audioBytes?.toList(),
       );
@@ -518,10 +539,6 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
         context,
         AppLocalizations.of(context).snackbarFailedToSendVoiceMessage,
       );
-    } finally {
-      if (mounted) {
-        setState(() => _isSendingVoice = false);
-      }
     }
   }
 }

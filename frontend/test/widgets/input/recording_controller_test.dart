@@ -43,7 +43,6 @@ Future<RecordingControllerState> _pumpController(
             onVoiceSent: onVoiceSent,
             onRecordingStateChanged: onRecordingStateChanged,
             onMicTap: () {},
-            isSendingVoice: false,
           ),
         ),
       ),
@@ -596,8 +595,7 @@ void main() {
     });
 
     // UI-13: `stopAndSend` clears `_isRecording` BEFORE its send finishes
-    // (a file check, or on the web a blob fetch, sits in between), and the
-    // composer's own `isSendingVoice` only flips inside the send. A mic tap in
+    // (a file check, or on the web a blob fetch, sits in between). A mic tap in
     // that gap passed `startRecording`'s guard, started a new recording, and
     // the old call then wiped the new one's path and cleared `_isStopping`.
     group('the stop-to-sent gap (UI-13)', () {
@@ -638,7 +636,6 @@ void main() {
                   onVoiceSent: onVoiceSent,
                   onRecordingStateChanged: onState,
                   onMicTap: () {},
-                  isSendingVoice: false,
                 ),
               ),
             ),

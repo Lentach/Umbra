@@ -65,17 +65,8 @@ void main() {
     expect(find.byIcon(Icons.send_rounded), findsAtLeastNWidgets(1));
   });
 
-  testWidgets('sending voice shows spinner, hides mic', (tester) async {
-    final state = await _pump(tester);
-    state.setSendingVoiceForTest(true);
-    await tester.pump();
-
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.byIcon(Icons.mic_none), findsNothing);
-  });
-
   testWidgets(
-      'trailing slot stays MOUNTED across idle -> recording -> sending '
+      'trailing slot stays MOUNTED across idle -> recording -> idle '
       '(element identity; unmount would dismiss the iOS keyboard)',
       (tester) async {
     final state = await _pump(tester);
@@ -97,19 +88,12 @@ void main() {
     expect(identical(voiceSendLayer(), idleVoiceLayer), isTrue,
         reason: 'voice-send layer must not be remounted when recording starts');
 
-    // -> sending voice
-    state.setRecordingForTest(false);
-    state.setSendingVoiceForTest(true);
-    await tester.pump();
-    expect(identical(textSendLayer(), idleTextLayer), isTrue,
-        reason: 'text-send layer must survive the recording->sending flip');
-    expect(identical(voiceSendLayer(), idleVoiceLayer), isTrue,
-        reason: 'voice-send layer must survive the recording->sending flip');
-
     // -> back to idle
-    state.setSendingVoiceForTest(false);
+    state.setRecordingForTest(false);
     await tester.pump();
     expect(identical(textSendLayer(), idleTextLayer), isTrue,
         reason: 'a full state round trip must never swap Row siblings');
+    expect(identical(voiceSendLayer(), idleVoiceLayer), isTrue,
+        reason: 'voice-send layer must survive the end of a recording');
   });
 }

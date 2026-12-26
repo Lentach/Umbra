@@ -249,12 +249,6 @@ class ChatInputBarState extends State<ChatInputBar>
   @visibleForTesting
   void insertPastedTextForTest(String text) => _insertPastedText(text);
 
-  /// Widget tests: exercise trailing spinner / send precedence without upload pipeline.
-  @visibleForTesting
-  void setSendingVoiceForTest(bool isSendingVoice) {
-    setState(() => _isSendingVoice = isSendingVoice);
-  }
-
   String _bannerDurationLabel(AppLocalizations l10n, int seconds) {
     final parts = splitDisappearingSeconds(seconds);
     final summaryParts = <String>[];

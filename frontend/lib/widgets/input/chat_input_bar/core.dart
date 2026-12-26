@@ -27,7 +27,6 @@ mixin _ComposerCore on State<ChatInputBar> {
 
   // Recording state mirrored from RecordingController via callback
   bool _isRecording = false;
-  bool _isSendingVoice = false;
 
   // GlobalKey to access RecordingControllerState.buildRecordingBar() + methods.
   final _recordingKey = GlobalKey<RecordingControllerState>();

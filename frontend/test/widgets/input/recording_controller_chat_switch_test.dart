@@ -85,7 +85,6 @@ void main() {
                   },
               onRecordingStateChanged: recordingStates.add,
               onMicTap: () {},
-              isSendingVoice: false,
             ),
           ),
         ),

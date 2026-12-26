@@ -1400,6 +1400,54 @@ void main() {
     expect(_fieldText(tester), 'typed since');
   });
 
+  testWidgets('a voice note behind a picture that goes up does not keep the '
+      'composer: a text can be sent meanwhile (#479)', (tester) async {
+    final gate = Completer<void>();
+    var parked = false;
+    final h = await pumpComposer(
+      tester,
+      encryptGate: gate.future,
+      onEncryptParked: () => parked = true,
+    );
+    final messaging = tester
+        .element(find.byType(ChatInputBar))
+        .read<MessagingProvider>();
+    final onStopped = tester
+        .widget<RecordingController>(find.byType(RecordingController))
+        .onVoiceSent;
+    final state = h.key.currentState!;
+    state.attachmentControllerForTest.stage(
+      bytes: kTinyPng,
+      mimeType: 'image/png',
+      filename: 'pasted.png',
+    );
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      state.sendForTest().ignore();
+      while (!parked) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      // `stopAndSend` records nothing new before this is over.
+      await onStopped(
+        duration: 2,
+        conversationId: 10,
+        audioBytes: Uint8List(3),
+      ).timeout(const Duration(seconds: 2));
+    });
+    await tester.enterText(find.byType(TextField), 'meanwhile');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('composer_text_send_layer')));
+    await tester.pump();
+    expect(messaging.messages.map((m) => m.content), ['', '', 'meanwhile']);
+
+    gate.complete();
+    for (var i = 0; i < 20 && h.emitted.length < 3; i++) {
+      await _textSettled(tester);
+      await tester.pump();
+    }
+    expect(h.emitted, ['IMAGE', 'VOICE', 'TEXT']);
+  });
+
   // Program §10 row 36: two sends go on after the composer's screen is gone,
   // and the account that signed in meanwhile may have the same friend.
   for (final (who, next, sent) in [
@@ -1432,6 +1480,9 @@ void main() {
           conversationId: 10,
           localAudioPath: recording.path,
         );
+        for (var i = 0; i < 200 && recording.existsSync(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
       });
 
       expect(h.emitted, sent);

@@ -603,17 +603,22 @@ void main() {
 
   /// Attachment 'm1', whose row is shown, as the shell sends one: started,
   /// handed over, ended.
-  Future<bool?> sendImage() async {
-    outbox.sendStarted('m1', chat);
+  Future<bool?> sendImage([
+    String tempId = 'm1',
+    String type = 'IMAGE',
+    String? recording,
+  ]) async {
+    outbox.sendStarted(tempId, chat);
     try {
       return await outbox.sendMedia(
         recipientId: bob,
-        tempId: 'm1',
-        messageType: 'IMAGE',
+        tempId: tempId,
+        messageType: type,
         bytes: Uint8List.fromList([1, 2, 3]),
+        recording: recording,
       );
     } finally {
-      outbox.sendEnded('m1');
+      outbox.sendEnded(tempId);
     }
   }
 
@@ -2961,6 +2966,25 @@ void main() {
       expect(rowOf(first).triedAt, isNotNull, reason: 'the friend may have it');
     });
 
+    test('one that waits for its next try and is deleted lets the next one '
+        'go', () {
+      inFakeTime((clock) {
+        showChat([
+          pending(first, text: 'A'),
+          pending(second, id: -102, text: 'B'),
+        ]);
+        box.answers.add(BoxSendOutcome.unknown);
+        unawaited(send(first, text: 'A'));
+        unawaited(send(second, text: 'B'));
+        clock.elapse(const Duration(seconds: 1));
+        expect(told(rows()), [('A', 'waits'), ('B', 'waits')]);
+
+        outbox.withdraw(rowOf(first).id);
+        clock.elapse(const Duration(seconds: 1));
+        expect(rowOf(second).deliveryStatus, MessageDeliveryStatus.sent);
+      });
+    });
+
     test('a box that takes none now is asked again by itself, in the same '
         'order; nothing holds the line for good', () {
       inFakeTime((clock) {
@@ -3540,6 +3564,40 @@ void main() {
       }
     });
 
+    // A voice note later than the 8 seconds a text waits, a text within them.
+    for (final (type, after) in [
+      (MessageType.voice, 9),
+      (MessageType.text, 2),
+    ]) {
+      test('that is deleted while it goes up lets the ${type.name} behind it '
+          'go', () {
+        inFakeTime((clock) {
+          final up = box.uploadHold = Completer<void>();
+          showChat([
+            photo(),
+            pending(third, id: -103, text: 'C').copyWith(messageType: type),
+          ]);
+          unawaited(sendImage());
+          unawaited(
+            type == MessageType.text
+                ? send(third, text: 'C')
+                : sendImage(third, 'VOICE'),
+          );
+          clock.elapse(Duration(seconds: after));
+          expect(box.uploads, hasLength(1));
+          expect(rowOf(third).deliveryStatus, MessageDeliveryStatus.sending);
+
+          box.uploadHold = null;
+          expect(outbox.withdraw(rowOf('m1').id), isTrue);
+          clock.elapse(const Duration(seconds: 1));
+          expect(rowOf(third).deliveryStatus, MessageDeliveryStatus.sent);
+          up.complete();
+          clock.elapse(const Duration(seconds: 1));
+          expect(box.delivered, hasLength(1));
+        });
+      });
+    }
+
     test('whose words are sent again after it do not pass it', () {
       inFakeTime((clock) {
         box.uploadAnswers.add(const BoxRefused(BoxCode.quotaExceeded));
@@ -3645,6 +3703,50 @@ void main() {
       expect(box.uploads, hasLength(1));
       expect(box.delivered, hasLength(1));
     });
+
+    for (final type in [MessageType.image, MessageType.voice, MessageType.text]) {
+      test('a red ${type.name} tapped on "Retry" after its time without a '
+          'connection is red again, and goes at the next tap', () async {
+        final text = type == MessageType.text;
+        final dir = Directory.systemTemp.createTempSync('outbox_retry');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final note = type == MessageType.voice
+            ? (File('${dir.path}/voice_1.m4a')..writeAsBytesSync([1, 2, 3]))
+            : null;
+        showChat([
+          endsInASecond(
+            pending('m1', text: text ? 'A' : '').copyWith(messageType: type),
+          ),
+        ]);
+        final his = box.addresses[bob]!;
+        box.addresses[bob] = {};
+        expect(
+          await (text
+              ? send('m1', text: 'A')
+              : sendImage('m1', type.name.toUpperCase(), note?.path)),
+          isFalse,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+
+        box
+          ..addresses[bob] = his
+          ..line = BoxLine.down;
+        await outbox.retry('m1');
+        await settle(80);
+        expect(told(rows()), [(text ? 'A' : '', 'failed')]);
+        expect(rowOf('m1').ranOut, isFalse);
+        expect(note?.existsSync() ?? true, isTrue);
+
+        box.line = BoxLine.open;
+        outbox.kickAll();
+        await settle(80);
+        expect(box.delivered, isEmpty, reason: 'a red one never goes by itself');
+        await outbox.retry('m1');
+        await settle(80);
+        expect(box.uploads, hasLength(text ? 0 : 1));
+        expect(box.delivered, hasLength(1));
+      });
+    }
 
     test('a red one is gone at the next opening once its own time is over', () async {
       showChat([

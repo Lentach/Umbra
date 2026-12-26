@@ -88,7 +88,6 @@ class RecordingController extends StatefulWidget {
     required this.onVoiceSent,
     required this.onRecordingStateChanged,
     required this.onMicTap,
-    required this.isSendingVoice,
   });
 
   /// Called when a voice message has been recorded and is ready to send.
@@ -106,9 +105,6 @@ class RecordingController extends StatefulWidget {
   /// [RecordingControllerState.startRecording]. Kept in the parent so this
   /// widget stays `FocusNode`-agnostic.
   final VoidCallback onMicTap;
-
-  /// Whether a voice message is currently being uploaded/sent.
-  final bool isSendingVoice;
 
   @override
   State<RecordingController> createState() => RecordingControllerState();
@@ -392,9 +388,7 @@ class RecordingControllerState extends State<RecordingController>
   /// Public: idle mic tapped. Parent ([ChatInputBar._onMicTap]) calls this after
   /// iOS keyboard housekeeping.
   Future<void> startRecording() async {
-    if (_isRecording || _isStarting || _isStopping || widget.isSendingVoice) {
-      return;
-    }
+    if (_isRecording || _isStarting || _isStopping) return;
     _isStarting = true;
     VoiceAudioCoordinator.instance.pauseActive();
     final messaging = context.read<MessagingProvider>();
@@ -737,17 +731,6 @@ class RecordingControllerState extends State<RecordingController>
   // ── build (trailing-slot mic) ──
   @override
   Widget build(BuildContext context) {
-    if (widget.isSendingVoice) {
-      return const Padding(
-        padding: EdgeInsets.all(12.0),
-        child: SizedBox(
-          width: 22,
-          height: 22,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-      );
-    }
-
     final isDark = RpgTheme.isDark(context);
     return SizedBox(
       width: 48,

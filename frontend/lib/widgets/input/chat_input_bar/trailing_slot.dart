@@ -11,9 +11,8 @@ mixin _ComposerTrailingSlot on _ComposerSend {
       builder: (context, value, _) {
         final showTextSend =
             !_isRecording &&
-            !_isSendingVoice &&
             (value.text.trim().isNotEmpty || _attachment.staged != null);
-        final showVoiceSend = _isRecording && !_isSendingVoice;
+        final showVoiceSend = _isRecording;
 
         // ExcludeFocus on the whole trailing slot (mic + send overlay) so a tap
         // on either never steals focus from the text field. RecordingController
@@ -28,7 +27,7 @@ mixin _ComposerTrailingSlot on _ComposerSend {
                 ExcludeSemantics(
                   excluding: showTextSend || showVoiceSend,
                   child: IgnorePointer(
-                    ignoring: _isRecording || _isSendingVoice,
+                    ignoring: _isRecording,
                     child: AnimatedOpacity(
                       opacity: (showTextSend || showVoiceSend) ? 0.0 : 1.0,
                       duration: ChatInputBarState._kTrailingSendFadeDuration,
@@ -38,7 +37,6 @@ mixin _ComposerTrailingSlot on _ComposerSend {
                         onVoiceSent: _handleVoiceSent,
                         onRecordingStateChanged: _onRecordingStateChanged,
                         onMicTap: _onMicTap,
-                        isSendingVoice: _isSendingVoice,
                       ),
                     ),
                   ),
