@@ -12,13 +12,22 @@ const String _lockChannel = 'fireplace-passcode-lock';
 /// word there for a lock.
 const String _boxLeftChannel = 'fireplace-box-left';
 
-LockSignal openLockSignal(void Function() onPeerLocked) =>
-    _open(_lockChannel, onPeerLocked);
+LockSignal openLockSignal(
+  void Function() onPeerLocked, {
+  void Function()? onPeerErases,
+}) => _open(_lockChannel, onPeerLocked, onErase: onPeerErases);
 
 LockSignal openBoxLeftSignal(void Function() onPeerLeft) =>
     _open(_boxLeftChannel, onPeerLeft);
 
-LockSignal _open(String name, void Function() onHeard) {
+/// The word of [LockSignal.announceErase]; any other one is the plain word.
+const String _erase = 'erase';
+
+LockSignal _open(
+  String name,
+  void Function() onHeard, {
+  void Function()? onErase,
+}) {
   final web.BroadcastChannel channel;
   try {
     channel = web.BroadcastChannel(name);
@@ -26,7 +35,10 @@ LockSignal _open(String name, void Function() onHeard) {
     // No BroadcastChannel (an old WebView): the lock stays per tab, as before.
     return _WebLockSignal(null);
   }
-  channel.onmessage = ((web.MessageEvent _) => onHeard()).toJS;
+  channel.onmessage = ((web.MessageEvent event) {
+    final erases = onErase != null && event.data.dartify() == _erase;
+    erases ? onErase() : onHeard();
+  }).toJS;
   return _WebLockSignal(channel);
 }
 
@@ -36,9 +48,14 @@ class _WebLockSignal implements LockSignal {
   final web.BroadcastChannel? _channel;
 
   @override
-  void announce() {
+  void announce() => _tell('lock');
+
+  @override
+  void announceErase() => _tell(_erase);
+
+  void _tell(String word) {
     try {
-      _channel?.postMessage('lock'.toJS);
+      _channel?.postMessage(word.toJS);
     } on Object {
       // Closed channel: nothing to tell.
     }

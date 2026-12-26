@@ -649,6 +649,18 @@ void main() {
     },
   );
 
+  test('a same-user reconnect takes back the verdict that the keys '
+      'changed', () async {
+    bob([1]);
+    outbox.refuse.add(1);
+    final failed = await send('refused');
+    provider.markSendRefusedForIdentityForTest(failed.tempId!);
+    expect(provider.sendRefusedForIdentity(failed.tempId), isTrue);
+
+    provider.onConnect(true);
+    expect(provider.sendRefusedForIdentity(failed.tempId), isFalse);
+  });
+
   test(
     'a retry whose box route is gone stays failed and never reaches the '
     'server (no sendMessage): device 1 may already hold the message',
@@ -785,6 +797,215 @@ void main() {
         createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
         wireId: wireId,
       );
+
+  group('an own message that never went out, deleted (#479)', () {
+    /// 'my secret', red here.
+    Future<MessageModel> red() async {
+      bob([1]);
+      await pump();
+      outbox.refuse.add(1);
+      provider.sendMessage('my secret');
+      await pump();
+      return provider.messages.single;
+    }
+
+    String sentWords() => [
+      for (final (_, frame) in outbox.delivered) utf8.decode(frame.signal),
+    ].join();
+
+    test('no longer stands over the message being written, and its words go '
+        'with no reply', () async {
+      final target = await red();
+      provider
+        ..setReplyingTo(target)
+        ..deleteMessage(target.id, forEveryone: false);
+      expect(provider.replyingToMessage, isNull);
+
+      outbox
+        ..refuse.clear()
+        ..delivered.clear();
+      provider.sendMessage('an answer');
+      await pump();
+      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
+    });
+
+    test('picked before its chat was closed and opened again: no longer stands '
+        'over the message being written either', () async {
+      final picked = await red();
+      provider
+        ..setReplyingTo(picked)
+        ..clearMessages()
+        ..getMessages(10);
+      await pump();
+      final target = provider.messages.single;
+      expect(target.id, isNot(picked.id));
+      expect(provider.replyingToMessage, isNotNull);
+
+      provider.deleteMessage(target.id, forEveryone: false);
+      expect(provider.replyingToMessage, isNull);
+    });
+
+    test('picked while it was on its way, deleted once it was sent: no longer '
+        'stands over the message being written', () async {
+      bob([1]);
+      await pump();
+      final answer = outbox.hold = Completer<void>();
+      provider.sendMessage('my secret');
+      await pump();
+      final picked = provider.messages.single;
+      expect(picked.id, isNegative);
+      provider.setReplyingTo(picked);
+      outbox.hold = null;
+      answer.complete();
+      await pump();
+      final sent = provider.messages.single;
+      expect(sent.id, isPositive);
+      expect(provider.replyingToMessage, isNotNull);
+
+      provider.deleteMessage(sent.id, forEveryone: false);
+      await pump();
+      expect(provider.replyingToMessage, isNull);
+    });
+
+    test('its words go with no reply that waited for it, and leave it here', () async {
+      final target = await red();
+      provider
+        ..setReplyingTo(target)
+        ..sendMessage('an answer');
+      await pump();
+      final reply = provider.messages.last;
+      expect(reply.replyTo?.content, 'my secret');
+
+      provider.deleteMessage(target.id, forEveryone: false);
+      await pump();
+      expect(provider.messages.single.replyTo?.content, isEmpty);
+      outbox
+        ..refuse.clear()
+        ..delivered.clear();
+      await provider.retryFailedMessage(reply.tempId!);
+      await pump();
+      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
+      expect(
+        '${await encryption.store.localMessageRecords(10)}',
+        isNot(contains('secret')),
+      );
+    });
+
+    test('a reply names it, so that deleting it for everyone later takes its '
+        'words out of the reply', () async {
+      final target = await red();
+      provider.setReplyingTo(target);
+      outbox.refuse.clear();
+      provider.sendMessage('an answer');
+      await pump();
+      await provider.retryFailedMessage(target.tempId!);
+      await pump();
+      final sent = provider.messages.singleWhere((m) => m.content == 'my secret');
+      final reply = provider.messages.singleWhere((m) => m.content == 'an answer');
+      expect(reply.replyTo?.wireId, sent.wireId);
+      expect(sent.wireId, isNotNull);
+    });
+
+    test('that never got a route is named by its own wire id after a reconnect '
+        'too: its words go with no reply', () async {
+      bob([1]);
+      await pump();
+      encryption.unverifiable.add(2);
+      provider
+        ..onConnect(true)
+        ..refreshBoxDeviceLists()
+        ..sendMessage('my secret');
+      await pump();
+      expect(outbox.delivered, isEmpty);
+
+      // The other app and back: the line is looked for again.
+      provider
+        ..onConnect(true)
+        ..refreshBoxDeviceLists();
+      await pump();
+      provider
+        ..setReplyingTo(provider.messages.single)
+        ..sendMessage('an answer');
+      await pump();
+
+      encryption.unverifiable.clear();
+      provider
+        ..onConnect(true)
+        ..refreshBoxDeviceLists()
+        ..clearMessages()
+        ..getMessages(10);
+      await pump();
+      final [target, reply] = provider.messages;
+      provider.deleteMessage(target.id, forEveryone: false);
+      await pump();
+      await provider.retryFailedMessage(reply.tempId!);
+      await pump();
+      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
+    });
+
+    test('leaves the chat list as well: the newest one left stands there', () async {
+      bob([1]);
+      await pump();
+      provider.sendMessage('the one before');
+      await pump();
+      provider.sendMessage('first');
+      await pump();
+      final first = provider.messages.last;
+      outbox.refuse.add(1);
+      provider.sendMessage('my secret');
+      await pump();
+      final secret = provider.messages.last;
+      provider.deleteMessage(first.id, forEveryone: false);
+      await pump();
+      expect(conversations.lastMessages[10]?.content, 'my secret');
+
+      provider.deleteMessage(secret.id, forEveryone: false);
+      await pump();
+      expect(conversations.lastMessages[10]?.content, 'the one before');
+    });
+
+    test('a voice note leaves the chat list as well (#496)', () async {
+      bob([1]);
+      await pump();
+      provider.sendMessage('first');
+      await pump();
+      outbox.refuse.add(1);
+      await provider.sendVoiceMessage(
+        recipientId: 2,
+        duration: 3,
+        localAudioBytes: [1, 2, 3],
+      );
+      await pump();
+      final voice = provider.messages.last;
+      expect(conversations.lastMessages[10]?.messageType, MessageType.voice);
+
+      provider.deleteMessage(voice.id, forEveryone: false);
+      await pump();
+      expect(conversations.lastMessages[10]?.content, 'first');
+    });
+  });
+
+  test('a reply that did not go out forgets the words of a message deleted '
+      'here (#479)', () async {
+    bob([1]);
+    await pump();
+    final original = quotable(kFirstLocalMessageId + 5, wireId: 'wire-00000005');
+    provider
+      ..seedMessagesForTest(10, [original])
+      ..setReplyingTo(original);
+    outbox.refuse.add(1);
+    provider.sendMessage('an answer');
+    await pump();
+    expect('${await encryption.store.boxUnsent(1, 10)}', contains('original words'));
+
+    provider.deleteMessage(original.id, forEveryone: false);
+    await pump();
+
+    expect(
+      '${await encryption.store.boxUnsent(1, 10)}',
+      allOf(contains('an answer'), isNot(contains('original words'))),
+    );
+  });
 
   test(
     'a reply goes over the box quoting the original by wire id and sender, '
@@ -1796,8 +2017,8 @@ void main() {
     );
 
     test(
-      'a box reply whose row left the chat before its quote could be read '
-      'fails rather than go out without it',
+      'an attachment that replies goes out with its quote when its chat was '
+      'left before the upload began (#479)',
       () async {
         bob([1]);
         await pump();
@@ -1810,9 +2031,13 @@ void main() {
 
         final ok = await sending;
         await pump();
-        expect(outbox.delivered, isEmpty, reason: 'never without its quote');
-        expect(ok, isFalse);
-        expect(outbox.uploads, isEmpty);
+        expect(ok, isTrue);
+        expect(outbox.uploads, hasLength(1));
+        final sent = await encryption.store.localMessageRecords(10);
+        expect(
+          sent.values.single['replyTo'],
+          containsPair('wireId', 'wire-00000005'),
+        );
         expect(emitted, isEmpty);
       },
     );

@@ -872,4 +872,36 @@ void main() {
       });
     });
   });
+
+  // The own-device copy of a block (#468). An older app reads `b` and `to` and
+  // passes over the rest; an older app's copy brings no name.
+  test('a goodbye that blocks says whom by name, an end that is no block does '
+      'not, and a name of the wrong shape is none', () {
+    const name = (username: 'bob', tag: '0005');
+    final block = jsonEncode(
+      E2eEnvelope.buildGoodbye(sentTo: 5, block: true, name: name),
+    );
+    expect(E2eEnvelope.goodbyeName(block), name);
+    expect(E2eEnvelope.goodbyeBlocks(block), isTrue);
+    expect(E2eEnvelope.parse(block).sentTo, 5);
+
+    expect(
+      E2eEnvelope.buildGoodbye(sentTo: 5, name: name),
+      E2eEnvelope.buildGoodbye(sentTo: 5),
+    );
+    for (final peer in [
+      null,
+      'bob',
+      {'username': 'bob'},
+      {'username': '', 'tag': '0005'},
+      {'username': 5, 'tag': '0005'},
+    ]) {
+      final copy = jsonEncode({
+        ...E2eEnvelope.buildGoodbye(sentTo: 5, block: true),
+        'peer': ?peer,
+      });
+      expect(E2eEnvelope.goodbyeName(copy), isNull, reason: '$peer');
+      expect(E2eEnvelope.goodbyeBlocks(copy), isTrue);
+    }
+  });
 }

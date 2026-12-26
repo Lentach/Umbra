@@ -39,6 +39,16 @@ class _Encryption extends EncryptionProvider {
   final Set<(int, int)> sessions = {};
   String inbound = '{}';
 
+  /// While set, the drop of a kept send waits for it: a sent message is being
+  /// filed.
+  Completer<void>? dropHold;
+
+  @override
+  Future<void> dropBoxUnsent(int userId, String tempId) async {
+    await super.dropBoxUnsent(userId, tempId);
+    await dropHold?.future;
+  }
+
   @override
   bool get isE2EReady => true;
 
@@ -111,6 +121,9 @@ class _Outbox implements BoxOutbox {
   /// While set, the box refuses every `send`.
   bool refuseAll = false;
 
+  /// While set, no `send` is answered.
+  bool silent = false;
+
   /// While set, a `send` is recorded and then waits for it: a slow box.
   Completer<void>? hold;
   int _next = kFirstLocalMessageId + 500;
@@ -136,6 +149,7 @@ class _Outbox implements BoxOutbox {
   }) async {
     delivered.add((to: to, frame: BoxFrame.decode(body)!, mode: mode));
     await hold?.future;
+    if (silent) return BoxSendOutcome.unknown;
     return refuseAll ? BoxSendOutcome.failed : BoxSendOutcome.taken;
   }
 
@@ -426,7 +440,8 @@ void main() {
       provider.messages.where((m) => m.id == id).firstOrNull;
 
   /// A fresh app on the same disk.
-  Future<void> restart() async {
+  /// [open]: with Bob's chat opened, as the app shows it.
+  Future<void> restart({bool open = true}) async {
     provider.dispose();
     final service = EncryptionService();
     await service.initialize(
@@ -441,7 +456,7 @@ void main() {
     conversations = newConversations();
     await store.settled;
     provider = newProvider()..refreshBoxDeviceLists();
-    provider.getMessages(10);
+    if (open) provider.getMessages(10);
     await pump(120);
   }
 
@@ -1434,6 +1449,238 @@ void main() {
         expect(rows(), deliveredOnce());
       },
     );
+
+    for (final (what, begin) in [
+      ('sent message', () async => provider.sendMessage('late ack')),
+      ('confirmed message', () async {
+        outbox.silent = true;
+        provider.sendMessage('late ack');
+        await pump();
+        outbox.silent = false;
+        final wire =
+            (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+        unawaited(bobDoes(receipt(E2eReceiptKind.delivered, ['$wire'])));
+      }),
+      ('message confirmed while it was tried', () async {
+        final answer = Completer<void>();
+        outbox
+          ..silent = true
+          ..hold = answer;
+        provider.sendMessage('late ack');
+        await pump();
+        final wire =
+            (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+        await bobDoes(receipt(E2eReceiptKind.delivered, ['$wire']));
+        answer.complete();
+        await pump();
+        outbox
+          ..silent = false
+          ..hold = null;
+      }),
+    ]) {
+      test('read by Bob while the $what is being filed here: it is read '
+          '(#479)', () async {
+        switchOn = true;
+        final filed = Completer<void>();
+        outbox.silent = false;
+        encryption.dropHold = filed;
+        await begin();
+        await pump();
+        final record =
+            (await encryption.store.localMessageRecords(10)).values.single;
+        final wire = record['_wid'] as String;
+        // Not through [bobDoes]: the reading may wait for the filing.
+        encryption.inbound = jsonEncode(receipt(E2eReceiptKind.read, [wire]));
+        unawaited(provider.consumeBoxEntry(entry(), _bob));
+        await pump();
+        filed.complete();
+        encryption.dropHold = null;
+        await pump(120);
+
+        List<MessageDeliveryStatus> statuses() => [
+          for (final m in provider.messages)
+            if (m.content == 'late ack') m.deliveryStatus,
+        ];
+        expect(statuses(), [MessageDeliveryStatus.read]);
+        await restart();
+        expect(statuses(), [MessageDeliveryStatus.read]);
+      });
+    }
+
+    test('its chat is cleared while a confirmed message is being filed here: '
+        'nothing of it stays (#479)', () async {
+      outbox.silent = true;
+      provider.sendMessage('late ack');
+      await pump();
+      final wire = (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+      outbox.silent = false;
+      // The chat is not opened again: no row of it says which one it is.
+      await restart(open: false);
+      final filed = encryption.dropHold = Completer<void>();
+      unawaited(bobDoes(receipt(E2eReceiptKind.delivered, ['$wire'])));
+      await pump();
+      expect(await encryption.store.boxUnsent(1, 10), isEmpty);
+
+      provider.clearChatHistory(10);
+      await pump();
+      encryption.dropHold = null;
+      filed.complete();
+      await pump(120);
+      expect(conversations.lastMessages[10], isNull);
+      expect(await encryption.store.localMessageRecords(10), isEmpty);
+      await restart();
+      expect(provider.messages, isEmpty);
+    });
+
+    group('deleted for everyone on our other device while it is unsent here '
+        '(#479)', () {
+      /// Our other device deletes for everyone what this one could not file as
+      /// sent: no answer came for it.
+      Future<String> deletedElsewhere({Completer<void>? answer}) async {
+        outbox
+          ..silent = answer == null
+          ..hold = answer;
+        provider.sendMessage('take it back');
+        await pump();
+        final wire =
+            (await encryption.store.boxUnsent(1, 10)).values.single['w']
+                as String;
+        await siblingDoes(
+          E2eEnvelope.buildAction(
+            'del',
+            targetSender: 1,
+            targetWire: wire,
+            sentAt: DateTime.now().toUtc(),
+            sentTo: 2,
+          ),
+        );
+        return wire;
+      }
+
+      Future<void> nothingIsLeft() async {
+        for (final again in [pump, restart]) {
+          await again();
+          expect(provider.messages, isEmpty);
+          expect(await encryption.store.boxUnsent(1, 10), isEmpty);
+          expect(await encryption.store.localMessageRecords(10), isEmpty);
+        }
+      }
+
+      test('it goes from here, and Bob\'s receipt does not bring it back', () async {
+        final wire = await deletedElsewhere();
+        expect(provider.messages, isEmpty);
+        outbox.silent = false;
+        await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+        await nothingIsLeft();
+      });
+
+      test('no reply is written to it any more, its chat closed meanwhile or '
+          'not', () async {
+        outbox.silent = true;
+        provider.sendMessage('take it back');
+        await pump();
+        provider
+          ..setReplyingTo(provider.messages.single)
+          ..clearMessages();
+        final wire =
+            (await encryption.store.boxUnsent(1, 10)).values.single['w']
+                as String;
+        await siblingDoes(
+          E2eEnvelope.buildAction(
+            'del',
+            targetSender: 1,
+            targetWire: wire,
+            sentAt: DateTime.now().toUtc(),
+            sentTo: 2,
+          ),
+        );
+        expect(provider.replyingToMessage, isNull);
+        outbox.silent = false;
+        provider.getMessages(10);
+        await nothingIsLeft();
+      });
+
+      test('the answer of the box does not bring it back', () async {
+        final answer = Completer<void>();
+        await deletedElsewhere(answer: answer);
+        outbox.hold = null;
+        answer.complete();
+        await nothingIsLeft();
+      });
+
+      test('one deleted there before this app was started is gone here', () async {
+        outbox.silent = true;
+        provider.sendMessage('take it back');
+        await pump();
+        final wire = (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+        await encryption.store.addBoxTombstone((
+          senderId: 1,
+          wireId: wire as String,
+        ));
+        outbox.silent = false;
+        await restart();
+        await nothingIsLeft();
+      });
+
+      test('one deleted there, told to another tab, does not go from this one', () async {
+        outbox.refuseAll = true;
+        provider.sendMessage('take it back');
+        await pump();
+        final tempId = provider.messages.single.tempId!;
+        final wire = (await encryption.store.boxUnsent(1, 10)).values.single['w'];
+        await encryption.store.addBoxTombstone((
+          senderId: 1,
+          wireId: wire as String,
+        ));
+        outbox
+          ..refuseAll = false
+          ..delivered.clear();
+        conversations.updateLastMessage(10, provider.messages.single);
+        await provider.retryFailedMessage(tempId);
+        await pump();
+        expect(outbox.delivered, isEmpty);
+        expect(conversations.lastMessages[10], isNull);
+        await nothingIsLeft();
+      });
+
+      test('one deleted there, told to another tab, is not brought back by '
+          "Bob's receipt", () async {
+        outbox.silent = true;
+        provider.sendMessage('take it back');
+        await pump();
+        final wire =
+            (await encryption.store.boxUnsent(1, 10)).values.single['w']
+                as String;
+        await encryption.store.addBoxTombstone((senderId: 1, wireId: wire));
+        outbox.silent = false;
+        await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+        await nothingIsLeft();
+      });
+    });
+
+    test('read by Bob before the box answered: it is read, once, also after a '
+        'restart (#479)', () async {
+      switchOn = true;
+      final box = outbox.hold = Completer<void>();
+      provider.sendMessage('late ack');
+      await pump();
+      final kept = await encryption.store.boxUnsent(1, 10);
+      final wire = kept.values.single['w'] as String;
+
+      await bobDoes(receipt(E2eReceiptKind.delivered, [wire]));
+      await bobDoes(receipt(E2eReceiptKind.read, [wire]));
+      box.complete();
+      outbox.hold = null;
+      await pump(120);
+
+      List<MessageDeliveryStatus> statuses() => [
+        for (final m in provider.messages)
+          if (m.content == 'late ack') m.deliveryStatus,
+      ];
+      expect(statuses(), [MessageDeliveryStatus.read]);
+      await restart();
+      expect(statuses(), [MessageDeliveryStatus.read]);
+    });
 
     test('a warm cache of the chat takes the promoted row too: a resume '
         'shows it once, not red beside the stored record', () async {

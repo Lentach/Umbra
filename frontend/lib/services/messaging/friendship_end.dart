@@ -87,13 +87,20 @@ final class FriendshipEnd {
   /// be out, but the friend stays here, and nothing is cleared. The chat itself
   /// is the caller's (`FriendsProvider` removes it right after, while its row
   /// still names the peer).
-  Future<void> end(int user, {required bool block}) async {
+  ///
+  /// The strongest wish counts, not the last (#468). A block holds whatever
+  /// became of the contact meanwhile, also for one who is none any more: our
+  /// siblings get the word and [name], and the record is written. Only an
+  /// unblock takes it back, never a removal beside it.
+  Future<void> end(int user, {required bool block, ContactName? name}) async {
     final own = _account.userId;
     final link = _box.firstContact;
     final friends = _box.friends;
     final outbox = _box.outbox;
     final record = friends?.contactOf(user);
-    if (link == null || !(record?.onBoxRoute ?? false)) return;
+    final gone = record == null || record.state == ContactState.former;
+    if (link == null) throw StateError('box end of $user: no box');
+    if (!(block && gone) && !(record?.onBoxRoute ?? false)) return;
     // What clears below acts on whoever is signed in by then, and a chat has the
     // same number for each account of ours that knows the friend. The same
     // account signed in again is on another box: this end does nothing there.
@@ -104,13 +111,19 @@ final class FriendshipEnd {
     }
 
     if (!await _news.toAllSiblings(
-      jsonEncode(E2eEnvelope.buildGoodbye(sentTo: user, block: block)),
+      jsonEncode(
+        E2eEnvelope.buildGoodbye(
+          sentTo: user,
+          block: block,
+          name: name ?? record?.name,
+        ),
+      ),
       peer: user,
     )) {
       throw StateError('box end of $user: a sibling was not told');
     }
     final notTold = <ContactOutbound>[];
-    if (record!.state == ContactState.friend && outbox != null) {
+    if (record?.state == ContactState.friend && outbox != null) {
       for (final to in outbox.addressesFor(user).values) {
         // A closed gate drops it: the old queue is dead, the record still ends
         // here.
@@ -128,10 +141,15 @@ final class FriendshipEnd {
     // The history before the record, as in [takeGoodbye]: once that is written
     // nothing names this chat for sure, after the end of the app or a sign-out,
     // and a later friendship would show it again.
-    if (record.boxChatId case final chat?) _rows.purge([chat]);
+    if (record?.boxChatId case final chat?) _rows.purge([chat]);
     final held = block ? null : _late.before(user);
     try {
-      await link.endBoxFriendship(user, block: block);
+      await link.endBoxFriendship(
+        user,
+        block: block,
+        began: record,
+        name: name,
+      );
     } on Object {
       if (held != null) _late.forget(held);
       rethrow;
@@ -159,7 +177,9 @@ final class FriendshipEnd {
         await link.whileParting(user, to, () => _goodbyeTo(outbox, user, to));
       }
     } on Object catch (e) {
-      friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {'error': '${e.runtimeType}'});
+      friendFlowLog('BOX_GOODBYE_NOT_SENT', user, {
+        'error': '${e.runtimeType}',
+      });
     }
     if (held != null) await _late.settle(held);
   }
@@ -173,16 +193,22 @@ final class FriendshipEnd {
   /// [onQueue]: the queue a friend's own came on, none for a sibling's copy.
   /// It ends the friendship that queue belongs to and no other: two may lie in
   /// the journal, and the second is read when they are a friend again.
+  ///
+  /// [name]: whom a sibling's block is about. It holds here too when this
+  /// device has no contact of theirs any more, for the removal beside it came
+  /// first (#468).
   Future<bool> takeGoodbye(
     int user, {
     required bool block,
     String? onQueue,
+    ContactName? name,
   }) async {
     if (_chains.stale) return false;
     final link = _box.firstContact;
     if (link == null) return false;
     final record = link.firstContact.contactOf(user);
-    if (!(record?.onBoxRoute ?? false) ||
+    final blocksAnyway = block && onQueue == null && name != null;
+    if ((!blocksAnyway && !(record?.onBoxRoute ?? false)) ||
         (onQueue != null && !record!.holdsQueue(onQueue))) {
       // This device holds no route for that account: a goodbye cannot reach
       // it without a queue, so one that did is not from a friend of ours.
@@ -195,7 +221,12 @@ final class FriendshipEnd {
     if (chat != null) _rows.purge([chat]);
     await _dropAnswered(user, ofTheirs: onQueue != null);
     if (_chains.stale) return false;
-    await link.endBoxFriendship(user, block: block);
+    await link.endBoxFriendship(
+      user,
+      block: block,
+      began: record,
+      name: name,
+    );
     if (_chains.stale) return false;
     // The chat goes, and its history with it, while its row still names the
     // peer: a list refresh first would drop the row and leave the history

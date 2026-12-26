@@ -11,6 +11,19 @@ import '../services/contacts/contact_store.dart';
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/message_ids.dart';
 
+/// What a person asked to end a contact with ([FriendsProvider.endingOf]).
+enum ContactEnd { remove, block }
+
+/// The ends of one person that are asked for and not over yet.
+final class _EndLine {
+  /// Completes when the end asked for last is over.
+  Future<void>? last;
+  int asked = 0;
+
+  /// How many of them are blocks.
+  int blocks = 0;
+}
+
 /// FriendsProvider — friends, requests, blocked users and user search.
 /// [ConnectionProvider] coordinates. The contact store is the ONLY source of
 /// every list below (the server keeps no friend, request or block row since
@@ -109,8 +122,9 @@ class FriendsProvider extends ChangeNotifier {
 
   /// Ends a friendship the box carries (or a pending box request, for a
   /// block) (E15j): the peer is told `goodbye`, the record goes or turns
-  /// `blocked`.
-  Future<void> Function(int userId, {required bool block})? boxEndFriendship;
+  /// `blocked`, also for one who is no contact any more ([ContactName]).
+  Future<void> Function(int userId, {required bool block, ContactName? name})?
+  boxEndFriendship;
 
   // ---------- Public Getters ----------
 
@@ -219,8 +233,7 @@ class FriendsProvider extends ChangeNotifier {
     // self profile must not hide the request.
     final self =
         store.self ?? UserModel(id: store.userId!, username: '', tag: '0000');
-    UserModel peerOf(ContactRecord r) =>
-        r.toUser().copyWith(clearAvatar: true);
+    UserModel peerOf(ContactRecord r) => r.toUser().copyWith(clearAvatar: true);
     return List.unmodifiable([
       for (final r in box)
         FriendRequestModel(
@@ -673,10 +686,58 @@ class FriendsProvider extends ChangeNotifier {
   /// when a friendship the box carries could not end — our other devices
   /// could not be told, so nothing was ended or sent (E15j), or we signed out
   /// meanwhile, so nothing was ended here; the caller tells the user to retry.
-  Future<bool> unfriend(int userId) => _end(userId, block: false);
+  ///
+  /// One end per person at a time, for each waits for the network: what is
+  /// asked meanwhile waits in line, and then looks at the contact as it is by
+  /// then. The strongest wish counts, not the last (#468): a block holds for
+  /// one who was removed before it, and only [unblockUser] takes it back, never
+  /// a removal beside it.
+  Future<bool> unfriend(int userId) => _inLine(userId, block: false);
 
-  /// Blocks [userId]; false as for [unfriend].
-  Future<bool> blockUser(int userId) => _end(userId, block: true);
+  /// Blocks [userId]; false as for [unfriend]. [name]: whom the person sees,
+  /// for a contact that is gone when this one's turn comes.
+  Future<bool> blockUser(int userId, {ContactName? name}) =>
+      _inLine(userId, block: true, name: name);
+
+  /// What ends [userId] now or waits to, a block before a removal; null when
+  /// nothing does.
+  ContactEnd? endingOf(int userId) => switch (_ends[userId]) {
+    null => null,
+    final line => line.blocks > 0 ? ContactEnd.block : ContactEnd.remove,
+  };
+
+  /// The ends asked for and not over yet, per person.
+  final Map<int, _EndLine> _ends = {};
+
+  Future<bool> _inLine(
+    int userId, {
+    required bool block,
+    ContactName? name,
+  }) async {
+    final account = _currentUserId;
+    final known = name ?? _store?.byUserId(userId)?.name;
+    final line = _ends[userId] ??= _EndLine();
+    final before = line.last;
+    final over = Completer<void>();
+    line
+      ..last = over.future
+      ..asked += 1;
+    if (block) line.blocks += 1;
+    notifyListeners();
+    try {
+      if (before != null) await before;
+      if (!_isLiveFor(account)) return true;
+      return await _end(userId, block: block, name: known);
+    } finally {
+      over.complete();
+      line.asked -= 1;
+      if (block) line.blocks -= 1;
+      if (line.asked == 0 && identical(_ends[userId], line)) {
+        _ends.remove(userId);
+      }
+      if (_isLiveFor(account)) notifyListeners();
+    }
+  }
 
   /// A contact the box carries (`ContactRecord.onBoxRoute`: made there, or a
   /// friendship from before the box that holds queue material) ends over the
@@ -685,11 +746,23 @@ class FriendsProvider extends ChangeNotifier {
   /// here: its record goes, or turns `blocked` (the contact backup carries
   /// the block, as it carries a box friend's). A block also ends a request
   /// pending over the box.
-  Future<bool> _end(int userId, {required bool block}) async {
+  Future<bool> _end(
+    int userId, {
+    required bool block,
+    required ContactName? name,
+  }) async {
     final store = _store;
-    final record = store?.byUserId(userId);
-    if (store == null || record == null) return true;
+    if (store == null) return false;
+    final record = store.byUserId(userId);
+    if (record?.state == ContactState.blocked) return true;
     final end = boxEndFriendship;
+    if (record == null || record.state == ContactState.former) {
+      // Removed before this one's turn came. Our other devices are told of the
+      // block as well, so it goes the way of the box, whatever carried them.
+      return !block ||
+          end == null ||
+          await _endOverBox(end, userId, block: true, name: name);
+    }
     final overBox =
         record.onBoxRoute &&
         (record.state == ContactState.friend ||
@@ -697,7 +770,7 @@ class FriendsProvider extends ChangeNotifier {
                 (_isBoxRequest(record, ContactState.pendingIn) ||
                     _isBoxRequest(record, ContactState.pendingOut)));
     if (overBox && end != null) {
-      return _endOverBox(end, userId, block: block);
+      return _endOverBox(end, userId, block: block, name: name);
     }
     final account = _currentUserId;
     // The chat goes first, while its row still names the peer.
@@ -724,13 +797,15 @@ class FriendsProvider extends ChangeNotifier {
   }
 
   Future<bool> _endOverBox(
-    Future<void> Function(int userId, {required bool block}) end,
+    Future<void> Function(int userId, {required bool block, ContactName? name})
+    end,
     int userId, {
     required bool block,
+    required ContactName? name,
   }) async {
     final account = _currentUserId;
     try {
-      await end(userId, block: block);
+      await end(userId, block: block, name: name);
     } on Object catch (e) {
       E2ePersistentDiag.record('BOX_FRIEND_END_THREW', {
         'error': e.runtimeType.toString(),
@@ -800,6 +875,7 @@ class FriendsProvider extends ChangeNotifier {
     _requestRunning.clear();
     _sendRunning.clear();
     _acceptedOutcomes.clear();
+    _ends.clear();
     _lastInvitationFailure = null;
     _pendingFriendAccepted = null;
     forgetSearch();

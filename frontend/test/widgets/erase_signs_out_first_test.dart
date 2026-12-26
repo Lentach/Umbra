@@ -18,6 +18,7 @@ import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
+import 'package:fireplace/services/e2e_lock_revoker.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/local_data_eraser.dart';
 import 'package:fireplace/services/passcode_store.dart';
@@ -399,6 +400,7 @@ void main() {
   late _DeviceKv kv;
 
   setUp(() {
+    E2eLockRevoker.instance = E2eLockRevoker();
     SharedPreferences.setMockInitialValues({});
     kv = _DeviceKv({'jwt_token': _access, 'refresh_token': 'rt-0'});
     TestWidgetsFlutterBinding.ensureInitialized()
@@ -460,12 +462,18 @@ void main() {
     return auth;
   }
 
-  PasscodeProvider passcodeOf(_DeviceKv kv, {int nowMs = 1757000000000}) =>
-      PasscodeProvider(
-        store: DevicePasscodeStore(secure: kv, useSecureStorage: true),
-        kdf: FakePasscodeKdf(),
-        nowMs: () => nowMs,
-      );
+  PasscodeProvider passcodeOf(_DeviceKv kv, {int nowMs = 1757000000000}) {
+    // A queue that starts outside the test's fake clock never moves under it.
+    final registered = E2eLockRevoker.instance;
+    E2eLockRevoker.instance = E2eLockRevoker()
+      ..onRevoke = registered.onRevoke
+      ..onRestore = registered.onRestore;
+    return PasscodeProvider(
+      store: DevicePasscodeStore(secure: kv, useSecureStorage: true),
+      kdf: FakePasscodeKdf(),
+      nowMs: () => nowMs,
+    );
+  }
 
   Widget app({
     required AuthProvider auth,
@@ -615,6 +623,22 @@ void main() {
       'offline',
       (tester) => check(tester, onLogout: _noNetwork),
     );
+    testWidgets('the open stores forget their keys before the wipe', (
+      tester,
+    ) async {
+      final auth = await boot(tester, kv);
+      final eraser = _WatchedEraser(kv);
+      await pumpLocked(tester, auth, eraser: eraser);
+      bool? wipedBefore;
+      E2eLockRevoker.instance.onRevoke = () async => wipedBefore ??= eraser.ran;
+
+      await eraseFromLockScreen(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect((wipedBefore, eraser.ran), (false, true));
+      await tester.pump(const Duration(minutes: 1));
+    });
+
     testWidgets('with a silent push service', (tester) async {
       final push = _HangingPush();
       await check(tester, push: push);

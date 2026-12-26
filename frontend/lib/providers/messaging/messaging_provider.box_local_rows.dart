@@ -29,30 +29,37 @@ extension MessagingBoxLocalRows on MessagingProvider {
     final convs = _conversationsProvider;
     if (enc == null || user == null || convs == null) return;
     if (!convs.claimStoredBoxPass()) return;
-    // First, even with nothing stored: this install's first pass fixes
-    // what a chat never shown here counts from.
-    final seen = await enc.boxSeenMarks();
-    final records = await enc.allLocalMessageRecords();
-    final tombstoned = await enc.boxTombstoneSnapshot();
-    if (_account.disposed ||
-        convs != _conversationsProvider ||
-        user != _account.userId) {
-      return;
-    }
-    final rows = _chatRows.showable(records, DateTime.now(), tombstoned);
-    // The held frames last, in the turn of the count: one read meanwhile is
-    // no longer in the journal.
-    convs
-      ..applyNewerLastMessages(newestPerChat(rows))
-      ..seedUnread([
-        for (final row in rows)
-          if (seen != null &&
-              row.senderId != user &&
-              row.createdAt.millisecondsSinceEpoch >
-                  (seen.chats[row.conversationId] ?? seen.base))
-            row,
-      ])
-      ..seedHeldUnread()
-      ..unreadIsCounted();
+    await _records.reading((latest) async {
+      // First, even with nothing stored: this install's first pass fixes
+      // what a chat never shown here counts from.
+      final seen = await enc.boxSeenMarks();
+      final records = await enc.allLocalMessageRecords();
+      final tombstoned = await enc.boxTombstoneSnapshot();
+      if (_account.disposed ||
+          convs != _conversationsProvider ||
+          user != _account.userId) {
+        return;
+      }
+      final rows = _chatRows.showable(
+        records,
+        DateTime.now(),
+        tombstoned,
+        latest,
+      );
+      // The held frames last, in the turn of the count: one read meanwhile is
+      // no longer in the journal.
+      convs
+        ..applyNewerLastMessages(newestPerChat(rows))
+        ..seedUnread([
+          for (final row in rows)
+            if (seen != null &&
+                row.senderId != user &&
+                row.createdAt.millisecondsSinceEpoch >
+                    (seen.chats[row.conversationId] ?? seen.base))
+              row,
+        ])
+        ..seedHeldUnread()
+        ..unreadIsCounted();
+    });
   }
 }

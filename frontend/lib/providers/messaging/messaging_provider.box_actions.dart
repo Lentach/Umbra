@@ -9,8 +9,8 @@ part of '../messaging_provider.dart';
 extension MessagingBoxActions on MessagingProvider {
   /// A reaction of ours on box message [messageId] (E19a/E19d): shown at
   /// once, sent over the box, kept in the record once ANY device took it
-  /// (the rest are retried, E19l); taken back when none did. [on] false
-  /// takes [emoji] off.
+  /// (the rest are retried, E19l) or it waits for a connection (decision 170);
+  /// taken back when it was refused. [on] false takes [emoji] off.
   Future<bool> _reactOverBox(
     int messageId,
     String emoji, {
@@ -25,37 +25,94 @@ extension MessagingBoxActions on MessagingProvider {
     final before = reactionOf(target.reactions, own);
     final after = on ? emoji : (before == emoji ? null : before);
     if (after == before) return true;
-    _chatRows.show(
-      target,
-      (row) => row.copyWith(reactions: reactorSet(row.reactions, own, after)),
-    );
-    final sent = (await _actions.send(
+    // After the last one, also when it was made in this very millisecond or
+    // our clock was set back since.
+    final last = target.reactionTimes[own] ?? 0;
+    final now = wholeMsNow();
+    final at = now.millisecondsSinceEpoch > last
+        ? now
+        : DateTime.fromMillisecondsSinceEpoch(last + 1, isUtc: true);
+    MessageModel? tapped(MessageModel row) =>
+        reacted(row, own, emoji: emoji, on: on, at: at);
+    _chatRows.show(target, tapped);
+    final back = await _actions.takeBack(
       target.conversationId,
       E2eEnvelope.typeReact,
       wire,
-      sentAt: wholeMsNow(),
-      emoji: emoji,
-      on: on,
-    )).stands;
+      (was) => was == after,
+    );
+    var undone = before;
+    final sent =
+        back != null ||
+        (await _actions.send(
+          target.conversationId,
+          E2eEnvelope.typeReact,
+          wire,
+          sentAt: at,
+          emoji: emoji,
+          on: on,
+          was: before,
+          undo: (was) => undone = was as String?,
+          endsAt: target.expiresAt,
+        )).stands;
     // Looked for again: another reaction may have landed meanwhile.
     final found = await _chatRows.held(wire, target.conversationId);
     if (found != null) {
-      MessageModel settled(MessageModel row) => row.copyWith(
-        reactions: reactorSet(row.reactions, own, sent ? after : before),
-      );
-      if (sent) {
-        await _chatRows.update(found, settled);
-      } else {
-        _chatRows.show(found, settled);
-      }
+      await _chatRows.update(found, (row) {
+        // Shown already, as a rule: this puts it into its record.
+        if (sent) return tapped(row) ?? row;
+        // Undone, unless a newer one is on it.
+        return row.reactionTimes[own] != at.millisecondsSinceEpoch
+            ? null
+            : row.copyWith(
+                reactions: reactorSet(row.reactions, own, undone),
+                reactionTimes: {...row.reactionTimes}
+                  ..remove(own)
+                  ..addAll({
+                    if (undone == before) own: ?target.reactionTimes[own],
+                  }),
+              );
+      });
     }
     return sent;
   }
 
+  /// [action] waited here since an earlier start, which may have ended before
+  /// its row was written: it is applied as the copy of one of our own devices
+  /// would be, and changes nothing where the row has it.
+  void _showKept(KeptAction action) {
+    final own = _account.userId;
+    if (own == null) return;
+    for (final json in action.copyJsons) {
+      _chatRows
+          .takeAction(
+            E2eEnvelope.parse(json),
+            json,
+            actor: own,
+            peer: action.peer,
+            conversationId: action.conversationId,
+            receivedAt: DateTime.now().toUtc(),
+          )
+          .ignore();
+    }
+  }
+
+  /// When the words [was], as [_editOverBox] hands them to [_actions], were
+  /// edited last; null = never.
+  static DateTime? _editTime(Object? was) => switch (was) {
+    {'at': final int ms} => DateTime.fromMillisecondsSinceEpoch(
+      ms,
+      isUtc: true,
+    ),
+    _ => null,
+  };
+
   /// Sends the edit of our box message [original] to [content], shown
   /// optimistically at [at] by `editMessage` (E19c): kept in the record once
-  /// ANY device took it (the rest are retried, E19l), undone and reported when
-  /// none did.
+  /// ANY device took it (the rest are retried, E19l) or it waits for a
+  /// connection (decision 170), undone and reported when it was refused. Back
+  /// at the words the friend still has, the message is again as it was before
+  /// the edit that waited.
   Future<void> _editOverBox(
     MessageModel original,
     String content,
@@ -63,13 +120,34 @@ extension MessagingBoxActions on MessagingProvider {
   ) async {
     final own = _account.userId;
     final wire = _records.wireKeyOf(original.senderId, original.wireId)!;
-    final sent = (await _actions.send(
+    final back = await _actions.takeBack(
       original.conversationId,
       E2eEnvelope.typeEdit,
       wire,
-      sentAt: at,
-      content: content,
-    )).stands;
+      (was) => was is Map && was['content'] == content,
+    );
+    final editedAt = back == null ? at : _editTime(back.was);
+    Object? undone = {
+      'content': original.content,
+      'at': ?original.editedAt?.millisecondsSinceEpoch,
+    };
+    final delivery = back != null
+        ? null
+        : await _actions.send(
+            original.conversationId,
+            E2eEnvelope.typeEdit,
+            wire,
+            sentAt: at,
+            content: content,
+            was: undone,
+            undo: (was) => undone = was,
+            endsAt: original.expiresAt,
+          );
+    if (delivery == ActionDelivery.gone) {
+      _conversationsProvider?.editSettled(original, tryAgain: false);
+      return;
+    }
+    final sent = delivery?.stands ?? true;
     final found = own == _account.userId
         ? await _chatRows.held(wire, original.conversationId)
         : null;
@@ -85,14 +163,20 @@ extension MessagingBoxActions on MessagingProvider {
         // [at].
         final lastEdit = row.editedAt;
         if (lastEdit != null && at.isBefore(lastEdit)) return null;
-        if (sent) return row.copyWith(content: content, editedAt: at);
+        if (sent) {
+          return row.copyWith(
+            content: content,
+            editedAt: editedAt,
+            clearEditedAt: editedAt == null,
+          );
+        }
         // Read from its record, the row never held this edit: it is right as
         // it is, and the chat list, which showed the edit, takes it.
         if (lastEdit != at) return row;
         return row.copyWith(
-          content: original.content,
-          editedAt: original.editedAt,
-          clearEditedAt: original.editedAt == null,
+          content: (undone! as Map<String, Object?>)['content']! as String,
+          editedAt: _editTime(undone),
+          clearEditedAt: _editTime(undone) == null,
         );
       });
     }
@@ -188,7 +272,8 @@ extension MessagingBoxActions on MessagingProvider {
 
   /// Pins box message [messageId] (decision 45): shown at once, sent over
   /// the box, then kept once ANY device took it (the rest are retried,
-  /// E19l). A pin NO device took restores what it displaced.
+  /// E19l) or it waits for a connection (decision 170). A pin that was refused
+  /// restores what it displaced.
   Future<void> _pinOverBox(int conversationId, int messageId) async {
     final convs = _conversationsProvider;
     final target = messageById(messageId);
@@ -201,13 +286,23 @@ extension MessagingBoxActions on MessagingProvider {
     }
     final at = wholeMsNow();
     convs.setPinnedPreviewOptimistic(conversationId, messageId, target);
-    final sent = (await _actions.send(
+    final delivery = await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       wire,
       sentAt: at,
       on: true,
-    )).stands;
+    );
+    if (delivery == ActionDelivery.gone) {
+      // A newer one has the banner, or this one has it still: its chat was
+      // cleared.
+      if (convs.getConversationById(conversationId)?.pinnedMessageId ==
+          messageId) {
+        convs.revertOptimisticPin(conversationId);
+      }
+      return;
+    }
+    final sent = delivery.stands;
     if (!sent ||
         !_chatRows.takePin(
           conversationId,
@@ -225,13 +320,20 @@ extension MessagingBoxActions on MessagingProvider {
     final convs = _conversationsProvider!;
     final at = wholeMsNow();
     convs.setUnpinnedOptimistic(conversationId);
-    final sent = (await _actions.send(
+    final delivery = await _actions.send(
       conversationId,
       E2eEnvelope.typePin,
       pin.wire!,
       sentAt: at,
       on: false,
-    )).stands;
+    );
+    if (delivery == ActionDelivery.gone) {
+      if (convs.getConversationById(conversationId)?.pinnedMessageId == null) {
+        convs.revertOptimisticPin(conversationId);
+      }
+      return;
+    }
+    final sent = delivery.stands;
     if (!sent || !_chatRows.takePin(conversationId, BoxPin(at: at))) {
       convs.revertOptimisticPin(conversationId);
       if (!sent) _actions.reportFailure(BoxActionFailure.pin);

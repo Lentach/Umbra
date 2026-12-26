@@ -544,6 +544,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Waiting: tap the line about the new device';
 
   @override
+  String get messageWaitingOnlyWhileOpen => 'Waiting to send. Keep Umbra open';
+
+  @override
+  String get messageMayHaveArrived => 'Your friend may already have it.';
+
+  @override
+  String get messageDeleteMayHaveArrived =>
+      'Your friend may already have this message. You delete it on this device only.';
+
+  @override
   String get messageWaitingToSend => 'Waiting to send';
 
   @override
@@ -1775,6 +1785,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get snackbarBoxDeleteFailed =>
       'Couldn\'t delete the message for everyone. Try again.';
+
+  @override
+  String get snackbarBoxActionWaits =>
+      'Waiting to send. It goes out by itself when the connection is back.';
+
+  @override
+  String get snackbarBoxActionWaitsWhileThere =>
+      'Waiting to send. It goes out if the connection is back before the message disappears.';
 
   @override
   String get snackbarPinnedMessageUnavailable =>

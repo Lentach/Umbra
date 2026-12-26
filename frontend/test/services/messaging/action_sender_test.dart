@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/services/box/box_device_list_refresh.dart';
+import 'package:fireplace/services/box/box_first_contact.dart';
 import 'package:fireplace/services/box/box_outbox.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -15,7 +17,9 @@ import 'package:fireplace/services/messaging/box_link_holder.dart';
 import 'package:fireplace/services/messaging/box_link_slot.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/services/messaging/chat_directory.dart';
+import 'package:fireplace/services/messaging/chat_rows.dart' show wholeMsNow;
 import 'package:fireplace/services/messaging/frame_sender.dart';
+import 'package:fireplace/services/messaging/kept_actions.dart';
 import 'package:fireplace/services/messaging/owed_frames.dart';
 import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
@@ -49,6 +53,20 @@ class _GatedBox extends ShellBox {
   }
 }
 
+/// Whether the box connection is there.
+class _Line extends Fake implements BoxFirstContactLink {
+  @override
+  bool boxReady = true;
+}
+
+/// The friends whose new key waits for the person's yes.
+class _Holds implements CalmHoldsView {
+  final Set<int> peers = {};
+
+  @override
+  bool containsKey(int peer) => peers.contains(peer);
+}
+
 /// The action sender's rules (PR 2.2-2 of the messaging refactor, release-2
 /// design §3): one action's frames to the chat's peer and our siblings,
 /// true when any device took one, the devices that did not owed it, the
@@ -71,8 +89,27 @@ void main() {
   late ActionSender actions;
   late OwedFrames owed;
 
+  late _Line line;
+  late _Holds holds;
+  late BoxDeviceListRefresh lookups;
+
+  /// While set, every lookup of a list waits for it.
+  Completer<void>? lookupHeld;
+  late ScriptedSendEncryption encryption;
+  late EncryptionService service;
+
   /// The shell is gone.
   late void Function() dispose;
+
+  /// The app is started: a sender on what the device holds. Called again, it
+  /// was closed in between.
+  late void Function() start;
+
+  /// Each action an earlier start left, as it was read.
+  late List<KeptAction> read;
+
+  /// The own actions that wait on the device, as they are stored.
+  late Future<Map<String, Map<String, dynamic>>> Function() stored;
 
   ContactOutbound address(int user, int device) => ContactOutbound(
     peerDeviceId: device,
@@ -90,13 +127,13 @@ void main() {
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
-    final service = EncryptionService();
+    service = EncryptionService();
     await service.initialize(
       own,
       checkServerIdentity: () async => const ServerIdentityGuard(exists: false),
     );
     await service.markBoxListsReady(DateTime.now().millisecondsSinceEpoch);
-    final encryption = ScriptedSendEncryption(service);
+    encryption = ScriptedSendEncryption(service);
     encryption.lists
       ..[own] = enrolledList([1, sibling])
       ..[bob] = enrolledList([4, 5]);
@@ -107,41 +144,53 @@ void main() {
     final conversations = ConversationsProvider()..setCurrentUserId(own);
     seedConversations(conversations, [boxSendConversation()]);
 
-    final account = AccountScope()..userId = own;
-    final links = BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: null);
-    final lists = BoxDeviceListRefresh(
+    line = _Line();
+    holds = _Holds();
+    lookupHeld = null;
+    read = [];
+    stored = () => service.boxUnsent(own, chat);
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, firstContact: line), alive: null);
+    lookups = BoxDeviceListRefresh(
       users: () => [own, ...box.coveredPeers()],
-      fetch: (_) async {},
+      fetch: (_) async => lookupHeld?.future,
     );
     final chats = ConversationsChatDirectory()..provider = conversations;
-    final frames = FrameSender(
-      account: account,
-      signal: EncryptionSignalPort()..provider = encryption,
-      chats: chats,
-      holds: CalmHolds(),
-      box: links,
-      lists: lists,
-    );
-    final ladder = OwedFrameLadder(
-      account: account,
-      box: links,
-      frames: frames,
-    );
-    final sender = ActionSender(
-      account: account,
-      box: links,
-      chats: chats,
-      frames: frames,
-      owed: ladder,
-    );
-    actions = sender;
-    owed = ladder;
-    dispose = () {
-      account.dispose();
-      ladder.reset(SendReset.dispose);
-      sender.reset(SendReset.dispose);
+    start = () {
+      final account = AccountScope()..userId = own;
+      final signal = EncryptionSignalPort()..provider = encryption;
+      final frames = FrameSender(
+        account: account,
+        signal: signal,
+        chats: chats,
+        holds: holds,
+        box: links,
+        lists: lookups,
+      );
+      final ladder = OwedFrameLadder(
+        account: account,
+        box: links,
+        frames: frames,
+        kept: KeptActions(rows: signal, open: () => service.contentKv),
+        onRead: read.add,
+      );
+      final sender = ActionSender(
+        account: account,
+        box: links,
+        chats: chats,
+        frames: frames,
+        owed: ladder,
+      );
+      actions = sender;
+      owed = ladder;
+      dispose = () {
+        account.dispose();
+        ladder.reset(SendReset.dispose);
+        sender.dispose();
+      };
     };
-    lists.refresh();
+    start();
+    lookups.refresh();
     await settle();
     box.delivered.clear();
   });
@@ -154,7 +203,7 @@ void main() {
         inChat,
         E2eEnvelope.typePin,
         target,
-        sentAt: DateTime.utc(2026, 12, 19, 12),
+        sentAt: wholeMsNow(),
         on: on,
       );
 
@@ -251,36 +300,37 @@ void main() {
       },
     );
 
-    test('what a send came to: peerTook when a device of the peer took a '
-        'frame, unconfirmed when none did but our sibling took its copy or '
-        'a frame went unanswered, failed when nothing can have arrived '
-        '(E19n)', () async {
-      box.unanswered.add(4);
-      expect(
-        await deliver(on: true),
-        ActionDelivery.peerTook,
-        reason: 'device 5 took it',
-      );
+    test(
+      'what a send came to: failed when nothing can have arrived, peerTook '
+      'when a device of the peer took a frame, unconfirmed when none did but '
+      'our sibling took its copy or a frame went unanswered (E19n)',
+      () async {
+        box.refuse.addAll({4, 5, sibling});
+        expect(await deliver(on: true), ActionDelivery.failed);
+        box.refuse.clear();
 
-      box.unanswered.add(5);
-      expect(
-        await deliver(on: false),
-        ActionDelivery.unconfirmed,
-        reason: 'only the sibling took its copy',
-      );
+        box.unanswered.add(4);
+        expect(
+          await deliver(on: true),
+          ActionDelivery.peerTook,
+          reason: 'device 5 took it',
+        );
 
-      box.unanswered.add(sibling);
-      expect(
-        await deliver(on: true),
-        ActionDelivery.unconfirmed,
-        reason: 'no answer at all',
-      );
+        box.unanswered.add(5);
+        expect(
+          await deliver(on: false),
+          ActionDelivery.unconfirmed,
+          reason: 'only the sibling took its copy',
+        );
 
-      box
-        ..unanswered.clear()
-        ..refuse.addAll({4, 5, sibling});
-      expect(await deliver(on: false), ActionDelivery.failed);
-    });
+        box.unanswered.add(sibling);
+        expect(
+          await deliver(on: true),
+          ActionDelivery.unconfirmed,
+          reason: 'no answer at all',
+        );
+      },
+    );
 
     test('every other device refused and one frame went unanswered: true, '
         'and the refusing devices are owed it too (F5)', () async {
@@ -300,10 +350,41 @@ void main() {
       expect(framesTo(sibling), hasLength(1));
     });
 
+    test('a delete is owed to the devices that did not take it, each as what '
+        'it is, also when no answer came; the copy names the peer', () async {
+      box.refuse.add(4);
+      box.unanswered.add(sibling);
+      expect(await delete(), ActionDelivery.peerTook);
+      expect(framesTo(sibling).single['to'], bob);
+      expect(framesTo(4).single.containsKey('to'), isFalse);
+      box
+        ..refuse.clear()
+        ..unanswered.clear()
+        ..delivered.clear();
+
+      owed.retryNow();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+      expect(framesTo(5), isEmpty);
+      expect(framesTo(sibling).single['to'], bob);
+    });
+
+    test('a delete with every peer device paused: failed, and nothing is '
+        "sealed, not even a sibling's copy", () async {
+      box.full.addAll({4, 5});
+      expect(await delete(), ActionDelivery.unconfirmed);
+      box
+        ..full.clear()
+        ..delivered.clear();
+
+      expect(await delete(), ActionDelivery.failed);
+      expect(box.delivered, isEmpty);
+    });
+
     test('every peer device paused: false, and nothing is sealed, not even '
         "a sibling's copy", () async {
       box.full.addAll({4, 5});
-      expect(await pin(on: true), isTrue);
+      expect(await delete(), ActionDelivery.unconfirmed);
       box
         ..full.clear()
         ..delivered.clear();
@@ -360,46 +441,619 @@ void main() {
       expect([for (final f in framesTo(5)) f['on']], [false]);
     });
 
-    test('after a sign-out, an older send settling still owes the devices '
-        'that refused it', () async {
-      box.refuse.add(5);
-      final gate = box.gate = Completer<void>();
-      final older = pin(on: true);
-      await settle();
-      expect(box.held, 3);
-      box.gate = null;
-      expect(await pin(on: false), isTrue);
-      owed.reset(SendReset.signOut);
-      actions.reset(SendReset.signOut);
-      gate.complete();
-      expect(await older, isTrue);
-      box.delivered.clear();
+    test(
+      'after a sign-out, an older send settling is owed to nobody',
+      () async {
+        box.refuse.add(5);
+        final gate = box.gate = Completer<void>();
+        final older = pin(on: true);
+        await settle();
+        expect(box.held, 3);
+        box.gate = null;
+        expect(await pin(on: false), isTrue);
+        owed.reset(SendReset.signOut);
+        // The outbox's part of a sign-out.
+        await service.clearBoxUnsent(own);
+        gate.complete();
+        expect(await older, isTrue);
+        box.delivered.clear();
 
+        owed.retryNow();
+        await settle();
+        expect(framesTo(5), isEmpty);
+      },
+    );
+  });
+
+  // Decision 170 (#368).
+  group('without a connection, a pin, an edit and a reaction wait on the '
+      'device:', () {
+    late List<BoxActionFailure> said;
+
+    Future<bool> act(
+      String type, {
+      String? emoji,
+      bool? on,
+      String content = '',
+      Object? was,
+      DateTime? endsAt,
+      WireKey to = target,
+      int second = 0,
+    }) async => (await actions.send(
+      chat,
+      type,
+      to,
+      sentAt: DateTime.now().toUtc().add(Duration(seconds: second)),
+      emoji: emoji,
+      on: on,
+      content: content,
+      was: was,
+      endsAt: endsAt,
+    )).stands;
+
+    Future<bool> react(String emoji, {String? was, bool on = true}) =>
+        act(E2eEnvelope.typeReact, emoji: emoji, on: on, was: was);
+
+    Future<bool> edit(String words, {int second = 0, DateTime? endsAt}) => act(
+      E2eEnvelope.typeEdit,
+      content: words,
+      was: {'content': 'one'},
+      second: second,
+      endsAt: endsAt,
+    );
+
+    void closeTheApp() {
+      dispose();
+      start();
+      said = [];
+      actions.failures.listen(said.add);
+    }
+
+    Future<void> lineBack() async {
+      line.boxReady = true;
       owed.retryNow();
       await settle();
-      expect([for (final f in framesTo(5)) f['on']], [true]);
+    }
+
+    setUp(() {
+      said = [];
+      actions.failures.listen(said.add);
+      line.boxReady = false;
+      // Alone on this account, unless a test says otherwise.
+      box.siblings.clear();
+      encryption.lists[own] = enrolledList([1]);
+    });
+
+    for (final (kind, send) in <(String, Future<bool> Function())>[
+      ('a reaction', () => react('A')),
+      ('an edit', () => edit('two')),
+      (
+        'a pin',
+        () => act(E2eEnvelope.typePin, on: true),
+      ),
+    ]) {
+      test('$kind stands, says that it waits, and goes to each device once '
+          'after the app was closed', () async {
+        expect(await send(), isTrue);
+        await settle();
+        expect(box.delivered, isEmpty);
+        expect(said, [BoxActionFailure.waits]);
+        // A reader of messages that did not go out must not take it for one
+        // (0.2.150 would show or send it).
+        expect(
+          (await stored()).values.single.keys.toSet()..remove('ttl'),
+          {'c', 'at', 'act'},
+        );
+
+        closeTheApp();
+        await lineBack();
+        expect(framesTo(4), hasLength(1));
+        expect(framesTo(5), framesTo(4));
+        expect(read, hasLength(1));
+        expect(await stored(), isEmpty);
+
+        closeTheApp();
+        await lineBack();
+        expect(framesTo(4), hasLength(1));
+        expect(said, isEmpty);
+      });
+    }
+
+    test('of two edits only the newer one goes', () async {
+      await edit('two');
+      await edit('three', second: 1);
+      closeTheApp();
+      await lineBack();
+      expect([for (final f in framesTo(4)) f['content']], ['three']);
+    });
+
+    test(
+      'of two pins only the newer one goes, whatever message it names',
+      () async {
+        const other = (senderId: bob, wireId: 'wire-in-1');
+        await act(E2eEnvelope.typePin, on: true);
+        await act(E2eEnvelope.typePin, on: true, to: other, second: 1);
+        await lineBack();
+        expect(
+          [for (final f in framesTo(4)) (f['tg'] as Map)['w']],
+          ['wire-in-1'],
+        );
+      },
+    );
+
+    test('a line that dies in the middle: after the app was closed only the '
+        'device that lacks it gets it, the same envelope', () async {
+      line.boxReady = true;
+      box.unanswered.add(5);
+      expect(await edit('two'), isTrue);
+      final first = framesTo(5).single;
+      expect(said, isEmpty, reason: 'a device of the friend has it');
+
+      box.unanswered.clear();
+      closeTheApp();
+      await lineBack();
+      expect(framesTo(4), hasLength(1));
+      expect(framesTo(5), [first, first]);
+    });
+
+    test('no answer at all: it says that it waits', () async {
+      line.boxReady = true;
+      box.unanswered.addAll([4, 5]);
+      expect(await edit('two'), isTrue);
+      await settle();
+      expect(said, [BoxActionFailure.waits]);
+    });
+
+    test('on a message that disappears by its timer it says that it goes only '
+        'before that', () async {
+      final ends = DateTime.now().toUtc().add(const Duration(minutes: 5));
+      await edit('two', endsAt: ends);
+      await act(E2eEnvelope.typeReact, emoji: 'A', on: true, endsAt: ends);
+      await settle();
+      expect(said, [
+        BoxActionFailure.waitsWhileThere,
+        BoxActionFailure.waitsWhileThere,
+      ]);
+    });
+
+    test('the box comes back while an answer is still awaited: when none '
+        'comes, it goes again at once', () async {
+      line.boxReady = true;
+      box.unanswered.addAll([4, 5]);
+      box.hold = Completer();
+      final sent = edit('two');
+      await settle();
+      expect(framesTo(4), hasLength(1));
+      owed.retryNow();
+      box.hold!.complete();
+      box.hold = null;
+      expect(await sent, isTrue);
+      await settle();
+      expect(framesTo(4), hasLength(2));
+    });
+
+    test('no answer, and the try right after it is refused: it stands, for the '
+        'friend may have it', () async {
+      line.boxReady = true;
+      box.unanswered.addAll([4, 5]);
+      final holds = [Completer<void>(), Completer<void>()];
+      box.hold = holds[0];
+      final sent = edit('two');
+      await settle();
+      owed.retryNow();
+      box.hold = holds[1];
+      holds[0].complete();
+      await settle();
+      expect(framesTo(4), hasLength(2));
+      box
+        ..unanswered.clear()
+        ..refuse.addAll([4, 5]);
+      holds[1].complete();
+      expect(await sent, isTrue);
+      expect(await stored(), hasLength(1));
+    });
+
+    test('the encryption opens the records after the box looked: the next look '
+        'of any kind finds what waits, and two at once send it one '
+        'time', () async {
+      await edit('two');
+      closeTheApp();
+      encryption.ready = false;
+      await lineBack();
+      expect(box.delivered, isEmpty);
+      encryption.ready = true;
+      owed
+        ..kick()
+        ..kick();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+    });
+
+    test('the lookup of the lists fails under a try, and the next one is on '
+        'its way: it goes with that one', () async {
+      await edit('two');
+      final fails = lookupHeld = Completer<void>();
+      lookups
+        ..reset()
+        ..refresh();
+      await lineBack();
+      final works = lookupHeld = Completer<void>();
+      fails.completeError(Exception('no answer'));
+      lookups
+        ..invalidate(own)
+        ..invalidate(bob);
+      owed.kick();
+      await settle();
+      works.complete();
+      await settle();
+      expect(framesTo(4), hasLength(1));
+    });
+
+    test('a device that did not take it is not asked again each time the list '
+        'of somebody is there, only when the box is', () async {
+      line.boxReady = true;
+      box.refuse.add(5);
+      await edit('two');
+      await settle();
+      box.delivered.clear();
+
+      owed.kick();
+      await settle();
+      expect(box.delivered, isEmpty);
+      owed.retryNow();
+      await settle();
+      expect(framesTo(5), hasLength(1));
+    });
+
+    test('refused with a connection: undone as before, and nothing of it stays '
+        'on the device', () async {
+      line.boxReady = true;
+      box.refuse.addAll([4, 5]);
+      expect(await edit('two'), isFalse);
+      await settle();
+      expect(await stored(), isEmpty);
+      expect(said, isEmpty);
+    });
+
+    test('refused while an earlier one waits: it stands in its place, and only '
+        'the newer one goes', () async {
+      await edit('two');
+      line.boxReady = true;
+      box.refuse.addAll([4, 5]);
+      expect(await edit('three', second: 1), isTrue);
+      box.refuse.clear();
+      box.delivered.clear();
+      await lineBack();
+      expect([for (final f in framesTo(4)) f['content']], ['three']);
+    });
+
+    test('the friend has another device by the time it goes: it gets it '
+        'too', () async {
+      await edit('two');
+      encryption.lists[bob] = enrolledList([4, 5, 6]);
+      encryption.sessions.add((bob, 6));
+      box.addresses[bob]![6] = address(bob, 6);
+      lookups
+        ..reset()
+        ..refresh();
+      await lineBack();
+      expect(framesTo(6), hasLength(1));
+    });
+
+    test('a tap at the moment the one before it is taken stays on the '
+        'device', () async {
+      line.boxReady = true;
+      await react('A');
+      line.boxReady = false;
+      await react('B', was: 'A');
+      await settle();
+      expect(await stored(), hasLength(1));
+    });
+
+    test('no way to the friend, or a new key that waits for a yes: undone also '
+        'without a connection', () async {
+      final way = box.addresses.remove(bob)!;
+      expect(await edit('two'), isFalse);
+      box.addresses[bob] = way;
+      holds.peers.add(bob);
+      expect(await edit('two'), isFalse);
+      await settle();
+      expect(await stored(), isEmpty);
+    });
+
+    test('the lists of this connect are not there yet: it waits, and goes to '
+        'every device they name by then', () async {
+      line.boxReady = true;
+      lookups.reset();
+      expect(await edit('two'), isTrue);
+      expect(box.delivered, isEmpty);
+      lookups.refresh();
+      await lineBack();
+      expect(framesTo(4), hasLength(1));
+      expect(framesTo(5), hasLength(1));
+    });
+
+    test('its message is deleted here: no edit and no reaction goes, but the '
+        'pin does, or the friend keeps the one before it for good', () async {
+      await edit('two');
+      await react('A');
+      await act(E2eEnvelope.typePin, on: true);
+      expect(await stored(), hasLength(3));
+      await actions.forget(chat, target);
+      await settle();
+      expect(await stored(), hasLength(1));
+      await lineBack();
+      expect([for (final f in framesTo(4)) f['t']], [E2eEnvelope.typePin]);
+      expect(await stored(), isEmpty);
+    });
+
+    test('its message is deleted, or its chat cleared, while the lists of this '
+        'connect are looked up: it is not written back, and does not '
+        'go', () async {
+      for (final gone in [target, null]) {
+        await edit('two');
+        final lookup = lookupHeld = Completer<void>();
+        lookups
+          ..reset()
+          ..refresh();
+        await lineBack();
+        await actions.forget(chat, gone);
+        lookup.complete();
+        await settle();
+        expect(box.delivered, isEmpty);
+        expect(await stored(), isEmpty);
+        lookupHeld = null;
+        line.boxReady = false;
+      }
+    });
+
+    test('tapped while the lists are looked up: it is on the device '
+        'already', () async {
+      line.boxReady = true;
+      final lookup = lookupHeld = Completer<void>();
+      lookups
+        ..reset()
+        ..refresh();
+      final sent = edit('two');
+      await settle();
+      expect(await stored(), hasLength(1));
+      lookup.complete();
+      expect(await sent, isTrue);
+      await settle();
+      expect(framesTo(4), hasLength(1));
+      expect(await stored(), isEmpty);
+    });
+
+    test('a device whose queue was full is tried again by the action '
+        'itself', () async {
+      final start = DateTime.now();
+      var now = start;
+      await withClock(Clock(() => now), () async {
+        line.boxReady = true;
+        box.full.addAll([4, 5]);
+        expect(await edit('two'), isFalse);
+        expect(await edit('three', second: 1), isFalse);
+        box.full.clear();
+        now = start.add(const Duration(hours: 1, minutes: 1));
+        box.delivered.clear();
+        await react('A');
+        expect(framesTo(4), hasLength(1));
+      });
+    });
+
+    test(
+      'its message runs out meanwhile: nothing goes, nothing is left',
+      () async {
+        await edit(
+          'two',
+          second: -60,
+          endsAt: DateTime.now().toUtc().subtract(const Duration(seconds: 30)),
+        );
+        closeTheApp();
+        await lineBack();
+        expect(box.delivered, isEmpty);
+        expect(await stored(), isEmpty);
+      },
+    );
+
+    test('a tap whose time lies ahead of our clock, after one of our other '
+        'device, takes no other action that waits with it', () async {
+      const other = (senderId: bob, wireId: 'wire-in-1');
+      await edit(
+        'two',
+        endsAt: DateTime.now().toUtc().add(const Duration(minutes: 2)),
+      );
+      await act(
+        E2eEnvelope.typeReact,
+        to: other,
+        emoji: 'A',
+        on: true,
+        second: 180,
+      );
+      closeTheApp();
+      await lineBack();
+      expect(
+        {for (final f in framesTo(4)) f['t']},
+        {E2eEnvelope.typeEdit, E2eEnvelope.typeReact},
+      );
+    });
+
+    test('its message runs out while the app is open: nothing goes', () async {
+      final start = DateTime.now();
+      await edit(
+        'two',
+        endsAt: start.toUtc().add(const Duration(seconds: 60)),
+      );
+      await withClock(
+        Clock(() => start.add(const Duration(seconds: 61))),
+        lineBack,
+      );
+      expect(box.delivered, isEmpty);
+    });
+
+    test('its message is deleted after a frame went unanswered, while the '
+        'lists of the next connect are looked up: it does not go '
+        'again', () async {
+      line.boxReady = true;
+      box.unanswered.addAll([4, 5]);
+      await edit('two');
+      box
+        ..unanswered.clear()
+        ..delivered.clear();
+      final lookup = lookupHeld = Completer<void>();
+      lookups
+        ..reset()
+        ..refresh();
+      await lineBack();
+      await actions.forget(chat, target);
+      lookup.complete();
+      await settle();
+      expect(box.delivered, isEmpty);
+    });
+
+    test('its chat is gone from the device: nothing goes', () async {
+      await edit('two');
+      for (final name in (await stored()).keys) {
+        await service.dropBoxUnsent(own, name);
+      }
+      await lineBack();
+      expect(box.delivered, isEmpty);
+    });
+
+    test('a sign-out sweeps the device before a write that stood in the queue: '
+        'nothing is left', () async {
+      final signal = EncryptionSignalPort()..provider = encryption;
+      final kept = KeptActions(rows: signal, open: () => service.contentKv);
+      var signedIn = true;
+      kept.all(own).ignore();
+      final write = kept.put(
+        own,
+        KeptAction(
+          key: 'k',
+          conversationId: chat,
+          peer: bob,
+          at: wholeMsNow(),
+          ttl: null,
+          jsons: const ['{}'],
+          copyJsons: const ['{}'],
+        ),
+        () => signedIn,
+      );
+      signedIn = false;
+      await service.clearBoxUnsent(own);
+      await write;
+      expect(await stored(), isEmpty);
+    });
+
+    group('taken back', () {
+      Future<bool> back(String type, Object? now) async =>
+          await actions.takeBack(chat, type, target, (was) => was == now) !=
+          null;
+
+      test('a reaction put on and taken off: nothing goes', () async {
+        await react('A');
+        expect(await back(E2eEnvelope.typeReact, null), isTrue);
+        closeTheApp();
+        await lineBack();
+        expect(box.delivered, isEmpty);
+      });
+
+      test('a reaction whose frame got no answer, then taken off: that goes, '
+          'for the friend may have it', () async {
+        line.boxReady = true;
+        box.unanswered.addAll([4, 5]);
+        await react('A');
+        expect(await back(E2eEnvelope.typeReact, null), isFalse);
+      });
+
+      test(
+        'a reaction changed and then taken off: the one the friend has comes '
+        'off',
+        () async {
+          await react('B', was: 'A');
+          expect(await back(E2eEnvelope.typeReact, null), isFalse);
+          await react('B', was: 'B', on: false);
+          await lineBack();
+          expect(
+            [for (final f in framesTo(4)) (f['e'], f['on'])],
+            [('A', false)],
+          );
+        },
+      );
+
+      test('the same when the change may have arrived: whichever the friend '
+          'has comes off', () async {
+        line.boxReady = true;
+        box.unanswered.addAll([4, 5]);
+        await react('B', was: 'A');
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+        expect(await back(E2eEnvelope.typeReact, null), isFalse);
+        await react('B', was: 'B', on: false);
+        expect(
+          {for (final f in framesTo(4)) (f['e'], f['on'])},
+          {('A', false), ('B', false)},
+        );
+      });
+
+      test('a newer one tapped while the older goes: nothing of the older '
+          'after it', () async {
+        line.boxReady = true;
+        box.unanswered.addAll([4, 5]);
+        await react('B', was: 'A');
+        box
+          ..unanswered.clear()
+          ..delivered.clear();
+        // Two envelopes to each device, the first held.
+        final gate = box.gate = Completer<void>();
+        final off = react('B', was: 'B', on: false);
+        await settle();
+        box.gate = null;
+        await react('B');
+        gate.complete();
+        await off;
+        await settle();
+        expect(framesTo(4).where((f) => f['on'] == false), hasLength(1));
+      });
+
+      test('the same after the app tried to connect again, which forgets the '
+          'lists', () async {
+        lookups.reset();
+        await react('A');
+        expect(await back(E2eEnvelope.typeReact, null), isTrue);
+      });
+
+      test('with a second device of ours the way back is sent', () async {
+        box.siblings[sibling] = address(own, sibling);
+        encryption.lists[own] = enrolledList([1, sibling]);
+        await react('A');
+        expect(await back(E2eEnvelope.typeReact, null), isFalse);
+      });
+    });
+
+    test('two tabs: an older reaction kept in the first does not go after the '
+        'newer one of the second', () async {
+      await react('A');
+      final first = owed;
+      final endFirst = dispose;
+      start();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await react('B', was: 'A');
+
+      line.boxReady = true;
+      first.retryNow();
+      await settle();
+      expect([for (final f in framesTo(4)) f['e']], ['B']);
+      endFirst();
     });
   });
 
   group('failures', () {
     test(
-      'a failure reported after a sign-out still reaches a listener',
-      () async {
-        final heard = <BoxActionFailure>[];
-        actions.failures.listen(heard.add);
-        actions
-          ..reset(SendReset.signOut)
-          ..reportFailure(BoxActionFailure.pin);
-        await settle();
-
-        expect(heard, [BoxActionFailure.pin]);
-      },
-    );
-
-    test(
       'a failure reported after dispose goes nowhere and throws nothing',
       () {
-        actions.reset(SendReset.dispose);
+        actions.dispose();
 
         expect(
           () => actions.reportFailure(BoxActionFailure.edit),

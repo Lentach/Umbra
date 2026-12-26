@@ -1,5 +1,6 @@
 import '../../models/message_model.dart';
 import '../../utils/message_expiry.dart';
+import '../../utils/message_ids.dart';
 import 'timeline.dart';
 
 /// The timeline in RAM ([Timeline]): the rows of the chat on screen, the warm
@@ -22,9 +23,41 @@ final class OpenChatTimeline implements Timeline {
   /// for every row it mints: two would hand out the same negative id.
   int _rowIds = 0;
 
-  static int _byTimeThenId(MessageModel a, MessageModel b) {
-    final byTime = a.createdAt.compareTo(b.createdAt);
-    return byTime != 0 ? byTime : a.id.compareTo(b.id);
+  /// The one order of a chat: what went or came, by time (a red row by the
+  /// moment it turned red); below it our own still on their way, in the order
+  /// they will go.
+  static int _byPlace(MessageModel a, MessageModel b) {
+    final onItsWay = a.isOnItsWay;
+    if (onItsWay != b.isOnItsWay) return onItsWay ? 1 : -1;
+    final byTime = a.place.compareTo(b.place);
+    if (byTime != 0) return byTime;
+    return onItsWay
+        ? compareTempIds(a.tempId!, b.tempId!)
+        : a.id.compareTo(b.id);
+  }
+
+  /// The end of what went or came in [rows]: ours on their way stand below it.
+  static int _endOfSettled(List<MessageModel> rows) {
+    var i = rows.length;
+    while (i > 0 && rows[i - 1].isOnItsWay) {
+      i--;
+    }
+    return i;
+  }
+
+  /// [row] joins [rows] while the chat is on screen. One that went or came goes
+  /// to the end of those, whatever its clock says: a slow one would put an
+  /// answer above the question. Ours on its way takes its place in the line.
+  static void _join(List<MessageModel> rows, MessageModel row) {
+    if (!row.isOnItsWay) {
+      rows.insert(_endOfSettled(rows), row);
+      return;
+    }
+    var i = rows.length;
+    while (i > 0 && rows[i - 1].isOnItsWay && _byPlace(rows[i - 1], row) > 0) {
+      i--;
+    }
+    rows.insert(i, row);
   }
 
   // ---------- TimelineRead ----------
@@ -105,7 +138,7 @@ final class OpenChatTimeline implements Timeline {
             !_deleted.contains(m.id) &&
             !isMessageExpired(m, now))
           m,
-    ]..sort(_byTimeThenId);
+    ]..sort(_byPlace);
   }
 
   @override
@@ -118,11 +151,11 @@ final class OpenChatTimeline implements Timeline {
 
   @override
   void merge(Iterable<MessageModel> missing) {
-    _rows = [..._rows, ...missing]..sort(_byTimeThenId);
+    _rows = [..._rows, ...missing]..sort(_byPlace);
   }
 
   @override
-  void addRow(MessageModel row) => _rows.add(row);
+  void addRow(MessageModel row) => _join(_rows, row);
 
   @override
   void putRow(
@@ -132,14 +165,56 @@ final class OpenChatTimeline implements Timeline {
   }) {
     if (msg.senderId == ownUserId && msg.tempId != null) {
       _rows.removeWhere((m) => m.tempId == msg.tempId);
+      if (msg.conversationId != viewing) {
+        // The chat was left meanwhile: its cache still holds the unsent row.
+        final cached = _cache[msg.conversationId];
+        final at = cached?.indexWhere((m) => m.tempId == msg.tempId) ?? -1;
+        if (at != -1) {
+          cached!.removeAt(at);
+          _join(cached, msg);
+        }
+      }
     }
     if (msg.conversationId != viewing) return;
     final existingById = _rows.indexWhere((m) => m.id == msg.id && msg.id > 0);
     if (existingById != -1) {
       _rows[existingById] = msg;
     } else {
-      _rows.add(msg);
+      _join(_rows, msg);
     }
+  }
+
+  @override
+  bool changeUnsent(
+    String tempId,
+    MessageModel Function(MessageModel) update,
+  ) {
+    var held = false;
+    for (final rows in [_rows, ..._cache.values]) {
+      final at = rows.indexWhere((m) => m.tempId == tempId && m.id < 0);
+      if (at == -1) continue;
+      held = true;
+      final was = rows[at];
+      final now = update(was);
+      if (was.isOnItsWay == now.isOnItsWay && was.place == now.place) {
+        rows[at] = now;
+      } else {
+        rows.removeAt(at);
+        _join(rows, now);
+      }
+    }
+    return held;
+  }
+
+  @override
+  bool removeUnsent(String tempId) {
+    var held = false;
+    for (final rows in [_rows, ..._cache.values]) {
+      final before = rows.length;
+      rows.removeWhere((m) => m.tempId == tempId && m.id < 0);
+      held |= rows.length != before;
+    }
+    return held;
   }
 
   @override
@@ -186,12 +261,15 @@ final class OpenChatTimeline implements Timeline {
 
   @override
   void promote(String tempId, MessageModel sent) {
-    final shown = _rows.indexWhere((m) => m.tempId == tempId);
-    if (shown != -1) _rows[shown] = sent;
-    final cached = _cache[sent.conversationId];
-    if (cached != null) {
-      final at = cached.indexWhere((m) => m.tempId == tempId);
-      if (at != -1) cached[at] = sent;
+    for (final rows in [_rows, ?_cache[sent.conversationId]]) {
+      final at = rows.indexWhere((m) => m.tempId == tempId);
+      if (at == -1) continue;
+      rows.removeAt(at);
+      var to = _endOfSettled(rows);
+      while (to > 0 && _byPlace(rows[to - 1], sent) > 0) {
+        to--;
+      }
+      rows.insert(to, sent);
     }
   }
 

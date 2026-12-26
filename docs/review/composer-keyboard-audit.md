@@ -38,7 +38,7 @@
 - `frontend/lib/utils/web_focus_guard_web.dart` — capture-phase `touchstart`/`mousedown`/`touchend` window listeners; `preventDefault()`s the focus-steal when an editable is active and the point hits a registered rect (`:39-67`); refocuses saved element on `touchend` (`:59-67`).
 - `frontend/lib/utils/web_viewport_scroll_web.dart` — `resetWebDocumentScroll()` (`:5-16`) and `setIOSWebViewportScrollLocked()` (iOS-only `html/body overflow:hidden`, `:18-33`).
 - `frontend/lib/utils/web_ios_webkit_web.dart` — UA sniff (`:4-13`).
-- `frontend/lib/utils/soft_keyboard_web.dart` — `showSoftKeyboardIfHidden` → `TextInput.show` (`:6-18`), iOS-only.
+- `frontend/lib/utils/soft_keyboard.dart` — `showSoftKeyboard` → `TextInput.show`, on the web iOS-only; only for a field that already has the focus (#479).
 - `frontend/lib/services/web_orientation_lock_web.dart` — best-effort `screen.orientation.lock('portrait-primary')`, silently swallows failure (`:6-16`).
 - `frontend/web/index.html:21` — `<meta name="viewport" content="…, interactive-widget=overlays-content">`.
 

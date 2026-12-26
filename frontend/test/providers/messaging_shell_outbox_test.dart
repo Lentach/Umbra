@@ -115,8 +115,9 @@ void _openChatTests() {
     expect(shell.box.uploads, isEmpty);
   });
 
-  test('a disconnect keeps the latch of a send still running: a Retry on its '
-      'row shown again seals nothing, the message goes once', () async {
+  test('a send still running shows the clock when its chat is opened again; a '
+      'disconnect keeps its latch: a Retry on its row, shown red all the same, '
+      'seals nothing, the message goes once', () async {
     // The send is kept on the device and has not reached the box yet.
     final held = shell.encryption.afterKeepHold = Completer<void>();
     messaging.sendMessage('once');
@@ -124,7 +125,11 @@ void _openChatTests() {
     expect(shell.encryption.encryptCalls, isEmpty);
     shell.leaveChat();
     await shell.openChat(chat);
-    expect(rowOf('once').deliveryStatus, MessageDeliveryStatus.failed);
+    expect(rowOf('once').deliveryStatus, MessageDeliveryStatus.sending);
+    final at = messaging.messages.indexOf(rowOf('once'));
+    messaging.messages[at] = rowOf('once').copyWith(
+      deliveryStatus: MessageDeliveryStatus.failed,
+    );
 
     messaging.onDisconnect();
     shell.encryption.afterKeepHold = null;

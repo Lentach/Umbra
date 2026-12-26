@@ -35,7 +35,7 @@ void main() {
           fields,
   ];
 
-  test('an edit no device answered stays edited, is not reported, and goes '
+  test('an edit no device answered stays edited, says that it waits, and goes '
       'again to every device once the box answers', () async {
     final shell = await MessagingShell.start();
     addTearDown(shell.dispose);
@@ -53,7 +53,7 @@ void main() {
     await shell.settle();
 
     expect(messaging.messageById(sent.id)?.content, 'two');
-    expect(heard, isEmpty);
+    expect(heard, [BoxActionFailure.waits]);
 
     shell.box.unanswered.clear();
     shell.refreshDeviceLists();
