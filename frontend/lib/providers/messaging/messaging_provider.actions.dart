@@ -24,15 +24,6 @@ extension MessagingActions on MessagingProvider {
   void clearChatHistory(int conversationId) =>
       _clearChatLocally(conversationId);
 
-  /// [row] as its chat holds it now: an unsent one may have been tried or have
-  /// gone out since it was drawn. [row] itself once the chat holds it no more.
-  MessageModel rowNow(MessageModel row) =>
-      _timeline.rowWhere(
-        (m) =>
-            m.id == row.id || (row.tempId != null && m.tempId == row.tempId),
-      ) ??
-      row;
-
   void deleteMessage(int messageId, {required bool forEveryone}) {
     if (_outbox.withdraw(messageId)) return;
     if (!isLocalMessageId(messageId)) return;
