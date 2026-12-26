@@ -72,16 +72,17 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     conversations.lockUp = () => _lockUp(passcode);
     final messaging = context.read<MessagingProvider>();
     final encryption = context.read<EncryptionProvider>();
-    passcode.unfinishedWork = () =>
-        messaging.hasUnfinishedWork ||
-        HistoryBackupService.working ||
-        switch (encryption.restoreStage) {
-          IdentityRestoreStage.idle ||
-          IdentityRestoreStage.done ||
-          IdentityRestoreStage.failed => false,
-          _ => true,
-        };
-    passcode.addListener(_onPasscodeChanged);
+    passcode
+      ..addListener(_onPasscodeChanged)
+      ..unfinishedWork = () =>
+          messaging.hasUnfinishedWork ||
+          HistoryBackupService.working ||
+          switch (encryption.restoreStage) {
+            IdentityRestoreStage.idle ||
+            IdentityRestoreStage.done ||
+            IdentityRestoreStage.failed => false,
+            _ => true,
+          };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = context.read<AuthProvider>();
       final conn = context.read<ConnectionProvider>();
@@ -293,7 +294,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     }
     _tabVisibilitySub?.cancel();
     _pageResumeSub?.cancel();
-    _pageHideSub?.cancel();
+    unawaited(_pageHideSub?.cancel());
     _boxTabs?.close();
     _freezeReloadSub?.cancel();
     _passcode
