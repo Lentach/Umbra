@@ -38,9 +38,12 @@ void wireMessagingToBox(
     ..friendRevokedDevices = messaging.friendRevokedDevices
     ..onBoxReady = messaging.onBoxReady
     // E19n: a box connection that came back on its own sends again
-    // what a device is still owed.
+    // what a device is still owed. What waits in line goes once the inbox of
+    // that connection is read (#479).
     ..onEachReady = () {
-      messaging.resendOwedFrames();
+      messaging
+        ..resendOwedFrames()
+        ..kickSendPumps();
       onEachReady?.call();
     }
     // What the box held is read: the line of waiting messages goes.

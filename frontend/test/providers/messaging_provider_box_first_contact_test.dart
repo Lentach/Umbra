@@ -1265,6 +1265,28 @@ void main() {
     },
   );
 
+  test(
+    'a message written while the box is away goes by itself, once, when it is '
+    'back and what it held is read: nobody else wakes it (#479)',
+    () async {
+      await befriend();
+      await alice.inboxRead(); // nothing noted before is made good later
+      final chat = localConversationIdFor(5);
+      alice.chats.openConversation(chat);
+      alice.boxGoes();
+      alice.reader
+        ..setActiveConversationIdForTest(chat)
+        ..sendMessage('by itself');
+      await settle();
+      expect(alice.reader.messages.single.waitingToSend, isTrue);
+
+      await alice.boxComes();
+      await alice.inboxRead();
+      expect(await bob.textsFrom(1), ['by itself']);
+      expect(alice.reader.messages.single.waitingToSend, isFalse);
+    },
+  );
+
   /// Both records turned into a friendship the SERVER also knows (made
   /// before the box, chat 10) that later got a box route (item 5): the
   /// shape of every prod pair (Phase 4 step 1, decision 107).

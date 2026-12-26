@@ -2735,6 +2735,8 @@ const ONLY_THE_LINE = [
     "      caption: editing != null ? '' : fieldText,\n", '', CIB_TESTS, 'frontend/lib/widgets/input/chat_input_bar/send.dart'),
   only('LO28', 'the end of a file does not wake the line',
     '    } else {\n      _look(own, friend);\n    }\n  }\n', '    }\n  }\n'),
+  only('LO29', 'a box that is back wakes nobody: what waits goes at the next message or start',
+    '        ..kickSendPumps();\n', ';\n', [`${T}messaging_provider_box_first_contact_test.dart`], 'frontend/lib/providers/messaging_box_wiring.dart'),
   only('LO30', 'a red message that is confirmed jumps over another one of ours',
     '      while (above > 0 && !ours(above - 1)) {\n', '      while (above > 0) {\n', ['test/services/messaging/timeline_test.dart'], 'frontend/lib/services/messaging/open_chat_timeline.dart'),
   only('LO31', 'a message that joins makes the box asked again for the one before it',
