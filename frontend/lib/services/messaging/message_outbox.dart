@@ -140,9 +140,10 @@ abstract interface class MessageOutbox {
   /// that takes it, whoever asked for it.
   abstract void Function(Withdrawn gone)? withdrawn;
 
-  /// Whether the own message [tempId] is gone here, deleted before it went out:
-  /// its row has another id each time its chat is opened.
-  bool isWithdrawn(String? tempId);
+  /// Whether the own message [tempId], unsent when it was looked at, was deleted
+  /// since, before it went out or after: its row has another id each time its
+  /// chat is opened, and once it is sent.
+  bool isGone(String? tempId);
 
   /// The wire id the message of [tempId] goes under, for a reply to one that has
   /// not gone out.
@@ -802,7 +803,14 @@ final class BoxMessageOutbox implements MessageOutbox {
       _withdrawWire(conversationId, wire);
 
   @override
-  bool isWithdrawn(String? tempId) => _userDeletedTempIds.contains(tempId);
+  bool isGone(String? tempId) {
+    if (_userDeletedTempIds.contains(tempId)) return true;
+    final own = _account.userId;
+    final wire = _sendTokenByTempId[tempId];
+    return own != null &&
+        wire != null &&
+        _goneQuotes.contains((senderId: own, wireId: wire));
+  }
 
   @override
   String wireIdFor(String tempId) {
@@ -977,9 +985,11 @@ final class BoxMessageOutbox implements MessageOutbox {
         _emittedSendTempIds.removeWhere((tempId) => !_isRunning(tempId));
         _identityRefusedSendTempIds.clear();
         // A box send's retry must reuse its wire id, or a device the failed
-        // attempt reached shows the message twice.
+        // attempt reached shows the message twice. A kept one goes under the
+        // id its copy says: a reply may be named after it.
         _sendTokenByTempId.removeWhere(
-          (tempId, _) => !_boxTempIds.contains(tempId),
+          (tempId, _) =>
+              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),
         );
         _cancelDelayedRetryIfAny();
       case OutboxReset.disconnect:
@@ -3646,7 +3656,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// deleting it drops what this device holds of it, nothing else. One being
   /// sent is marked first, so none of its frames goes any more, or, when they
   /// are out, nothing of it is stored. No reply is written to it any more
-  /// ([isWithdrawn]).
+  /// ([isGone]).
   void _withdraw(String tempId, int conversationId, {String? wireId}) {
     final own = _account.userId!;
     final wire = _sendTokenByTempId[tempId] ?? wireId;

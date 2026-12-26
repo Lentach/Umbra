@@ -151,7 +151,7 @@ const LR_STORE = '_rows.';
 const LR_P = `        ${LR_M}`;
 const ARM = (kind) => `      case OutboxReset.${kind}:\n`;
 /** The reconnect arm's wire-id cell: it keeps the ids of the sends that reached the box. */
-const LR_KEEP_BOXED = `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) => !${LR_M}_boxTempIds.contains(tempId),\n        );\n`;
+const LR_KEEP_BOXED = `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) =>\n              !${LR_M}_boxTempIds.contains(tempId) && !${LR_M}_keptIn.containsKey(tempId),\n        );\n`;
 /** The four arms as LR_FILE writes them: a string is a cell's statement, `{ text }` is not a cell. */
 const LR_ARMS = {
   freshConnect: [
@@ -171,7 +171,7 @@ const LR_ARMS = {
     { text: '        // One whose send still runs keeps its latch, or a second try would\n        // seal the message again.\n' },
     `${LR_P}_emittedSendTempIds.removeWhere((tempId) => !${LR_M}_isRunning(tempId));\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
-    { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice.\n" },
+    { text: "        // A box send's retry must reuse its wire id, or a device the failed\n        // attempt reached shows the message twice. A kept one goes under the\n        // id its copy says: a reply may be named after it.\n" },
     LR_KEEP_BOXED,
     `${LR_P}_cancelDelayedRetryIfAny();\n`,
   ],
@@ -2503,7 +2503,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'WD08', pr: '479-1b', file: 'frontend/lib/providers/messaging_provider.dart', what: 'a reply is still written to an unsent message that was deleted',
-    find: '        (target.id < 0 && _outbox.isWithdrawn(target.tempId)) ||\n',
+    find: '        (target.id < 0 && _outbox.isGone(target.tempId)) ||\n',
     replace: '', tests: SEND_TESTS,
   },
   {
@@ -2550,6 +2550,16 @@ const TELL_TRUTH = [
     id: 'WD18', pr: '479-1b', file: 'frontend/lib/models/message_model.dart', what: 'a stored quote names another message after a start',
     find: '      id: id < 0 ? 0 : id,\n',
     replace: '      id: id,\n', tests: ['test/models/reply_to_preview_test.dart'],
+  },
+  {
+    id: 'WD19', pr: '479-1b', file: OBX, what: 'a reconnect forgets the wire id of a kept send that never got a route',
+    find: '              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),\n',
+    replace: '              !_boxTempIds.contains(tempId),\n', tests: SEND_TESTS,
+  },
+  {
+    id: 'WD20', pr: '479-1b', file: OBX, what: 'the reply bar keeps a message picked with the clock and deleted once it was sent',
+    find: '        _goneQuotes.contains((senderId: own, wireId: wire));\n  }\n\n  @override\n  String wireIdFor',
+    replace: '        false;\n  }\n\n  @override\n  String wireIdFor', tests: SEND_TESTS,
   },
   {
     id: 'WD14', pr: '479-1b', file: OBX, what: 'what came while a voice note was tried again is not offered again',
@@ -2756,7 +2766,7 @@ const MUTANTS = [
   {
     id: 'M10', pr: 'phase 0', file: OBX,
     what: 'a same-account reconnect drops every send token (a retry gets a new wire id)',
-    find: '        _sendTokenByTempId.removeWhere(\n          (tempId, _) => !_boxTempIds.contains(tempId),\n        );',
+    find: '        _sendTokenByTempId.removeWhere(\n          (tempId, _) =>\n              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),\n        );',
     replace: '        _sendTokenByTempId.clear();',
     tests: [`${T}messaging_provider_box_send_test.dart`],
   },
@@ -3000,8 +3010,8 @@ const MUTANTS = [
   },
   {
     id: 'O02', pr: '2.0-3', file: OBX, what: 'a same-account reconnect keeps the send tokens of the wrong sends (drops the box ones a retry needs)',
-    find: '          (tempId, _) => !_boxTempIds.contains(tempId),\n',
-    replace: '          (tempId, _) => _boxTempIds.contains(tempId),\n',
+    find: '              !_boxTempIds.contains(tempId) && !_keptIn.containsKey(tempId),\n',
+    replace: '              _boxTempIds.contains(tempId) || _keptIn.containsKey(tempId),\n',
     tests: ORDER,
   },
   {

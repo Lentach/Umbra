@@ -845,6 +845,28 @@ void main() {
       expect(provider.replyingToMessage, isNull);
     });
 
+    test('picked while it was on its way, deleted once it was sent: no longer '
+        'stands over the message being written', () async {
+      bob([1]);
+      await pump();
+      final answer = outbox.hold = Completer<void>();
+      provider.sendMessage('my secret');
+      await pump();
+      final picked = provider.messages.single;
+      expect(picked.id, isNegative);
+      provider.setReplyingTo(picked);
+      outbox.hold = null;
+      answer.complete();
+      await pump();
+      final sent = provider.messages.single;
+      expect(sent.id, isPositive);
+      expect(provider.replyingToMessage, isNotNull);
+
+      provider.deleteMessage(sent.id, forEveryone: false);
+      await pump();
+      expect(provider.replyingToMessage, isNull);
+    });
+
     test('its words go with no reply that waited for it, and leave it here', () async {
       final target = await red();
       provider
@@ -884,12 +906,51 @@ void main() {
       expect(sent.wireId, isNotNull);
     });
 
+    test('that never got a route is named by its own wire id after a reconnect '
+        'too: its words go with no reply', () async {
+      bob([1]);
+      await pump();
+      encryption.unverifiable.add(2);
+      provider
+        ..onConnect(true)
+        ..refreshBoxDeviceLists()
+        ..sendMessage('my secret');
+      await pump();
+      expect(outbox.delivered, isEmpty);
+
+      // The other app and back: the line is looked for again.
+      provider
+        ..onConnect(true)
+        ..refreshBoxDeviceLists();
+      await pump();
+      provider
+        ..setReplyingTo(provider.messages.single)
+        ..sendMessage('an answer');
+      await pump();
+
+      encryption.unverifiable.clear();
+      provider
+        ..onConnect(true)
+        ..refreshBoxDeviceLists()
+        ..clearMessages()
+        ..getMessages(10);
+      await pump();
+      final [target, reply] = provider.messages;
+      provider.deleteMessage(target.id, forEveryone: false);
+      await pump();
+      await provider.retryFailedMessage(reply.tempId!);
+      await pump();
+      expect(sentWords(), allOf(contains('an answer'), isNot(contains('secret'))));
+    });
+
     test('leaves the chat list as well: the newest one left stands there', () async {
       bob([1]);
       await pump();
+      provider.sendMessage('the one before');
+      await pump();
       provider.sendMessage('first');
       await pump();
-      final first = provider.messages.single;
+      final first = provider.messages.last;
       outbox.refuse.add(1);
       provider.sendMessage('my secret');
       await pump();
@@ -900,7 +961,7 @@ void main() {
 
       provider.deleteMessage(secret.id, forEveryone: false);
       await pump();
-      expect(conversations.lastMessages[10], isNull);
+      expect(conversations.lastMessages[10]?.content, 'the one before');
     });
 
     test('a voice note leaves the chat list as well (#496)', () async {

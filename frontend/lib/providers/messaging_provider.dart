@@ -684,7 +684,7 @@ class MessagingProvider extends ChangeNotifier {
     if (target == null) return null;
     final gone =
         _timeline.isDeleted(target.id) ||
-        (target.id < 0 && _outbox.isWithdrawn(target.tempId)) ||
+        (target.id < 0 && _outbox.isGone(target.tempId)) ||
         isMessageExpired(target);
     return gone ? null : target;
   }
