@@ -509,7 +509,7 @@ const CHAT_ROWS = [
   cr('CR85', 'the stored rows start their countdowns before they are reported',
     '    _report(conversationId);\n    _markSeen(conversationId);\n    // Shown now: a disappearing one not started yet starts (decision 41).\n    startCountdowns(conversationId);\n', '    startCountdowns(conversationId);\n    _report(conversationId);\n    _markSeen(conversationId);\n'),
   cr('CR86', 'the stored rows are drawn after the shell is gone',
-    '    if ((rows.isEmpty && unsent.isEmpty) || _account.disposed) return;\n', '    if (rows.isEmpty && unsent.isEmpty) return;\n'),
+    '    if (_account.disposed) return;\n    // The records open', '    // The records open'),
   cr('CR87', 'the stored rows of one chat join another opened meanwhile',
     '    if (_viewing != conversationId) return;\n', ''),
   cr('CR88', 'a message deleted here is back in its chat until the purge ends',
@@ -550,6 +550,39 @@ const CHAT_ROWS = [
     '      _chats.activeConversationId ?? _timeline.openConversationId;\n', '      _timeline.openConversationId;\n'),
   cr('CR106', 'one damaged action that waited keeps the others from being applied',
     '    E2eEnvelope.typeReact => emoji is String && on is bool,\n', '    E2eEnvelope.typeReact => true,\n'),
+  // An empty chat says so only once its kept messages were read (#456).
+  cr('CR107', 'a read before the records open counts as one',
+    '    final known = open && _account.userId == reader;\n', '    final known = _account.userId == reader;\n'),
+  cr('CR108', 'the read of the account signed in before counts for this one',
+    '    final known = open && _account.userId == reader;\n', '    final known = open;\n'),
+  cr('CR109', 'a chat opened after another counts as read',
+    '    if (conversationId != _openConversationId) _storedRead = false;\n', '', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
+  cr('CR110', 'messages a later read finds in the open chat are not told',
+    '    if (missing.isNotEmpty || news) changed.raise();\n', '    if (news) changed.raise();\n'),
+  cr('CR111', 'nobody hears that a chat was read and is empty',
+    '      if (known && _timeline.noteStoredRead(conversationId)) changed.raise();\n', '      if (known) _timeline.noteStoredRead(conversationId);\n'),
+  cr('CR112', 'the read of a chat left meanwhile counts for the open one',
+    '    if (_storedRead || conversationId != _openConversationId) return false;\n', '    if (_storedRead) return false;\n', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
+  cr('CR113', 'a chat not read yet says that it is empty',
+    '      _ when widget.read => l10n.noMessagesYet,\n', '      _ => l10n.noMessagesYet,\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
+  cr('CR114', 'the word that it loads comes at once',
+    '_quiet = Duration(seconds: 1)', '_quiet = Duration.zero', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
+  cr('CR115', 'a chat read without a connection says that it waits for one',
+    '      _ when _offline && widget.awaitsServer => l10n.chatLoadOffline,\n', '      _ when _offline => l10n.chatLoadOffline,\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
+  cr('CR116', 'the line is back and the chat goes quiet again',
+    '    if (_offline && !offline) _loading();\n', '    if (_offline && !offline) _begin();\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
+  cr('CR117', 'the first attempt that fails is taken for a wanted disconnect',
+    '      if (_connectGeneration != generation || _connectionLost) return;\n', '      if (_intentionalDisconnect || _connectionLost) return;\n', ['test/providers/connection_provider_socket_ready_test.dart'], 'frontend/lib/providers/connection_provider.dart'),
+  cr('CR118', 'a failed attempt after the sign-out counts',
+    '      if (_connectGeneration != generation || _connectionLost) return;\n', '      if (_connectionLost) return;\n', ['test/providers/connection_provider_socket_ready_test.dart'], 'frontend/lib/providers/connection_provider.dart'),
+  cr('CR119', 'a dropped connection does not count as lost',
+    '      if (!_intentionalDisconnect) _connectionLost = true;\n', '', ['test/providers/connection_provider_socket_ready_test.dart'], 'frontend/lib/providers/connection_provider.dart'),
+  cr('CR120', 'a connection that stands again stays lost',
+    '    _isConnected = true;\n    _connectionLost = false;\n', '    _isConnected = true;\n', ['test/providers/connection_provider_socket_ready_test.dart'], 'frontend/lib/providers/connection/connection_provider.lifecycle.dart'),
+  cr('CR121', 'a fresh connect keeps the open chat read',
+    '        _deleted.clear();\n        _storedRead = false;\n', '        _deleted.clear();\n', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
+  cr('CR122', 'the first frame of a chat takes the last opening for its own',
+    '      _timeline.openConversationId == conversationId && _timeline.storedRead;\n', '      _timeline.storedRead;\n'),
 ];
 
 // Rows 23 and 24: a row is changed as it is when it is written, never written
@@ -2540,8 +2573,8 @@ const MUTANTS = [
   },
   {
     id: 'N19', pr: '2.0-4', file: ROWS_FILE, what: 'rows stored on disk merged into the opened chat do not notify',
-    find: '      reEnrichQuotes();\n      changed.raise();\n    }\n    if (rows.isEmpty) return;',
-    replace: '      reEnrichQuotes();\n    }\n    if (rows.isEmpty) return;',
+    find: '    if (missing.isNotEmpty || news) changed.raise();\n',
+    replace: '',
     tests: NOTIFY,
   },
 
@@ -2713,8 +2746,8 @@ const MUTANTS = [
   // resets the open chat, a cache aliases the live list, a replace reuses the list, a first-match write changes two rows).
   {
     id: 'T01', pr: '2.1-1', file: TIMELINE, what: 'a fresh connect keeps the unsaved rows',
-    find: '        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.signOut:',
-    replace: '        _deleted.clear();\n      case TimelineReset.signOut:', tests: TIMELINE_TESTS,
+    find: '        _storedRead = false;\n        _unsaved.clear();\n      case TimelineReset.signOut:',
+    replace: '        _storedRead = false;\n      case TimelineReset.signOut:', tests: TIMELINE_TESTS,
   },
   {
     id: 'T02', pr: '2.1-1', file: TIMELINE, what: 'a fresh connect keeps the ids deleted here',
@@ -2727,8 +2760,8 @@ const MUTANTS = [
   },
   {
     id: 'T04', pr: '2.1-1', file: TIMELINE, what: 'sign-out keeps the ids deleted here',
-    find: '        _cache.clear();\n        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:',
-    replace: '        _cache.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:', tests: TIMELINE_TESTS,
+    find: '        _storedRead = false;\n        _deleted.clear();\n        _unsaved.clear();\n      case TimelineReset.chatClosed:',
+    replace: '        _storedRead = false;\n        _unsaved.clear();\n      case TimelineReset.chatClosed:', tests: TIMELINE_TESTS,
   },
   {
     id: 'T05', pr: '2.1-1', file: TIMELINE, what: 'sign-out resets the open chat',

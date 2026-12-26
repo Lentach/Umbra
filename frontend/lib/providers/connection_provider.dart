@@ -86,6 +86,7 @@ class ConnectionProvider extends ChangeNotifier {
 
   int? _currentUserId;
   bool _isConnected = false;
+  bool _connectionLost = false;
   bool _intentionalDisconnect = false;
   String? _errorMessage;
 
@@ -162,6 +163,11 @@ class ConnectionProvider extends ChangeNotifier {
 
   int? get currentUserId => _currentUserId;
   bool get isConnected => _isConnected;
+
+  /// Whether the server is known to be out of reach: the last attempt failed or
+  /// the connection broke, and none has stood since. Not the opposite of
+  /// [isConnected]: while the first attempt runs neither is true.
+  bool get connectionLost => _connectionLost;
   SocketService get socketService => _socketService;
   String? get errorMessage => _errorMessage;
 
@@ -765,6 +771,11 @@ class ConnectionProvider extends ChangeNotifier {
 
     // 9. Transport connect + socketReady (authenticated fetches only on ready)
     _socketService.onConnect(() => _onSocketTransportConnect(userId));
+    _socketService.onConnectError(() {
+      if (_connectGeneration != generation || _connectionLost) return;
+      _connectionLost = true;
+      notifyListeners();
+    });
     _socketService.on('socketReady', (data) {
       // The freshest server clock this app ever sees. Observed BEFORE the
       // ready work so anything downstream that gates on it — above all the
@@ -812,6 +823,7 @@ class ConnectionProvider extends ChangeNotifier {
         'intentional': _intentionalDisconnect,
       });
       _isConnected = false;
+      if (!_intentionalDisconnect) _connectionLost = true;
       _accountReady = false;
       _box?.accountLost();
       _provisioningSink?.onSessionLost();

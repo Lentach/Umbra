@@ -5,10 +5,10 @@
  * dev box, `docs/agents/traps.md`).
  */
 import { spawn, spawnSync } from 'child_process';
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from 'fs';
+import { createReadStream, existsSync, mkdtempSync, rmSync } from 'fs';
 import { createServer } from 'http';
 import { tmpdir } from 'os';
-import { dirname, join, normalize, sep } from 'path';
+import { dirname, extname, join, sep } from 'path';
 import { fileURLToPath } from 'url';
 
 const frontend = join(dirname(fileURLToPath(import.meta.url)), '..', 'frontend');
@@ -17,8 +17,6 @@ const overallTimeoutMs = 120_000;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
 };
 
 export function fail(message) {
@@ -39,7 +37,8 @@ function compileProbe(source, output) {
 }
 
 /**
- * Static server rooted at `frontend`, on an ephemeral port (CI reuses ports).
+ * Static server on an ephemeral port (CI reuses ports). It hands out the files
+ * of [paths] (relative to `frontend`) and nothing else of the disk.
  *
  * Also exposes `/__probe_result?title=...`, which the probe page calls the
  * moment its verdict is known. That is what the runner waits on: `--dump-dom`
@@ -47,33 +46,26 @@ function compileProbe(source, output) {
  * — and `--virtual-time-budget` does not advance real Web Locks, so reading
  * the DOM is a race that always loses.
  */
-function startServer() {
+function startServer(paths) {
+  const files = new Map(paths.map((path) => [`/${path}`, join(frontend, path)]));
   let onResult = () => {};
   const reported = new Promise((ok) => {
     onResult = ok;
   });
   const server = createServer((req, res) => {
-    const [rawPath, rawQuery] = (req.url ?? '/').split('?');
-    const urlPath = decodeURIComponent(rawPath);
-    if (urlPath === '/__probe_result') {
-      const title = new URLSearchParams(rawQuery ?? '').get('title') ?? '';
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/__probe_result') {
       res.writeHead(204).end();
-      onResult(title);
+      onResult(url.searchParams.get('title') ?? '');
       return;
     }
-    const target = normalize(join(frontend, urlPath));
-    // Path traversal guard: never serve outside the frontend directory.
-    if (target !== frontend && !target.startsWith(frontend + sep)) {
-      res.writeHead(403).end('forbidden');
-      return;
-    }
-    if (!existsSync(target) || !statSync(target).isFile()) {
+    const file = files.get(url.pathname);
+    if (!file) {
       res.writeHead(404).end('not found');
       return;
     }
-    const ext = target.slice(target.lastIndexOf('.'));
-    res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' });
-    createReadStream(target).pipe(res);
+    res.writeHead(200, { 'content-type': MIME[extname(file)] });
+    createReadStream(file).pipe(res);
   });
   return new Promise((ok, err) => {
     server.on('error', err);
@@ -147,7 +139,7 @@ export async function runBrowserProbe({ source, output, page }) {
   let profileDir;
   try {
     compileProbe(source, output);
-    const started = await startServer();
+    const started = await startServer([page, output]);
     server = started.server;
     profileDir = mkdtempSync(join(tmpdir(), 'fireplace-browser-probe-'));
     const { port } = server.address();
