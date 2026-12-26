@@ -22,6 +22,21 @@ Android 11 with Chrome 83, walked by taps on the live link, 2026-12-24, with 0.2
 | Android | "Do you want to install an update to this existing application? Your existing data will not be lost." | Install |
 | Android | "App installed." | Open |
 
+**On a real phone, in Polish** (a Xiaomi with Android 11 and MIUI 12.5, the Chrome of today, 2026-12-26, from 0.2.145 to 0.2.151):
+
+| Where | What stands there | Tap |
+|---|---|---|
+| Android, only when the web version is installed on the phone as well | "Otwórz w aplikacji": Umbra, Chrome, "Zapamiętaj mój wybór", "Anuluj" | "Chrome", without the tick |
+| Chrome | "Plik może być szkodliwy. Czy mimo to chcesz pobrać plik „umbra-….apk” (56,58 MB) z fireplace.ignorelist.com?" | "Pobierz mimo to" |
+| Chrome, its page "Pobrane pliki" instead of a bar below | The file's name on top | The name |
+| Android | "Czy chcesz zainstalować aktualizację posiadanej aplikacji? Dotychczasowe dane nie zostaną utracone." | "Zainstaluj" |
+| Google Play Protect | "Zalecane skanowanie aplikacji. Play Protect nie zna tej aplikacji. Aby chronić urządzenie i dane, wyślij tę aplikację do Google na potrzeby skanowania pod kątem bezpieczeństwa." Below: "Więcej szczegółów", "Skanuj aplikację", "Nie instaluj aplikacji" | "Skanuj aplikację": the file goes to Google, it is public anyway |
+| The same, 9 s later | "Ta aplikacja wygląda bezpiecznie. Możesz ją zainstalować" | "Zainstaluj" |
+| Android | "Aplikacja została zainstalowana." | "Otwórz" |
+| Xiaomi's own page over it, with an advertisement | "Bezpieczna. Nie wykryto zagrożeń" | "Uruchom", at the very bottom |
+
+**Play Protect's page looks like a "no" and is none.** By its own words it comes for an app Google does not know. Seen once, on this phone; whether everybody meets it is not known.
+
 Then the chats stand there, still signed in, and the line is gone. The line comes at a start of the app or right after a sign-in, not while the app is open.
 
 - **Always "Open" in Chrome, or Chrome's notification with the file's name. Never the Files app:** a tap on the file there does nothing at all (Android 11, on a Xiaomi and on an emulator; that app never asks for the right to install).
