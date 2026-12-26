@@ -86,13 +86,17 @@ extension _ChatActionAttachmentDoors on ChatActionTiles {
     if (_applesMenuOpen && composerNativePickerActive.value) return;
     _applesMenuOpen = true;
     beginComposerNativePicker();
-    final files = await pickFilesViaAnchoredInput(
-      anchorRect: anchor,
-      accept: _dotAccept(_pickableExtensions),
-      multiple: true,
-    );
-    _applesMenuOpen = false;
-    endComposerNativePickerOnceBack();
+    final List<WebPickedFile>? files;
+    try {
+      files = await pickFilesViaAnchoredInput(
+        anchorRect: anchor,
+        accept: _dotAccept(_pickableExtensions),
+        multiple: true,
+      );
+    } finally {
+      _applesMenuOpen = false;
+      endComposerNativePickerOnceBack();
+    }
     final picked = _fromWebFiles(files);
     if (picked == null) return;
     await onPickedFiles?.call(picked, pickedIn: pickedIn);
