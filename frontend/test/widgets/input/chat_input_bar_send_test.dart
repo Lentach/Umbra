@@ -8,6 +8,7 @@ import 'package:fireplace/widgets/ping_glyph.dart';
 import 'package:fireplace/widgets/emoji/fireplace_emoji_picker.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
 import 'package:fireplace/widgets/input/composer_keyboard_signals.dart';
+import 'package:fireplace/utils/web_focus_guard.dart';
 import 'package:fireplace/utils/web_keyboard_inset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -243,6 +244,30 @@ Future<void> _openEmojiPanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'the focus guard hears every tap on the message box, and nothing else',
+    (tester) async {
+      var taps = 0;
+      setFocusGuardHooksForTest(keepFocus: () => taps++);
+      addTearDown(resetFocusGuardHooksForTest);
+      await _pump(tester);
+      final box = find.byType(TextField);
+
+      await tester.tap(find.byKey(const ValueKey('composer-emoji-toggle')));
+      await tester.pumpAndSettle();
+      await tester.longPress(box);
+      await tester.pumpAndSettle();
+      expect(taps, 0);
+
+      // A quick pair: the second tap has a late mousedown of its own.
+      await tester.tap(box);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(box);
+      await tester.pumpAndSettle();
+      expect(taps, 2);
+    },
+  );
+
   setUp(() => composerKeyboardCollapseGuard.value = false);
   tearDown(() {
     composerKeyboardCollapseGuard.value = false;

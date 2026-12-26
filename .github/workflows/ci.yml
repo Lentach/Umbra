@@ -364,6 +364,11 @@ jobs:
       - name: Run the session lock probe
         run: node scripts/verify-session-lock-probe.mjs
 
+      # Not a lock, but the same kind of check: the web app's focus guard lives
+      # in DOM events. It plays the touches that cost iPhones the keyboard (#479).
+      - name: Run the focus guard probe
+        run: node scripts/verify-focus-guard-probe.mjs
+
   # The ONLY automated guard on the cross-tier wire contracts in CLAUDE.md 7:
   # the E2E envelope, WS event names/payloads, and delete semantics. Unit tests on
   # either side mock the other, and scripts/impact.mjs cannot see across the wire,

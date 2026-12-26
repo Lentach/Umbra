@@ -96,10 +96,7 @@ mixin _ComposerFocus on _ComposerEmojiPanel {
         // Keyboard was open: keep it open and reset any iOS document scroll.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_focusNode.canRequestFocus) return;
-          if (!_focusNode.hasFocus) {
-            _focusNode.requestFocus();
-          }
-          showSoftKeyboardIfHidden(context: context, hasFocus: true);
+          _focusBox();
           resetWebDocumentScroll();
         });
       } else if (_showActionPanel) {
@@ -128,8 +125,7 @@ mixin _ComposerFocus on _ComposerEmojiPanel {
     _armComposerCollapseGuard();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_focusNode.canRequestFocus) return;
-      if (!_focusNode.hasFocus) _focusNode.requestFocus();
-      showSoftKeyboardIfHidden(context: context, hasFocus: true);
+      _focusBox();
     });
   }
 }

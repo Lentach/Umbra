@@ -25,12 +25,12 @@ bool get webAnchoredFileInputSupported => impl.webAnchoredFileInputSupported;
 ///
 /// Why this exists instead of `FilePicker.pickFiles` (file_picker 11.0.2 web):
 /// file_picker styles its input `display:none` and REMOVES it from the DOM in
-/// the same synchronous call stack as `.click()`. iOS Safari anchors its
-/// Photo Library / Take Photo or Video / Choose File popover to the input's
-/// rect — with a detached, unrendered anchor it animates the popover from a
-/// degenerate source rect: the dark morphing blob + full-screen flash the
-/// owner reported (2026-08-21), device-corroborated by the 08-19 static-page
-/// probe where a real visible input got a clean menu anchored AT the control.
+/// the same synchronous call stack as `.click()`. Since iOS 27.3 Safari lets
+/// its Photo Library / Take Photo or Video / Choose File menu grow out of the
+/// input's box, and out of the element under the finger when it has none: in a
+/// Flutter page the whole screen, a grey circle with the menu far away. Seen
+/// on the owner's iPhone on 2026-12-26 (#479): two inputs, the box the only
+/// difference.
 ///
 /// The DOM setup and `.click()` happen synchronously before this function's
 /// first await, so the browser still sees the originating user gesture
