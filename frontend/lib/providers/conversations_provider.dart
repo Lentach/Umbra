@@ -1193,6 +1193,9 @@ class ConversationsProvider extends ChangeNotifier {
     return _storedBoxPassClaimed = true;
   }
 
+  /// Whether that pass was claimed already ([claimStoredBoxPass]).
+  bool get storedBoxPassClaimed => _storedBoxPassClaimed;
+
   /// The stored peer messages [rows] were not shown here yet (decision 73, at
   /// the session's first E2E ready, and after a catch-up): each one not
   /// counted yet adds to its chat's badge. Never the chat on screen, nor a

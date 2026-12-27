@@ -87,13 +87,15 @@ extension ConnectionContacts on ConnectionProvider {
   /// Whether a page may still ask this install for the 12 words or for a code
   /// from the old phone. Only an install without keys gets one, and the app
   /// stays hidden until that is settled; none comes once the server said that
-  /// the account is neither locked nor has its keys sealed under words.
+  /// the account is neither locked nor has its keys sealed under words. Words
+  /// at work count too: their keys are on this phone before the server takes
+  /// them, and a network that comes back in between must change nothing.
   Future<bool> _wordsMayBeAsked() async {
     final encryption = _encryptionProvider;
     final userId = _currentUserId;
-    if (encryption == null || userId == null || encryption.isE2EReady) {
-      return false;
-    }
+    if (encryption == null || userId == null) return false;
+    if (encryption.restoreUnfinished || encryption.keepKeysBusy) return true;
+    if (encryption.isE2EReady) return false;
     if (encryption.accountLocked == false &&
         encryption.hasIdentityBackup == false) {
       return false;

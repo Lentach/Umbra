@@ -4127,14 +4127,20 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateWordsStartFresh.
   ///
   /// In pl, this message translates to:
-  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz.'**
+  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.'**
   String get linkGateWordsStartFresh;
 
   /// No description provided for @linkGateWordsOutdated.
   ///
   /// In pl, this message translates to:
-  /// **'To konto nie ma działających słów. Słowa sprzed rozpoczęcia od nowa go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.'**
+  /// **'To konto nie ma działających słów. Słowa sprzed resetu go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.'**
   String get linkGateWordsOutdated;
+
+  /// No description provided for @linkGateWordsChecking.
+  ///
+  /// In pl, this message translates to:
+  /// **'Sprawdzam, czy to konto ma działające słowa…'**
+  String get linkGateWordsChecking;
 
   /// No description provided for @linkGateCheckAgain.
   ///

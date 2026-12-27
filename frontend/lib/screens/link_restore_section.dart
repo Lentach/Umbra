@@ -33,19 +33,30 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
   bool _open = false;
   bool _malformed = false;
 
+  /// The server was asked whether the words work, and may still answer.
+  bool _asking = false;
+
   /// Asks again while nobody has said whether the words work.
   Timer? _askAgain;
   static const Duration _askEvery = Duration(seconds: 10);
 
-  void _ask() => context.read<EncryptionProvider>().refreshOwnAccountStatus();
+  Future<void> _ask() async {
+    setState(() => _asking = true);
+    await context.read<EncryptionProvider>().requestAccountLockStatus(
+      _askEvery,
+    );
+    if (mounted) setState(() => _asking = false);
+  }
 
+  /// A "no" is asked again too: new words may have been made on the old phone
+  /// since the server said it.
   void _openIt() {
     setState(() => _open = true);
-    if (context.read<EncryptionProvider>().hasRecoveryPhrase != null) return;
-    _ask();
+    if (context.read<EncryptionProvider>().hasRecoveryPhrase == true) return;
+    unawaited(_ask());
     _askAgain = Timer.periodic(_askEvery, (timer) {
       if (context.read<EncryptionProvider>().hasRecoveryPhrase == null) {
-        _ask();
+        unawaited(_ask());
       } else {
         timer.cancel();
       }
@@ -136,10 +147,11 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     // A restore that runs keeps its field and its line: the server's word on
     // the words can change under it.
     if (!busy && wordsWork != true) {
+      final waiting = _asking || wordsWork == null;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (wordsWork == null) ...[
+          if (waiting) ...[
             const Center(
               child: SizedBox(
                 height: 16,
@@ -150,19 +162,19 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
             const SizedBox(height: 8),
           ],
           Text(
-            wordsWork == null
-                ? l10n.linkGateCheckingBody
-                : l10n.linkGateWordsOutdated,
+            waiting ? l10n.linkGateWordsChecking : l10n.linkGateWordsOutdated,
             key: const Key('link-gate-words-closed'),
             textAlign: TextAlign.center,
             style: soft,
           ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            key: const Key('link-gate-check-again'),
-            onPressed: _ask,
-            child: Text(l10n.linkGateCheckAgain),
-          ),
+          if (!waiting) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              key: const Key('link-gate-check-again'),
+              onPressed: _ask,
+              child: Text(l10n.linkGateCheckAgain),
+            ),
+          ],
         ],
       );
     }
