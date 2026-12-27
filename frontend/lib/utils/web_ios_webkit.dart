@@ -1,10 +1,8 @@
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import 'web_ios_webkit_stub.dart'
     if (dart.library.js_interop) 'web_ios_webkit_web.dart' as impl;
 
-/// Set by a test that wants the web app of an iPhone.
-@visibleForTesting
+/// What [isIOSWebKit] answers in a test that sets it; `kIsWeb` stays false. No
+/// Flutter import here: the focus guard's probe compiles this file without it.
 bool? iosWebKitForTest;
 
 /// True on iPhone / iPad / iPod Safari and iPadOS desktop UA (WebKit).

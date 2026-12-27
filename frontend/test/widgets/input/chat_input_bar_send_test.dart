@@ -342,8 +342,8 @@ void main() {
 
   // iOS opens no keyboard for a focus given after the touch is over, and that of
   // a send is: the box would hold the focus and show no keyboard.
-  testWidgets('on an iPhone\'s web app a send leaves the keyboard as it was: '
-      'closed stays closed, open stays open', (tester) async {
+  testWidgets('on iOS WebKit a send leaves the keyboard as it was: closed '
+      'stays closed, open stays open', (tester) async {
     iosWebKitForTest = true;
     addTearDown(() => iosWebKitForTest = null);
     final state = await _pumpWithActiveConversation(tester);

@@ -1546,24 +1546,32 @@ void main() {
     await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
   });
 
-  testWidgets('on an iPhone\'s web app a picture sent with the keyboard closed '
-      'does not give the box the focus', (tester) async {
+  testWidgets('on iOS WebKit a picture gives the box no focus when it is out: '
+      'the keyboard was closed at its send, or while it went', (tester) async {
     iosWebKitForTest = true;
     addTearDown(() => iosWebKitForTest = null);
     final h = await pumpComposer(tester);
-    h.key.currentState!.attachmentControllerForTest.stage(
-      bytes: kTinyPng,
-      mimeType: 'image/png',
-      filename: 'pasted.png',
-    );
-    await tester.pumpAndSettle();
+    final state = h.key.currentState!;
     final focus = tester.widget<TextField>(find.byType(TextField)).focusNode!;
-    expect(focus.hasFocus, isFalse);
+    for (final closedMeanwhile in [false, true]) {
+      state.attachmentControllerForTest.stage(
+        bytes: kTinyPng,
+        mimeType: 'image/png',
+        filename: 'pasted.png',
+      );
+      if (closedMeanwhile) focus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, closedMeanwhile);
 
-    await tester.runAsync(h.key.currentState!.sendForTest);
-    await tester.pumpAndSettle();
-    expect(h.emitted, ['IMAGE']);
-    expect(focus.hasFocus, isFalse);
+      await tester.runAsync(() async {
+        final sending = state.sendForTest();
+        focus.unfocus();
+        await sending;
+      });
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isFalse, reason: 'meanwhile: $closedMeanwhile');
+    }
+    expect(h.emitted, ['IMAGE', 'IMAGE']);
   });
 
   // A3-CMP-06: the staged path ignored the edit, so the corrected text went

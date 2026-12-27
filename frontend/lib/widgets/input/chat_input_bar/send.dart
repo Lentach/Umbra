@@ -361,15 +361,15 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
 
   /// Asked at the tap on send; what it gives back is called once the message is
   /// on its way and opens the keyboard for the next one. Not from the emoji
-  /// panel, which stays (Telegram parity). On iOS WebKit only when the box has
-  /// the focus now: iOS opens no keyboard for a focus given after the touch, so
+  /// panel, which stays (Telegram parity). On iOS WebKit only when the box still
+  /// has the focus: iOS opens no keyboard for a focus given after the touch, so
   /// the box would hold the focus, under iOS's bar and without a keyboard.
   /// Without the focus the next tap opens it.
   VoidCallback _keyboardAfterSend() {
     if (_showEmojiPicker) return () {};
-    if (isIOSWebKit() && !_focusNode.hasFocus) return () {};
     return () => WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_focusNode.canRequestFocus) return;
+      if (isIOSWebKit() && !_focusNode.hasFocus) return;
       _focusBox();
     });
   }
