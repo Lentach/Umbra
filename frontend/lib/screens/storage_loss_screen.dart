@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../providers/conversations_provider.dart';
 import '../providers/encryption_provider.dart';
 import '../services/backup/history_backup.dart';
 import '../services/backup/history_backup_service.dart';
 import '../services/backup/storage_loss.dart';
-import '../services/contacts/contact_store.dart';
 import '../services/encryption_service.dart';
 import '../theme/rpg_theme.dart';
+import '../utils/history_backup_wiring.dart';
 import '../widgets/dialogs/backup_passphrase_dialog.dart';
 import '../widgets/settings_console.dart';
 import '../widgets/top_snackbar.dart';
@@ -55,19 +53,7 @@ class _StorageLossScreenState extends State<StorageLossScreen> {
   bool _restoring = false;
   String? _error;
 
-  HistoryBackupService _service() {
-    final injected = widget.service;
-    if (injected != null) return injected;
-    final encryption = context.read<EncryptionProvider>();
-    final conversations = context.read<ConversationsProvider>();
-    return HistoryBackupService(
-      open: () => encryption.encryptionService.contentKv,
-      allocateLocalIds: (count) async =>
-          conversations.contactStore?.allocateLocalIds(count),
-      tombstones: encryption.encryptionService.boxTombstoneSnapshot,
-      onImported: encryption.encryptionService.forgetWireClaims,
-    );
-  }
+  HistoryBackupService _service() => widget.service ?? historyBackupOf(context);
 
   void _continueWithoutRestore() {
     StorageLoss.acknowledge();

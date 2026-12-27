@@ -46,12 +46,17 @@ class HistoryBackupService {
     Future<int?> Function(int count)? allocateLocalIds,
     Future<bool Function(({int senderId, String wireId}) wire)> Function()?
     tombstones,
+    Future<({int back, Set<int> goneChats})?> Function(
+      List<ContactRecord> contacts,
+    )?
+    restoreContacts,
     void Function()? onImported,
   }) : _open = open,
        _codec = codec ?? HistoryBackupCodec(),
        _emit = emit ?? emitBackupFile,
        _allocateLocalIds = allocateLocalIds,
        _tombstones = tombstones,
+       _restoreContacts = restoreContacts,
        _onImported = onImported;
 
   final Future<ContentKv> Function() _open;
@@ -69,8 +74,17 @@ class HistoryBackupService {
   /// (`EncryptionService.boxTombstoneSnapshot`): their file copies stay out.
   final Future<bool Function(_Wire wire)> Function()? _tombstones;
 
-  /// Told once rows were written behind the store's back — the owner of the
-  /// wire-id cache (`EncryptionService.forgetWireClaims`) must rescan.
+  /// Writes the contacts the file names into the open contact store
+  /// (`ContactStoreEnded.restoreFromFile`) and says how many came, and whose
+  /// chats have no place here. Null, or answering null (a closed store, a
+  /// refused write), means a file naming contacts cannot be imported now.
+  final Future<({int back, Set<int> goneChats})?> Function(
+    List<ContactRecord> contacts,
+  )?
+  _restoreContacts;
+
+  /// Told once something was written: whoever keeps a view of the messages
+  /// (`EncryptionService.forgetWireClaims`) or of the contacts looks again.
   final void Function()? _onImported;
 
   /// Hands the finished file to the platform — a share sheet on native, a
@@ -227,8 +241,10 @@ class HistoryBackupService {
       for (final MapEntry(:key, :value) in payload.contacts.entries)
         if (key.startsWith(contactPre) && !live.containsKey(key)) key: value,
     };
-    // Every id is issued BEFORE the first write: a refused allocation leaves
-    // the store exactly as it was.
+    // Every id is issued BEFORE the first write, and the contacts, which need
+    // the open store too, are that write: a closed store leaves everything
+    // exactly as it was, and a contact the disk refuses leaves no message
+    // without its person.
     final ids = await _mapLocalIds(
       rows: rows,
       contactRows: contactRows,
@@ -237,10 +253,28 @@ class HistoryBackupService {
       rawPre: rawPre,
     );
 
+    final people = [
+      for (final value in contactRows.values)
+        ?_contactOf(_withKeptMoved(value, ids.to)),
+    ];
+    final came = people.isEmpty
+        ? (back: 0, goneChats: const <int>{})
+        : await _restoreContacts?.call(people);
+    if (came == null) throw HistoryBackupStoreUnavailable();
+    final contacts = came.back;
+    final homeless = {
+      for (final MapEntry(:key, :value) in rows.entries)
+        if (key.startsWith(recordPre) &&
+            came.goneChats.contains(
+              _decode(value)?[PlaintextRecordCodec.conversationIdKey],
+            ))
+          key.substring(recordPre.length),
+    };
+
     var records = 0;
-    var contacts = 0;
     for (final MapEntry(:key, :value) in rows.entries) {
       final prefix = key.startsWith(recordPre) ? recordPre : rawPre;
+      if (homeless.contains(key.substring(prefix.length))) continue;
       final local = _localIdOf(key, prefix);
       if (local != null && ids.skip.contains(local)) continue;
       final target = local == null ? key : '$prefix${ids.to[local]}';
@@ -248,10 +282,7 @@ class HistoryBackupService {
       final row = prefix == recordPre ? _withReplyMoved(value, ids.to) : value;
       if (await kv.setString(target, row)) records++;
     }
-    for (final MapEntry(:key, :value) in contactRows.entries) {
-      if (await kv.setString(key, _withKeptMoved(value, ids.to))) contacts++;
-    }
-    if (records > 0) _onImported?.call();
+    if (records > 0 || contacts > 0) _onImported?.call();
     E2ePersistentDiag.record('HISTORY_BACKUP_IMPORTED', {
       'records': records,
       'contacts': contacts,
@@ -335,7 +366,7 @@ class HistoryBackupService {
     ];
     if (fresh.isNotEmpty) {
       final first = await _allocateLocalIds?.call(fresh.length);
-      if (first == null) throw HistoryBackupLocalIdsUnavailable();
+      if (first == null) throw HistoryBackupStoreUnavailable();
       for (final (i, id) in fresh.indexed) {
         to[id] = first + i;
       }
@@ -354,6 +385,17 @@ class HistoryBackupService {
       final decoded = jsonDecode(raw);
       return decoded is Map<String, dynamic> ? decoded : null;
     } on FormatException {
+      return null;
+    }
+  }
+
+  /// Null for a row this build cannot read: the rest of the file still comes.
+  static ContactRecord? _contactOf(String raw) {
+    final json = _decode(raw);
+    if (json == null) return null;
+    try {
+      return ContactRecord.fromJson(json);
+    } on Object catch (_) {
       return null;
     }
   }
@@ -412,11 +454,12 @@ class HistoryBackupService {
   }
 }
 
-/// The file names box messages by LOCAL id, and no allocator answered (the
-/// contact store is closed or was never wired). Thrown before anything is
-/// written: importing them under their old ids could overwrite or shadow a
-/// message this device received since. Retry once the store is open.
-class HistoryBackupLocalIdsUnavailable implements Exception {
+/// The file names box messages by LOCAL id or contacts, and the contact store
+/// is closed (or was never wired), or the disk refused a contact. Thrown
+/// before any message is written: importing messages under their old ids could
+/// overwrite or shadow one this device received since, and contacts written
+/// past the store stay unseen until a restart. It can be tried again.
+class HistoryBackupStoreUnavailable implements Exception {
   @override
-  String toString() => 'HistoryBackupLocalIdsUnavailable';
+  String toString() => 'HistoryBackupStoreUnavailable';
 }

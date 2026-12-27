@@ -4,15 +4,18 @@ import 'dart:typed_data';
 import 'package:fireplace/services/backup/backup_file_fate.dart';
 import 'package:fireplace/services/backup/history_backup.dart';
 import 'package:fireplace/services/backup/history_backup_service.dart';
+import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/passcode_fakes.dart';
+import '../../support/stamp_aside.dart';
 
 HistoryBackupCodec _codec() =>
     HistoryBackupCodec(kdf: FakePasscodeKdf(), sealer: FakeContentSealer());
@@ -167,7 +170,7 @@ void main() {
           userId: 7,
           records: {'e2e_7_decrypted_1': 'from-backup',
             'e2e_7_decrypted_2': 'new'},
-          contacts: {'e2e_7_contact_v1_42': 'peer'},
+          contacts: {},
         ),
         'pw',
       );
@@ -179,10 +182,9 @@ void main() {
         passphrase: 'pw',
       );
 
-      expect(counts, (records: 1, contacts: 1));
+      expect(counts, (records: 1, contacts: 0));
       expect(kv.getString('e2e_7_decrypted_1'), 'live-and-newer');
       expect(kv.getString('e2e_7_decrypted_2'), 'new');
-      expect(kv.getString('e2e_7_contact_v1_42'), 'peer');
     });
 
     test("another account's backup is refused before anything is written",
@@ -324,6 +326,7 @@ void main() {
           tombstoneReads++;
           return enc.boxTombstoneSnapshot();
         },
+        restoreContacts: store.restoreFromFile,
         onImported: enc.forgetWireClaims,
       );
       // A box message received after the loss, before the import, and the
@@ -551,10 +554,174 @@ void main() {
 
       await expectLater(
         service.importBytes(userId: 7, bytes: bytes, passphrase: 'pw'),
-        throwsA(isA<HistoryBackupLocalIdsUnavailable>()),
+        throwsA(isA<HistoryBackupStoreUnavailable>()),
       );
       expect(await enc.getDecryptedContent(1), isNull);
       expect(await content(x), 'live');
+    });
+
+    // The file carries a contact as the phone that wrote it held it, with that
+    // phone's own queues and its notes on who knows them. Taken as they are,
+    // this phone believes that the friend knows where to write to.
+    group('the contacts of the file', () {
+      ContactRecord friend(int id, {String name = 'peer'}) => ContactRecord(
+        userId: id,
+        username: '$name$id',
+        tag: '0001',
+        state: ContactState.friend,
+        outbound: const [
+          ContactOutbound(
+            peerDeviceId: 1,
+            sid: 'THEIRSID',
+            sealPub: 'THEIRPUB',
+            idk: 'THEIRKEY',
+          ),
+        ],
+        queues: const [
+          ContactQueue(
+            rid: 'RID',
+            sid: 'SID',
+            nid: 'NID',
+            authPriv: 'AUTH',
+            sealPriv: 'SEAL',
+            sealPub: 'PUB',
+            ackedBy: [1],
+          ),
+        ],
+      );
+
+      Future<HistoryBackupCounts> import(List<ContactRecord> contacts) async =>
+          service.importBytes(
+            userId: 7,
+            bytes: await _codec().seal(
+              HistoryBackupPayload(
+                userId: 7,
+                records: {
+                  'e2e_7_decrypted_1': jsonEncode({'content': 'server-row'}),
+                },
+                contacts: {
+                  for (final r in contacts)
+                    ContactStore.recordKey(7, r.userId): jsonEncode(r.toJson()),
+                },
+              ),
+              'pw',
+            ),
+            passphrase: 'pw',
+          );
+
+      test('are there at once, with the way to them and without the queues of '
+          'the phone that wrote the file', () async {
+        expect((await import([friend(42)])).contacts, 1);
+
+        final here = store.byUserId(42)!;
+        expect(here.username, 'peer42');
+        expect(here.outbound.single.sid, 'THEIRSID');
+        expect(here.queues, isEmpty);
+      });
+
+      test('never replace one that is here', () async {
+        await store.update(42, (_) => friend(42, name: 'live'));
+
+        expect((await import([friend(42, name: 'old')])).contacts, 0);
+
+        expect(store.byUserId(42)?.username, 'live42');
+        expect(store.byUserId(42)?.queues, hasLength(1));
+      });
+
+      test('do not bring back who was taken out here, nor who only waits to '
+          'go', () async {
+        await store.update(42, (_) => friend(42));
+        await store.remove(42);
+
+        final counts = await import([
+          friend(42),
+          friend(43).copyWith(state: ContactState.former),
+        ]);
+
+        expect(counts.contacts, 0);
+        expect(store.byUserId(42), isNull);
+        expect(store.byUserId(43), isNull);
+      });
+
+      test('the texts of who was taken out here stay out too: no chat would '
+          'show them', () async {
+        const theirs = 281474976710701;
+        const others = 281474976710702;
+        ContactRecord with_(int id, int chat) =>
+            friend(id).copyWith(legacy: ContactLegacy(conversationId: chat));
+        await store.update(42, (_) => with_(42, theirs));
+        await store.remove(42);
+        String text(String content, int chat) => jsonEncode({
+          'content': content,
+          PlaintextRecordCodec.conversationIdKey: chat,
+        });
+
+        final counts = await service.importBytes(
+          userId: 7,
+          bytes: await _codec().seal(
+            HistoryBackupPayload(
+              userId: 7,
+              records: {
+                'e2e_7_decrypted_1': text('of the person taken out', theirs),
+                'e2e_7_decrypt_raw_v1_1': 'its raw row',
+                'e2e_7_decrypted_2': text('of a friend', others),
+              },
+              contacts: {
+                for (final r in [with_(42, theirs), with_(43, others)])
+                  ContactStore.recordKey(7, r.userId): jsonEncode(r.toJson()),
+              },
+            ),
+            'pw',
+          ),
+          passphrase: 'pw',
+        );
+
+        expect(counts, (records: 1, contacts: 1));
+        expect(await enc.getDecryptedContent(1), isNull);
+        expect(
+          (await enc.contentKv).getKeys().where((k) => k.endsWith('_1')),
+          isEmpty,
+        );
+        expect((await enc.getDecryptedContent(2))?['content'], 'of a friend');
+      });
+
+      test('that the disk refuses end the import: it can be tried again',
+          () async {
+        store.close();
+        final disk = _NoContacts(await enc.contentKv);
+        store = ContactStore(
+          open: () async => disk,
+          lock: <T>(_, action) => action(),
+          accepts: (_) => true,
+        );
+        await store.open(7);
+        service = HistoryBackupService(
+          open: () => enc.contentKv,
+          codec: _codec(),
+          allocateLocalIds: store.allocateLocalIds,
+          restoreContacts: store.restoreFromFile,
+        );
+
+        await expectLater(
+          import([friend(42)]),
+          throwsA(isA<HistoryBackupStoreUnavailable>()),
+        );
+        expect(await enc.getDecryptedContent(1), isNull);
+
+        disk.refuses = false;
+        expect(await import([friend(42)]), (records: 1, contacts: 1));
+      });
+
+      test('need an open store: closed, nothing at all is written', () async {
+        store.close();
+
+        await expectLater(
+          import([friend(42)]),
+          throwsA(isA<HistoryBackupStoreUnavailable>()),
+        );
+
+        expect(await enc.getDecryptedContent(1), isNull);
+      });
     });
 
     test("a kept request's replay id moves off a live one", () async {
@@ -566,7 +733,11 @@ void main() {
           records: const {},
           contacts: {
             'e2e_7_contact_v1_42': jsonEncode({
+              'v': 1,
               'userId': 42,
+              'username': 'peer42',
+              'tag': '0001',
+              'state': 'pendingIn',
               'box': {
                 'at': 0,
                 'kept': [
@@ -592,4 +763,14 @@ void main() {
       expect(lid, isNot(x));
     });
   });
+}
+
+/// A disk that takes everything but a contact.
+class _NoContacts extends StampAside {
+  _NoContacts(super.inner);
+  bool refuses = true;
+  @override
+  Future<bool> setString(String key, String value) async =>
+      !(refuses && key.startsWith('e2e_7_contact_v1_')) &&
+      await super.setString(key, value);
 }
