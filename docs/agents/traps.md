@@ -1029,6 +1029,10 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **An emulator does not end with its task** — end `emulator.exe` and `qemu-system-…` by number (`2026-12-27-move-to-a-new-phone-tried.md`).
 - **A helper's `.output` file can be empty** — its report is the input of the `SubagentHandback` call in `subagents/agent-<id>.jsonl` (`2026-12-27-second-device-plan.md`).
 - **Bash reads a script while it runs it** — editing it meanwhile gives a syntax error at a line that is fine; copy it or wait (`2026-12-27-new-phone-repaired.md`).
+- **Android's share window answers the app only when the app is in front again** (`share_plus`, `onActivityResult`) — whoever goes from Gmail straight to the new phone never lets the code after `share()` run (`2026-12-27-new-phone-repaired.md`).
+- **A kit has to start the app as the launcher does** (`MAIN` + `LAUNCHER`, flags `0x10200000`) — any other `am start` begins a task with other marks, and the icon then lays a second window over a foreign page in it (`2026-12-27-new-phone-repaired.md`).
+- **What lies in `MaterialApp.builder` has no Navigator** — `showDialog` from `PasscodeGate`'s layers opens nothing, and a test that puts the page under `home:` does not see it (`2026-12-27-new-phone-repaired.md`).
+- **Stopping a background task takes the console from what it started** — a node driver begun in it lives on, but every program it calls comes back empty; start drivers detached (`nohup … &`) and by themselves (`2026-12-27-new-phone-repaired.md`).
 
 ## Handoff / LATEST budget history
 - **2026-08-14, owner decision: per-entry WORD budgets (≤3900 total / ≤700 per entry) were REMOVED** — the shared banner counted as an "entry", so adding a genuinely new binding fact to it got the commit BLOCKED, and the cheapest escape was deleting evidence from a summary written minutes earlier; three sessions in a row burned time on the arithmetic instead of the handoff.
