@@ -60,11 +60,40 @@ class _Lists extends MessagingProvider {
 }
 
 /// A friend who comes only from the history file is a friend at once: in the
-/// lists, with the last text of the chat, and with the pass behind him that
-/// makes texts to him possible. It used to take a restart.
+/// lists, with the last text of the chat, and their devices are looked up,
+/// without which a text to them waits. It used to take a restart.
 void main() {
-  testWidgets('a friend from the file is there without a restart, and texts '
-      'to them can go', (tester) async {
+  const chat = 281474976710700;
+
+  Map<String, Object> text(String content, int sender, int inChat) => {
+    'content': content,
+    'senderId': sender,
+    PlaintextRecordCodec.conversationIdKey: inChat,
+    PlaintextRecordCodec.createdAtKey: DateTime.utc(
+      2026,
+      12,
+      20,
+    ).millisecondsSinceEpoch,
+  };
+
+  ContactRecord friendOf(int id, int inChat) => ContactRecord(
+    userId: id,
+    username: 'peer$id',
+    tag: '0001',
+    state: ContactState.friend,
+    legacy: ContactLegacy(conversationId: inChat),
+  );
+
+  /// Reads a file with friend 42 and one text of theirs in on a phone that
+  /// is [online], or was started without a network and gets one afterwards.
+  /// [before]: what this phone holds already.
+  Future<({FriendsProvider friends, ConversationsProvider chats, _Lists lists})>
+  readIn(
+    WidgetTester tester, {
+    required bool online,
+    Future<void> Function(ContactStore store, EncryptionService service)?
+    before,
+  }) async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     final service = EncryptionService();
@@ -76,12 +105,18 @@ void main() {
     late final _Lists lists;
     late final ConnectionProvider connection;
     late final HistoryBackupCodec codec;
-    await tester.runAsync(() async {
+    Future<void> networkIsThere() async {
       await service.initialize(
         7,
         checkServerIdentity: () async =>
             const ServerIdentityGuard(exists: false),
       );
+      socket.ready();
+      keys.onE2EReady?.call();
+      await pumpEventQueue();
+    }
+
+    await tester.runAsync(() async {
       codec = HistoryBackupCodec(
         kdf: FakePasscodeKdf(),
         sealer: FakeContentSealer(),
@@ -104,9 +139,8 @@ void main() {
         );
       await connection.connect(7, 'jwt', 'http://t', immediate: true);
       await store.setSelf(UserModel(id: 7, username: 'me', tag: '0007'));
-      socket.ready();
-      keys.onE2EReady?.call();
-      await pumpEventQueue();
+      await before?.call(store, service);
+      if (online) await networkIsThere();
     });
     addTearDown(() => connection.disconnect(isLogout: true));
 
@@ -126,35 +160,22 @@ void main() {
         ),
       ),
     );
-    expect(friends.friends, isEmpty, reason: 'precondition');
+    expect(friends.friends.where((f) => f.id == 42), isEmpty);
 
-    const chat = 281474976710700;
-    final text = {
-      'content': 'an old text',
-      'senderId': 42,
-      PlaintextRecordCodec.conversationIdKey: chat,
-      PlaintextRecordCodec.createdAtKey: DateTime.utc(
-        2026,
-        12,
-        20,
-      ).millisecondsSinceEpoch,
-    };
     await tester.runAsync(() async {
       final counts = await backup.importBytes(
         userId: 7,
         bytes: await codec.seal(
           HistoryBackupPayload(
             userId: 7,
-            records: {'e2e_7_decrypted_$kFirstLocalMessageId': jsonEncode(text)},
+            records: {
+              'e2e_7_decrypted_$kFirstLocalMessageId': jsonEncode(
+                text('an old text', 42, chat),
+              ),
+            },
             contacts: {
               ContactStore.recordKey(7, 42): jsonEncode(
-                ContactRecord(
-                  userId: 42,
-                  username: 'peer42',
-                  tag: '0001',
-                  state: ContactState.friend,
-                  legacy: const ContactLegacy(conversationId: chat),
-                ).toJson(),
+                friendOf(42, chat).toJson(),
               ),
             },
           ),
@@ -163,12 +184,55 @@ void main() {
         passphrase: 'pw',
       );
       expect(counts, (records: 1, contacts: 1));
-      await pumpEventQueue(times: 100);
+      if (!online) await networkIsThere();
     });
+    // The pass over the stored rows reads the disk, in steps of the real and of
+    // the test's clock: wait for what it brings.
+    for (var i = 0; i < 100 && chats.lastMessages[chat] == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    return (friends: friends, chats: chats, lists: lists);
+  }
+
+  testWidgets('a friend from the file is there without a restart, with the '
+      'last text, and their devices are looked up', (tester) async {
+    final (:friends, :chats, :lists) = await readIn(tester, online: true);
 
     expect([for (final f in friends.friends) f.id], [42]);
     expect([for (final c in chats.conversations) c.id], [chat]);
     expect(lists.passes.last, [42]);
     expect(chats.lastMessages[chat]?.content, 'an old text');
+  });
+
+  // The first pass over the stored rows needs this phone's keys, which come
+  // with the network. A file read in before that must not use the pass up.
+  testWidgets('read in without a network: once it is there every chat has its '
+      'last line and its badge', (tester) async {
+    const here = 281474976710710;
+    final (:friends, :chats, :lists) = await readIn(
+      tester,
+      online: false,
+      before: (store, service) async {
+        await store.update(41, (_) => friendOf(41, here));
+        await store.allocateLocalIds(5);
+        await (await service.contentKv).setString(
+          'e2e_7_decrypted_${kFirstLocalMessageId + 1}',
+          jsonEncode(text('already here', 41, here)),
+        );
+        await (await service.contentKv).setString(
+          'e2e_7_boxseen_v1',
+          jsonEncode({'b': 0, 'c': <String, int>{}}),
+        );
+      },
+    );
+
+    expect([for (final f in friends.friends) f.id]..sort(), [41, 42]);
+    expect(lists.passes, isNotEmpty);
+    expect(chats.lastMessages[here]?.content, 'already here');
+    expect(chats.lastMessages[chat]?.content, 'an old text');
+    expect(chats.getUnreadCount(here), 1);
   });
 }

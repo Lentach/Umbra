@@ -8,12 +8,14 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/encryption_service.dart';
+import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/passcode_fakes.dart';
+import '../../support/stamp_aside.dart';
 
 HistoryBackupCodec _codec() =>
     HistoryBackupCodec(kdf: FakePasscodeKdf(), sealer: FakeContentSealer());
@@ -552,7 +554,7 @@ void main() {
 
       await expectLater(
         service.importBytes(userId: 7, bytes: bytes, passphrase: 'pw'),
-        throwsA(isA<HistoryBackupLocalIdsUnavailable>()),
+        throwsA(isA<HistoryBackupStoreUnavailable>()),
       );
       expect(await enc.getDecryptedContent(1), isNull);
       expect(await content(x), 'live');
@@ -641,12 +643,81 @@ void main() {
         expect(store.byUserId(43), isNull);
       });
 
+      test('the texts of who was taken out here stay out too: no chat would '
+          'show them', () async {
+        const theirs = 281474976710701;
+        const others = 281474976710702;
+        ContactRecord with_(int id, int chat) =>
+            friend(id).copyWith(legacy: ContactLegacy(conversationId: chat));
+        await store.update(42, (_) => with_(42, theirs));
+        await store.remove(42);
+        String text(String content, int chat) => jsonEncode({
+          'content': content,
+          PlaintextRecordCodec.conversationIdKey: chat,
+        });
+
+        final counts = await service.importBytes(
+          userId: 7,
+          bytes: await _codec().seal(
+            HistoryBackupPayload(
+              userId: 7,
+              records: {
+                'e2e_7_decrypted_1': text('of the person taken out', theirs),
+                'e2e_7_decrypt_raw_v1_1': 'its raw row',
+                'e2e_7_decrypted_2': text('of a friend', others),
+              },
+              contacts: {
+                for (final r in [with_(42, theirs), with_(43, others)])
+                  ContactStore.recordKey(7, r.userId): jsonEncode(r.toJson()),
+              },
+            ),
+            'pw',
+          ),
+          passphrase: 'pw',
+        );
+
+        expect(counts, (records: 1, contacts: 1));
+        expect(await enc.getDecryptedContent(1), isNull);
+        expect(
+          (await enc.contentKv).getKeys().where((k) => k.endsWith('_1')),
+          isEmpty,
+        );
+        expect((await enc.getDecryptedContent(2))?['content'], 'of a friend');
+      });
+
+      test('that the disk refuses end the import: it can be tried again',
+          () async {
+        store.close();
+        final disk = _NoContacts(await enc.contentKv);
+        store = ContactStore(
+          open: () async => disk,
+          lock: <T>(_, action) => action(),
+          accepts: (_) => true,
+        );
+        await store.open(7);
+        service = HistoryBackupService(
+          open: () => enc.contentKv,
+          codec: _codec(),
+          allocateLocalIds: store.allocateLocalIds,
+          restoreContacts: store.restoreFromFile,
+        );
+
+        await expectLater(
+          import([friend(42)]),
+          throwsA(isA<HistoryBackupStoreUnavailable>()),
+        );
+        expect(await enc.getDecryptedContent(1), isNull);
+
+        disk.refuses = false;
+        expect(await import([friend(42)]), (records: 1, contacts: 1));
+      });
+
       test('need an open store: closed, nothing at all is written', () async {
         store.close();
 
         await expectLater(
           import([friend(42)]),
-          throwsA(isA<HistoryBackupLocalIdsUnavailable>()),
+          throwsA(isA<HistoryBackupStoreUnavailable>()),
         );
 
         expect(await enc.getDecryptedContent(1), isNull);
@@ -692,4 +763,14 @@ void main() {
       expect(lid, isNot(x));
     });
   });
+}
+
+/// A disk that takes everything but a contact.
+class _NoContacts extends StampAside {
+  _NoContacts(super.inner);
+  bool refuses = true;
+  @override
+  Future<bool> setString(String key, String value) async =>
+      !(refuses && key.startsWith('e2e_7_contact_v1_')) &&
+      await super.setString(key, value);
 }
