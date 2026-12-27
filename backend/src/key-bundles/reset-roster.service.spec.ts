@@ -81,7 +81,13 @@ describe('ResetRosterService', () => {
     // Re-using id 1 would let the §5.3 legacy fallback serve the OLD device
     // 1's ciphertext to a device holding a brand-new identity — a
     // foreign-ratchet decrypt over the only copy of that plaintext.
-    expect(devicesService.allocateDeviceId).toHaveBeenCalledWith(USER_ID);
+    // Inside THIS transaction: the row lock the allocation takes on the
+    // account then puts two teardowns in order, and the second one's
+    // `revokeAllExcept` sees the device the first one inserted.
+    expect(devicesService.allocateDeviceId).toHaveBeenCalledWith(
+      USER_ID,
+      manager,
+    );
     expect(result.deviceId).toBe(4);
     expect(deviceInsert).toHaveBeenCalledWith(
       expect.objectContaining({

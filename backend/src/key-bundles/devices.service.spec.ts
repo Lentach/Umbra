@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { IsNull } from 'typeorm';
+import { EntityManager, IsNull } from 'typeorm';
 import { Device } from './device.entity';
 import { DevicesService } from './devices.service';
 
@@ -322,6 +322,17 @@ describe('DevicesService', () => {
       expect(sql).toContain('"nextDeviceId" - 1');
       expect(sql).not.toContain('SELECT'); // no read-then-write
       expect(params).toEqual([7]);
+    });
+
+    it("runs on the caller's transaction when it is handed one", async () => {
+      const manager = { query: jest.fn().mockResolvedValue(returning(4)) };
+
+      await expect(
+        service.allocateDeviceId(7, manager as unknown as EntityManager),
+      ).resolves.toBe(4);
+
+      expect(manager.query).toHaveBeenCalledTimes(1);
+      expect(repo.query).not.toHaveBeenCalled();
     });
   });
 });

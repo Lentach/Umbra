@@ -205,12 +205,19 @@ export class DevicesService {
    * monotonic-never-reused, not dense (spec §12 Stage-0 amendment (a)).
    * Callers arrive in T3 (`openProvisioning` memoizes one allocation per
    * provisioningId) and in T6 (§6.2 reset never re-mints device 1).
+   *
+   * `manager` is the caller's transaction: the lock on the user row is then
+   * held until it ends, which puts two roster teardowns of one account in
+   * order. Without one the lock ends with this statement.
    */
-  async allocateDeviceId(userId: number): Promise<number> {
+  async allocateDeviceId(
+    userId: number,
+    manager?: EntityManager,
+  ): Promise<number> {
     // repo.query() returns [rows, rowCount] for UPDATE ... RETURNING
     // (backend/CLAUDE.md §4) — reading the bare result would be the rows
     // ARRAY, the trap that broke OTP claims once already.
-    const [rows] = await this.deviceRepo.query<
+    const [rows] = await (manager ?? this.deviceRepo).query<
       [Array<{ allocatedId: number }>, number]
     >(
       `UPDATE users

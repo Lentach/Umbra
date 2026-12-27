@@ -21,6 +21,7 @@ describe('ChatKeyExchangeService', () => {
   let identityResetService: {
     requestReset: jest.Mock;
     cancelReset: jest.Mock;
+    settleAfterRestore: jest.Mock;
     getStatusForUser: jest.Mock;
     setRecoveryKey: jest.Mock;
     getIdentityBackup: jest.Mock;
@@ -114,6 +115,7 @@ describe('ChatKeyExchangeService', () => {
     identityResetService = {
       requestReset: jest.fn(),
       cancelReset: jest.fn().mockResolvedValue(false),
+      settleAfterRestore: jest.fn().mockResolvedValue(undefined),
       getStatusForUser: jest.fn().mockResolvedValue(null),
       setRecoveryKey: jest.fn().mockResolvedValue(undefined),
       // (lxxviii): no backup stored unless a test opts in.
@@ -672,6 +674,63 @@ describe('ChatKeyExchangeService', () => {
         expect(kicked.disconnect).toHaveBeenCalled();
       });
 
+      it('settles what the account still had running, once, between the teardown and the answer', async () => {
+        restoreAuthorized();
+
+        await service.handleUploadKeyBundle(
+          mockClient as Socket,
+          validData,
+          mockServer as Server,
+        );
+
+        const settle = identityResetService.settleAfterRestore;
+        expect(settle.mock.calls).toEqual([[1]]);
+        expect(settle.mock.invocationCallOrder[0]).toBeGreaterThan(
+          resetRosterService.applyAfterReset.mock.invocationCallOrder[0],
+        );
+        // The status the app asks for after this answer has to be the new one.
+        expect(settle.mock.invocationCallOrder[0]).toBeLessThan(
+          (mockClient.emit as jest.Mock).mock.invocationCallOrder[0],
+        );
+      });
+
+      it('a settle that fails does not take the success answer away', async () => {
+        restoreAuthorized();
+        const errorSpy = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        identityResetService.settleAfterRestore.mockRejectedValueOnce(
+          new Error('db gone'),
+        );
+
+        await service.handleUploadKeyBundle(
+          mockClient as Socket,
+          validData,
+          mockServer as Server,
+        );
+
+        expect(mockClient.emit).toHaveBeenCalledWith(
+          'keyBundleUploaded',
+          expect.objectContaining({ success: true, restored: true }),
+        );
+        expect(mockClient.emit).not.toHaveBeenCalledWith(
+          'error',
+          expect.anything(),
+        );
+        expect(errorSpy).toHaveBeenCalled();
+        errorSpy.mockRestore();
+      });
+
+      it('an ordinary upload settles nothing', async () => {
+        await service.handleUploadKeyBundle(
+          mockClient as Socket,
+          validData,
+          mockServer as Server,
+        );
+
+        expect(identityResetService.settleAfterRestore).not.toHaveBeenCalled();
+      });
+
       it('a refused restore proof acks restore_refused and touches nothing', async () => {
         keyBundlesService.upsertKeyBundle.mockRejectedValue(
           new IdentityRestoreRefusedError(),
@@ -753,6 +812,17 @@ describe('ChatKeyExchangeService', () => {
         expect(delivered).toEqual([]);
         expect(sibling.disconnect).not.toHaveBeenCalled();
         expect(mockClient.to).not.toHaveBeenCalled();
+      });
+
+      it('settles what the account still had running, without a teardown too', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(false);
+
+        await run();
+
+        expect(identityResetService.settleAfterRestore.mock.calls).toEqual([
+          [1],
+        ]);
       });
 
       it('the owed-enrolment offer stays null: device 1 is still live', async () => {

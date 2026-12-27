@@ -76,8 +76,11 @@ export class ResetRosterService {
     let nextListVersion = 1;
     await this.dataSource.transaction(async (manager) => {
       // Allocated, never re-minted: the counter is monotonic and is left
-      // untouched by the rest of this teardown ((f)(i)+(f)(iv)).
-      deviceId = await this.devicesService.allocateDeviceId(userId);
+      // untouched by the rest of this teardown ((f)(i)+(f)(iv)). On THIS
+      // transaction, so that it holds the user row until the end: a second
+      // teardown of the account waits here, and its `revokeAllExcept` below
+      // then sees the device this one inserted.
+      deviceId = await this.devicesService.allocateDeviceId(userId, manager);
 
       // The recovering device's row comes first, so the account is never
       // momentarily left with no live device.

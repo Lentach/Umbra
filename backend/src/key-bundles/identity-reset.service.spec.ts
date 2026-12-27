@@ -15,6 +15,7 @@ import {
   TIMING_SAFE_DUMMY_VERIFIER,
 } from './identity-reset.service';
 import { AccountAuthorization } from './account-authorization.entity';
+import { IdentityChangeAudit } from './identity-change-audit.entity';
 import { IdentityResetRequest } from './identity-reset-request.entity';
 import { RecoveryKey } from './recovery-key.entity';
 
@@ -131,6 +132,7 @@ describe('IdentityResetService (reset ceremony §6.2 / recovery key §6.2.1)', (
   let resetRepo: Record<string, jest.Mock>;
   let recoveryRepo: Record<string, jest.Mock>;
   let authorizationRepo: Record<string, jest.Mock>;
+  let identityChangeRepo: Record<string, jest.Mock>;
   let resetBuilder: BuilderMock;
   let recoveryBuilder: BuilderMock;
   let warnSpy: jest.SpyInstance;
@@ -160,6 +162,8 @@ describe('IdentityResetService (reset ceremony §6.2 / recovery key §6.2.1)', (
     authorizationRepo = {
       findOne: jest.fn().mockResolvedValue({ userId: 7 }),
     };
+    // The account's identity never changed unless a test says so.
+    identityChangeRepo = { findOne: jest.fn().mockResolvedValue(null) };
 
     // The service spends the phrase and creates the row inside ONE
     // transaction; the manager hands back the same mocks.
@@ -190,6 +194,10 @@ describe('IdentityResetService (reset ceremony §6.2 / recovery key §6.2.1)', (
         {
           provide: getRepositoryToken(AccountAuthorization),
           useValue: authorizationRepo,
+        },
+        {
+          provide: getRepositoryToken(IdentityChangeAudit),
+          useValue: identityChangeRepo,
         },
         { provide: DataSource, useValue: dataSource },
       ],
@@ -1184,9 +1192,6 @@ describe('IdentityResetService (reset ceremony §6.2 / recovery key §6.2.1)', (
 
       await expect(service.getIdentityBackup(7)).resolves.toBeNull();
       await expect(service.hasIdentityBackup(7)).resolves.toBe(false);
-      // (lxxxiii) clause 4: but it IS a phrase — the Chats nudge must not ask
-      // its owner for one.
-      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
     });
 
     it('no recovery row at all means no backup', async () => {
@@ -1194,7 +1199,126 @@ describe('IdentityResetService (reset ceremony §6.2 / recovery key §6.2.1)', (
 
       await expect(service.getIdentityBackup(7)).resolves.toBeNull();
       await expect(service.hasIdentityBackup(7)).resolves.toBe(false);
+    });
+  });
+
+  // The flag asks the account for words when it has none that WORK. On a
+  // locked account words work only if they seal the identity it has now.
+  describe('hasRecoveryPhrase', () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 11, 1, hour));
+    const words = (row: Record<string, unknown> = {}) =>
+      recoveryRepo.findOne.mockResolvedValue({
+        id: 3,
+        userId: 7,
+        backupBlob: 'c2VhbGVkLWJsb2I=',
+        createdAt: at(9),
+        backupUpdatedAt: at(9),
+        usedAt: null,
+        ...row,
+      });
+    const identityChangedAt = (hour: number) =>
+      identityChangeRepo.findOne.mockResolvedValue({ createdAt: at(hour) });
+    const notLocked = () => authorizationRepo.findOne.mockResolvedValue(null);
+
+    it('no row: the account has no words', async () => {
       await expect(service.hasRecoveryPhrase(7)).resolves.toBe(false);
+    });
+
+    it('not locked: any row counts, with or without a sealed copy, older than the keys or not', async () => {
+      // (lxxxiii) clause 4: a verifier-only row still resets the password, so
+      // its owner is not asked for words.
+      notLocked();
+      words({ backupBlob: null, backupUpdatedAt: null });
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
+
+      words();
+      identityChangedAt(12);
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
+    });
+
+    it('locked, a row without a sealed copy: such words cannot open the account', async () => {
+      words({ backupBlob: null, backupUpdatedAt: null });
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(false);
+    });
+
+    it('locked, words newer than the newest change of keys: they work', async () => {
+      words({ backupUpdatedAt: at(15) });
+      identityChangedAt(12);
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
+      // The NEWEST change of THIS account decides.
+      expect(identityChangeRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: 7 },
+          order: { createdAt: 'DESC' },
+        }),
+      );
+    });
+
+    it('locked, words older than the newest change of keys: they seal the identity before it', async () => {
+      words({ backupUpdatedAt: at(9) });
+      identityChangedAt(12);
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(false);
+    });
+
+    it('locked, a copy without its own stamp is as old as the row', async () => {
+      words({ createdAt: at(9), backupUpdatedAt: null });
+      identityChangedAt(12);
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(false);
+
+      words({ createdAt: at(15), backupUpdatedAt: null });
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
+    });
+
+    it('locked, the keys never changed: they work', async () => {
+      words();
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
+    });
+
+    it('locked, words spent on a reset that was then cancelled: they still open the account', async () => {
+      words({ usedAt: at(10) });
+      await expect(service.hasRecoveryPhrase(7)).resolves.toBe(true);
+    });
+  });
+
+  describe('settleAfterRestore', () => {
+    /** Statuses each UPDATE filtered on, in the order they ran. */
+    const statuses = () =>
+      (resetBuilder.andWhere.mock.calls as QueryCall[])
+        .filter((call) => call[1] != null && 'status' in call[1])
+        .map((call) => call[1]?.status);
+
+    it('a waiting reset becomes cancelled', async () => {
+      resetBuilder.execute
+        .mockResolvedValueOnce({ affected: 1, raw: [] })
+        .mockResolvedValueOnce({ affected: 0, raw: [] });
+
+      await service.settleAfterRestore(7);
+
+      expect(resetBuilder.set).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'cancelled' }),
+      );
+      expect(resetBuilder.where).toHaveBeenCalledWith('"userId" = :userId', {
+        userId: 7,
+      });
+    });
+
+    it('a finished, unspent one is spent, also when it finished a moment ago', async () => {
+      // The sweep may finish a reset between the two statements: the waiting
+      // one is settled FIRST, so that one is then found as finished.
+      resetBuilder.execute
+        .mockResolvedValueOnce({ affected: 0, raw: [] })
+        .mockResolvedValueOnce({ affected: 1, raw: [] });
+
+      await service.settleAfterRestore(7);
+
+      expect(statuses()).toEqual(['pending', 'completed']);
+      expect(rowArg(resetBuilder.set, 1)).toHaveProperty('consumedAt');
+    });
+
+    it('nothing there: nothing is reported', async () => {
+      await service.settleAfterRestore(7);
+
+      expect(warnSpy).not.toHaveBeenCalled();
     });
   });
 });
