@@ -142,6 +142,24 @@ void main() {
       expect(find.byType(DisappearingTimerSheet), findsNothing);
     });
 
+    // Setting it seals frames for the friend's devices. In the turn of the tap
+    // that holds the end of the touch up, and iOS then opens no keyboard for the
+    // message box behind the sheet.
+    testWidgets('the tap closes the sheet and the timer is set after its turn', (
+      tester,
+    ) async {
+      final convs = await _openSheet(tester, initialSeconds: 300);
+      final set = find.text(l10n.disappearingTimerSetTimer);
+      await tester.ensureVisible(set);
+      await tester.pumpAndSettle();
+
+      await tester.tap(set);
+      expect(convs.timerCalls, isEmpty);
+      await tester.pumpAndSettle();
+      expect(convs.timerCalls, [(1, 300)]);
+      expect(find.byType(DisappearingTimerSheet), findsNothing);
+    });
+
     testWidgets('turn off sets a null timer', (tester) async {
       final convs = await _openSheet(tester, initialSeconds: 86400);
 

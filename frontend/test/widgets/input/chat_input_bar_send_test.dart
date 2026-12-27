@@ -9,6 +9,7 @@ import 'package:fireplace/widgets/emoji/fireplace_emoji_picker.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
 import 'package:fireplace/widgets/input/composer_keyboard_signals.dart';
 import 'package:fireplace/utils/web_focus_guard.dart';
+import 'package:fireplace/utils/web_ios_webkit.dart';
 import 'package:fireplace/utils/web_keyboard_inset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -337,6 +338,27 @@ void main() {
         expect(heard, isPositive, reason: 'had the focus before: $had');
       }
     });
+  });
+
+  // iOS opens no keyboard for a focus given after the touch is over, and that of
+  // a send is: the box would hold the focus and show no keyboard.
+  testWidgets('on an iPhone\'s web app a send leaves the keyboard as it was: '
+      'closed stays closed, open stays open', (tester) async {
+    iosWebKitForTest = true;
+    addTearDown(() => iosWebKitForTest = null);
+    final state = await _pumpWithActiveConversation(tester);
+    final box = find.byType(TextField);
+    final focus = tester.widget<TextField>(box).focusNode!;
+    for (final had in [false, true]) {
+      await tester.enterText(box, 'hello');
+      if (!had) focus.unfocus();
+      await tester.pump();
+
+      await state.sendForTest();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(box).controller!.text, isEmpty);
+      expect(focus.hasFocus, had);
+    }
   });
 
   setUp(() => composerKeyboardCollapseGuard.value = false);

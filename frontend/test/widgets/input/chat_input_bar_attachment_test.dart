@@ -21,6 +21,7 @@ import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:fireplace/utils/message_ids.dart';
 import 'package:fireplace/utils/video_preview.dart';
+import 'package:fireplace/utils/web_ios_webkit.dart';
 import 'package:fireplace/widgets/input/chat_input_bar.dart';
 import 'package:fireplace/widgets/input/composer_attachment_controller.dart';
 import 'package:fireplace/widgets/input/picked_attachment.dart';
@@ -1543,6 +1544,26 @@ void main() {
 
     expect(secondReads, 0);
     await tester.pump(const Duration(seconds: 3)); // flush snackbar timer
+  });
+
+  testWidgets('on an iPhone\'s web app a picture sent with the keyboard closed '
+      'does not give the box the focus', (tester) async {
+    iosWebKitForTest = true;
+    addTearDown(() => iosWebKitForTest = null);
+    final h = await pumpComposer(tester);
+    h.key.currentState!.attachmentControllerForTest.stage(
+      bytes: kTinyPng,
+      mimeType: 'image/png',
+      filename: 'pasted.png',
+    );
+    await tester.pumpAndSettle();
+    final focus = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+    expect(focus.hasFocus, isFalse);
+
+    await tester.runAsync(h.key.currentState!.sendForTest);
+    await tester.pumpAndSettle();
+    expect(h.emitted, ['IMAGE']);
+    expect(focus.hasFocus, isFalse);
   });
 
   // A3-CMP-06: the staged path ignored the edit, so the corrected text went
