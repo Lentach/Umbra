@@ -3012,7 +3012,8 @@ that is the designed outcome).
     that ((lxxxii) clause 2 verifies against `verifierHash`); the blob matters only at the gate,
     which an un-enrolled account never meets, and enabling linking already re-enrols the phrase
     through the same screen. So: `ownKeyBundleStatus` additionally carries `hasRecoveryPhrase`
-    (a `recovery_keys` row exists, blob or not; additive, explicit bool, absent = UNKNOWN); the
+    (a `recovery_keys` row exists, blob or not; additive, explicit bool, absent = UNKNOWN; since
+    2026-12-27 a LOCKED account's row counts only if its words open it, `wire.md`); the
     clause-1 offer and the clause-3 line key off `hasRecoveryPhrase == false` — never on
     `hasIdentityBackup`. The devices screen's "create your backup" nudge on an ENROLLED primary
     keeps `hasIdentityBackup` (there the blob IS the point). `onRecoveryKeySet` success flips

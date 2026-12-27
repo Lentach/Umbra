@@ -674,7 +674,7 @@ describe('ChatKeyExchangeService', () => {
         expect(kicked.disconnect).toHaveBeenCalled();
       });
 
-      it('settles what the account still had running, once, after the teardown', async () => {
+      it('settles what the account still had running, once, between the teardown and the answer', async () => {
         restoreAuthorized();
 
         await service.handleUploadKeyBundle(
@@ -687,6 +687,10 @@ describe('ChatKeyExchangeService', () => {
         expect(settle.mock.calls).toEqual([[1]]);
         expect(settle.mock.invocationCallOrder[0]).toBeGreaterThan(
           resetRosterService.applyAfterReset.mock.invocationCallOrder[0],
+        );
+        // The status the app asks for after this answer has to be the new one.
+        expect(settle.mock.invocationCallOrder[0]).toBeLessThan(
+          (mockClient.emit as jest.Mock).mock.invocationCallOrder[0],
         );
       });
 
@@ -808,6 +812,17 @@ describe('ChatKeyExchangeService', () => {
         expect(delivered).toEqual([]);
         expect(sibling.disconnect).not.toHaveBeenCalled();
         expect(mockClient.to).not.toHaveBeenCalled();
+      });
+
+      it('settles what the account still had running, without a teardown too', async () => {
+        verdict(false);
+        isEnrolledMock().mockResolvedValue(false);
+
+        await run();
+
+        expect(identityResetService.settleAfterRestore.mock.calls).toEqual([
+          [1],
+        ]);
       });
 
       it('the owed-enrolment offer stays null: device 1 is still live', async () => {

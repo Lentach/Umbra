@@ -582,9 +582,10 @@ export class ChatKeyExchangeService {
         // (lxxviii) clause 1 — additive: drives the "create your backup"
         // nudge on an enrolled primary without one.
         this.identityResetService.hasIdentityBackup(userId),
-        // (lxxxiii) clause 4 — additive: a phrase exists, blob or not. The
-        // Chats-list nudge and the post-registration offer key off THIS, so a
-        // pre-(lxxviii) verifier-only phrase is not nagged into replacement.
+        // (lxxxiii) clause 4 — additive: the account has a phrase that works.
+        // The Chats-list nudge and the post-registration offer key off THIS.
+        // On an account that is not locked a verifier-only phrase counts; on a
+        // locked one it does not (see `hasRecoveryPhrase`).
         this.identityResetService.hasRecoveryPhrase(userId),
         // Plan B7 — additive: the stored key is a legacy plaintext-phrase
         // verifier, so the client offers a one-time re-enrolment.
