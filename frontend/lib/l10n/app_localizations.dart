@@ -4133,7 +4133,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateWordsOutdated.
   ///
   /// In pl, this message translates to:
-  /// **'To konto nie ma działających słów. Słowa sprzed rozpoczęcia od nowa go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.'**
+  /// **'To konto nie ma działających słów. Słowa sprzed resetu go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.'**
   String get linkGateWordsOutdated;
 
   /// No description provided for @linkGateWordsChecking.

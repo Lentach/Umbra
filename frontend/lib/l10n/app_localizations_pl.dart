@@ -2406,7 +2406,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateWordsOutdated =>
-      'To konto nie ma działających słów. Słowa sprzed rozpoczęcia od nowa go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.';
+      'To konto nie ma działających słów. Słowa sprzed resetu go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.';
 
   @override
   String get linkGateWordsChecking =>

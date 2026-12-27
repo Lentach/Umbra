@@ -898,7 +898,7 @@
   "linkGateRestoreDone": "Account restored.",
   "linkGateSaveHistoryFirst": "Old phone still works? First save your message history there: Settings, Privacy and Safety. Once you enter the words here, it is signed out and its messages cannot be opened any more.",
   "linkGateWordsStartFresh": "Your words here erase the old messages on this phone and sign out the phone you use now. Save the message history on that phone first: Settings, Privacy and Safety.",
-  "linkGateWordsOutdated": "You have no working words for this account. Words from before you started over do not open it. If a phone of yours is still signed in, make new words there.",
+  "linkGateWordsOutdated": "You have no working words for this account. Words from before a reset do not open it. If a phone of yours is still signed in, make new words there.",
   "linkGateWordsChecking": "Checking whether this account has working words…",
   "linkGateCheckAgain": "Check again",
   "linkGateResetPendingWords": "Found your words? Enter them below; the countdown then ends by itself.",

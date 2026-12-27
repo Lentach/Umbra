@@ -2368,7 +2368,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateWordsOutdated =>
-      'You have no working words for this account. Words from before you started over do not open it. If a phone of yours is still signed in, make new words there.';
+      'You have no working words for this account. Words from before a reset do not open it. If a phone of yours is still signed in, make new words there.';
 
   @override
   String get linkGateWordsChecking =>
