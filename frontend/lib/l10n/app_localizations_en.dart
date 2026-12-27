@@ -2359,6 +2359,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linkGateRestoreDone => 'Account restored.';
 
   @override
+  String get linkGateSaveHistoryFirst =>
+      'Old phone still works? First save your message history there: Settings, Privacy and Safety. Once you enter the words here, it is signed out and its messages cannot be opened any more.';
+
+  @override
+  String get linkGateWordsStartFresh =>
+      'Your words here erase the old messages on this phone and sign out the phone you use now.';
+
+  @override
+  String get linkGateWordsOutdated =>
+      'You have no working words for this account. Words from before you started over do not open it. If a phone of yours is still signed in, make new words there.';
+
+  @override
+  String get linkGateCheckAgain => 'Check again';
+
+  @override
+  String get linkGateResetPendingWords =>
+      'Found your words? Enter them below; the countdown then ends by itself.';
+
+  @override
   String get devicesBackupMissing => 'No key backup. Create a recovery phrase.';
 
   @override

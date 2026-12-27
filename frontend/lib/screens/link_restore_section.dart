@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -14,6 +16,11 @@ import '../widgets/recovery_words_field.dart';
 /// The section never closes the gate itself: a successful restore flips
 /// `needsDeviceLink` through the adopt + rebind, and `AuthGate` unmounts the
 /// whole screen.
+///
+/// What the words cost is said before they are typed, and the field is there
+/// only once the server said that this account's words work
+/// ([EncryptionProvider.hasRecoveryPhrase]): on a phone with old texts, words
+/// that cannot work would take those texts for nothing.
 class LinkRestoreSection extends StatefulWidget {
   const LinkRestoreSection({super.key});
 
@@ -26,8 +33,28 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
   bool _open = false;
   bool _malformed = false;
 
+  /// Asks again while nobody has said whether the words work.
+  Timer? _askAgain;
+  static const Duration _askEvery = Duration(seconds: 10);
+
+  void _ask() => context.read<EncryptionProvider>().refreshOwnAccountStatus();
+
+  void _openIt() {
+    setState(() => _open = true);
+    if (context.read<EncryptionProvider>().hasRecoveryPhrase != null) return;
+    _ask();
+    _askAgain = Timer.periodic(_askEvery, (timer) {
+      if (context.read<EncryptionProvider>().hasRecoveryPhrase == null) {
+        _ask();
+      } else {
+        timer.cancel();
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _askAgain?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -69,17 +96,81 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
         stage != IdentityRestoreStage.done &&
         stage != IdentityRestoreStage.failed;
 
+    final wordsWork = context.select<EncryptionProvider, bool?>(
+      (e) => e.hasRecoveryPhrase,
+    );
+    final startsFresh = context.select<EncryptionProvider, bool>(
+      (e) => e.restoreMayStartFresh,
+    );
+    final resetRuns = context.select<EncryptionProvider, bool>(
+      (e) => e.identityResetDeadline != null,
+    );
+    final soft = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final aboutTheReset = [
+      if (resetRuns && wordsWork == true) ...[
+        Text(
+          l10n.linkGateResetPendingWords,
+          textAlign: TextAlign.center,
+          style: soft,
+        ),
+        const SizedBox(height: 12),
+      ],
+    ];
+
     if (!_open) {
-      return OutlinedButton(
-        key: const Key('link-gate-restore'),
-        onPressed: () => setState(() => _open = true),
-        child: Text(l10n.linkGateRestoreAction),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...aboutTheReset,
+          OutlinedButton(
+            key: const Key('link-gate-restore'),
+            onPressed: _openIt,
+            child: Text(l10n.linkGateRestoreAction),
+          ),
+        ],
+      );
+    }
+
+    // A restore that runs keeps its field and its line: the server's word on
+    // the words can change under it.
+    if (!busy && wordsWork != true) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (wordsWork == null) ...[
+            const Center(
+              child: SizedBox(
+                height: 16,
+                width: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            wordsWork == null
+                ? l10n.linkGateCheckingBody
+                : l10n.linkGateWordsOutdated,
+            key: const Key('link-gate-words-closed'),
+            textAlign: TextAlign.center,
+            style: soft,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            key: const Key('link-gate-check-again'),
+            onPressed: _ask,
+            child: Text(l10n.linkGateCheckAgain),
+          ),
+        ],
       );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ...aboutTheReset,
         Text(
           l10n.linkGateRestoreTitle,
           textAlign: TextAlign.center,
@@ -91,9 +182,16 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
         Text(
           l10n.linkGateRestoreBody,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
+          style: soft,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          startsFresh
+              ? l10n.linkGateWordsStartFresh
+              : l10n.linkGateSaveHistoryFirst,
+          key: const Key('link-gate-words-cost'),
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         RecoveryWordsField(
@@ -119,9 +217,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
               const SizedBox(width: 10),
               Text(
                 l10n.linkGateRestoring,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+                style: soft,
               ),
             ],
           ),
