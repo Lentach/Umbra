@@ -78,7 +78,14 @@ class _Lists extends MessagingProvider {
 class _Keys extends EncryptionProvider {
   _Keys({this.ready = true});
   bool ready;
+
+  /// Words are at work here and the server has not said yes yet.
+  bool restoring = false;
   final answers = <Object?>[];
+  @override
+  bool get restoreUnfinished => restoring && accountLocked == true;
+  @override
+  bool get keepKeysBusy => restoring && accountLocked == false;
   @override
   bool get isE2EReady => ready;
   @override
@@ -1875,6 +1882,9 @@ void main() {
   // profile. The copy needs its answer, an open store and the keys of this
   // install, and each can come last.
   group('a sign-in whose profile comes after the connect', () {
+    // A phone out of the box: whether it holds keys can be read.
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
     http.Response json(Object body) => http.Response(
       jsonEncode(body),
       200,
@@ -2030,6 +2040,7 @@ void main() {
     late FriendsProvider friends;
     late ContactBackupService svc;
     late ContactStore phone;
+    late ConnectionProvider connection;
 
     // A phone out of the box: no keys on it.
     setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -2068,7 +2079,7 @@ void main() {
         accepts: (_) => true,
       );
       svc = await service();
-      final connection = ConnectionProvider(
+      connection = ConnectionProvider(
         socketService: socket = _PlayedSocket(),
       )
         ..setProviders(
@@ -2153,6 +2164,48 @@ void main() {
           await theServerTakesThem();
 
           expect(people(), [41, 42]);
+        });
+
+        test('a network that comes back before the server said yes brings '
+            'nobody of the old copy', () async {
+          await atTheWords(locked: locked);
+          // The words opened the keys and they are on this phone already.
+          keys.restoring = true;
+          FlutterSecureStorage.setMockInitialValues({
+            'e2e_7_identity_record_v1': 'the keys of the copy',
+          });
+          await connection.connect(7, 'jwt', 'http://t', immediate: true);
+          socket
+            ..connectTokens.clear()
+            ..connectTokens.add('jwt')
+            ..serve('socketReady', {'deviceId': 1})
+            ..serve('ownKeyBundleStatus', {
+              'exists': true,
+              'linkingEnabled': locked,
+              'hasIdentityBackup': true,
+            });
+          await pumpEventQueue();
+          expect(people(), isEmpty);
+
+          await copyBecomes([_friend(42), _friend(43)]);
+          await theServerTakesThem();
+          expect(people(), [42, 43]);
+        });
+
+        test('signed out while the copy is read again: signed out it stays',
+            () async {
+          await atTheWords(locked: locked);
+          final read = backend.holdNextGet = Completer<void>();
+          socket.serve('keyBundleUploaded', answer);
+          await pumpEventQueue();
+
+          connection.disconnect(isLogout: true);
+          read.complete();
+          await pumpEventQueue(times: 100);
+
+          expect(connection.currentUserId, isNull);
+          expect(socket.connectTokens, hasLength(1));
+          expect(keys.answers, isEmpty);
         });
       });
     }

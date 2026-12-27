@@ -73,6 +73,9 @@ extension ConnectionResetRebind on ConnectionProvider {
               userId,
               tokens['access_token'] as String,
             );
+            // Signed out while the copy was read: the new session is not
+            // connected, and its answer belongs to nobody here.
+            if (_currentUserId != userId) return;
           }
           // `immediate` takes exactly one generation; connect() returns
           // quietly when a newer connect or a disconnect took another, and
