@@ -60,6 +60,13 @@ extension ConnectionContacts on ConnectionProvider {
     _messagingProvider?.kickSendPumps();
   }
 
+  /// A history file was read in: its contacts are looked at ([contactsArrived])
+  /// and each chat gets the last line the file brought, as at a start.
+  void historyArrived() {
+    contactsArrived();
+    unawaited(_messagingProvider?.applyStoredBoxLastMessages(again: true));
+  }
+
   /// The server took a restore with the words ([token]: the session it goes on
   /// under). The copy of the contacts was read when the password was typed;
   /// the old phone may have written a newer one since. It is read again, and

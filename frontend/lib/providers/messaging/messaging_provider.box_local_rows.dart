@@ -22,13 +22,13 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// E2E ready after a launch or a sign-in,
   /// [ConversationsProvider.claimStoredBoxPass]): a reconnect keeps the
   /// list's state, which live messages maintain, and on web every record
-  /// read is an unseal.
-  Future<void> applyStoredBoxLastMessages() async {
+  /// read is an unseal. [again]: a history file brought rows since.
+  Future<void> applyStoredBoxLastMessages({bool again = false}) async {
     final enc = _encryptionProvider;
     final user = _account.userId;
     final convs = _conversationsProvider;
     if (enc == null || user == null || convs == null) return;
-    if (!convs.claimStoredBoxPass()) return;
+    if (!convs.claimStoredBoxPass() && !again) return;
     await _records.reading((latest) async {
       // First, even with nothing stored: this install's first pass fixes
       // what a chat never shown here counts from.
