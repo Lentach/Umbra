@@ -3332,8 +3332,9 @@ that is the designed outcome).
     a restore cut off before that ends at the page with the words, and the same words finish it
     (#520). New words are shown only on a phone that holds the lock key, a waiting one included
     (`checkWordsCanMove`, #521). Contacts from the copy are taken as soon as no page can ask for
-    words any more, and go up at once with new words or a saved file (#523). A contact of the
-    history file comes through the open store without the queues of the phone that wrote it (#524).
+    words any more, and go up at once with new words, and with a saved file as soon as Android's
+    share window has answered, which it does only when Umbra is in front again (#523). A contact of
+    the history file comes through the open store without the queues of the phone that wrote it (#524).
     The page says what the words cost before the tap, and has no field for words that cannot work
     (#525). **Order at a release: the server first.** An older server says `true` for any words, so
     the page is then as before; an older app with the new server hides nothing it showed.
