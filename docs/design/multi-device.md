@@ -3323,6 +3323,23 @@ that is the designed outcome).
     opened again, as on 0.2.114, and stay for good if the process died first. Accepted: where the
     blind clear works it can erase something else copied in that minute.
 
+  - **(xciii) — A MOVE TO A NEW PHONE IS WHOLE, OR IT IS UNDONE (2026-12-27, owner's yes of the
+    same day for the four lines in `encryption_provider.dart`).** Eight ways in which the 12 words
+    brought a person onto a new phone that could not write, or onto none.
+    **Server (#519).** `hasRecoveryPhrase` is true only for words of the CURRENT key epoch that have
+    a sealed copy; a restore ends a waiting reset. **Client.** A bundle sent by a restore in flight
+    is not sent again by a reconnect, and "restored" is said only after the signed list stands;
+    a restore cut off before that ends at the page with the words, and the same words finish it
+    (#520). New words are shown only on a phone that holds the lock key, a waiting one included
+    (`checkWordsCanMove`, #521). Contacts from the copy are taken as soon as no page can ask for
+    words any more, and go up at once with new words or a saved file (#523). A contact of the
+    history file comes through the open store without the queues of the phone that wrote it (#524).
+    The page says what the words cost before the tap, and has no field for words that cannot work
+    (#525). **Order at a release: the server first.** An older server says `true` for any words, so
+    the page is then as before; an older app with the new server hides nothing it showed.
+    **Known and not repaired here:** an account never locked keeps device number 1 on the new
+    phone; its friends refuse the new address and their messages do not arrive (#522).
+
 - **Next gate:** T11 implementation review, then the T1–T11 merge decision. The T1–T8 phase
   gate itself is CLOSED 2026-08-22: three reviewers, verdicts SHIP / SHIP WITH FIXES ×2; the
   test-integrity findings are folded at `4c0e0bf`; the four security findings were T9. **T10 (xlv)
