@@ -55,7 +55,11 @@ extension ContactStoreEnded on ContactStore {
 
   /// Puts back those of [copy] this device has lost, decided on what is ON
   /// DISK inside the lock: a record that landed meanwhile stays, and a person
-  /// another tab took out stays out. False when a write was refused.
+  /// another tab took out stays out. A copy carries no queue of ours, so there
+  /// is nothing of it to announce once more ([ContactStore.reannounceOwn]):
+  /// taken for a record of an older build, the friend would be held quiet and
+  /// not be handed our address on this connect. False when a write was
+  /// refused.
   Future<bool> restore(Iterable<ContactRecord> copy) {
     final kv = _kv;
     final userId = _userId;
@@ -72,7 +76,8 @@ extension ContactStoreEnded on ContactStore {
         );
         final ended = _LookupBook.decode(rows[bookKey])?.ended ?? const {};
         var ok = true;
-        for (final copied in copy) {
+        for (final sent in copy) {
+          final copied = sent.copyWith(reannounced: true);
           final key = ContactStore.recordKey(userId, copied.userId);
           final held = ContactStore._decode(rows[key], copied.userId);
           var record = held.record;

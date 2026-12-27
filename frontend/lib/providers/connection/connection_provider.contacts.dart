@@ -41,14 +41,59 @@ extension ConnectionContacts on ConnectionProvider {
     if (uid == null || store == null || store.isOpen) return;
     await _openContactStore(uid);
     if (!store.isOpen) return;
-    _friendsProvider?.onContactsChanged();
-    _conversationsProvider?.hydrateFromStore();
     // A vault that booted locked left the box without a request queue.
-    _box?.storeOpened();
-    _refreshBoxDeviceLists();
+    contactsArrived();
     // The connect skipped 4c on the closed store: without this the backup's
     // pending restore stays latched and nothing uploads until a reconnect.
     unawaited(_settleContactBackup());
+  }
+
+  /// Contacts were written, or could be read, later than this connect looked:
+  /// everything that found none looks again. The lists show them, the box
+  /// makes their queues, their devices are looked up (a text waits for that
+  /// lookup), and what waited goes out.
+  void contactsArrived() {
+    _friendsProvider?.onContactsChanged();
+    _conversationsProvider?.hydrateFromStore();
+    _box?.storeOpened();
+    _refreshBoxDeviceLists();
+    _messagingProvider?.kickSendPumps();
+  }
+
+  /// The server took a restore with the words ([token]: the session it goes on
+  /// under). The copy of the contacts was read when the password was typed;
+  /// the old phone may have written a newer one since. It is read again, and
+  /// only then are the contacts written: they are added and never taken away,
+  /// so somebody taken out meanwhile would come back. A read that fails or
+  /// takes too long leaves the first copy.
+  Future<void> _contactsAfterRestore(int userId, String? token) async {
+    final backup = _contactBackup;
+    if (backup != null && token != null) {
+      await ConnectionProvider._withinBudget(
+        backup.onSession(userId: userId, token: token),
+        ConnectionProvider.kContactBackupRestoreBudget,
+      );
+    }
+    if (_currentUserId == userId) await _settleContactBackup(restored: true);
+  }
+
+  /// Whether a page may still ask this install for the 12 words or for a code
+  /// from the old phone. Only an install without keys gets one, and the app
+  /// stays hidden until that is settled; none comes once the server said that
+  /// the account is neither locked nor has its keys sealed under words. Words
+  /// at work count too: their keys are on this phone before the server takes
+  /// them, and a network that comes back in between must change nothing.
+  Future<bool> _wordsMayBeAsked() async {
+    final encryption = _encryptionProvider;
+    final userId = _currentUserId;
+    if (encryption == null || userId == null) return false;
+    if (encryption.restoreUnfinished || encryption.keepKeysBusy) return true;
+    if (encryption.isE2EReady) return false;
+    if (encryption.accountLocked == false &&
+        encryption.hasIdentityBackup == false) {
+      return false;
+    }
+    return encryption.encryptionService.holdsNoIdentity(userId);
   }
 
   /// Applies the backup's pending restore (upgrade-only), then publishes what
@@ -56,15 +101,17 @@ extension ConnectionContacts on ConnectionProvider {
   /// upload. It needs the server's answer, an open store and the keys of this
   /// install. Each can come last, so each calls this when it has come
   /// ([ContactBackupService.onAnswer], every way a store opens, `onE2EReady`),
-  /// and a call that is too early does nothing.
-  Future<void> _settleContactBackup() async {
+  /// and a call that is too early does nothing. So is one while a page may ask
+  /// for the words ([_wordsMayBeAsked]): the copy is read again when they are
+  /// taken ([restored]).
+  Future<void> _settleContactBackup({bool restored = false}) async {
     final backup = _contactBackup;
     if (backup == null) return;
+    if (!restored && await _wordsMayBeAsked()) return;
     final generation = _connectGeneration;
     if (await backup.applyRestore() > 0) {
       if (_connectGeneration != generation) return;
-      _friendsProvider?.onContactsChanged();
-      _conversationsProvider?.hydrateFromStore();
+      contactsArrived();
     }
     if (_connectGeneration != generation) return;
     await backup.flushPending();

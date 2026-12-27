@@ -8,8 +8,11 @@ import 'package:fireplace/providers/encryption_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/privacy_safety_screen.dart';
+import 'package:fireplace/services/api_service.dart';
+import 'package:fireplace/services/auth_token_store.dart';
 import 'package:fireplace/services/backup/history_backup.dart';
 import 'package:fireplace/services/backup/history_backup_service.dart';
+import 'package:fireplace/services/contacts/contact_backup_service.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +28,24 @@ class _SignedIn extends AuthProvider {
   @override
   UserModel? get currentUser =>
       UserModel(id: 1, username: 'alice', tag: '0001');
+
+  @override
+  final _Contacts contactBackup = _Contacts();
+}
+
+/// Counts how often the copy of the contacts was asked to go up now.
+class _Contacts extends ContactBackupService {
+  _Contacts()
+    : super(
+        api: ApiService(baseUrl: 'http://t'),
+        tokens: AuthTokenStore(useSecureStorage: false),
+      );
+  int asked = 0;
+  @override
+  Future<bool> publishNow() async {
+    asked++;
+    return true;
+  }
 }
 
 /// "Save backup to a file" says what the phone's share window answered. A
@@ -42,13 +63,17 @@ void main() {
 
   tearDown(() => temp.deleteSync(recursive: true));
 
+  late _SignedIn auth;
+
   Future<void> pumpScreen(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 6000);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider<AuthProvider>(create: (_) => _SignedIn()),
+          ChangeNotifierProvider<AuthProvider>(
+            create: (_) => auth = _SignedIn(),
+          ),
           ChangeNotifierProvider(create: (_) => EncryptionProvider()),
           ChangeNotifierProvider(create: (_) => ConversationsProvider()),
           ChangeNotifierProvider(create: (_) => MessagingProvider()),
@@ -132,6 +157,11 @@ void main() {
       expect(offered, 1);
       expect(find.text(said), findsOneWidget);
       if (said != saved) expect(find.text(saved), findsNothing);
+      expect(
+        auth.contactBackup.asked,
+        said == saved ? 1 : 0,
+        reason: 'the newest friends go up when the file was taken along',
+      );
       // The toast takes itself away; its timer must not outlive the test.
       await tester.pump(const Duration(seconds: 5));
     });

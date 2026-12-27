@@ -658,9 +658,11 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
 
   Future<void> _exportHistoryBackup() async {
     final l10n = AppLocalizations.of(context);
-    final userId = context.read<AuthProvider>().currentUser?.id;
+    final auth = context.read<AuthProvider>();
+    final userId = auth.currentUser?.id;
     if (userId == null) return;
     final service = _historyBackupService();
+    final contacts = auth.contactBackup;
 
     final passphrase = await showBackupPassphraseDialog(
       context,
@@ -674,6 +676,11 @@ class _PrivacySafetyScreenState extends State<PrivacySafetyScreen> {
         userId: userId,
         passphrase: passphrase,
       );
+      // Who takes the history along is about to change the phone: the server's
+      // copy of the contacts has to name the newest friends too.
+      if (copy.file == BackupFileFate.handedOn) {
+        unawaited(contacts.publishNow());
+      }
       if (!mounted) return;
       showTopSnackBar(context, switch (copy.file) {
         BackupFileFate.handedOn => l10n.snackbarHistoryBackupExported(

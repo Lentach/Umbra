@@ -3270,6 +3270,26 @@ void main() {
       },
     );
 
+    test('a friend out of the copy, who comes when the box is up already, '
+        'is handed our address on this connect', () async {
+      final copied = ContactRecord.fromJson(
+        jsonDecode(jsonEncode(a.recordAs(ContactState.friend).toBackupJson()))
+            as Map<String, dynamic>,
+      );
+      a.friendState = null;
+      await a.start();
+      await b.start();
+      // Nobody has looked at the friend's devices on this phone yet.
+      a.session.cachedFriendLiveDevices = (_) async => null;
+
+      await a.store.restore([copied]);
+      a.session.storeOpened();
+      await settle();
+
+      expect(handoffsToB(), 1);
+      expect(a.friend.queues.first.ackedBy, [3]);
+    });
+
     test('a kill between clearing and the flag cannot lose the re-announce '
         'or repeat it forever: they are ONE write', () async {
       await met();
