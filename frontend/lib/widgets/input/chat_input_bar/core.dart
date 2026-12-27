@@ -44,11 +44,12 @@ mixin _ComposerCore on State<ChatInputBar> {
     _focusBox();
   }
 
-  /// The box has got the focus, and the tap that led to it was mostly not on
-  /// it: on "Reply", on send, or on what closed a page or a sheet over the
-  /// chat, where Flutter itself gives the focus back. That tap still owes its
-  /// late mousedown, see [keepMessageBoxFocus].
-  void _keepFocusOnGain() {
+  /// The box has got the focus, or a finger left the composer while the box has
+  /// it. The tap behind it was mostly not on the box: on "Reply", on send, on an
+  /// X beside it, or on what closed a page or a sheet over the chat, where
+  /// Flutter itself gives the focus back. It still owes its late mousedown, see
+  /// [keepMessageBoxFocus].
+  void _keepHeldFocus() {
     if (_focusNode.hasFocus) keepMessageBoxFocus();
   }
 

@@ -121,6 +121,23 @@ void main() {
     }
   });
 
+  testWidgets('dropping the answered message leaves the box the focus, and '
+      'the focus guard hears of that tap', (tester) async {
+    await pumpComposer(tester);
+    final field = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+    messaging.setReplyingTo(messaging.messages.single);
+    await tester.pumpAndSettle();
+    var heard = 0;
+    setFocusGuardHooksForTest(keepFocus: () => heard++);
+    addTearDown(resetFocusGuardHooksForTest);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(messaging.replyingToMessage, isNull);
+    expect(field.hasFocus, isTrue);
+    expect(heard, isPositive);
+  });
+
   testWidgets('a reply connects the message box before it asks for the '
       'keyboard, and brings the keyboard back to a box that has the focus', (
     tester,

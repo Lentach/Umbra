@@ -135,7 +135,7 @@ class ChatInputBarState extends State<ChatInputBar>
     // exclusive. Any composer focus gain (field tap, reply/edit refocus)
     // closes the panel so they never stack.
     _focusNode.addListener(_closeEmojiPickerOnFocusGain);
-    _focusNode.addListener(_keepFocusOnGain);
+    _focusNode.addListener(_keepHeldFocus);
     _sharedInsetSource = sharedKeyboardInsetSource();
     if (kIsWeb) {
       _focusNode.addListener(_onComposerFocusForWebViewport);
@@ -197,7 +197,7 @@ class ChatInputBarState extends State<ChatInputBar>
     // the viewport is unmounted and its listener no-ops on the mounted guard).
     scheduleMicrotask(() => composerBottomPanelPinned.value = false);
     _focusNode.removeListener(_closeEmojiPickerOnFocusGain);
-    _focusNode.removeListener(_keepFocusOnGain);
+    _focusNode.removeListener(_keepHeldFocus);
     if (kIsWeb) {
       _focusNode.removeListener(_onComposerFocusForWebViewport);
       _sharedInsetSource.inset.removeListener(_onSharedKeyboardInsetChanged);
@@ -372,6 +372,7 @@ class ChatInputBarState extends State<ChatInputBar>
       child: TapRegion(
         groupId: _composerTapRegionGroup,
         onTapOutside: _handleComposerRegionTapOutside,
+        onTapUpInside: (_) => _keepHeldFocus(),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -614,10 +615,6 @@ class ChatInputBarState extends State<ChatInputBar>
                                     // caused the send-button keyboard bounce.
                                     groupId: _composerTapRegionGroup,
                                     onTapOutside: _handleComposerTapOutside,
-                                    // The second tap of a quick pair gives no new
-                                    // focus and has a late mousedown too (#479).
-                                    onTap: keepMessageBoxFocus,
-                                    onTapAlwaysCalled: true,
                                     // Android IME rich-content insertion (Phase 4);
                                     // other platforms never emit commitContent.
                                     contentInsertionConfiguration:

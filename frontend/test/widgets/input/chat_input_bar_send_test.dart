@@ -274,6 +274,20 @@ void main() {
       expect(heard, 1);
     });
 
+    testWidgets('nothing of a tap on the chat, which ends the typing', (
+      tester,
+    ) async {
+      await _pumpWithChatSurfaceAndOutside(tester);
+      await tester.tap(box);
+      await tester.pumpAndSettle();
+
+      heard = 0;
+      await tester.tap(find.byKey(const ValueKey('chat-surface')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(box).focusNode!.hasFocus, isFalse);
+      expect(heard, 0);
+    });
+
     final overTheChat = <String, void Function(BuildContext)>{
       'a page': (context) => Navigator.of(
         context,
