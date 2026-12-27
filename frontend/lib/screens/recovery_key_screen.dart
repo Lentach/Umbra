@@ -304,13 +304,11 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     }
     // No answer and the server's copy unreadable: the words may or may not
     // work. Say THAT, never "saved" and never a flat "not saved" (CONT-13).
-    // Otherwise nothing was stored, so the phrase on screen is worthless.
-    final problem = switch (outcome) {
-      BackupStoreOutcome.unconfirmed => _Problem.unconfirmed,
-      BackupStoreOutcome.notNow => _Problem.notNow,
-      BackupStoreOutcome.otherPhone => _Problem.otherPhone,
-      _ => _Problem.notSaved,
-    };
+    // Otherwise nothing was stored, so the phrase on screen is worthless, and
+    // the person may hold it on paper: that comes before any reason why.
+    final problem = outcome == BackupStoreOutcome.unconfirmed
+        ? _Problem.unconfirmed
+        : _Problem.notSaved;
     setState(() {
       _failed = true;
       _problem = problem;

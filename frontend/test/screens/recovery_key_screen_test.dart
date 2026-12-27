@@ -8,6 +8,8 @@ import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
 import 'package:fireplace/services/recovery_phrase_export.dart';
+import 'package:fireplace/services/device_link/dak_store.dart';
+import 'package:fireplace/services/device_list/device_authority_engine.dart';
 import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:fireplace/utils/recovery_clipboard_wipe.dart';
 import 'package:fireplace/utils/recovery_phrase_picture.dart';
@@ -185,6 +187,60 @@ void main() {
           .onPressed,
       isNotNull,
     );
+  });
+
+  testWidgets('the network goes away after the words were written down: the '
+      'page says that they do not work', (tester) async {
+    Map<String, dynamic>? served;
+    await pumpScreen(
+      tester,
+      results: <bool?>[],
+      locked: true,
+      onEmit: (event, _) {
+        if (event != 'getDeviceList') return;
+        scheduleMicrotask(
+          () => served == null
+              ? provider.onDisconnect()
+              : provider.onDeviceList(
+                  {'userId': userId, 'authorization': served},
+                ),
+        );
+      },
+    );
+    await provider.initializeE2E(userId);
+    final authority = DeviceAuthorityEngine();
+    served = FakeLockServer.authorizationFrom(
+      authority.mintEnrollment(
+        userId: userId,
+        identity: await provider.encryptionService.identityKeyPairForLinking(),
+        createdAtMs: 1755600000000,
+      ),
+    );
+    final dak = authority.exportDakForPersistence();
+    await DakStore().persistArmed(
+      DakRecord(
+        userId: userId,
+        dakPub: dak['dakPub']!,
+        dakPriv: dak['dakPriv']!,
+        createdAtMs: 1755600000000,
+      ),
+    );
+    final words = await walkToConfirm(tester);
+    served = null;
+
+    await tester.enterText(
+      find.byKey(const Key('recovery-key-confirm-field')),
+      words[promptedIndex(tester)],
+    );
+    await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+    await tester.pumpAndSettle();
+
+    expect(emitted.map((e) => e.$1), isNot(contains('setRecoveryKey')));
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(find.text(l10n.recoveryKeySaveFailed), findsWidgets);
+    expect(find.text(l10n.recoveryKeyLockKeyMissing), findsNothing);
+    // Drain the snackbar's auto-dismiss timer.
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('locked with a key another phone holds: no words, and the person '
