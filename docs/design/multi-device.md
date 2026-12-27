@@ -3323,21 +3323,26 @@ that is the designed outcome).
     opened again, as on 0.2.114, and stay for good if the process died first. Accepted: where the
     blind clear works it can erase something else copied in that minute.
 
-  - **(xciii) — A MOVE TO A NEW PHONE IS WHOLE, OR IT IS UNDONE (2026-12-27, owner's yes of the
-    same day for the four lines in `encryption_provider.dart`).** Eight ways in which the 12 words
-    brought a person onto a new phone that could not write, or onto none.
-    **Server (#519).** `hasRecoveryPhrase` is true only for words of the CURRENT key epoch that have
-    a sealed copy; a restore ends a waiting reset. **Client.** A bundle sent by a restore in flight
-    is not sent again by a reconnect, and "restored" is said only after the signed list stands;
-    a restore cut off before that ends at the page with the words, and the same words finish it
-    (#520). New words are shown only on a phone that holds the lock key, a waiting one included
-    (`checkWordsCanMove`, #521). Contacts from the copy are taken as soon as no page can ask for
-    words any more, and go up at once with new words, and with a saved file as soon as Android's
-    share window has answered, which it does only when Umbra is in front again (#523). A contact of
-    the history file comes through the open store without the queues of the phone that wrote it (#524).
-    The page says what the words cost before the tap, and has no field for words that cannot work
-    (#525). **Order at a release: the server first.** An older server says `true` for any words, so
-    the page is then as before; an older app with the new server hides nothing it showed.
+  - **(xciii) — A MOVE TO A NEW PHONE IS WHOLE, OR THE PHONE GOES BACK TO THE PAGE WITH THE WORDS
+    (2026-12-27, owner's yes of the same day for the four places in `encryption_provider.dart`).**
+    Eight faults of a move with the 12 words (#518).
+    **Server (#519).** On a LOCKED account `hasRecoveryPhrase` is true only for words of the CURRENT
+    key epoch that have a sealed copy; on one that is not locked any row counts, as before
+    (`docs/contracts/wire.md`). A restore ends a waiting reset. **Client.** A bundle sent by a restore
+    in flight is not sent again by a reconnect, and "restored" is said only after the signed list
+    stands; a restore cut off before that ends at the page with the words, and the same words finish
+    it (#520). The undoing is on the phone alone: once the server has taken the keys, the old phone
+    is signed out and stays so. On a locked account new words are shown only on a phone that holds
+    the lock key, a waiting one included (`checkWordsCanMove`, #521). Contacts from the copy are
+    taken as soon as no page can ask for words any more. They go up at once with new words, and with
+    a saved file as soon as Android's share window has answered that an app was chosen, which it does
+    only when Umbra is in front again (#523). A contact of the history file comes through the open
+    store without the queues of the phone that wrote it (#524). The page says what the words cost
+    before the tap, and has no field for words that cannot work (#525).
+    **Order at a release: the server first.** An older server says `true` for any words, so the page
+    has its field for words that cannot work, as before. An older app with the new server asks for new
+    words above the chat list where the old ones no longer work, and no longer says on the page of the
+    words that new ones replace them.
     **Known and not repaired here:** an account never locked keeps device number 1 on the new
     phone; its friends refuse the new address and their messages do not arrive (#522).
 
