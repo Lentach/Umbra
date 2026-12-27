@@ -100,18 +100,32 @@ extension ContactStoreEnded on ContactStore {
   /// Puts back the contacts a history file names ([restore]), without their
   /// queues: those are the box queues of the phone that wrote the file, and
   /// the notes on them say who knows THAT phone. New ones are made and handed
-  /// to the friend as after any restore. The way to the friend stays. How many
-  /// this device has now and had not before; null when the store is closed.
-  Future<int?> restoreFromFile(Iterable<ContactRecord> file) async {
+  /// to the friend as after any restore. The way to the friend stays.
+  ///
+  /// `back`: how many this device has now and had not before. `goneChats`: the
+  /// chats of those who stay out, taken out here or only waiting to go: no
+  /// list shows them, so their texts have no place here either. Null when the
+  /// store is closed or a write was refused: it can be tried again.
+  Future<({int back, Set<int> goneChats})?> restoreFromFile(
+    Iterable<ContactRecord> file,
+  ) async {
     if (!isOpen) return null;
     final missing = [
       for (final r in file)
         if (r.state != ContactState.former && lost(r))
           r.copyWith(queues: const []),
     ];
-    if (missing.isEmpty) return 0;
-    await restore(missing);
-    return missing.where((r) => _records.containsKey(r.userId)).length;
+    if (missing.isNotEmpty && !await restore(missing)) return null;
+    return (
+      back: missing.where((r) => _records.containsKey(r.userId)).length,
+      goneChats: {
+        for (final r in file)
+          if (endedHere(r) ||
+              (r.state == ContactState.former &&
+                  !_records.containsKey(r.userId)))
+            ?r.chatId,
+      },
+    );
   }
 
   /// Notes that [gone] is taken out, inside the account lock and BEFORE its
