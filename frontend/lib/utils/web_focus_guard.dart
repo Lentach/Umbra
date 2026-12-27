@@ -31,9 +31,9 @@ void registerFocusGuardRect(String id, Rect rect) => _registerImpl(id, rect);
 /// Removes the guard rect for [id].
 void unregisterFocusGuardRect(String id) => _unregisterImpl(id);
 
-/// To be called wherever a tap gives the message box the focus, the tap on the
-/// box itself or one on "Reply": the mousedown iOS still owes that tap then
-/// cannot take the focus away again.
+/// The message box has got the focus, or was tapped or asked for while it had
+/// it: the mousedown iOS still owes the tap that led to it then cannot take the
+/// focus away again. The box says so itself, whoever gave it the focus.
 void keepMessageBoxFocus() => _keepFocusImpl();
 
 @visibleForTesting

@@ -96,26 +96,46 @@ void main() {
   String fieldText(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
-  testWidgets('a reply and an edit give the message box the focus, and the '
-      'focus guard hears of it before', (tester) async {
+  testWidgets('a reply and an edit give the message box the focus or find it '
+      'there, and the focus guard hears of both', (tester) async {
     await pumpComposer(tester);
     final field = tester.widget<TextField>(find.byType(TextField)).focusNode!;
-    final heard = <bool>[];
-    setFocusGuardHooksForTest(keepFocus: () => heard.add(field.hasFocus));
+    var heard = 0;
+    setFocusGuardHooksForTest(keepFocus: () => heard++);
     addTearDown(resetFocusGuardHooksForTest);
 
     for (final begin in [
       () => messaging.setReplyingTo(messaging.messages.single),
       () => messaging.beginEditMessage(messaging.messages.single),
     ]) {
-      heard.clear();
-      begin();
-      expect(heard, [false]);
-      await tester.pump();
-      expect(field.hasFocus, isTrue);
       field.unfocus();
       await tester.pump();
+      for (final had in [false, true]) {
+        expect(field.hasFocus, had);
+        heard = 0;
+        begin();
+        await tester.pump();
+        expect(field.hasFocus, isTrue);
+        expect(heard, isPositive, reason: 'had the focus before: $had');
+      }
     }
+  });
+
+  testWidgets('dropping the answered message leaves the box the focus, and '
+      'the focus guard hears of that tap', (tester) async {
+    await pumpComposer(tester);
+    final field = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+    messaging.setReplyingTo(messaging.messages.single);
+    await tester.pumpAndSettle();
+    var heard = 0;
+    setFocusGuardHooksForTest(keepFocus: () => heard++);
+    addTearDown(resetFocusGuardHooksForTest);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(messaging.replyingToMessage, isNull);
+    expect(field.hasFocus, isTrue);
+    expect(heard, isPositive);
   });
 
   testWidgets('a reply connects the message box before it asks for the '

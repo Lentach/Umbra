@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -134,12 +135,15 @@ class _DisappearingTimerSheetState extends State<DisappearingTimerSheet> {
     _submit(total);
   }
 
+  /// Closes the sheet and sets the timer a turn later. Setting it seals frames
+  /// for the friend's devices; done within the tap, the page is busy when the
+  /// touch ends, and iOS WebKit then opens no keyboard for the message box that
+  /// gets its focus back.
   void _submit(int? seconds) {
-    context.read<ConversationsProvider>().setDisappearingTimer(
-      widget.conversationId,
-      seconds,
-    );
+    final chats = context.read<ConversationsProvider>();
+    final chat = widget.conversationId;
     Navigator.pop(context);
+    Timer.run(() => chats.setDisappearingTimer(chat, seconds));
   }
 
   String _summary(AppLocalizations l10n) {

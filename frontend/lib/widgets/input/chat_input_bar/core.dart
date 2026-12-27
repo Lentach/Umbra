@@ -41,16 +41,23 @@ mixin _ComposerCore on State<ChatInputBar> {
 
   void _requestComposerFocus() {
     if (!mounted || !_focusNode.canRequestFocus) return;
-    // The tap that asks for it is somewhere else, on "Reply" for one: its late
-    // mousedown would hit the view there.
-    keepMessageBoxFocus();
     _focusBox();
+  }
+
+  /// The box has got the focus, or a finger left the composer while the box has
+  /// it. The tap behind it was mostly not on the box: on "Reply", on send, on an
+  /// X beside it, or on what closed a page or a sheet over the chat, where
+  /// Flutter itself gives the focus back. It still owes its late mousedown, see
+  /// [keepMessageBoxFocus].
+  void _keepHeldFocus() {
+    if (_focusNode.hasFocus) keepMessageBoxFocus();
   }
 
   /// Gives the box the focus, which brings the keyboard; or brings the keyboard
   /// back to a box that has it. Never both at once, see [showSoftKeyboard].
   void _focusBox() {
     if (_focusNode.hasFocus) {
+      keepMessageBoxFocus();
       showSoftKeyboard(context);
     } else {
       _focusNode.requestFocus();

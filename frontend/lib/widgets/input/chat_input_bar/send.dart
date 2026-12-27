@@ -339,9 +339,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       showTopSnackBar(context, AppLocalizations.of(context).messageTooLong);
       return;
     }
-    // Telegram parity: sending from the emoji panel keeps the panel open and
-    // the keyboard hidden — skip the post-send refocus in that state.
-    final keepEmojiPanel = _showEmojiPicker;
+    final openKeyboard = _keyboardAfterSend();
     _armComposerCollapseGuard();
 
     final messaging = context.read<MessagingProvider>();
@@ -351,23 +349,27 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       // Its end puts the chat's own text back into the field; one that cannot
       // go out stays there, and the chat screen says why.
       messaging.editMessage(editing.id, text);
-      if (!keepEmojiPanel) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_focusNode.canRequestFocus) return;
-          _focusBox();
-        });
-      }
+      openKeyboard();
       return;
     }
     final expiresIn = convs.conversationDisappearingTimer;
     messaging.sendMessage(text, expiresIn: expiresIn);
 
     _controller.clear();
-    if (keepEmojiPanel) return;
-    // Post-send refocus: keeps the keyboard up after a send-button tap on
-    // non-iOS (the DOM focus guard covers iOS WebKit).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    openKeyboard();
+  }
+
+  /// Asked at the tap on send; what it gives back is called once the message is
+  /// on its way and opens the keyboard for the next one. Not from the emoji
+  /// panel, which stays (Telegram parity). On iOS WebKit only when the box still
+  /// has the focus: iOS opens no keyboard for a focus given after the touch, so
+  /// the box would hold the focus, under iOS's bar and without a keyboard.
+  /// Without the focus the next tap opens it.
+  VoidCallback _keyboardAfterSend() {
+    if (_showEmojiPicker) return () {};
+    return () => WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_focusNode.canRequestFocus) return;
+      if (isIOSWebKit() && !_focusNode.hasFocus) return;
       _focusBox();
     });
   }
@@ -400,7 +402,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
       showTopSnackBar(context, AppLocalizations.of(context).messageTooLong);
       return;
     }
-    final keepEmojiPanel = _showEmojiPicker;
+    final openKeyboard = _keyboardAfterSend();
     _armComposerCollapseGuard();
 
     if (editing != null) {
@@ -450,11 +452,7 @@ mixin _ComposerSend on _ComposerFocus, _ComposerTypedText {
     } finally {
       if (mounted) setState(() => _isSendingStagedMedia = false);
     }
-    if (keepEmojiPanel) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_focusNode.canRequestFocus) return;
-      _focusBox();
-    });
+    openKeyboard();
   }
 
   /// Called by [RecordingController] when recording state changes.
