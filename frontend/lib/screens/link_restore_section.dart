@@ -203,7 +203,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
               : l10n.linkGateSaveHistoryFirst,
           key: const Key('link-gate-words-cost'),
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall,
+          style: soft?.copyWith(color: colors.onSurface),
         ),
         const SizedBox(height: 12),
         RecoveryWordsField(
