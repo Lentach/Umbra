@@ -2432,7 +2432,9 @@ class EncryptionProvider extends ChangeNotifier {
     // P2-1: a keep-keys run holds the store (adopt .. ack). A reconnect's
     // init would load the adopted identity, flip the ready flag and upload it
     // without the proof; the run's own end decides what happens next.
-    if (_keepKeysBusy) {
+    if (_keepKeysBusy ||
+        _restoreAdopted ||
+        _restoreStage == IdentityRestoreStage.adopting) {
       _e2eFlowLog('E2E_INIT_SKIPPED_KEEP_KEYS_BUSY', const {});
       return;
     }
@@ -2946,6 +2948,13 @@ class EncryptionProvider extends ChangeNotifier {
       );
     }
     _restoreAdopted = true;
+    // Settled once the server took the signed list: a death from here to
+    // there is undone by the next start, which shows the words again.
+    try {
+      await _encryptionService.markRestoreUnsettled(userId);
+    } on Object catch (_) {
+      return _failRestore(IdentityRestoreFailure.failed, 'marker');
+    }
     // `_identityIncomplete` is deliberately NOT cleared here. It drives
     // `needsDeviceLink`, which is what keeps the gate — and this machine's own
     // progress and error surface — mounted. Clearing it at adopt showed the
@@ -3017,6 +3026,11 @@ class EncryptionProvider extends ChangeNotifier {
     } catch (e) {
       return _failRestore(IdentityRestoreFailure.failed, 'list:$e');
     }
+    try {
+      await _encryptionService.settleRestoredIdentity(userId);
+    } on Object catch (_) {
+      return _failRestore(IdentityRestoreFailure.failed, 'settle');
+    }
     await _requestSessionRebuilds();
     // ONLY NOW: the identity is adopted, published, rebound and re-rostered,
     // so dropping the gate cannot hide an unfinished restore.
@@ -3027,10 +3041,9 @@ class EncryptionProvider extends ChangeNotifier {
     E2ePersistentDiag.record('RESTORE_GATE_RELEASED', {});
     _restoreAdopted = false;
     _setRestoreStage(IdentityRestoreStage.done);
-    // The adopt left the service initialized but this provider's init flag is
-    // still whatever the gate saw; the rebind reconnect usually re-runs the
-    // init, but nudge it in case that pass raced the adopt.
-    if (!_e2eInitialized) unawaited(retryE2EInit());
+    // The start that waited while the restore ran (see [initializeE2E]): it
+    // loads the keys, sends the one-time keys and connects the box.
+    unawaited(retryE2EInit());
   }
 
   /// Emits `getIdentityBackup` and awaits the `identityBackup` answer, or
