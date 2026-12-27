@@ -53,8 +53,8 @@ Then the chats stand there, still signed in, and the line is gone. The line come
 | Sign-in form without such a line | The login is gone. Keys and history are kept apart from it | Very probably | On the account's MAIN device a sign-in with name and password brings everything back (driven on Android 11). A linked device lands on "Połącz to urządzenie" |
 | "Sprawdzam klucze tego urządzenia…" | No keys found here, and the server could not be asked | Unclear | Internet? "Spróbuj ponownie" is harmless |
 | "Połącz to urządzenie" | No usable keys on this phone | Unclear | Open again once. Then the 12 words or a link from another device, then a history copy if there is one. Never "Rozpocznij reset" without a decision |
-| "Wpisz 12 słów, aby zachować klucze" | The same for an account that has its 12 words but never turned the account's lock on ("Zabezpiecz konto — włącz blokadę"); the server keeps its keys encrypted with the words | Unclear | The 12 words bring the old keys back, friends notice nothing |
-| "Lokalna pamięć tego urządzenia została utracona" | The only certain sign: the store's key was gone, the file was made anew. It comes after the two screens above | **No.** Contacts come back by themselves | Nothing gets worse by waiting. "Przywróć z kopii" with a history copy, then open the app again |
+| "Wpisz 12 słów, aby zachować klucze" | The same for an account that has its 12 words but never turned the account's lock on ("Zabezpiecz konto — włącz blokadę"); the server keeps its keys encrypted with the words | Unclear | The 12 words bring the old keys back and no friend is asked about a new key; on a NEW phone the friends' messages do not arrive afterwards (#522) |
+| "Lokalna pamięć tego urządzenia została utracona" | The only certain sign: the store's key was gone, the file was made anew. It comes after the two screens above | **No.** Contacts come back by themselves | Nothing gets worse by waiting. With a history copy: "Kontynuuj", then Ustawienia, Prywatność i bezpieczeństwo, read the file in there. The button "Przywróć z kopii" on this page opens nothing (#526) |
 
 ## The list is there, but
 

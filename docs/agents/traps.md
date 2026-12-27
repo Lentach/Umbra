@@ -601,6 +601,12 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **`Navigator.pop` in a callback closes whatever lies on top by then**, a question or a card, not the screen that calls it: a screen that closes itself uses `closeOwnRoute` (#468).
 - **Whatever is put into the drawer of the unsent messages (`boxunsent_v1_`) is read by the release before too** — an entry with `q: 1` and the type of a photo goes out as an EMPTY photo there; a new kind of entry has none of `w`, `type`, `content`, `q` at its top (`KeptActions`, #368, 2026-12-26).
 - **No `await` between `ChatRows.held(...)` and `update(...)`, nor in `update` before the row is shown** — both are one step today, and that alone keeps two changes of one message from undoing each other; a read of stored rows that shows them or writes them back goes through `StoredRecords.reading` (`2026-12-26-what-waits-for-the-line.md`).
+- **On a phone the cross-context lock is EMPTY** (`session_cross_context_lock_stub.dart`) — a mark that `initialize` cleans up needs a flag in memory too, or a flow that reconnects in the middle wipes itself (`2026-12-27-second-device-plan.md`).
+- **`recovery_keys.usedAt` does not mean "these words open only old keys"** — the time of the sealed copy against the newest row of `identity_change_audit` tells it (`docs/contracts/wire.md`, `hasRecoveryPhrase`; `2026-12-27-second-device-plan.md`).
+- **A kept action needs in `cp` one entry per entry of `j`** — with an empty list every build up to now fails in silence and tries again for 30 days (`owed_frames.dart`) (`2026-12-27-second-device-plan.md`).
+- **`contacts` go up to the server 0 to 6 hours late on purpose** — only linking, new words and a saved history file flush them; whatever comes just before a move calls `ContactBackupService.publishNow`, which reads the server's row first; `flushOwedNow` alone sends nothing in a session that never read it (`2026-12-27-second-device-plan.md`, #523).
+- **"Never" after five minutes is not never** — a handoff between friends goes out again after 24 hours (`kFriendHandoffResend`): put the clock 25 hours forward before writing "stays broken" (`2026-12-27-move-to-a-new-phone-tried.md`).
+- **A handoff the friend refuses counts as handed over for a day** — after the 12 words (the SAME identity) an account that is not locked yet hands its address to the friend's own queue, the friend refuses it (`prekey_unasked`), and nothing goes out again for a day or until that friend's device writes (#522, `2026-12-27-new-phone-repaired.md`).
 
 ## Auth
 - A 409 the client could not SPEAK created a duplicate account — `ApiException` carries the STATUS, `classifyAuthFailure` maps per door, registration signs in and tries the typed credentials on 409 BEFORE refusing (`2026-09-06-session-register-409-diagnosis.md`).
@@ -764,6 +770,8 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **`umbra_drive` holds a debug build and nobody is signed in since December** — it cannot take a signed release file; `umbra_a11` can (published app, signed out) (2026-12-25).
 - **The keyboard of an Android phone writes "K12" for "k12"** — compare what was typed without regard to capitals (2026-12-26).
 - **`adb devices` with another `ANDROID_ADB_SERVER_PORT` starts a server on that port** — looking is starting; end it by its number afterwards (2026-12-26).
+- **Never prove a guard with a destroying command against a real phone** — test the comparison alone (`2026-12-27-move-to-a-new-phone-tried.md`).
+- **My own adb server had taken the Samsung, and the shared one did not see it again by itself** — `adb usb` through the own server brought it back; never restart the shared one (`2026-12-27-move-to-a-new-phone-tried.md`).
 
 ## Agent tooling / editing
 - **The drive kit's driver drops a block's answer after 255 s of silence** — the block still runs and `drive/run.log` has its output; keep a block under four minutes and sleep the eleven minutes outside it (`2026-12-24-catch-up-module-and-row-1.md`).
@@ -1017,6 +1025,14 @@ Standing warnings that used to live in the `LATEST.md` banner and in rotated-out
 - **A `task` helper of OMP changes to a smaller model once it has read itself in ("prewalk"), also when Opus was set and confirmed** — for a review take the kind `reviewer`, and count the `model` fields in its record before saying who has read (`2026-12-26-an-answer-invites-once.md`).
 - **What the owner types into the overseer's window also reaches a helper that runs in that session** — the helper hands such words on, word for word, and decides nothing (`2026-12-26-overseer-fourteenth-shift.md`).
 - **A try runs when its LOG grows, not when its browser stands open** — 20 minutes went by at 0.2.149 between a finished build and the first try (`2026-12-26-overseer-fourteenth-shift.md`).
+- **A copied diagnostic log holds placeholders** — `dev#1` is the first device seen, not device number 1; real numbers stand in the panel on the screen or in the phone's own store as root (`2026-12-27-move-to-a-new-phone-tried.md`).
+- **An emulator does not end with its task** — end `emulator.exe` and `qemu-system-…` by number (`2026-12-27-move-to-a-new-phone-tried.md`).
+- **A helper's `.output` file can be empty** — its report is the input of the `SubagentHandback` call in `subagents/agent-<id>.jsonl` (`2026-12-27-second-device-plan.md`).
+- **Bash reads a script while it runs it** — editing it meanwhile gives a syntax error at a line that is fine; copy it or wait (`2026-12-27-new-phone-repaired.md`).
+- **Android's share window answers the app only when the app is in front again** (`share_plus`, `onActivityResult`) — whoever goes from Gmail straight to the new phone never lets the code after `share()` run (`2026-12-27-new-phone-repaired.md`).
+- **A kit has to start the app as the launcher does** (`MAIN` + `LAUNCHER`, flags `0x10200000`) — any other `am start`, the bare `-n …/.MainActivity` of older lines here too, begins a task with other marks, and the icon then lays a second window over a foreign page in it (`2026-12-27-new-phone-repaired.md`).
+- **What lies in `MaterialApp.builder` has no Navigator** — `showDialog` from `PasscodeGate`'s layers opens nothing, and a test that puts the page under `home:` does not see it (`2026-12-27-new-phone-repaired.md`).
+- **Stopping a background task takes the console from what it started** — a node driver begun in it lives on, but every program it calls comes back empty; start drivers detached (`nohup … &`) and by themselves (`2026-12-27-new-phone-repaired.md`).
 
 ## Handoff / LATEST budget history
 - **2026-08-14, owner decision: per-entry WORD budgets (≤3900 total / ≤700 per entry) were REMOVED** — the shared banner counted as an "entry", so adding a genuinely new binding fact to it got the commit BLOCKED, and the cheapest escape was deleting evidence from a summary written minutes earlier; three sessions in a row burned time on the arithmetic instead of the handoff.

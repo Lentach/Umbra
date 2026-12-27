@@ -722,10 +722,11 @@ Two starting states, and they do NOT behave the same:
    then clobber each other's identity epoch on every reconnect: a permanent flip-flop that burns
    both sides' prekeys and spams identity notices. **Enable linking on the web FIRST, then link the
    phone.** Never install-and-log-in on an un-enrolled account while the PWA is still live.
-   **A recovery phrase does NOT protect an un-enrolled account** (device-proven 2026-09-13): with
-   12 words saved but linking off, `pm clear` → log in re-mints silently
-   (`Generating new keys (fresh install)`) and never offers the restore door. The phrase becomes
-   usable only once linking is on, because the door lives on the device-link gate.
+   **A recovery phrase protects an un-enrolled account only since 0.2.114, and only its keys.** Before
+   that a login after `pm clear` re-minted silently, also with 12 words saved (device-proven
+   2026-09-13). Now "Wpisz 12 słów, aby zachować klucze" (`KeepKeysWordsScreen`) asks for the words
+   BEFORE new keys are made; going on without them re-mints as described here. With the words the old
+   identity comes back, but the friends' messages do not arrive afterwards (#522).
    **And the peer does not merely see a muted note:** the "nowe urządzenie — klucze
    zaktualizowane" line is only half of it — their next send hard-fails with
    `AccountIdentityMismatch` until they confirm the new safety number (full account in
@@ -796,7 +797,9 @@ Device-proven on the shippable 0.2.42 APK (`7818786…`, Pixel_7 AVD, prod) acro
   bouncing with "Ponów".
 - **The way to avoid the confirmation:** linked devices ON + the 12 words on paper. Then a
   reinstall meets the gate's "Mam frazę odzyskiwania", the SAME identity comes back, and no peer
-  sees a key change. With linking off the login re-mints silently and never asks for the phrase.
+  sees a key change. With linking off a build before 0.2.114 re-mints silently; since then the login
+  asks for the 12 words first, where the account has them, but the friends' messages do not arrive
+  afterwards (#522).
   **It is not completely free:** the restore REBINDS the device id, so a friend whose app was
   already open keeps sending to the old one
   (`Bad state: Recipient has no key bundle (… deviceId=1)`) and sees your first message as

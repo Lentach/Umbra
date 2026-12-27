@@ -311,9 +311,11 @@ Two things that look like fixes and are not:
   message decrypted on the peer, and the peer's reply STILL bounced with
   `AccountIdentityMismatch`. The outbound path validates the anchor regardless of an existing
   session.
-- **A recovery phrase only helps an ENROLLED account.** With linking OFF (the default) a keyless
-  login re-mints silently and never asks for the phrase, even when the account has one
-  (device-proven: `Generating new keys (fresh install)` with a phrase on file). With linking ON
+- **A recovery phrase helps an account that is NOT enrolled only in part.** With linking OFF a build
+  before 0.2.114 re-mints silently at a keyless login and never asks for the phrase (device-proven:
+  `Generating new keys (fresh install)` with a phrase on file). Since 0.2.114 it asks first
+  (`KeepKeysWordsScreen`) and the same identity comes back, but the friends' messages do not arrive
+  afterwards (#522). With linking ON
   the reinstall meets the device-link gate, which offers "Mam frazę odzyskiwania" → same identity
   restored (`Loaded existing keys from storage`, no own-identity banner) → no peer sees a key
   change and no confirmation is needed.
