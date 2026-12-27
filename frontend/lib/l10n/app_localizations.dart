@@ -4118,6 +4118,42 @@ abstract class AppLocalizations {
   /// **'Konto przywrócone.'**
   String get linkGateRestoreDone;
 
+  /// No description provided for @linkGateSaveHistoryFirst.
+  ///
+  /// In pl, this message translates to:
+  /// **'Stary telefon działa? Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo. Gdy wpiszesz tu słowa, zostanie wylogowany i jego wiadomości nie da się już otworzyć.'**
+  String get linkGateSaveHistoryFirst;
+
+  /// No description provided for @linkGateWordsStartFresh.
+  ///
+  /// In pl, this message translates to:
+  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.'**
+  String get linkGateWordsStartFresh;
+
+  /// No description provided for @linkGateWordsOutdated.
+  ///
+  /// In pl, this message translates to:
+  /// **'To konto nie ma działających słów. Słowa sprzed resetu go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.'**
+  String get linkGateWordsOutdated;
+
+  /// No description provided for @linkGateWordsChecking.
+  ///
+  /// In pl, this message translates to:
+  /// **'Sprawdzam, czy to konto ma działające słowa…'**
+  String get linkGateWordsChecking;
+
+  /// No description provided for @linkGateCheckAgain.
+  ///
+  /// In pl, this message translates to:
+  /// **'Sprawdź ponownie'**
+  String get linkGateCheckAgain;
+
+  /// No description provided for @linkGateResetPendingWords.
+  ///
+  /// In pl, this message translates to:
+  /// **'Masz jednak swoje słowa? Wpisz je poniżej, a odliczanie samo się skończy.'**
+  String get linkGateResetPendingWords;
+
   /// No description provided for @devicesBackupMissing.
   ///
   /// In pl, this message translates to:

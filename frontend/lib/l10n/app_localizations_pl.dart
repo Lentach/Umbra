@@ -2397,6 +2397,29 @@ class AppLocalizationsPl extends AppLocalizations {
   String get linkGateRestoreDone => 'Konto przywrócone.';
 
   @override
+  String get linkGateSaveHistoryFirst =>
+      'Stary telefon działa? Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo. Gdy wpiszesz tu słowa, zostanie wylogowany i jego wiadomości nie da się już otworzyć.';
+
+  @override
+  String get linkGateWordsStartFresh =>
+      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.';
+
+  @override
+  String get linkGateWordsOutdated =>
+      'To konto nie ma działających słów. Słowa sprzed resetu go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.';
+
+  @override
+  String get linkGateWordsChecking =>
+      'Sprawdzam, czy to konto ma działające słowa…';
+
+  @override
+  String get linkGateCheckAgain => 'Sprawdź ponownie';
+
+  @override
+  String get linkGateResetPendingWords =>
+      'Masz jednak swoje słowa? Wpisz je poniżej, a odliczanie samo się skończy.';
+
+  @override
   String get devicesBackupMissing =>
       'Brak kopii kluczy. Utwórz frazę odzyskiwania.';
 
