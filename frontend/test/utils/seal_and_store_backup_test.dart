@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
+import 'package:fireplace/services/device_link/dak_store.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
+import 'package:fireplace/services/device_list/device_authority_engine.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
 import 'package:fireplace/utils/account_lock_arming.dart';
@@ -10,6 +13,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/lock_server.dart';
 import '../support/passcode_fakes.dart';
 
 /// CONT-13: the answer to `setRecoveryKey` carries no request id, so "no answer
@@ -61,6 +65,14 @@ void main() {
       ..onRecoveryPhraseEnrolled = minted.add
       ..setEmitCallback((event, data) {
       events.add(event);
+      // An account that is not locked, unless a test says otherwise.
+      if (event == 'checkOwnKeyBundle') {
+        scheduleMicrotask(
+          () => encryption.onOwnKeyBundleStatus(
+            const {'exists': true, 'linkingEnabled': false},
+          ),
+        );
+      }
       if (event == 'setRecoveryKey') {
         sent = Map<String, dynamic>.from((data as Map)['backup'] as Map);
         final answer = setAnswer;
@@ -88,6 +100,7 @@ void main() {
     codec: codec,
     phrase: phrase,
     storeWait: const Duration(milliseconds: 50),
+    statusWait: const Duration(milliseconds: 50),
   );
 
   test('a positive answer is stored, and the state is never read', () async {
@@ -249,6 +262,200 @@ void main() {
       async.elapse(const Duration(seconds: 12));
       encryption.onRecoveryKeySet(const {'success': true});
       expect(minted, [phrase]);
+    });
+  });
+
+  // Words can move a LOCKED account only when the sealed copy carries the key
+  // it is locked with. After a start-over that key waits in its pending slot
+  // until the server's answer; where the answer was lost, the signed device
+  // list names it.
+  group('a locked account', () {
+    /// What the server says to the lock question; null = no answer.
+    bool? locked;
+
+    /// The own list as `getDeviceList` serves it; null = no answer comes.
+    Map<String, dynamic>? list;
+
+    /// A lock key of this account, signed by this install's identity, and the
+    /// list that names it.
+    Future<(DakRecord, Map<String, dynamic>)> lockKey() async {
+      final engine = DeviceAuthorityEngine();
+      final payload = engine.mintEnrollment(
+        userId: userId,
+        identity: await encryption.encryptionService.identityKeyPairForLinking(),
+        createdAtMs: 1755600000000,
+      );
+      final dak = engine.exportDakForPersistence();
+      return (
+        DakRecord(
+          userId: userId,
+          dakPub: dak['dakPub']!,
+          dakPriv: dak['dakPriv']!,
+          createdAtMs: 1755600000000,
+        ),
+        FakeLockServer.authorizationFrom(payload),
+      );
+    }
+
+    /// The public lock key inside the copy that was sent.
+    Future<String?> sealedKey() async {
+      final opened = await codec.unseal(
+        blob: sent['blob'] as String,
+        salt: sent['salt'] as String,
+        iterations: sent['iterations'] as int,
+        version: sent['version'] as int,
+        phrase: phrase,
+      );
+      final dak = opened.dak;
+      return dak == null
+          ? null
+          : (jsonDecode(dak) as Map<String, dynamic>)['dakPub'] as String;
+    }
+
+    setUp(() async {
+      locked = true;
+      list = null;
+      setAnswer = true;
+      encryption = EncryptionProvider(service: encryption.encryptionService);
+      encryption.setEmitCallback((event, data) {
+        events.add(event);
+        scheduleMicrotask(() {
+          switch (event) {
+            case 'checkOwnKeyBundle' when locked != null:
+              encryption.onOwnKeyBundleStatus(
+                {'exists': true, 'linkingEnabled': locked},
+              );
+            case 'getDeviceList':
+              final served = list;
+              // No answer: the socket drops, every pending ask fails at once.
+              if (served == null) return encryption.onDisconnect();
+              encryption.onDeviceList(
+                {'userId': userId, 'authorization': served},
+              );
+            case 'setRecoveryKey':
+              sent = Map<String, dynamic>.from((data as Map)['backup'] as Map);
+              encryption.onRecoveryKeySet({'success': setAnswer});
+          }
+        });
+      });
+      await encryption.initializeE2E(userId);
+      await pumpEventQueue(times: 50);
+      events.clear();
+    });
+
+    test('the waiting key is the one the list names: it becomes the live one '
+        'and is sealed', () async {
+      final (record, served) = await lockKey();
+      await DakStore().persistPendingArmed(record);
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': true},
+      );
+      list = served;
+
+      expect(await store(), BackupStoreOutcome.stored);
+
+      expect(await sealedKey(), record.dakPub);
+      expect((await DakStore().read(userId: userId))!.dakPub, record.dakPub);
+      expect(await DakStore().readPending(userId: userId), isNull);
+    });
+
+    test('a dead live key is replaced by the waiting one the list names',
+        () async {
+      final (dead, _) = await lockKey();
+      final (record, served) = await lockKey();
+      await DakStore().persistArmed(dead);
+      await DakStore().persistPendingArmed(record);
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': true},
+      );
+      list = served;
+
+      expect(await store(), BackupStoreOutcome.stored);
+
+      expect(await sealedKey(), record.dakPub);
+    });
+
+    test('the live key is the one the list names: sealed as before', () async {
+      final (record, served) = await lockKey();
+      await DakStore().persistArmed(record);
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': true},
+      );
+      list = served;
+
+      expect(await store(), BackupStoreOutcome.stored);
+
+      expect(await sealedKey(), record.dakPub);
+    });
+
+    test('the list names a key this phone does not hold: nothing is sent',
+        () async {
+      final (mine, _) = await lockKey();
+      final (_, served) = await lockKey();
+      await DakStore().persistArmed(mine);
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': true},
+      );
+      list = served;
+
+      expect(await store(), BackupStoreOutcome.otherPhone);
+
+      expect(events, isNot(contains('setRecoveryKey')));
+    });
+
+    test('the list cannot be had: nothing is sent', () async {
+      final (record, _) = await lockKey();
+      await DakStore().persistPendingArmed(record);
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': true},
+      );
+
+      expect(await store(), BackupStoreOutcome.notNow);
+
+      expect(events, isNot(contains('setRecoveryKey')));
+      expect(
+        await DakStore().readPending(userId: userId),
+        isNotNull,
+        reason: 'a key nobody judged is kept',
+      );
+    });
+
+    test('nobody says whether it is locked: nothing is sent', () async {
+      locked = null;
+      encryption.clearAll();
+      await encryption.initializeE2E(userId);
+      expect(encryption.accountLocked, isNull, reason: 'precondition');
+
+      expect(await store(), BackupStoreOutcome.notNow);
+
+      expect(events, isNot(contains('setRecoveryKey')));
+    });
+
+    test('"not locked" from before a start-over is asked again when a key '
+        'waits', () async {
+      final (record, served) = await lockKey();
+      await DakStore().persistPendingArmed(record);
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': false},
+      );
+      locked = true;
+      list = served;
+
+      expect(await store(), BackupStoreOutcome.stored);
+
+      expect(await sealedKey(), record.dakPub);
+    });
+
+    test('not locked: no list is asked for, and the copy goes as before',
+        () async {
+      encryption.onOwnKeyBundleStatus(
+        const {'exists': true, 'linkingEnabled': false},
+      );
+
+      expect(await store(), BackupStoreOutcome.stored);
+
+      expect(events, isNot(contains('getDeviceList')));
+      expect(await sealedKey(), isNull);
     });
   });
 }

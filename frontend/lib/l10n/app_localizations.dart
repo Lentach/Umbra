@@ -1544,6 +1544,18 @@ abstract class AppLocalizations {
   /// **'Nie udało się potwierdzić zapisu klucza. Spróbuj ponownie.'**
   String get recoveryKeySaveUnconfirmed;
 
+  /// No description provided for @recoveryKeyLockKeyMissing.
+  ///
+  /// In pl, this message translates to:
+  /// **'Teraz się nie da. Sprawdź połączenie i spróbuj ponownie.'**
+  String get recoveryKeyLockKeyMissing;
+
+  /// No description provided for @recoveryKeyOnMainPhone.
+  ///
+  /// In pl, this message translates to:
+  /// **'Utwórz słowa na głównym telefonie.'**
+  String get recoveryKeyOnMainPhone;
+
   /// No description provided for @recoveryPhrasePromptTitle.
   ///
   /// In pl, this message translates to:

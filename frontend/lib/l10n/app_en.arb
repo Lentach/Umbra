@@ -353,6 +353,8 @@
   "recoveryKeySaved": "Recovery key saved",
   "recoveryKeySaveFailed": "Key not saved. These words won't work — try again.",
   "recoveryKeySaveUnconfirmed": "We could not confirm the key was saved. Try again.",
+  "recoveryKeyLockKeyMissing": "Not possible right now. Check your connection and try again.",
+  "recoveryKeyOnMainPhone": "Make the words on your main phone.",
   "recoveryPhrasePromptTitle": "Do you have a recovery key?",
   "recoveryPhrasePromptBody": "The 12 words cut the wait from 6 h to 1 h.",
   "recoveryPhrasePromptHint": "twelve words separated by spaces",

@@ -886,6 +886,13 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie udało się potwierdzić zapisu klucza. Spróbuj ponownie.';
 
   @override
+  String get recoveryKeyLockKeyMissing =>
+      'Teraz się nie da. Sprawdź połączenie i spróbuj ponownie.';
+
+  @override
+  String get recoveryKeyOnMainPhone => 'Utwórz słowa na głównym telefonie.';
+
+  @override
   String get recoveryPhrasePromptTitle => 'Masz klucz odzyskiwania?';
 
   @override
