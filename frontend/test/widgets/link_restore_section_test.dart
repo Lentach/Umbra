@@ -177,6 +177,8 @@ void main() {
         'server says that new ones do', (tester) async {
       await pumpSection(tester, work: false);
       await open(tester);
+      wordsWork(false);
+      await tester.pumpAndSettle();
 
       expect(find.text(l10n.linkGateWordsOutdated), findsOneWidget);
       expect(field, findsNothing);
@@ -190,6 +192,49 @@ void main() {
 
       expect(find.text(l10n.linkGateWordsOutdated), findsNothing);
       expect(field, findsOneWidget);
+    });
+
+    testWidgets('a "no" from before is asked again when the page is opened: '
+        'the old phone may have made new words since', (tester) async {
+      await pumpSection(tester, work: false);
+      emitted.clear();
+      await open(tester);
+
+      expect(emitted, ['checkOwnKeyBundle']);
+      expect(find.text(l10n.linkGateWordsOutdated), findsNothing);
+      wordsWork(true);
+      await tester.pump();
+      expect(field, findsOneWidget);
+    });
+
+    testWidgets('"check again" is seen to check, and to end without an answer',
+        (tester) async {
+      await pumpSection(tester, work: false);
+      await open(tester);
+      wordsWork(false);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(l10n.linkGateCheckAgain));
+      await tester.pump();
+      expect(find.text(l10n.linkGateWordsChecking), findsOneWidget);
+      expect(find.text(l10n.linkGateCheckAgain), findsNothing);
+
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+      expect(find.text(l10n.linkGateWordsOutdated), findsOneWidget);
+      expect(find.text(l10n.linkGateCheckAgain), findsOneWidget);
+    });
+
+    testWidgets('the page is left while it still waits: nobody asks any more',
+        (tester) async {
+      await pumpSection(tester, work: null);
+      await open(tester);
+      emitted.clear();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 30));
+
+      expect(emitted, isEmpty);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('nobody has said yet whether they work: no field, and it asks '
@@ -237,6 +282,7 @@ void main() {
       wordsWork(false);
       await tester.pump();
 
+      expect(field, findsOneWidget);
       expect(find.text(l10n.linkGateRestoring), findsOneWidget);
       expect(find.text(l10n.linkGateWordsOutdated), findsNothing);
     });

@@ -2402,11 +2402,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateWordsStartFresh =>
-      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz.';
+      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.';
 
   @override
   String get linkGateWordsOutdated =>
       'To konto nie ma działających słów. Słowa sprzed rozpoczęcia od nowa go nie otworzą. Jeśli któryś Twój telefon jest nadal zalogowany, utwórz na nim nowe słowa.';
+
+  @override
+  String get linkGateWordsChecking =>
+      'Sprawdzam, czy to konto ma działające słowa…';
 
   @override
   String get linkGateCheckAgain => 'Sprawdź ponownie';
