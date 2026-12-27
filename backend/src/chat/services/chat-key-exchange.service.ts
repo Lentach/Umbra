@@ -300,6 +300,17 @@ export class ChatKeyExchangeService {
           );
         }
       }
+      if (restored) {
+        // The restore itself stands whatever happens here: the client has to
+        // get its answer, or it is left between two device ids.
+        try {
+          await this.identityResetService.settleAfterRestore(userId);
+        } catch (error) {
+          this.logger.error(
+            `[identity-restore] settle FAILED: ${errorMessage(error)}`,
+          );
+        }
+      }
       // `identityChanged` tells THIS device that its own upload is what
       // replaced the stored identity — and therefore what wrote the audit row
       // it will read back at the next connect. Without it the device that just

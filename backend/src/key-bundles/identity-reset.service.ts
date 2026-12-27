@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import * as argon2 from 'argon2';
 import { AccountAuthorization } from './account-authorization.entity';
+import { IdentityChangeAudit } from './identity-change-audit.entity';
 import { IdentityResetRequest } from './identity-reset-request.entity';
 import { RecoveryKey, RecoveryVerifierKind } from './recovery-key.entity';
 
@@ -206,6 +207,8 @@ export class IdentityResetService {
     private readonly recoveryRepo: Repository<RecoveryKey>,
     @InjectRepository(AccountAuthorization)
     private readonly authorizationRepo: Repository<AccountAuthorization>,
+    @InjectRepository(IdentityChangeAudit)
+    private readonly identityChangeRepo: Repository<IdentityChangeAudit>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -242,12 +245,7 @@ export class IdentityResetService {
     // so it spends nothing and never counts toward the five-attempt lockout.
     // Ordered after the pending check on purpose: a row created before this
     // rule existed must keep answering `existing` so it stays cancellable.
-    const enrolled =
-      (await this.authorizationRepo.findOne({
-        where: { userId },
-        select: { userId: true },
-      })) !== null;
-    if (!enrolled) {
+    if (!(await this.isLocked(userId))) {
       this.logger.warn(
         `[identity-reset] request refused: account not enrolled`,
       );
@@ -580,6 +578,18 @@ export class IdentityResetService {
   }
 
   /**
+   * A restore settles the account's reset: the person holds the account again,
+   * so a waiting one is cancelled and a finished one is spent. The waiting one
+   * goes FIRST: the sweep may finish it between the two statements, and the
+   * second then finds it as finished. The quiet period after a cancel
+   * applies as after any other.
+   */
+  async settleAfterRestore(userId: number): Promise<void> {
+    await this.cancelReset(userId);
+    await this.consumeCompletedReset(userId);
+  }
+
+  /**
    * What a client needs to render its own state at connect time: a pending
    * ceremony with its deadline, or an unspent completed one.
    */
@@ -730,16 +740,51 @@ export class IdentityResetService {
   }
 
   /**
-   * Whether ANY recovery phrase is enrolled — blob or not ((lxxxiii) clause
-   * 4). A pre-(lxxviii) verifier-only row already resets the password at the
-   * (lxxxii) door, so the Chats nudge must not ask its owner for "12 words".
+   * Whether the account has a recovery phrase that WORKS; the client asks its
+   * owner for one on `false`.
+   *
+   * Not locked: any row, blob or not ((lxxxiii) clause 4). A pre-(lxxviii)
+   * verifier-only row still resets the password at the (lxxxii) door.
+   *
+   * Locked: only a phrase that opens the account counts, so the row carries a
+   * sealed copy, and that copy was stored after the account's newest identity
+   * change. An older one seals the identity before it, which the registration
+   * lock refuses.
+   *
+   * `usedAt` does not tell this. It is also set by a reset that was then
+   * cancelled, where the phrase still opens the account, and a phrase stored
+   * later under the old identity clears it.
    */
   async hasRecoveryPhrase(userId: number): Promise<boolean> {
     const row = await this.recoveryRepo.findOne({
       where: { userId },
-      select: { id: true },
+      select: {
+        id: true,
+        backupBlob: true,
+        backupUpdatedAt: true,
+        createdAt: true,
+      },
     });
-    return row != null;
+    if (!row) return false;
+    if (!(await this.isLocked(userId))) return true;
+    if (row.backupBlob == null) return false;
+    const newestChange = await this.identityChangeRepo.findOne({
+      where: { userId },
+      order: { createdAt: 'DESC' },
+      select: { id: true, createdAt: true },
+    });
+    if (!newestChange) return true;
+    const sealedAt = row.backupUpdatedAt ?? row.createdAt;
+    return sealedAt.getTime() >= newestChange.createdAt.getTime();
+  }
+
+  /** Whether the registration lock is armed: the account has an enrolment. */
+  private async isLocked(userId: number): Promise<boolean> {
+    const enrolment = await this.authorizationRepo.findOne({
+      where: { userId },
+      select: { userId: true },
+    });
+    return enrolment !== null;
   }
 
   /**

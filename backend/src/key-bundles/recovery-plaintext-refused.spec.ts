@@ -101,6 +101,7 @@ describe('a plaintext recovery phrase is refused at every door (plan B7)', () =>
       recoveryRepo as never,
       // Enrolled, so the ceremony is not refused for an unrelated reason.
       { findOne: enrolled } as never,
+      {} as never,
       {
         transaction: jest.fn((cb: (m: unknown) => unknown) => cb(manager)),
       } as never,
