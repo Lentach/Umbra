@@ -68,6 +68,12 @@ extension ConnectionResetRebind on ConnectionProvider {
         await _encryptionProvider?.encryptionService.clearMaterialDeviceStamp();
         await onSessionRebound!(tokens);
         if (userId != null) {
+          if (data is Map && data['restored'] == true) {
+            await _contactsAfterRestore(
+              userId,
+              tokens['access_token'] as String,
+            );
+          }
           // `immediate` takes exactly one generation; connect() returns
           // quietly when a newer connect or a disconnect took another, and
           // then no socket was opened by this call.

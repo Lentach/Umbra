@@ -28,6 +28,15 @@ extension ConnectionEvents on ConnectionProvider {
     );
   }
 
+  /// The server took a restore that keeps this session: the contacts first,
+  /// so that they are there when the restore lets the app start.
+  Future<void> _onRestoredAck(Object? data) async {
+    final userId = _currentUserId;
+    if (userId == null) return;
+    await _contactsAfterRestore(userId, _reconnectManager.tokenForReconnect);
+    if (_currentUserId == userId) _encryptionProvider?.onKeyBundleUploaded(data);
+  }
+
   void _registerEventListeners() {
     // --- Encryption events ---
     // A §6.2 recovery ack carries the device id the material now lives under
@@ -44,19 +53,22 @@ extension ConnectionEvents on ConnectionProvider {
         unawaited(_adoptReboundSession(rebind, data));
         return;
       }
+      if (data is Map && data['restored'] == true) {
+        // (lxxviii) A RESTORED ack is owed no enrolment. Not-enrolled account
+        // on a new server: no teardown ran, and the ack carries no `deviceId`.
+        // Enrolled account: the restore machine re-signs the list with the DAK
+        // it preserved, and a replacement enrollment would throw that
+        // authority away. An OLD server's teardown ack on a not-enrolled
+        // account is taken by the rebind branch above.
+        unawaited(_onRestoredAck(data));
+        return;
+      }
       _encryptionProvider?.onKeyBundleUploaded(data);
       // No rebind, but the server can still be telling us we owe it a
       // replacement enrollment ((xlv) clause 1): the recovery's own attempt
       // died with a dropped socket or a killed app, and the roster block that
       // started it runs only once, on the upload that consumed the ceremony.
       // The offer rides every authenticated upload until it is taken.
-      // (lxxviii) A RESTORED ack is exempt. Not-enrolled account on a new
-      // server: no teardown ran, so nothing is owed and the ack carries no
-      // `deviceId`. Enrolled account: the restore machine re-signs the list
-      // with the DAK it preserved, and a replacement enrollment would throw
-      // that authority away. An OLD server's teardown ack on a not-enrolled
-      // account is taken by the rebind branch above.
-      if (data is Map && data['restored'] == true) return;
       final owedDeviceId = data is Map ? data['deviceId'] : null;
       final owedVersion = data is Map ? data['nextListVersion'] : null;
       final userId = _currentUserId;
@@ -86,6 +98,11 @@ extension ConnectionEvents on ConnectionProvider {
     });
     _socketService.on('ownKeyBundleStatus', (data) {
       _encryptionProvider?.onOwnKeyBundleStatus(data);
+      // No page comes for this account: a phone without keys has its contacts
+      // before the app shows.
+      if (_encryptionProvider?.isE2EReady == false) {
+        unawaited(_settleContactBackup());
+      }
     });
     _socketService.on('preKeysLow', (data) {
       _encryptionProvider?.onPreKeysLow(data);

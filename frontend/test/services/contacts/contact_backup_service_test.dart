@@ -18,6 +18,8 @@ import 'package:fireplace/services/contacts/contact_record.dart';
 import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/encryption/content_kv.dart';
 import 'package:fireplace/services/socket_service.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -42,12 +44,47 @@ class _MuteSocket extends SocketService {
   void onDisconnect(void Function(dynamic) callback) {}
 }
 
+/// A socket whose server a test plays: [serve] is an event from it.
+class _PlayedSocket extends _MuteSocket {
+  final _handlers = <String, List<void Function(dynamic)>>{};
+  final connectTokens = <String>[];
+  @override
+  void connect({required String baseUrl, required String token}) {
+    _handlers.clear();
+    connectTokens.add(token);
+  }
+
+  @override
+  void on(String event, void Function(dynamic) callback) =>
+      _handlers.putIfAbsent(event, () => []).add(callback);
+
+  void serve(String event, Object? data) {
+    for (final handler in [...?_handlers[event]]) {
+      handler(data);
+    }
+  }
+}
+
+/// Writes down whom each pass over the friends' device lists found.
+class _Lists extends MessagingProvider {
+  _Lists(this.people);
+  final Iterable<int> Function() people;
+  final passes = <List<int>>[];
+  @override
+  void refreshBoxDeviceLists() => passes.add([...people()]);
+}
+
 /// This install's keys: in order when a test says so ([come]).
 class _Keys extends EncryptionProvider {
   _Keys({this.ready = true});
   bool ready;
+  final answers = <Object?>[];
   @override
   bool get isE2EReady => ready;
+  @override
+  Future<void> initializeE2E(int userId) async {}
+  @override
+  void onKeyBundleUploaded(dynamic data) => answers.add(data);
   void come() {
     ready = true;
     onE2EReady?.call();
@@ -62,6 +99,9 @@ class _FakeBackend {
   int gets = 0;
   int getsInFlight = 0;
   int maxGetsInFlight = 0;
+
+  /// The session the last get came with.
+  String? lastGetBearer;
 
   /// Holds the NEXT get open until completed; [getHeld] fires when it is in.
   Completer<void>? holdNextGet;
@@ -85,6 +125,7 @@ class _FakeBackend {
     }
     if (request.method == 'GET') {
       gets++;
+      lastGetBearer = request.headers['Authorization'];
       getsInFlight++;
       if (getsInFlight > maxGetsInFlight) maxGetsInFlight = getsInFlight;
       try {
@@ -1850,7 +1891,8 @@ void main() {
       ].map((part) => base64Url.encode(utf8.encode(jsonEncode(part))));
       final keys = _Keys(ready: false);
       final svc = await service();
-      final connection = ConnectionProvider(socketService: _MuteSocket())
+      final socket = _PlayedSocket();
+      final connection = ConnectionProvider(socketService: socket)
         ..setProviders(
           encryption: keys,
           friends: FriendsProvider(),
@@ -1887,7 +1929,16 @@ void main() {
       );
       auth.addListener(() {
         if (auth.isLoggedIn) {
-          connected ??= connection.connect(7, auth.token!, 'http://t');
+          // An account that asks no new phone for words.
+          connected ??= connection
+              .connect(7, auth.token!, 'http://t')
+              .then(
+                (_) => socket.serve('ownKeyBundleStatus', {
+                  'exists': true,
+                  'linkingEnabled': false,
+                  'hasIdentityBackup': false,
+                }),
+              );
         }
       });
       if (lost) backend.nextGetStatus = 502;
@@ -1966,6 +2017,261 @@ void main() {
     await Future.wait([first, second]);
 
     expect(await tokens.readContactBackupKey(7), isNull);
+  });
+
+  // A new phone reads the copy when the password is typed, before the words.
+  // Until the server took the words it is nobody's phone: the contacts wait,
+  // and are then read once more, so that nobody taken out meanwhile comes back
+  // and nobody new is missing.
+  group('a move with the 12 words', () {
+    late _PlayedSocket socket;
+    late _Keys keys;
+    late _Lists lists;
+    late FriendsProvider friends;
+    late ContactBackupService svc;
+    late ContactStore phone;
+
+    // A phone out of the box: no keys on it.
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+    List<int> people() => [for (final r in phone.all) r.userId]..sort();
+
+    /// The server's copy names [contacts] now, under the key it had.
+    Future<void> copyBecomes(List<ContactRecord> contacts) async {
+      final key = (await tokens.readContactBackupKey(7))!;
+      final row = backend.row!;
+      backend.row = {
+        ...row,
+        'rev': (row['rev'] as int) + 1,
+        'blob':
+            await ContactBackupCodec(
+              kdf: kdf,
+              sealer: FakeContentSealer(),
+            ).sealPayload(
+              base64Url.decode(key.ck.padRight((key.ck.length + 3) & ~3, '=')),
+              ContactBackupPayload(
+                userId: 7,
+                self: UserModel(id: 7, username: 'me', tag: '0007'),
+                contacts: contacts,
+              ),
+            ),
+      };
+    }
+
+    /// The new phone, signed in with the password, at the page that asks for
+    /// the words. The copy names 41 and 42.
+    Future<void> atTheWords({bool locked = false}) async {
+      await seedRow(password: 'pw', contacts: [_friend(41), _friend(42)]);
+      phone = ContactStore(
+        open: () async => kv,
+        lock: <T>(_, action) => action(),
+        accepts: (_) => true,
+      );
+      svc = await service();
+      final connection = ConnectionProvider(
+        socketService: socket = _PlayedSocket(),
+      )
+        ..setProviders(
+          encryption: keys = _Keys(ready: false),
+          friends: friends = FriendsProvider(),
+          conversations: ConversationsProvider(),
+          messaging: lists = _Lists(people),
+          contactStore: phone,
+          contactBackup: svc,
+        )
+        ..onSessionRebound = (_) async {};
+      addTearDown(() => connection.disconnect(isLogout: true));
+      await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+      await connection.connect(7, 'jwt', 'http://t', immediate: true);
+      socket
+        ..serve('socketReady', {'deviceId': 1})
+        ..serve('ownKeyBundleStatus', {
+          'exists': true,
+          'linkingEnabled': locked,
+          'hasIdentityBackup': true,
+        });
+      await pumpEventQueue();
+      expect(svc.state, ContactBackupState.ready, reason: 'precondition');
+    }
+
+    for (final (account, answer, bearer) in [
+      (
+        'locked',
+        {
+          'success': true,
+          'restored': true,
+          'deviceId': 2,
+          'access_token': 'new',
+          'refresh_token': 'r',
+        },
+        'Bearer new',
+      ),
+      ('not locked', {'success': true, 'restored': true}, 'Bearer jwt'),
+    ]) {
+      group('of a $account account', () {
+        final locked = account == 'locked';
+
+        /// The server takes the words; then the keys are in order.
+        Future<void> theServerTakesThem() async {
+          socket.serve('keyBundleUploaded', answer);
+          await pumpEventQueue(times: 100);
+          if (socket.connectTokens.length > 1) {
+            socket.serve('socketReady', {'deviceId': 2});
+            await pumpEventQueue();
+          }
+          expect(keys.answers, [answer], reason: 'the restore goes on');
+          keys.come();
+          await pumpEventQueue();
+        }
+
+        test('nobody is written before the server took the words', () async {
+          await atTheWords(locked: locked);
+          expect(people(), isEmpty);
+        });
+
+        test('the contacts are those of the newest copy', () async {
+          await atTheWords(locked: locked);
+          await copyBecomes([_friend(42), _friend(43)]);
+
+          await theServerTakesThem();
+
+          expect(people(), [42, 43]);
+          expect([for (final f in friends.friends) f.id]..sort(), [42, 43]);
+          expect(backend.lastGetBearer, bearer);
+          expect(
+            lists.passes.last,
+            [42, 43],
+            reason: 'a text goes only to a friend whose devices were looked up',
+          );
+        });
+
+        test('the copy cannot be read again: the one from the password is '
+            'used', () async {
+          await atTheWords(locked: locked);
+          backend.nextGetStatus = 502;
+
+          await theServerTakesThem();
+
+          expect(people(), [41, 42]);
+        });
+      });
+    }
+
+    test('a read that never ends does not hold the move up', () {
+      fakeAsync((async) {
+        unawaited(atTheWords());
+        async.elapse(const Duration(seconds: 1));
+        backend.holdNextGet = Completer<void>();
+
+        socket.serve('keyBundleUploaded', {'success': true, 'restored': true});
+        async.elapse(ConnectionProvider.kContactBackupRestoreBudget);
+        async.flushMicrotasks();
+
+        expect(keys.answers, hasLength(1));
+        expect(people(), [41, 42]);
+      });
+    });
+
+    test('a phone that lost its contacts and not its keys has them at once',
+        () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'e2e_7_identity_record_v1': 'its keys',
+      });
+      await atTheWords();
+      expect(people(), [41, 42]);
+    });
+
+    test('contacts that come after the keys are looked up too', () async {
+      await atTheWords();
+      // The keys came another way (new keys, a code from the old phone).
+      keys.come();
+      await pumpEventQueue();
+      expect(people(), [41, 42]);
+      expect(lists.passes.last, [41, 42]);
+    });
+  });
+
+  // Who makes new words is about to change the phone, or fears for this one:
+  // the copy those words will open has to name everybody now, not in hours.
+  group('new words, or a history file handed on', () {
+    /// One start of the app on this device.
+    ContactBackupService start() {
+      final svc = ContactBackupService(
+        api: ApiService(baseUrl: 'http://t', httpClient: backend.client()),
+        tokens: tokens,
+        codec: ContactBackupCodec(kdf: kdf, sealer: FakeContentSealer()),
+        uploadJitter: const Duration(hours: 6),
+        random: _MaxRandom(),
+      )..attach(store);
+      addTearDown(svc.clear);
+      return svc..onAnswer = svc.applyRestore;
+    }
+
+    /// This device: 41 in the copy, 42 only here, its upload hours away.
+    Future<ContactBackupService> owing() async {
+      await seedRow(password: 'pw', contacts: [_friend(41)]);
+      final svc = start();
+      await svc.onSession(userId: 7, token: 'jwt', password: 'pw');
+      await store.update(42, (_) => _friend(42));
+      await pumpEventQueue();
+      expect(backend.puts, isEmpty, reason: 'still held back');
+      return svc;
+    }
+
+    List<String> kindsOf(Map<String, dynamic> put) => [
+      for (final w in put['wraps'] as List) (w as Map)['kind'] as String,
+    ];
+
+    test('the owed change goes up at once, then the door for the words',
+        () async {
+      final svc = await owing();
+      final before = backend.row!['blob'];
+
+      await svc.phraseEnrolled('twelve words');
+
+      expect(backend.puts, hasLength(2));
+      expect(backend.puts.first['blob'], isNot(before));
+      expect(kindsOf(backend.puts.first), ['password']);
+      expect(kindsOf(backend.puts.last), ['password', 'phrase']);
+      expect(backend.puts.last['blob'], backend.puts.first['blob']);
+    });
+
+    test('the door for the words is made also when the upload fails', () async {
+      final svc = await owing();
+      backend.nextPutStatus = 500;
+
+      await svc.phraseEnrolled('twelve words');
+
+      expect(kindsOf(backend.row!), ['password', 'phrase']);
+    });
+
+    test('a phone that was started without a network reads its row first',
+        () async {
+      await owing();
+      final again = start();
+      backend.nextGetStatus = 502;
+      await again.onSession(userId: 7, token: 'jwt');
+      expect(again.state, ContactBackupState.unreachable);
+
+      await again.phraseEnrolled('twelve words');
+
+      expect(kindsOf(backend.row!), ['password', 'phrase']);
+      await again.onSession(userId: 7, token: 'jwt');
+      expect(backend.puts.first['blob'], backend.row!['blob']);
+      expect(backend.puts, hasLength(2), reason: 'the change, then the door');
+    });
+
+    test('another account signed in meanwhile gets no door for these words',
+        () async {
+      final svc = await owing();
+      final release = backend.holdNextPut = Completer<void>();
+      final enrolled = svc.phraseEnrolled('twelve words');
+      await backend.putHeld.future;
+      await svc.onSession(userId: 8, token: 'other', password: 'pw8');
+      release.complete();
+      await enrolled;
+      expect(backend.puts, hasLength(1));
+    });
   });
 }
 

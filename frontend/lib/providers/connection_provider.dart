@@ -12,7 +12,6 @@ import '../services/box/box_media_store.dart';
 import '../services/box/box_push_nids.dart';
 import '../services/box/box_session.dart';
 import '../services/box/box_sibling_alive.dart';
-import '../services/contacts/contact_backup.dart';
 import '../services/contacts/contact_backup_service.dart';
 import '../services/contacts/contact_record.dart';
 import '../services/contacts/contact_store.dart';
@@ -239,13 +238,7 @@ class ConnectionProvider extends ChangeNotifier {
       // deliberately unreported: the password wrap already opens it, and a
       // refusal here must not colour the phrase ceremony's own result.
       ..onRecoveryPhraseEnrolled = (phrase) {
-        unawaited(
-          contactBackup?.addWrap(
-                kind: ContactWrapKind.phrase,
-                secret: phrase,
-              ) ??
-              Future<bool>.value(false),
-        );
+        unawaited(contactBackup?.phraseEnrolled(phrase));
       };
   }
 
@@ -421,11 +414,7 @@ class ConnectionProvider extends ChangeNotifier {
           unawaited(
             opened.then((_) {
               if (_connectGeneration != generation) return;
-              _friendsProvider?.onContactsChanged();
-              _conversationsProvider?.hydrateFromStore();
-              _messagingProvider?.kickSendPumps();
-              _box?.storeOpened();
-              _refreshBoxDeviceLists();
+              contactsArrived();
               unawaited(_settleContactBackup());
             }),
           );

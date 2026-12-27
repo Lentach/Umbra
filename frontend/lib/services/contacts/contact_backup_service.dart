@@ -470,6 +470,39 @@ class ContactBackupService {
     return _putWraps();
   }
 
+  /// The copy as it is needed NOW: somebody is about to change the phone (new
+  /// words, a history file handed on), and what they take along must name
+  /// everybody, not everybody of six hours ago (owner, 2026-12-27). A start
+  /// without a network has not read the row yet, and a session that never read
+  /// it can write nothing: it is read first. Never throws; what did not go up
+  /// stays owed.
+  Future<bool> publishNow() async {
+    final userId = _userId;
+    final token = _token;
+    if (userId == null || token == null) return false;
+    try {
+      if (_state != ContactBackupState.ready) {
+        await onSession(userId: userId, token: token);
+      }
+      return _userId == userId && await flushOwedNow();
+    } on Object catch (e) {
+      E2ePersistentDiag.record('CONTACT_BACKUP_PUBLISH_FAILED', {
+        'error': e.runtimeType.toString(),
+      });
+      return false;
+    }
+  }
+
+  /// New words were stored: the owed change goes up ([publishNow]), then the
+  /// words get their door to the copy, whether or not that upload went well.
+  Future<void> phraseEnrolled(String phrase) async {
+    final userId = _userId;
+    await publishNow();
+    // Another account's copy must never open with these words.
+    if (userId == null || _userId != userId) return;
+    await addWrap(kind: ContactWrapKind.phrase, secret: phrase);
+  }
+
   static String _wrapKey(ContactBackupWrap w) => '${w.kind.name}:${w.ct}';
 
   /// Assigns [next] as the wrap set, remembering every wrap that just
