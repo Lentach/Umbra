@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:fireplace/providers/encryption_provider.dart';
+import 'package:fireplace/services/contacts/contact_store.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/services/encryption_service.dart';
@@ -954,5 +955,298 @@ void main() {
       isFalse,
       reason: 'the next account must not inherit a gate it cannot clear',
     );
+  });
+
+  // A phone that is closed, cut off or reconnected in the middle of a restore.
+  // Until the server has taken the signed list the restore is not this
+  // phone's, and the next start has to show the words again; from then on it
+  // is, and the next start opens the app.
+  group('a restore cut off in the middle', () {
+    /// What lies on the phone now, which is all a killed app leaves behind.
+    Future<Map<String, String>> onDisk() async => {
+      // A copy: the mock hands out the map it goes on writing to.
+      ...await const FlutterSecureStorage().readAll(),
+    };
+
+    /// A provider over the server the restore talks to. [at] runs before an
+    /// event is answered. The plain re-upload of a start is answered as the
+    /// server does: success, and no word of a restore.
+    EncryptionProvider onPhone({
+      SealedIdentityBackup? sealed,
+      List<String>? log,
+      Future<void> Function(String event)? at,
+      Map<String, dynamic> Function()? restoreAnswer,
+      bool Function()? bundleExists,
+    }) {
+      final provider = EncryptionProvider(
+        service: EncryptionService(),
+        backupCodec: codec(),
+      )..sessionRebuildPeers = () => [11];
+      provider.setEmitCallback((event, data) {
+        log?.add(event);
+        unawaited(() async {
+          await at?.call(event);
+          switch (event) {
+            case 'checkOwnKeyBundle':
+              provider.onOwnKeyBundleStatus(
+                {
+                  'exists': bundleExists?.call() ?? true,
+                  'linkingEnabled': true,
+                },
+              );
+            case 'getIdentityBackup' when sealed != null:
+              provider.onIdentityBackup({
+                'exists': true,
+                'blob': sealed.blob,
+                'salt': sealed.salt,
+                'iterations': sealed.iterations,
+                'version': sealed.version,
+              });
+            case 'getRegistrationLockNonce':
+              provider.onRegistrationLockNonce({
+                'nonce': base64Encode([1, 2, 3]),
+              });
+            case 'uploadKeyBundle':
+              final restores = (data as Map).containsKey('restoreSignature');
+              provider.onKeyBundleUploaded(
+                restores
+                    ? restoreAnswer?.call() ?? restoredAck()
+                    : {'success': true, 'identityChanged': false},
+              );
+            case 'getDeviceList':
+              provider.onDeviceList({
+                'userId': userId,
+                'authorization': {'listCanonical': oldListCanonicalB64()},
+              });
+            case 'updateDeviceList':
+              provider.onDeviceListUpdated({'success': true, 'listVersion': 4});
+          }
+        }());
+      });
+      return provider;
+    }
+
+    /// The phone at the page with the words, no keys on it.
+    Future<EncryptionProvider> atTheWords(EncryptionProvider provider) async {
+      await provider.initializeE2E(userId);
+      expect(provider.needsDeviceLink, isTrue, reason: 'precondition');
+      return provider;
+    }
+
+    /// Runs a whole restore and gives back what lay on the phone when [event]
+    /// went out for the first time.
+    Future<Map<String, String>> killedAt(
+      String event,
+      SealedIdentityBackup sealed,
+    ) async {
+      Map<String, String>? disk;
+      final provider = await atTheWords(
+        onPhone(
+          sealed: sealed,
+          at: (e) async => disk = e == event ? disk ?? await onDisk() : disk,
+        ),
+      );
+      await provider.restoreFromPhrase(phrase);
+      await pumpEventQueue(times: 200);
+      expect(provider.restoreStage, IdentityRestoreStage.done);
+      return disk!;
+    }
+
+    for (final (moment, event) in [
+      ('before the server heard of it', 'uploadKeyBundle'),
+      ('after its answer, before the signed list', 'updateDeviceList'),
+    ]) {
+      test('killed $moment: the next start shows the words, and they finish it',
+          () async {
+        final sealed = await arrangeSealedBackup();
+        final disk = await killedAt(event, sealed);
+
+        FlutterSecureStorage.setMockInitialValues(disk);
+        final log = <String>[];
+        final again = onPhone(sealed: sealed, log: log);
+        await again.initializeE2E(userId);
+
+        expect(again.needsDeviceLink, isTrue);
+        expect(again.isE2EReady, isFalse);
+        expect(await EncryptionService().holdsNoIdentity(userId), isTrue);
+        expect(log, isNot(contains('uploadKeyBundle')));
+
+        await again.restoreFromPhrase(phrase);
+        await pumpEventQueue(times: 200);
+
+        expect(again.restoreStage, IdentityRestoreStage.done);
+        expect(again.needsDeviceLink, isFalse);
+        expect(again.isE2EReady, isTrue);
+      });
+    }
+
+    test('killed while the friends are asked: the restore is kept', () async {
+      final sealed = await arrangeSealedBackup();
+      final disk = await killedAt('requestSessionRebuild', sealed);
+
+      FlutterSecureStorage.setMockInitialValues(disk);
+      final again = onPhone();
+      await again.initializeE2E(userId);
+
+      expect(again.needsDeviceLink, isFalse);
+      expect(again.isE2EReady, isTrue);
+    });
+
+    for (final (moment, stage) in [
+      ('while the keys are taken over', IdentityRestoreStage.adopting),
+      ('while the server answers', IdentityRestoreStage.rebinding),
+    ]) {
+      test('a reconnect $moment neither starts the phone nor undoes the '
+          'restore; what it skipped runs once at the end', () async {
+        final sealed = await arrangeSealedBackup();
+        final log = <String>[];
+        final provider = await atTheWords(onPhone(sealed: sealed, log: log));
+        provider.onE2EReady = () => log.add('READY');
+        var reconnected = false;
+        provider.addListener(() {
+          if (provider.restoreStage != stage || reconnected) return;
+          reconnected = true;
+          provider.onConnect(true);
+          unawaited(provider.initializeE2E(userId));
+        });
+
+        await provider.restoreFromPhrase(phrase);
+        await pumpEventQueue(times: 200);
+
+        expect(reconnected, isTrue, reason: 'precondition');
+        expect(provider.restoreStage, IdentityRestoreStage.done);
+        expect(provider.isE2EReady, isTrue);
+        expect(await EncryptionService().holdsNoIdentity(userId), isFalse);
+        expect(log.where((e) => e == 'READY'), hasLength(1));
+        expect(
+          log.indexOf('READY'),
+          greaterThan(log.indexOf('updateDeviceList')),
+        );
+        // The restore's own upload, and the start's: its answer sends the
+        // one-time keys again, for the first batch may have met a socket that
+        // was not signed in yet.
+        expect(log.where((e) => e == 'uploadKeyBundle'), hasLength(2));
+        expect(
+          log.lastIndexOf('uploadOneTimePreKeys'),
+          greaterThan(log.lastIndexOf('uploadKeyBundle')),
+        );
+      });
+    }
+
+    test('a reconnect after a failed restore publishes nothing; trying again '
+        'finishes it', () async {
+      final sealed = await arrangeSealedBackup();
+      final log = <String>[];
+      var refuse = true;
+      final provider = onPhone(
+        sealed: sealed,
+        log: log,
+        restoreAnswer: () => refuse
+            ? {'success': false, 'error': 'server_error'}
+            : restoredAck(),
+      )..onE2EReady = () => log.add('READY');
+      await atTheWords(provider);
+      await provider.restoreFromPhrase(phrase);
+      expect(provider.restoreStage, IdentityRestoreStage.failed);
+      log.clear();
+
+      provider.onConnect(true);
+      await provider.initializeE2E(userId);
+      await pumpEventQueue(times: 200);
+
+      expect(log, isEmpty);
+      expect(provider.isE2EReady, isFalse);
+      expect(provider.needsDeviceLink, isTrue);
+
+      refuse = false;
+      await provider.restoreFromPhrase(phrase);
+      await pumpEventQueue(times: 200);
+
+      expect(provider.restoreStage, IdentityRestoreStage.done);
+      expect(provider.isE2EReady, isTrue);
+      expect(log.where((e) => e == 'READY'), hasLength(1));
+    });
+
+    test('signed out after a failed restore: the next account starts, and this '
+        'one stands at the words again', () async {
+      final sealed = await arrangeSealedBackup();
+      var exists = true;
+      final provider = await atTheWords(
+        onPhone(
+          sealed: sealed,
+          restoreAnswer: () => {'success': false, 'error': 'server_error'},
+          bundleExists: () => exists,
+        ),
+      );
+      await provider.restoreFromPhrase(phrase);
+      expect(provider.restoreStage, IdentityRestoreStage.failed);
+
+      provider.clearAll();
+      exists = false;
+      await provider.initializeE2E(userId + 1);
+      expect(provider.isE2EReady, isTrue);
+      expect(provider.needsDeviceLink, isFalse);
+
+      provider.clearAll();
+      exists = true;
+      await provider.initializeE2E(userId);
+      expect(provider.needsDeviceLink, isTrue);
+      expect(provider.isE2EReady, isFalse);
+    });
+
+    test('a phone with a history starts with the new keys, and keeps the '
+        'history when the restore is cut off', () async {
+      final sealed = await arrangeSealedBackup();
+      // This phone's own keys were replaced elsewhere: the server refuses
+      // them, and the words may take their place.
+      final before = EncryptionService();
+      await before.initialize(
+        userId,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+      await before.saveDecryptedContent(501, {'content': 'an old text'});
+      final contact = ContactStore.recordKey(userId, 11);
+      await (await before.contentKv).setString(contact, '{"peerUserId":11}');
+
+      Map<String, String>? disk;
+      final log = <String>[];
+      final provider = onPhone(
+        sealed: sealed,
+        log: log,
+        at: (e) async => disk = e == 'updateDeviceList' ? await onDisk() : disk,
+      )..onE2EReady = () => log.add('READY');
+      await provider.initializeE2E(userId);
+      await pumpEventQueue(times: 200);
+      provider.onKeyBundleUploaded(
+        {'success': false, 'error': 'identity_locked'},
+      );
+      expect(provider.needsDeviceLink, isTrue, reason: 'precondition');
+      expect(provider.isE2EReady, isTrue, reason: 'up with the old keys');
+      log.clear();
+      await provider.restoreFromPhrase(phrase);
+      await pumpEventQueue(times: 200);
+
+      // Its encryption was up all along: it has to start again all the same.
+      expect(log.where((e) => e == 'READY'), hasLength(1));
+      expect(log.where((e) => e == 'uploadKeyBundle'), hasLength(2));
+
+      FlutterSecureStorage.setMockInitialValues(disk!);
+      final again = onPhone();
+      await again.initializeE2E(userId);
+
+      expect(again.needsDeviceLink, isTrue);
+      final after = EncryptionService();
+      await after.initialize(
+        userId,
+        checkServerIdentity: () async =>
+            const ServerIdentityGuard(exists: false),
+      );
+      expect(
+        await after.getDecryptedContent(501),
+        containsPair('content', 'an old text'),
+      );
+      expect((await after.contentKv).getString(contact), isNotNull);
+    });
   });
 }
