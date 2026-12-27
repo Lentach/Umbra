@@ -6,6 +6,7 @@ import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/encryption_provider.dart';
+import '../services/device_link/dak_store.dart';
 import '../services/device_link/identity_backup.dart';
 import '../services/device_link/link_ceremony_controller.dart';
 import '../services/recovery_phrase.dart';
@@ -517,6 +518,62 @@ Future<AccountLockResult> armAfterKeptKeys({
   );
 }
 
+/// Whether twelve words made on this phone now can move the account.
+enum WordsCheck {
+  /// They can: the account is not locked, or this phone holds the key it is
+  /// locked with.
+  ready,
+
+  /// Nothing is known: the server did not say whether the account is locked,
+  /// or the signed device list could not be had.
+  unknown,
+
+  /// The account is locked with a key this phone does not hold (a second
+  /// device). Words made here would replace the good copy with one that opens
+  /// nothing.
+  otherPhone,
+}
+
+/// Says whether words made now can move the account, and makes this phone able
+/// to where it can: after a start-over the new lock key waits in its pending
+/// slot until the server's answer, and where that answer was lost the signed
+/// device list is what names it. Asked BEFORE words are shown
+/// (`RecoveryKeyScreen`) and again before they are sealed
+/// ([sealAndStoreBackup]).
+Future<WordsCheck> checkWordsCanMove({
+  required EncryptionProvider encryption,
+  Duration statusWait = kLockStatusWait,
+}) async {
+  final userId = encryption.encryptionService.activeUserId;
+  if (userId == null) return WordsCheck.unknown;
+  final store = DakStore();
+  try {
+    var locked = encryption.accountLocked;
+    // A waiting key means an enrolment whose answer was never read, so a "not
+    // locked" from before it may be old.
+    if (locked == null ||
+        (!locked && await store.readPending(userId: userId) != null)) {
+      locked = await encryption.requestAccountLockStatus(statusWait);
+    }
+    if (locked == null) return WordsCheck.unknown;
+    if (!locked) return WordsCheck.ready;
+    final list = await encryption.getVerifiedDeviceList(
+      userId,
+      forceRefresh: true,
+    );
+    final dakPub = list.authorization?['dakPub'];
+    if (dakPub is! String) return WordsCheck.unknown;
+    final held = await store.promotePendingNamed(
+      userId: userId,
+      dakPub: dakPub,
+    );
+    return held == null ? WordsCheck.otherPhone : WordsCheck.ready;
+  } on Object catch (_) {
+    // No list, one that does not verify, a store that does not answer.
+    return WordsCheck.unknown;
+  }
+}
+
 /// How [sealAndStoreBackup] ended.
 enum BackupStoreOutcome {
   /// The server CONFIRMED it stored verifier + sealed copy.
@@ -535,6 +592,14 @@ enum BackupStoreOutcome {
   /// [sealAndStoreBackup]'s `stillWanted` went false while sealing (the
   /// screen was closed): nothing was sent.
   abandoned,
+
+  /// [checkWordsCanMove] could not tell ([WordsCheck.unknown]): nothing was
+  /// sealed or sent.
+  notNow,
+
+  /// The account's lock key is on another phone ([WordsCheck.otherPhone]):
+  /// nothing was sealed or sent.
+  otherPhone,
 }
 
 /// The ONE copy of "seal the identity (+ DAK) under [phrase], send it with the
@@ -549,8 +614,20 @@ Future<BackupStoreOutcome> sealAndStoreBackup({
   required IdentityBackupCodec codec,
   required String phrase,
   Duration storeWait = kLockStoreWait,
+  Duration statusWait = kLockStatusWait,
   bool Function()? stillWanted,
 }) async {
+  switch (await checkWordsCanMove(
+    encryption: encryption,
+    statusWait: statusWait,
+  )) {
+    case WordsCheck.ready:
+      break;
+    case WordsCheck.unknown:
+      return BackupStoreOutcome.notNow;
+    case WordsCheck.otherPhone:
+      return BackupStoreOutcome.otherPhone;
+  }
   final SealedIdentityBackup sealed;
   try {
     final payload = await encryption.encryptionService

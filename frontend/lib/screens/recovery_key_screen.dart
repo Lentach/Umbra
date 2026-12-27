@@ -71,6 +71,22 @@ class RecoveryKeyScreen extends StatefulWidget {
   State<RecoveryKeyScreen> createState() => _RecoveryKeyScreenState();
 }
 
+/// Why there are no words, or why the ones on screen were not saved.
+enum _Problem {
+  /// Nothing was stored.
+  notSaved,
+
+  /// Nothing could be confirmed either way (no answer and the server's copy
+  /// unreadable), not a refusal.
+  unconfirmed,
+
+  /// It could not be found out whether words made here would work.
+  notNow,
+
+  /// The key the account is locked with is on another phone.
+  otherPhone,
+}
+
 class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   /// Held in memory only, for as long as this screen is open.
   List<String>? _words;
@@ -92,12 +108,11 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   bool _savingPicture = false;
   bool _failed = false;
 
-  /// The last save attempt stored nothing; cleared when the next one starts.
-  bool _saveFailed = false;
+  /// Asking whether words made here would work, before any are shown.
+  bool _checking = false;
 
-  /// With [_saveFailed]: nothing could be confirmed either way (no answer and
-  /// the server's copy unreadable), not a refusal.
-  bool _saveUnconfirmed = false;
+  /// What went wrong last; cleared when the next try starts.
+  _Problem? _problem;
 
   /// Null until the platform said whether the picture can be stored; the
   /// button stays hidden until it is true (Android 9 and older: never).
@@ -184,7 +199,29 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     );
   }
 
-  void _generate() {
+  /// Words are shown only if they can move the account ([checkWordsCanMove]):
+  /// the person writes them down before anything is stored, so afterwards is
+  /// too late to find out.
+  Future<void> _generate() async {
+    if (_checking) return;
+    setState(() {
+      _checking = true;
+      _problem = null;
+    });
+    final check = await checkWordsCanMove(
+      encryption: context.read<EncryptionProvider>(),
+    );
+    if (!mounted) return;
+    setState(() => _checking = false);
+    if (check != WordsCheck.ready) {
+      setState(() {
+        _failed = true;
+        _problem = check == WordsCheck.otherPhone
+            ? _Problem.otherPhone
+            : _Problem.notNow;
+      });
+      return;
+    }
     try {
       setState(() => _words = RecoveryPhrase.generate());
     } on Object catch (_) {
@@ -229,8 +266,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
 
     setState(() {
       _saving = true;
-      _saveFailed = false;
-      _saveUnconfirmed = false;
+      _problem = null;
     });
     // Enrolment and later verification MUST derive from byte-identical
     // strings — the server compares an Argon2id hash of the authSecret, so any
@@ -268,19 +304,29 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     }
     // No answer and the server's copy unreadable: the words may or may not
     // work. Say THAT, never "saved" and never a flat "not saved" (CONT-13).
-    // Otherwise nothing was stored, so the phrase on screen is worthless.
-    final unconfirmed = outcome == BackupStoreOutcome.unconfirmed;
+    // Otherwise nothing was stored, so the phrase on screen is worthless, and
+    // the person may hold it on paper: that comes before any reason why.
+    final problem = outcome == BackupStoreOutcome.unconfirmed
+        ? _Problem.unconfirmed
+        : _Problem.notSaved;
     setState(() {
       _failed = true;
-      _saveFailed = true;
-      _saveUnconfirmed = unconfirmed;
+      _problem = problem;
     });
     showTopSnackBar(
       context,
-      unconfirmed ? l10n.recoveryKeySaveUnconfirmed : l10n.recoveryKeySaveFailed,
+      _problemText(problem, l10n),
       backgroundColor: Theme.of(context).colorScheme.error,
     );
   }
+
+  String _problemText(_Problem problem, AppLocalizations l10n) =>
+      switch (problem) {
+        _Problem.notSaved => l10n.recoveryKeySaveFailed,
+        _Problem.unconfirmed => l10n.recoveryKeySaveUnconfirmed,
+        _Problem.notNow => l10n.recoveryKeyLockKeyMissing,
+        _Problem.otherPhone => l10n.recoveryKeyOnMainPhone,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -288,6 +334,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
     final words = _words;
+    final problem = _problem;
     final confirmIndex = _confirmIndex;
     // (lxxxiii) clause 2: `exportIdentityForBackup` throws until
     // `initialize()` has run, and at the door the identity is minted seconds
@@ -371,8 +418,14 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
               ],
               FilledButton(
                 key: const Key('recovery-key-generate'),
-                onPressed: e2eReady ? _generate : null,
-                child: Text(l10n.recoveryKeyGenerateAction),
+                onPressed: e2eReady && !_checking ? _generate : null,
+                child: _checking
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(l10n.recoveryKeyGenerateAction),
               ),
               if (widget.deferrable) ...[
                 const SizedBox(height: 8),
@@ -388,12 +441,10 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
               ..._wordsStep(context, words),
             // The snackbar is gone in seconds; a person who looked away must
             // still see why the screen did not close (driven 2026-11-29).
-            if (_saveFailed && !_saving) ...[
+            if (problem != null && !_saving) ...[
               const SizedBox(height: 12),
               Text(
-                _saveUnconfirmed
-                    ? l10n.recoveryKeySaveUnconfirmed
-                    : l10n.recoveryKeySaveFailed,
+                _problemText(problem, l10n),
                 key: const Key('recovery-key-save-failed-note'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),

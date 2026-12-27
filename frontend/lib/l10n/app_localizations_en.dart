@@ -874,6 +874,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'We could not confirm the key was saved. Try again.';
 
   @override
+  String get recoveryKeyLockKeyMissing =>
+      'Not possible right now. Check your connection and try again.';
+
+  @override
+  String get recoveryKeyOnMainPhone => 'Make the words on your main phone.';
+
+  @override
   String get recoveryPhrasePromptTitle => 'Do you have a recovery key?';
 
   @override

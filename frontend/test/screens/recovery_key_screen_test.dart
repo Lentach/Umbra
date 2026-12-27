@@ -8,6 +8,9 @@ import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
 import 'package:fireplace/services/recovery_phrase_export.dart';
+import 'package:fireplace/services/device_link/dak_store.dart';
+import 'package:fireplace/services/device_list/device_authority_engine.dart';
+import 'package:fireplace/utils/account_lock_arming.dart';
 import 'package:fireplace/utils/recovery_clipboard_wipe.dart';
 import 'package:fireplace/utils/recovery_phrase_picture.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +23,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/l10n.dart' as support;
+import '../support/lock_server.dart';
 import '../support/passcode_fakes.dart';
 
 /// A codec whose `seal` waits for the test, so the "saving" window can be held
@@ -62,6 +66,7 @@ void main() {
     RecoveryPhraseExport? export,
     Future<Uint8List> Function(List<String> words)? pictureRenderer,
     IdentityBackupCodec? codec,
+    bool locked = false,
   }) async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
@@ -76,10 +81,12 @@ void main() {
     // (lxxxiii) clause 2 gates the generate button on exactly that.
     if (e2eReady) provider.markE2EInitialized();
     emitted = [];
-    provider.setEmitCallback((event, data) {
-      emitted.add((event, data));
-      onEmit?.call(event, data);
-    });
+    provider
+      ..setEmitCallback((event, data) {
+        emitted.add((event, data));
+        onEmit?.call(event, data);
+      })
+      ..onOwnKeyBundleStatus({'exists': true, 'linkingEnabled': locked});
 
     await tester.pumpWidget(
       ChangeNotifierProvider<EncryptionProvider>.value(
@@ -150,6 +157,142 @@ void main() {
         .firstWhere((t) => t.contains('#'));
     return int.parse(RegExp(r'#(\d+)').firstMatch(prompt)!.group(1)!) - 1;
   }
+
+  // The person writes the words down before anything is stored, so whether
+  // they can work is found out before they are shown.
+  testWidgets('locked, and the device list cannot be had: no words, and the '
+      'person is told why', (tester) async {
+    await pumpScreen(
+      tester,
+      results: <bool?>[],
+      locked: true,
+      onEmit: (event, _) {
+        // The socket drops: every pending ask fails at once.
+        if (event == 'getDeviceList') scheduleMicrotask(provider.onDisconnect);
+      },
+    );
+    await provider.initializeE2E(userId);
+
+    await tester.tap(find.byKey(const Key('recovery-key-generate')));
+    await tester.pumpAndSettle();
+
+    expect(emitted.map((e) => e.$1), contains('getDeviceList'));
+    expect(find.byType(SelectableText), findsNothing);
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(find.text(l10n.recoveryKeyLockKeyMissing), findsOneWidget);
+    // The button is there for another try.
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('recovery-key-generate')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('the network goes away after the words were written down: the '
+      'page says that they do not work', (tester) async {
+    Map<String, dynamic>? served;
+    await pumpScreen(
+      tester,
+      results: <bool?>[],
+      locked: true,
+      onEmit: (event, _) {
+        if (event != 'getDeviceList') return;
+        scheduleMicrotask(
+          () => served == null
+              ? provider.onDisconnect()
+              : provider.onDeviceList(
+                  {'userId': userId, 'authorization': served},
+                ),
+        );
+      },
+    );
+    await provider.initializeE2E(userId);
+    final authority = DeviceAuthorityEngine();
+    served = FakeLockServer.authorizationFrom(
+      authority.mintEnrollment(
+        userId: userId,
+        identity: await provider.encryptionService.identityKeyPairForLinking(),
+        createdAtMs: 1755600000000,
+      ),
+    );
+    final dak = authority.exportDakForPersistence();
+    await DakStore().persistArmed(
+      DakRecord(
+        userId: userId,
+        dakPub: dak['dakPub']!,
+        dakPriv: dak['dakPriv']!,
+        createdAtMs: 1755600000000,
+      ),
+    );
+    final words = await walkToConfirm(tester);
+    served = null;
+
+    await tester.enterText(
+      find.byKey(const Key('recovery-key-confirm-field')),
+      words[promptedIndex(tester)],
+    );
+    await tester.tap(find.byKey(const Key('recovery-key-confirm-action')));
+    await tester.pumpAndSettle();
+
+    expect(emitted.map((e) => e.$1), isNot(contains('setRecoveryKey')));
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(find.text(l10n.recoveryKeySaveFailed), findsWidgets);
+    expect(find.text(l10n.recoveryKeyLockKeyMissing), findsNothing);
+    // Drain the snackbar's auto-dismiss timer.
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('locked with a key another phone holds: no words, and the person '
+      'is sent there', (tester) async {
+    late Map<String, dynamic> served;
+    await pumpScreen(
+      tester,
+      results: <bool?>[],
+      locked: true,
+      onEmit: (event, _) {
+        if (event != 'getDeviceList') return;
+        scheduleMicrotask(
+          () => provider.onDeviceList(
+            {'userId': userId, 'authorization': served},
+          ),
+        );
+      },
+    );
+    await provider.initializeE2E(userId);
+    served = FakeLockServer.otherInstallAuthorization(
+      userId: userId,
+      identityKeyPair: await provider.encryptionService
+          .identityKeyPairForLinking(),
+    );
+
+    await tester.tap(find.byKey(const Key('recovery-key-generate')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SelectableText), findsNothing);
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(find.text(l10n.recoveryKeyOnMainPhone), findsOneWidget);
+  });
+
+  testWidgets('at the sign-up door, where nobody says whether the account is '
+      'locked: the person can leave', (tester) async {
+    final results = <bool?>[];
+    await pumpScreen(tester, results: results, mandatory: true);
+    provider.clearAll();
+    provider.markE2EInitialized();
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('recovery-key-generate')));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(kLockStatusWait);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SelectableText), findsNothing);
+    await tester.tap(find.byKey(const Key('recovery-key-leave')));
+    await tester.pumpAndSettle();
+    expect(results, [false]);
+  });
 
   testWidgets('shows no phrase until one is explicitly generated; generating '
       'shows twelve real BIP39 words', (tester) async {
