@@ -244,29 +244,86 @@ Future<void> _openEmojiPanel(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets(
-    'the focus guard hears every tap on the message box, and nothing else',
-    (tester) async {
-      var taps = 0;
-      setFocusGuardHooksForTest(keepFocus: () => taps++);
-      addTearDown(resetFocusGuardHooksForTest);
-      await _pump(tester);
-      final box = find.byType(TextField);
+  // Whoever gives the message box the focus, the tap that led to it still owes
+  // its late mousedown (#479). Unheard, it leaves iOS's bar without a keyboard.
+  group('the focus guard hears', () {
+    late int heard;
+    setUp(() {
+      heard = 0;
+      setFocusGuardHooksForTest(keepFocus: () => heard++);
+    });
+    tearDown(resetFocusGuardHooksForTest);
+    final box = find.byType(TextField);
 
+    testWidgets('every tap on the message box, and none beside it', (
+      tester,
+    ) async {
+      await _pump(tester);
       await tester.tap(find.byKey(const ValueKey('composer-emoji-toggle')));
       await tester.pumpAndSettle();
-      await tester.longPress(box);
-      await tester.pumpAndSettle();
-      expect(taps, 0);
+      expect(heard, 0);
 
-      // A quick pair: the second tap has a late mousedown of its own.
       await tester.tap(box);
       await tester.pump(const Duration(milliseconds: 100));
+      expect(heard, isPositive);
+
+      // The second of a quick pair has a late mousedown of its own.
+      heard = 0;
       await tester.tap(box);
       await tester.pumpAndSettle();
-      expect(taps, 2);
-    },
-  );
+      expect(heard, 1);
+    });
+
+    final overTheChat = <String, void Function(BuildContext)>{
+      'a page': (context) => Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const Scaffold())),
+      'a sheet': (context) => showModalBottomSheet<void>(
+        context: context,
+        builder: (_) => const SizedBox(height: 200),
+      ),
+    };
+    for (final MapEntry(key: what, value: open) in overTheChat.entries) {
+      testWidgets('that closing $what gave the box its focus back', (
+        tester,
+      ) async {
+        await _pump(tester);
+        final focus = tester.widget<TextField>(box).focusNode!;
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+        final chat = tester.element(box);
+        open(chat);
+        await tester.pumpAndSettle();
+        expect(focus.hasFocus, isFalse);
+
+        heard = 0;
+        Navigator.of(chat).pop();
+        await tester.pump();
+        expect(focus.hasFocus, isTrue);
+        expect(heard, isPositive);
+      });
+    }
+
+    testWidgets('that a send gave the box the focus, or found it there', (
+      tester,
+    ) async {
+      final state = await _pumpWithActiveConversation(tester);
+      final focus = tester.widget<TextField>(box).focusNode!;
+      for (final had in [false, true]) {
+        await tester.enterText(box, 'hello');
+        if (!had) focus.unfocus();
+        await tester.pump();
+        expect(focus.hasFocus, had);
+
+        heard = 0;
+        state.sendForTest();
+        await tester.pump();
+        await tester.pump();
+        expect(focus.hasFocus, isTrue);
+        expect(heard, isPositive, reason: 'had the focus before: $had');
+      }
+    });
+  });
 
   setUp(() => composerKeyboardCollapseGuard.value = false);
   tearDown(() {
