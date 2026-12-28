@@ -43,7 +43,6 @@ import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/e2e_test_client.dart';
-import 'support/link_ceremony.dart';
 
 const _enabled = bool.fromEnvironment('RESET_PROBE');
 
@@ -66,8 +65,7 @@ void main() {
       late IdentityKeyPair carolIdentity;
       late String carolIdentityPublic;
       final carolEngine = DeviceAuthorityEngine();
-      E2eClient? deviceTwo;
-      late int deviceTwoId;
+      const deviceTwoId = 2;
       E2eClient? recovering;
 
       /// A single scalar from the harness's Postgres.
@@ -107,35 +105,40 @@ void main() {
         // trivial. Falsification 12 claims purge/claim/count stay strictly
         // inside `(identityPublicKey, deviceId)`. With ONE device that claim is
         // trivially true and the test cannot fail (§12 (xxxvi)), so the account
-        // gets a real second device through the real ceremony, with its own
-        // one-time pre-keys carrying a marker this test can look for afterwards.
-        final primary = CeremonyPrimary(
-          client: carol,
-          engine: carolEngine,
-          identity: carolIdentity,
+        // gets a second device. None can be linked any more (decision 175), but
+        // an account can still have one from before: its rows are put there as
+        // the ceremony used to leave them, with one-time pre-keys carrying a
+        // marker this test can look for afterwards.
+        await e2eSql(
+          'UPDATE users SET "nextDeviceId" = 3 WHERE id = ${carol.userId} '
+          'AND "nextDeviceId" = $deviceTwoId;',
         );
-        final linked = await linkNewDevice(primary, 'rstd2', baseUrl);
-        deviceTwo = linked.$1;
-        deviceTwoId = linked.$2;
-
-        await deviceTwo!.uploadDeviceKeyBundle(
-          deviceId: deviceTwoId,
-          identityPublicKey: carolIdentityPublic,
-          registrationId: 4242,
+        await e2eSql(
+          'INSERT INTO devices ("userId","deviceId","platform","isPrimary") '
+          "VALUES (${carol.userId}, $deviceTwoId, 'harness', false);",
         );
-        await deviceTwo!.uploadDeviceOneTimePreKeys(
-          deviceId: deviceTwoId,
-          identityPublicKey: carolIdentityPublic,
-          keyIds: const [0, 1, 2],
-          // The marker: opaque to the server, and the thing whose SURVIVAL would
-          // falsify the per-device epoch claim.
-          publicKeyPrefix: 'carol-d2-otp-$runTag-',
+        await e2eSql(
+          'INSERT INTO key_bundles ("userId","deviceId","registrationId",'
+          '"identityPublicKey","signedPreKeyId","signedPreKeyPublic",'
+          '"signedPreKeySignature") VALUES (${carol.userId}, $deviceTwoId, '
+          "4242, '$carolIdentityPublic', 0, 'd2-spk', 'd2-spk-signature');",
+        );
+        await e2eSql(
+          'INSERT INTO one_time_pre_keys ("userId","deviceId","keyId",'
+          '"publicKey","identityPublicKey") '
+          "SELECT ${carol.userId}, $deviceTwoId, k, 'carol-d2-otp-$runTag-' || k, "
+          "'$carolIdentityPublic' FROM generate_series(0, 2) AS k;",
+        );
+        expect(
+          await scalar(
+            'SELECT "nextDeviceId" FROM users WHERE id = ${carol.userId};',
+          ),
+          '3',
         );
       });
 
       tearDownAll(() {
         carol.dispose();
-        deviceTwo?.dispose();
         recovering?.dispose();
       });
 
@@ -296,6 +299,21 @@ void main() {
           recovering!.socketService.disconnect();
           recovering!.accessToken = accepted['access_token'] as String;
           await recovering!.connectSocket();
+
+          // The phone the account was on is out, on the wire too. It was online
+          // and heard why at once; and though its token is still good, the
+          // connect gate refuses it with the same word. The 12 words and
+          // "start over" both rest on this.
+          final heard = await carol.events.next(
+            'deviceRevoked',
+            reason: 'a phone that is online must learn that it is out',
+          );
+          expect(heard, containsPair('deviceId', 1));
+          // The sentence at its sign-in page is chosen by this word.
+          expect(heard, containsPair('reason', 'reset'));
+          carol.socketService.disconnect();
+          final refused = await carol.connectExpectingRevoked();
+          expect(refused['deviceId'], 1);
 
           // ---- falsification 12: the teardown stayed inside its partitions ----
           final devicesAfter = await e2eSql(

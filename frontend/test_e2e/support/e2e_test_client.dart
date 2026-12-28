@@ -643,29 +643,9 @@ class E2eClient {
     return (result.single as Map).cast<String, dynamic>();
   }
 
-  /// Emits `revokeDevice` (§5.5) and returns the `deviceRevocationCompleted`
-  /// answer. The payload carries the DAK-signed list that ALREADY shows the
-  /// device revoked — the server refuses the pair if they disagree.
-  Future<Map<String, dynamic>> revokeDevice(
-    Map<String, dynamic> payload,
-  ) async {
-    events.discard('deviceRevocationCompleted');
-    socketService.socket!.emit('revokeDevice', payload);
-    final answer = await events.next(
-      'deviceRevocationCompleted',
-      reason: '$label revokeDevice answer',
-    );
-    return (answer as Map).cast<String, dynamic>();
-  }
-
-  /// Emits `openProvisioning` (§5.1 — the ceremony opener) and returns the
-  /// `provisioningOpened` answer. The answer deliberately carries NO
-  /// deviceId (spec §12 amendment (a)).
-  ///
-  /// [role] is (lxxvii) clause 1: `'new'` (default, byte-compatible with the
-  /// pre-amendment payload) means the OPENER is the new device and the
-  /// primary will send the hello; `'primary'` flips it, and then the
-  /// opener's `provisioningHello` relay carries the assigned `deviceId`.
+  /// Emits `openProvisioning` as an app from before decision 175 does and
+  /// returns the `provisioningOpened` answer. [role] is what such an app sends:
+  /// nothing or `'new'` from the phone without keys, `'primary'` from the other.
   Future<Map<String, dynamic>> openProvisioning({String? role}) async {
     events.discard('provisioningOpened');
     socketService.socket!.emit('openProvisioning', {'role': ?role});
@@ -674,17 +654,6 @@ class E2eClient {
       reason: '$label openProvisioning answer',
     );
     return (answer as Map).cast<String, dynamic>();
-  }
-
-  /// Awaits the `provisioningHello` RELAY (the opener's side of the other
-  /// party's hello). Under (lxxvii) clause 1 a primary-opened ceremony
-  /// relays `deviceId` with it; a new-device-opened one does not.
-  Future<Map<String, dynamic>> awaitProvisioningHelloRelay() async {
-    final payload = await events.next(
-      'provisioningHello',
-      reason: '$label provisioningHello relay',
-    );
-    return (payload as Map).cast<String, dynamic>();
   }
 
   /// Emits `provisioningHello` (the primary presents its ephemeral) and
@@ -702,66 +671,6 @@ class E2eClient {
     final answer = await events.next(
       'provisioningHelloAck',
       reason: '$label provisioningHello answer',
-    );
-    return (answer as Map).cast<String, dynamic>();
-  }
-
-  /// Emits `provisionDevice` (blob + signed v+1 mutation, staged not
-  /// committed) and returns the `provisionDeviceAck` answer.
-  Future<Map<String, dynamic>> provisionDevice(
-    Map<String, dynamic> payload,
-  ) async {
-    events.discard('provisionDeviceAck');
-    socketService.socket!.emit('provisionDevice', payload);
-    final answer = await events.next(
-      'provisionDeviceAck',
-      reason: '$label provisionDevice answer',
-    );
-    return (answer as Map).cast<String, dynamic>();
-  }
-
-  /// Emits `fetchProvisioningBlob` and returns the `provisioningBlob`
-  /// answer — a blob re-fetch (falsification 18) or a refusal.
-  Future<Map<String, dynamic>> fetchProvisioningBlobAnswer(
-    String provisioningId,
-  ) async {
-    events.discard('provisioningBlob');
-    socketService.socket!.emit('fetchProvisioningBlob', {
-      'provisioningId': provisioningId,
-    });
-    final answer = await events.next(
-      'provisioningBlob',
-      reason: '$label fetchProvisioningBlob answer',
-    );
-    return (answer as Map).cast<String, dynamic>();
-  }
-
-  /// Emits `provisioningComplete` (two-phase commit, phase two) and returns
-  /// the `provisioningCompleted` answer — on success it carries the
-  /// deviceId-bound token pair (spec §12 amendment (iii)).
-  Future<Map<String, dynamic>> provisioningComplete(
-    String provisioningId,
-  ) async {
-    events.discard('provisioningCompleted');
-    socketService.socket!.emit('provisioningComplete', {
-      'provisioningId': provisioningId,
-    });
-    final answer = await events.next(
-      'provisioningCompleted',
-      reason: '$label provisioningComplete answer',
-    );
-    return (answer as Map).cast<String, dynamic>();
-  }
-
-  /// Emits `cancelProvisioning` and returns the caller's ack.
-  Future<Map<String, dynamic>> cancelProvisioning(String provisioningId) async {
-    events.discard('provisioningCancelled');
-    socketService.socket!.emit('cancelProvisioning', {
-      'provisioningId': provisioningId,
-    });
-    final answer = await events.next(
-      'provisioningCancelled',
-      reason: '$label cancelProvisioning answer',
     );
     return (answer as Map).cast<String, dynamic>();
   }

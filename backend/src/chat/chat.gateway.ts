@@ -426,19 +426,15 @@ export class ChatGateway
   // ========== PROVISIONING CEREMONY (Phase 2 T3, spec §5.1/§7 row 424) ==========
 
   /**
-   * §5.1 ceremony open — `{ role?: 'new' | 'primary' }`, default 'new'
-   * (amendment (lxxvii)). Tight limit like enrollment: a legitimate account
-   * links at most two extra devices, ever, and each open allocates a
-   * deviceId.
+   * §5.1 ceremony open: always refused, in plain words (decision 175). The
+   * payload of an older app is not read. The limit stays: past it the caller
+   * hears `rate_limited`, an answer too.
    */
   @UseGuards(WsThrottlerGuard)
   @Throttle({ default: { limit: 10, ttl: 900000 } })
   @SubscribeMessage('openProvisioning')
-  async handleOpenProvisioning(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: unknown,
-  ) {
-    return this.chatProvisioningService.handleOpenProvisioning(client, data);
+  handleOpenProvisioning(@ConnectedSocket() client: Socket) {
+    return this.chatProvisioningService.handleOpenProvisioning(client);
   }
 
   /** SAS round: the primary presents its ephemeral (§5.1). */

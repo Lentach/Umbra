@@ -1,7 +1,7 @@
 {
   "release": "0.2.155",
   "backend": {
-    "tests": 1053,
+    "tests": 1052,
     "suites": 57
   },
   "frontend": {

@@ -42,7 +42,7 @@
 //
 // WHY IT IS OPT-IN, like the reset and enrolled-lock probes. `/auth/register`
 // is 10 per HOUR per IP and every file in `test_e2e/` shares one bucket; the
-// default run already spends it to the edge. This file registers TWO accounts,
+// default run already spends it to the edge. This file registers THREE accounts,
 // so it runs in an isolated pass against a fresh backend — never in the shared
 // `test_e2e` run. The production cap is not raised to fit a test.
 //
@@ -59,10 +59,12 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
+import 'package:fireplace/services/device_list/device_authority_engine.dart';
 import 'package:fireplace/services/encryption/content_sealer.dart';
 import 'package:fireplace/services/passcode_kdf.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/e2e_test_client.dart';
@@ -149,6 +151,9 @@ void main() {
       E2eClient? restored;
       E2eClient? impostor;
       E2eClient? controlSecond;
+      late E2eClient free;
+      E2eClient? freeRestored;
+      late IdentityBackupPayload freeBackup;
       // Captured while each account's identity record still exists: modelling
       // a wiped installation clears the shared mock stores and destroys it.
       late IdentityBackupPayload subjectBackup;
@@ -171,6 +176,14 @@ void main() {
         'SELECT DISTINCT "identityPublicKey" FROM key_bundles '
         'WHERE "userId" = $uid',
       );
+
+      /// Whether the account is locked: a restore moves it to a new device only
+      /// then (decision 158), so every restore here says which it is about.
+      Future<bool> locked(int uid) async =>
+          await scalar(
+            'SELECT COUNT(*) FROM account_authorizations WHERE "userId" = $uid',
+          ) ==
+          '1';
 
       Future<void> bootAccount(E2eClient client) async {
         await client.registerFresh();
@@ -222,7 +235,7 @@ void main() {
         FlutterSecureStorage.setMockInitialValues({});
         SharedPreferences.setMockInitialValues({});
 
-        // ---- the subject: an account WITH a sealed backup ----
+        // ---- the subject: a LOCKED account WITH a sealed backup ----
         subject = E2eClient('restsub', baseUrl);
         await bootAccount(subject);
         // Exported and sealed through the PRODUCTION exporter + codec, not a
@@ -230,6 +243,12 @@ void main() {
         // about the real flow.
         subjectBackup = await subject.exportIdentityBackup();
         subjectPair = await subject.exportIdentityPair();
+        final enrolled = await DeviceAuthorityEngine().enroll(
+          userId: subject.userId,
+          identity: IdentityKeyPair.fromSerialized(base64Decode(subjectPair)),
+          send: subject.enrollDeviceAuthority,
+        );
+        expect(enrolled.accepted, isTrue, reason: '${enrolled.error}');
         sealedBackup = (await codec.seal(subjectBackup, _phrase)).toWire();
         expect(
           await subject.setRecoveryKey(_phrase, backup: sealedBackup),
@@ -244,6 +263,20 @@ void main() {
         await bootAccount(control);
         controlBackup = await control.exportIdentityBackup();
         controlPair = await control.exportIdentityPair();
+
+        // ---- an account WITH a sealed backup that was never locked ----
+        FlutterSecureStorage.setMockInitialValues({});
+        SharedPreferences.setMockInitialValues({});
+        free = E2eClient('restf', baseUrl);
+        await bootAccount(free);
+        freeBackup = await free.exportIdentityBackup();
+        expect(
+          await free.setRecoveryKey(
+            _phrase,
+            backup: (await codec.seal(freeBackup, _phrase)).toWire(),
+          ),
+          isTrue,
+        );
       });
 
       tearDownAll(() {
@@ -252,6 +285,8 @@ void main() {
         restored?.dispose();
         impostor?.dispose();
         controlSecond?.dispose();
+        free.dispose();
+        freeRestored?.dispose();
       });
 
       test(
@@ -291,9 +326,16 @@ void main() {
       );
 
       test(
-        'a wiped install restores the SAME identity: rebound session, no audit '
-        'row, one-time pre-keys purged',
+        'a wiped install of a LOCKED account restores the SAME identity: rebound '
+        'session, no audit row, one-time pre-keys purged, the old phone out',
         () async {
+          expect(await locked(subject.userId), isTrue);
+          final versionBefore = int.parse(
+            (await scalar(
+              'SELECT "listVersion" FROM account_authorizations '
+              'WHERE "userId" = ${subject.userId}',
+            ))!,
+          );
           final identityBefore = await publishedIdentity(subject.userId);
           final auditBefore = await scalar(
             'SELECT COUNT(*) FROM identity_change_audit '
@@ -352,9 +394,10 @@ void main() {
           expect(answer['access_token'], isA<String>());
           expect(answer['refresh_token'], isA<String>());
           expect(answer['deviceId'], isA<int>());
+          expect(answer['deviceId'], isNot(1));
           expect(
             answer['nextListVersion'],
-            isA<int>(),
+            versionBefore + 1,
             reason: 'the client re-signs the list at exactly this version',
           );
 
@@ -383,6 +426,59 @@ void main() {
             ),
             '0',
           );
+          // The old phone was online and heard why it is out; its token is
+          // still good, and it is refused all the same.
+          final heard = await subject.events.next(
+            'deviceRevoked',
+            reason: 'a phone that is online must learn that it is out',
+          );
+          expect(heard, containsPair('deviceId', 1));
+          // The sentence at its sign-in page is chosen by this word.
+          expect(heard, containsPair('reason', 'restored'));
+          subject.socketService.disconnect();
+          final refused = await subject.connectExpectingRevoked();
+          expect(refused['deviceId'], 1);
+        },
+      );
+
+      // Read together with the test above: this is what the lock adds. It
+      // describes decision 158 as it is, not a move that worked: the old phone
+      // stays signed in beside the new one (#522).
+      test(
+        'on an account that was never locked the same restore is taken, but '
+        'nothing is rebound and nobody is signed out',
+        () async {
+          expect(await locked(free.userId), isFalse);
+          final identityBefore = await publishedIdentity(free.userId);
+
+          final attempt = await attemptRestore(
+            account: free,
+            install: freeBackup,
+            label: 'restfre2',
+          );
+          freeRestored = attempt['client'] as E2eClient;
+          final answer = attempt['answer'] as Map<String, dynamic>;
+
+          expect(answer['success'], isTrue, reason: 'answer: $answer');
+          expect(answer['restored'], isTrue);
+          for (final field in [
+            'deviceId',
+            'access_token',
+            'refresh_token',
+            'nextListVersion',
+          ]) {
+            expect(answer[field], isNull, reason: '$field: $answer');
+          }
+          expect(await publishedIdentity(free.userId), identityBefore);
+          expect(
+            await scalar(
+              'SELECT COUNT(*) FROM devices WHERE "userId" = ${free.userId} '
+              'AND "revokedAt" IS NOT NULL',
+            ),
+            '0',
+          );
+          free.socketService.disconnect();
+          await free.connectSocket();
         },
       );
 
@@ -472,7 +568,7 @@ void main() {
     },
     skip: _enabled
         ? false
-        : 'opt-in: registers 2 accounts against the 10/hour bucket — run with '
+        : 'opt-in: registers 3 accounts against the 10/hour bucket — run with '
               '--dart-define=RESTORE_PROBE=true',
   );
 }

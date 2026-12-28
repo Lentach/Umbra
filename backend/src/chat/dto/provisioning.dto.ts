@@ -1,5 +1,4 @@
 import {
-  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -13,19 +12,12 @@ import {
  *
  * Length caps are transport sanity only — the real gate is the stage lookup
  * (opener binding, TTL, pinned ephemeral) plus the signature/parse gauntlet
- * in ChatProvisioningService. `openProvisioning` carries only the opener's
- * ROLE (amendment (lxxvii)), defaulting to 'new' for byte-compatibility.
+ * in ChatProvisioningService. `openProvisioning` has none: whatever an older
+ * app sends with it, the answer is the same refusal (decision 175).
  *
  * `ephPubN` deliberately appears in NO payload (amendment (c)): it travels
  * out-of-band only, on the QR/manual code.
  */
-
-export class OpenProvisioningDto {
-  /** Which side of the ceremony the opener plays; omitted means 'new'. */
-  @IsOptional()
-  @IsIn(['new', 'primary'])
-  role?: 'new' | 'primary';
-}
 
 export class ProvisioningHelloDto {
   /** UUID minted by the server at openProvisioning. */
