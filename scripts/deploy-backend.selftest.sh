@@ -11,7 +11,6 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 mkdir "$WORK/bin"
-export CALLS="$WORK/calls"
 cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "docker $* [${GIT_COMMIT:-}]" >> "$CALLS"
@@ -33,16 +32,18 @@ A="$(commit A)"; B="$(commit B)"; C="$(commit C)"
 git checkout --quiet -b feature "$A"; X="$(commit X)"
 git push --quiet "$WORK/origin.git" master feature
 
-failures=0
+# Every case has a server folder of its own, so they run side by side.
 # play <name> <branch> <commit the server stands on> <expected exit: ok|refused> <expected HEAD> [arguments…]
 play() {
   local name="$1" branch="$2" from="$3" want="$4" head="$5"; shift 5
-  local vm="$WORK/vm" got=ok problem=""
-  rm -rf "$vm" "$CALLS"; : > "$CALLS"
+  local vm got=ok problem=""
+  vm="$(mktemp -d "$WORK/case.XXXXXX")/fireplace"
+  local out="$vm.out"
+  export CALLS="$vm.calls"; : > "$CALLS"
   git clone --quiet -b "$branch" "$WORK/origin.git" "$vm"
   git -C "$vm" reset --quiet --hard "$from"
   printf 'ALLOWED_ORIGINS=x\nJWT_SECRET=x\nWEB_PUSH_VAPID_PUBLIC_KEY=x\nWEB_PUSH_VAPID_PRIVATE_KEY=x\n' > "$vm/.env"
-  REPO_DIR="$vm" bash "$SCRIPT" "$@" > "$WORK/out" 2>&1 || got=refused
+  REPO_DIR="$vm" bash "$SCRIPT" "$@" > "$out" 2>&1 || got=refused
   [[ "$got" == "$want" ]] || problem+=" got=$got"
   [[ "$(git -C "$vm" rev-parse HEAD)" == "$head" ]] || problem+=" HEAD=$(git -C "$vm" log -1 --format=%s)"
   if [[ "$want" == refused ]]; then
@@ -51,23 +52,25 @@ play() {
     grep -q "build backend \[$(git -C "$vm" rev-parse --short "$head")\]" "$CALLS" || problem+=" did not build that commit"
   fi
   if [[ -n "$problem" ]]; then
-    echo "FAIL  $name:$problem"; sed 's/^/        /' "$WORK/out"; failures=$((failures + 1))
-  else
-    echo "ok    $name"
+    echo "FAIL  $name:$problem"$'\n'"$(sed 's/^/        /' "$out")"
+    return 1
   fi
+  echo "ok    $name"
 }
 
-play "no number"                                    master  "$A" refused "$A"
-play "a short number"                               master  "$A" refused "$A" "${B:0:8}"
-play "the word master"                              master  "$A" refused "$A" master
-play "two numbers"                                  master  "$A" refused "$A" "$B" "$C"
-play "a number nobody knows"                        master  "$A" refused "$A" 0123456789012345678901234567890123456789
-play "a commit that is not on master"               master  "$A" refused "$A" "$X"
-play "older than what the server stands on"         master  "$C" refused "$C" "$B"
-play "the newest"                                   master  "$A" ok      "$C" "$C"
-play "the tested one, though another came after it" master  "$A" ok      "$B" "$B"
-play "the same again, after a change of .env"       master  "$B" ok      "$B" "$B"
-play "a branch under test"                          feature "$A" ok      "$X" "$X"
+play "no number"                                    master  "$A" refused "$A" &
+play "a short number"                               master  "$A" refused "$A" "${B:0:8}" &
+play "the word master"                              master  "$A" refused "$A" master &
+play "two numbers"                                  master  "$A" refused "$A" "$B" "$C" &
+play "a number nobody knows"                        master  "$A" refused "$A" 0123456789012345678901234567890123456789 &
+play "a commit that is not on master"               master  "$A" refused "$A" "$X" &
+play "older than what the server stands on"         master  "$C" refused "$C" "$B" &
+play "the newest"                                   master  "$A" ok      "$C" "$C" &
+play "the tested one, though another came after it" master  "$A" ok      "$B" "$B" &
+play "the same again, after a change of .env"       master  "$B" ok      "$B" "$B" &
+play "a branch under test"                          feature "$A" ok      "$X" "$X" &
 
+failures=0
+for case in $(jobs -p); do wait "$case" || failures=$((failures + 1)); done
 (( failures == 0 )) || { echo "$failures failed"; exit 1; }
 echo "deploy-backend self-test OK"
