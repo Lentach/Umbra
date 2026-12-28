@@ -11,8 +11,11 @@ import '../widgets/recovery_words_field.dart';
 /// The gate's third door (amendment (lxxviii) clause 3): restore this
 /// account's identity from the 12-word recovery phrase.
 ///
-/// Collapsed to a single button; expanding shows the phrase field inline —
-/// the gate is not a route, so there is no Navigator to push a screen onto.
+/// Open by itself once the page is ready ([opensItself]): the words are the way
+/// onto this phone. Where they would take this phone's old messages
+/// ([EncryptionProvider.restoreMayStartFresh]) it stays a single button until
+/// the person taps it. The field is inline — the gate is not a route, so there
+/// is no Navigator to push a screen onto.
 /// The section never closes the gate itself: a successful restore flips
 /// `needsDeviceLink` through the adopt + rebind, and `AuthGate` unmounts the
 /// whole screen.
@@ -22,7 +25,11 @@ import '../widgets/recovery_words_field.dart';
 /// ([EncryptionProvider.hasRecoveryPhrase]): on a phone with old texts, words
 /// that cannot work would take those texts for nothing.
 class LinkRestoreSection extends StatefulWidget {
-  const LinkRestoreSection({super.key});
+  const LinkRestoreSection({required this.opensItself, super.key});
+
+  /// The page knows that this phone lacks the account's keys. False while it
+  /// is still asking: then only a tap opens the section.
+  final bool opensItself;
 
   @override
   State<LinkRestoreSection> createState() => _LinkRestoreSectionState();
@@ -30,8 +37,14 @@ class LinkRestoreSection extends StatefulWidget {
 
 class _LinkRestoreSectionState extends State<LinkRestoreSection> {
   final TextEditingController _controller = TextEditingController();
-  bool _open = false;
   bool _malformed = false;
+
+  /// The person asked for the words here, by a tap or by sending them. Holds
+  /// the section open also where it would not open by itself.
+  bool _chosen = false;
+
+  /// Whether the section is open, as the last build had it.
+  bool _open = false;
 
   /// The server was asked whether the words work, and may still answer.
   bool _asking = false;
@@ -48,10 +61,23 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     if (mounted) setState(() => _asking = false);
   }
 
+  /// Follows the section open and shut, by whichever way. After the frame:
+  /// asking tells the provider, which must not happen in the middle of a build.
+  /// This very frame already says that it checks, never an older "no".
+  void _follow({required bool open, required bool? wordsWork}) {
+    if (open == _open) return;
+    _open = open;
+    _asking = open && wordsWork != true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || open != _open) return;
+      _askAgain?.cancel();
+      if (open) _askWhileOpen();
+    });
+  }
+
   /// A "no" is asked again too: new words may have been made on the old phone
   /// since the server said it.
-  void _openIt() {
-    setState(() => _open = true);
+  void _askWhileOpen() {
     if (context.read<EncryptionProvider>().hasRecoveryPhrase == true) return;
     unawaited(_ask());
     _askAgain = Timer.periodic(_askEvery, (timer) {
@@ -78,6 +104,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
       setState(() => _malformed = true);
       return;
     }
+    _chosen = true;
     context.read<EncryptionProvider>().restoreFromPhrase(phrase);
   }
 
@@ -130,6 +157,10 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
       ],
     ];
 
+    _follow(
+      open: _chosen || busy || (widget.opensItself && !startsFresh),
+      wordsWork: wordsWork,
+    );
     if (!_open) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -137,7 +168,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
           ...aboutTheReset,
           OutlinedButton(
             key: const Key('link-gate-restore'),
-            onPressed: _openIt,
+            onPressed: () => setState(() => _chosen = true),
             child: Text(l10n.linkGateRestoreAction),
           ),
         ],

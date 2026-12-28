@@ -1,14 +1,10 @@
-// Amendment (lxx) — the QR is a deep link, and a finished ceremony returns
-// to the devices screen.
+// No phone can be linked any more (plan 004): a code an older app's QR brings
+// in, cold or warm, is taken from Android and dropped. The page of devices
+// neither opens a ceremony nor offers one.
 //
-// Owner's first real link (2026-09-02, prod 0.2.0): scanning the QR with the
-// phone camera opened a search page — the QR carried the bare code, and the
-// primary has no in-app scanner. And both ceremony screens ended on a
-// checkmark the user had to back out of. Pins: (1) a code parked from the
-// URL fragment opens the primary ceremony PREFILLED, but only once this
-// install is known to hold the DAK ((lxviii) clause 2); (2) it is consumed
-// once — never replayed on a second visit; (3) `done` on either side pops
-// back to the caller and toasts there.
+// The ceremony screens have no way in; until they go (plan 008) their own
+// contracts stay pinned here: `done` pops back to the caller and toasts
+// there, and the QR carries the deep-link form.
 
 import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/models/user_model.dart';
@@ -23,7 +19,9 @@ import 'package:fireplace/services/device_link/link_crypto.dart';
 import 'package:fireplace/services/device_link/pending_link_code.dart';
 import 'package:fireplace/services/device_list/device_list_canonical.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/link_fragment_stub.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -33,11 +31,14 @@ import '../support/l10n.dart';
 
 /// A canonical code minted by the real ephemeral generator (a hand-typed key
 /// segment fails the strict re-encode check).
-final String _code = LinkOobCode(
+String _codeOf(LinkRole role) => LinkOobCode(
   provisioningId: '3f2c8a1e-9b7d-4c5a-8e2f-1a6b3c9d0e4f',
   ephPub: linkEphemeralPublicBytes(generateLinkEphemeral()),
   platform: 'web',
+  role: role,
 ).encode();
+
+final String _code = _codeOf(LinkRole.newDevice);
 
 class _FakeAuthProvider extends AuthProvider {
   @override
@@ -48,6 +49,9 @@ class _FakeConnectionProvider extends ConnectionProvider {
   @override
   int? get currentUserId => 7;
   LinkCeremonyController? sink;
+  final List<String> emitted = [];
+  @override
+  void emit(String event, dynamic data) => emitted.add(event);
   @override
   void registerProvisioningSink(ProvisioningEventSink sink) {
     this.sink = sink as LinkCeremonyController;
@@ -145,80 +149,52 @@ void main() {
     PendingLinkCode.take();
   });
 
-  group('pending deep-link code on the devices screen', () {
-    Future<LinkCeremonyController> pump(
-      WidgetTester tester, {
-      required bool? holdsDak,
-    }) async {
-      await tester.pumpWidget(_devicesHost());
-      await tester.pumpAndSettle();
-      final c = _connection.sink!;
-      c.listState = DeviceListState.enrolled;
-      c.verifiedList = _list;
-      c.holdsDak = holdsDak;
-      c.notifyListeners();
-      await tester.pumpAndSettle();
-      return c;
+  group('a scanned code links nothing', () {
+    const channel = MethodChannel('fireplace/link');
+
+    for (final role in LinkRole.values) {
+      testWidgets('${role.name}: cold and warm, on a phone that could link', (
+        tester,
+      ) async {
+        final code = _codeOf(role);
+        final asked = <String>[];
+        final messenger = tester.binding.defaultBinaryMessenger
+          ..setMockMethodCallHandler(channel, (call) async {
+            asked.add(call.method);
+            return code;
+          });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        // Cold: what Android parked is taken from it, once.
+        expect(consumeLinkFragment(), isNull);
+        await tester.pump();
+        expect(asked, ['consumeLinkFragment']);
+        expect(PendingLinkCode.isArmed, isFalse);
+
+        await tester.pumpWidget(_devicesHost());
+        await tester.pumpAndSettle();
+        _connection.sink!
+          ..listState = DeviceListState.enrolled
+          ..verifiedList = _list
+          ..holdsDak = true
+          ..notifyListeners();
+        await tester.pumpAndSettle();
+
+        // Warm: Android hands it to the running app.
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(MethodCall('linkFragment', code)),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+
+        expect(PendingLinkCode.isArmed, isFalse);
+        expect(find.byType(LinkDeviceScreen), findsNothing);
+        expect(find.byType(DevicesScreen), findsOneWidget);
+        expect(_connection.emitted, isNot(contains('openProvisioning')));
+        expect(_connection.emitted, isNot(contains('provisioningHello')));
+      });
     }
-
-    testWidgets('a DAK holder is taken straight into the ceremony, prefilled', (
-      tester,
-    ) async {
-      PendingLinkCode.arm(_code);
-      final c = await pump(tester, holdsDak: true);
-      expect(find.byType(LinkDeviceScreen), findsOneWidget);
-      // The flow started from the parked code without a keystroke: the code
-      // PARSED (else `invalid_code`) and the mock Keystore holds no DAK, so
-      // it fails there — one step past idle is the proof the scan was used.
-      expect(c.primaryStep, PrimaryLinkStep.failed);
-      expect(c.primaryError, 'no_dak');
-      // Consumed: nothing left to replay.
-      expect(PendingLinkCode.isArmed, isFalse);
-    });
-
-    // Observed live on the first deep-link run: on a cold boot the Keystore
-    // read (holdsDak) beat the list fetch. The screen must NOT hold the code
-    // back for the list — a list that never verifies would park it forever,
-    // a silent no-op worse than the search page. The ceremony opens on the
-    // DAK alone; waiting for the list is the controller's job at staging
-    // (test/services/device_link/stage_waits_for_list_test.dart).
-    testWidgets('DAK known, list still loading: the ceremony still opens', (
-      tester,
-    ) async {
-      PendingLinkCode.arm(_code);
-      await tester.pumpWidget(_devicesHost());
-      await tester.pumpAndSettle();
-      final c = _connection.sink!;
-      c.holdsDak = true;
-      c.notifyListeners();
-      await tester.pumpAndSettle();
-      expect(find.byType(LinkDeviceScreen), findsOneWidget);
-      expect(PendingLinkCode.isArmed, isFalse);
-    });
-
-    testWidgets('a linked device (no DAK) is NOT walked into a doomed flow', (
-      tester,
-    ) async {
-      PendingLinkCode.arm(_code);
-      await pump(tester, holdsDak: false);
-      expect(find.byType(LinkDeviceScreen), findsNothing);
-      // The code stays parked for a primary that can use it.
-      expect(PendingLinkCode.isArmed, isTrue);
-    });
-
-    testWidgets('unresolved DAK presence opens nothing yet', (tester) async {
-      PendingLinkCode.arm(_code);
-      await pump(tester, holdsDak: null);
-      expect(find.byType(LinkDeviceScreen), findsNothing);
-      expect(PendingLinkCode.isArmed, isTrue);
-    });
-
-    testWidgets('no pending code: the screen behaves as before', (
-      tester,
-    ) async {
-      await pump(tester, holdsDak: true);
-      expect(find.byType(LinkDeviceScreen), findsNothing);
-    });
   });
 
   qrTests();

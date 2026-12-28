@@ -64,7 +64,9 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const Scaffold(
-            body: SingleChildScrollView(child: LinkRestoreSection()),
+            body: SingleChildScrollView(
+              child: LinkRestoreSection(opensItself: false),
+            ),
           ),
         ),
       ),

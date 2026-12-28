@@ -240,32 +240,21 @@ export class Device {
 
   // ---------- Devices ----------
   async devicesPage() { await this.tab('settings'); await this.go({ role: 'button', text: words('devices') }, (all) => all.some((n) => n.text === words('devicesExplainer'))); }
-  /** Locks the account with twelve words, which linking needs. */
-  async allowLinking() {
+  /** Locks the account with twelve words. */
+  async lock() {
     await this.devicesPage(); await this.tap('devicesEnableLinking'); await this.tap('devicesEnableLinkingConfirmAction');
     await this.tap('recoveryKeyGenerateAction', 20); await this.tap('recoveryKeyCopyAction', 20);
     const twelve = (await this.page.evaluate(() => window.copied)).trim().split(/\s+/); await this.tap('recoveryKeySavedAction');
-    const [question, done] = [words('recoveryKeyConfirmPrompt'), words('devicesLinkADevice')]; let asked;
+    const [question, done] = [words('recoveryKeyConfirmPrompt'), words('devicesLocked')]; let asked;
     for (;;) {
       const next = await this.until((all) => all.find((n) => n.text === done || (n.text.startsWith(question) && n.text !== asked)), 25);
-      if (!next) throw new Error(`${this.name}: linking was not turned on`);
+      if (!next) throw new Error(`${this.name}: the account was not locked`);
       if (next.text === done) return twelve;
       asked = next.text; await this.write(twelve[Number(asked.match(/\d+/)[0]) - 1], 0); await this.tap('recoveryKeyConfirmAction');
     }
   }
-  /** At the gate: the twelve words instead of the first device. */
-  async restore(twelve) { await this.tap('linkGateRestoreAction', 20); await this.write(twelve.join(' ')); await this.tap('linkGateRestoreAction'); }
-  /** The code a new device shows at its gate. */
-  async linkCode() { await this.tap('linkNewCopy', 25); return this.page.evaluate(() => window.copied); }
-  securityCode() { return this.until((all) => all.find((n) => n.text.startsWith(words('linkSecurityCodeSemantics')))?.text, 25); }
-  /** From the page of devices: gives in the code of the new one. */
-  async enterLinkCode(code) { await this.tap('devicesLinkADevice'); await this.tap('linkEnterCodeManually'); await this.write(code); await this.tap('linkPrimaryContinue'); }
-  /** Removes the only other device, from the page of devices. */
-  async removeOther() {
-    await this.devicesPage(); await this.tap('devicesRevokeAction', 15); await this.find('devicesRevokeTitle');
-    const all = (await this.nodes()).filter((n) => n.role === 'button' && n.text === words('devicesRevokeAction')); const yes = all.at(-1);
-    await this.page.mouse.click(yes.x, yes.y);
-  }
+  /** At the gate: the twelve words. The field is open by itself but where this phone's old messages would go. */
+  async restore(twelve) { if (!(await this.until((all) => all.some((n) => n.role === 'field'), 20))) await this.tap('linkGateRestoreAction'); await this.write(twelve.join(' ')); await this.tap('linkGateRestoreAction'); }
 
   // ---------- The lock with a code ----------
   async keypad(seconds = 25) {

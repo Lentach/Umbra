@@ -25,11 +25,9 @@ import 'package:fireplace/providers/passcode_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/device_link_gate_screen.dart';
 import 'package:fireplace/screens/link_restore_section.dart';
-import 'package:fireplace/screens/link_this_device_screen.dart'
-    show LinkThisDeviceBody;
 import 'package:fireplace/screens/main_shell.dart';
-import 'package:fireplace/services/device_link/link_crypto.dart';
-import 'package:fireplace/services/device_link/pending_link_code.dart';
+import 'package:fireplace/services/device_link/link_ceremony_controller.dart'
+    show ProvisioningEventSink;
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -66,13 +64,20 @@ class _FakeAuth extends AuthProvider {
 }
 
 class _FakeConnection extends ConnectionProvider {
-  final List<(String, dynamic)> emitted = [];
+  final List<String> emitted = [];
+  final List<ProvisioningEventSink> sinks = [];
 
   @override
   int? get currentUserId => 7;
 
   @override
-  void emit(String event, dynamic data) => emitted.add((event, data));
+  void emit(String event, dynamic data) => emitted.add(event);
+
+  @override
+  void registerProvisioningSink(ProvisioningEventSink sink) {
+    sinks.add(sink);
+    super.registerProvisioningSink(sink);
+  }
 
   @override
   Future<void> connect(
@@ -90,7 +95,40 @@ class _FakeEncryption extends EncryptionProvider {
     this.deadline,
     this.answer,
     this.clearsAnswer = false,
+    this.wordsWork = true,
+    this.startsFresh = false,
+    this.lockRefused = false,
   });
+
+  /// What the server says of the account's words; null = not said yet.
+  bool? wordsWork;
+  bool startsFresh;
+  bool lockRefused;
+  IdentityRestoreStage stage = IdentityRestoreStage.idle;
+  int asked = 0;
+
+  void change(void Function() how) {
+    how();
+    notifyListeners();
+  }
+
+  @override
+  bool? get hasRecoveryPhrase => wordsWork;
+
+  @override
+  bool get restoreMayStartFresh => startsFresh;
+
+  @override
+  bool get identityUploadLocked => lockRefused;
+
+  @override
+  IdentityRestoreStage get restoreStage => stage;
+
+  @override
+  Future<bool?> requestAccountLockStatus(Duration wait) async {
+    asked++;
+    return null;
+  }
 
   bool incomplete;
   bool unavailable;
@@ -135,6 +173,9 @@ class _FakeEncryption extends EncryptionProvider {
   }
 }
 
+final field = find.byKey(const Key('link-gate-restore-field'));
+final openButton = find.byKey(const Key('link-gate-restore'));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -142,7 +183,6 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     AppVersionInfo.debugResetForTest();
-    PendingLinkCode.take();
     PackageInfo.setMockInitialValues(
       appName: 'fireplace',
       packageName: 'com.fireplace.app',
@@ -304,16 +344,23 @@ void main() {
   });
 
   testWidgets(
-    'link state: explainer + inline ceremony body + reset door + logout',
+    'a phone without keys leads with the words, open without a tap, and never '
+    'starts a link',
     (tester) async {
-      await tester.pumpWidget(gateHost(_FakeEncryption(incomplete: true)));
+      final connection = _FakeConnection();
+      await tester.pumpWidget(
+        gateHost(_FakeEncryption(incomplete: true), connection: connection),
+      );
       await pumpFrames(tester);
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
 
-      // (lxxvii) clause 3: the body copy now names both directions (scan /
-      // show), so the pinned string is linkGateScanBody.
       expect(find.text(l10n.linkGateScanBody), findsOneWidget);
-      expect(find.byType(LinkThisDeviceBody), findsOneWidget);
+      expect(field, findsOneWidget);
+      expect(find.text(l10n.linkGateOldPhoneHint), findsOneWidget);
+      // The page used to open a ceremony by itself and to take the account's
+      // ONE slot for its answers (the lock needs that slot).
+      expect(connection.emitted, isEmpty);
+      expect(connection.sinks, isEmpty);
       expect(find.text(l10n.linkGateNoPrimaryQuestion), findsOneWidget);
       expect(find.byKey(const Key('link-gate-start-reset')), findsOneWidget);
       expect(find.byKey(const Key('link-gate-logout')), findsOneWidget);
@@ -323,8 +370,8 @@ void main() {
   );
 
   testWidgets(
-    'reset-pending state: countdown + cancel, start-reset HIDDEN, link '
-    'still offered',
+    'reset-pending state: countdown + cancel, start-reset HIDDEN, the words '
+    'still there',
     (tester) async {
       final encryption = _FakeEncryption(
         incomplete: true,
@@ -343,8 +390,8 @@ void main() {
       expect(find.byKey(const Key('link-gate-cancel-reset')), findsOneWidget);
       // (lxxii) two-buttons rule: a running ceremony hides the start door.
       expect(find.byKey(const Key('link-gate-start-reset')), findsNothing);
-      // The primary may reappear, so the link stays offered below.
-      expect(find.byType(LinkThisDeviceBody), findsOneWidget);
+      // The words may turn up, and they end the reset.
+      expect(field, findsOneWidget);
 
       await tester.tap(find.byKey(const Key('link-gate-cancel-reset')));
       await pumpFrames(tester);
@@ -393,7 +440,7 @@ void main() {
   });
 
   testWidgets(
-    'UNKNOWN state: spinner + retry re-runs the init, no ceremony body',
+    'UNKNOWN state: spinner + retry re-runs the init, no words asked for',
     (tester) async {
       final encryption = _FakeEncryption(unavailable: true);
       await tester.pumpWidget(gateHost(encryption));
@@ -401,8 +448,9 @@ void main() {
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
 
       expect(find.text(l10n.linkGateCheckingTitle), findsOneWidget);
-      // F7: an unknown verdict must not start a ceremony it cannot justify.
-      expect(find.byType(LinkThisDeviceBody), findsNothing);
+      // F7: an unknown verdict must not ask for words it cannot justify.
+      expect(field, findsNothing);
+      expect(encryption.asked, 0);
 
       await tester.tap(find.byKey(const Key('link-gate-retry')));
       await pumpFrames(tester);
@@ -451,85 +499,175 @@ void main() {
     },
   );
 
-  String linkCode(LinkRole role) => LinkOobCode(
-    provisioningId: '3f2c8a1e-9b7d-4c5a-8e2f-1a6b3c9d0e4f',
-    ephPub: linkEphemeralPublicBytes(generateLinkEphemeral()),
-    platform: 'web',
-    role: role,
-  ).encode();
+  group('the words on the whole page', () {
+    late AppLocalizations l10n;
+    setUpAll(() async {
+      l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    });
 
-  List<String> emittedEvents(_FakeConnection connection) =>
-      [for (final (event, _) in connection.emitted) event];
+    testWidgets('checking, then the verdict: they open by themselves', (
+      tester,
+    ) async {
+      final encryption = _FakeEncryption(unavailable: true);
+      await tester.pumpWidget(gateHost(encryption));
+      await pumpFrames(tester);
+      expect(field, findsNothing);
 
-  group('a deep-linked code on the gate (A2-DEV-02 / A2-DEV-09)', () {
-    tearDown(PendingLinkCode.take);
-
-    testWidgets(
-      'a primary code waits while only the checking state is on screen, '
-      'and runs the ceremony once the link state shows',
-      (tester) async {
-        final connection = _FakeConnection();
-        final encryption = _FakeEncryption(unavailable: true);
-        PendingLinkCode.arm(linkCode(LinkRole.primary));
-        await tester.pumpWidget(gateHost(encryption, connection: connection));
-        await pumpFrames(tester);
-
-        // No security code is on screen: nothing may have been said to the
-        // primary and the code must still be armed.
-        expect(find.byType(LinkThisDeviceBody), findsNothing);
-        expect(emittedEvents(connection), isNot(contains('provisioningHello')));
-        expect(PendingLinkCode.isArmed, isTrue);
-
+      encryption.change(() {
         encryption
           ..unavailable = false
-          ..incomplete = true
-          ..notifyListeners();
+          ..incomplete = true;
+      });
+      await pumpFrames(tester);
+      expect(field, findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets(
+      'nobody has said whether they work: no field, asked every ten seconds '
+      'by ONE timer, and never again once the page is gone',
+      (tester) async {
+        final encryption = _FakeEncryption(incomplete: true, wordsWork: null);
+        await tester.pumpWidget(gateHost(encryption));
+        await pumpFrames(tester);
+        expect(field, findsNothing);
+        expect(find.text(l10n.linkGateWordsChecking), findsOneWidget);
+        expect(encryption.asked, 1);
+
+        // The page is built anew by anything; that must not ask anew.
+        encryption.change(() {});
+        await pumpFrames(tester);
+        expect(encryption.asked, 1);
+        await tester.pump(const Duration(seconds: 10));
+        expect(encryption.asked, 2);
+
+        await teardown(tester);
+        await tester.pump(const Duration(seconds: 40));
+        expect(encryption.asked, 2);
+      },
+    );
+
+    testWidgets('none work: the page says so once, without the hint that says '
+        'the same', (tester) async {
+      final encryption = _FakeEncryption(incomplete: true, wordsWork: false);
+      await tester.pumpWidget(gateHost(encryption));
+      await pumpFrames(tester);
+
+      expect(find.text(l10n.linkGateWordsOutdated), findsOneWidget);
+      expect(find.text(l10n.linkGateOldPhoneHint), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(field, findsNothing);
+
+      // New ones were made on the old phone meanwhile.
+      encryption.change(() => encryption.wordsWork = true);
+      await pumpFrames(tester);
+      expect(field, findsOneWidget);
+
+      await teardown(tester);
+    });
+
+    testWidgets(
+      'this phone has old messages: it says that they go, and takes no words '
+      'before a tap, also while a reset counts down',
+      (tester) async {
+        final encryption = _FakeEncryption(
+          startsFresh: true,
+          incomplete: true,
+          deadline: DateTime.now().add(const Duration(hours: 5)),
+        );
+        await tester.pumpWidget(gateHost(encryption));
         await pumpFrames(tester);
 
-        expect(find.byType(LinkThisDeviceBody), findsOneWidget);
-        expect(PendingLinkCode.isArmed, isFalse);
-        final events = emittedEvents(connection);
-        expect(events, contains('provisioningHello'));
-        // The body's own open comes FIRST: a later open would restart the
-        // ceremony the code started and drop it.
-        expect(
-          events.lastIndexOf('openProvisioning'),
-          lessThan(events.indexOf('provisioningHello')),
-        );
+        expect(find.text(l10n.linkGateStaleBody), findsOneWidget);
+        expect(find.text(l10n.linkGateScanBody), findsNothing);
+        expect(field, findsNothing);
+        expect(encryption.asked, 0);
+
+        await tester.ensureVisible(openButton);
+        await tester.tap(openButton);
+        await pumpFrames(tester);
+        expect(field, findsOneWidget);
+        expect(find.text(l10n.linkGateWordsStartFresh), findsOneWidget);
 
         await teardown(tester);
       },
     );
 
-    testWidgets('a primary code on the link state runs at once, as before', (
+    testWidgets(
+      'it turns out late that messages would go: the field closes, and what '
+      'was typed is still there after the tap',
+      (tester) async {
+        final encryption = _FakeEncryption(incomplete: true);
+        await tester.pumpWidget(gateHost(encryption));
+        await pumpFrames(tester);
+        await tester.enterText(field, 'abandon ability');
+
+        encryption.change(() => encryption.startsFresh = true);
+        await pumpFrames(tester);
+        expect(field, findsNothing);
+
+        await tester.ensureVisible(openButton);
+        await tester.tap(openButton);
+        await pumpFrames(tester);
+        expect(find.text('abandon ability'), findsOneWidget);
+
+        await teardown(tester);
+      },
+    );
+
+    testWidgets(
+      'the server only refused these keys: nothing is erased, so nothing is '
+      'said of it and the words are open',
+      (tester) async {
+        await tester.pumpWidget(gateHost(_FakeEncryption(lockRefused: true)));
+        await pumpFrames(tester);
+
+        expect(find.text(l10n.linkGateStaleBody), findsNothing);
+        expect(find.text(l10n.linkGateScanBody), findsOneWidget);
+        expect(field, findsOneWidget);
+
+        await teardown(tester);
+      },
+    );
+
+    testWidgets('typed words outlive a countdown that comes and goes', (
       tester,
     ) async {
-      final connection = _FakeConnection();
-      PendingLinkCode.arm(linkCode(LinkRole.primary));
-      await tester.pumpWidget(
-        gateHost(_FakeEncryption(incomplete: true), connection: connection),
+      final encryption = _FakeEncryption(incomplete: true);
+      await tester.pumpWidget(gateHost(encryption));
+      await pumpFrames(tester);
+      await tester.enterText(field, 'abandon ability');
+
+      encryption.change(
+        () => encryption.deadline = DateTime.now().add(
+          const Duration(hours: 5),
+        ),
       );
       await pumpFrames(tester);
-
-      expect(PendingLinkCode.isArmed, isFalse);
-      expect(emittedEvents(connection), contains('provisioningHello'));
+      expect(find.text('abandon ability'), findsOneWidget);
+      encryption.change(() => encryption.deadline = null);
+      await pumpFrames(tester);
+      expect(find.text('abandon ability'), findsOneWidget);
 
       await teardown(tester);
     });
 
-    testWidgets('a new-device code is left armed for a primary screen', (
+    testWidgets('a restore that runs is seen, whatever is learned meanwhile', (
       tester,
     ) async {
-      final connection = _FakeConnection();
-      final code = linkCode(LinkRole.newDevice);
-      PendingLinkCode.arm(code);
-      await tester.pumpWidget(
-        gateHost(_FakeEncryption(incomplete: true), connection: connection),
-      );
+      final encryption = _FakeEncryption(incomplete: true);
+      await tester.pumpWidget(gateHost(encryption));
       await pumpFrames(tester);
 
-      expect(PendingLinkCode.listenable.value, code);
-      expect(emittedEvents(connection), isNot(contains('provisioningHello')));
+      encryption.change(() {
+        encryption
+          ..stage = IdentityRestoreStage.rebinding
+          ..startsFresh = true
+          ..wordsWork = false;
+      });
+      await pumpFrames(tester);
+      expect(find.text(l10n.linkGateRestoring), findsOneWidget);
 
       await teardown(tester);
     });

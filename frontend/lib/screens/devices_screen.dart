@@ -6,7 +6,6 @@ import '../providers/auth_provider.dart';
 import '../providers/connection_provider.dart';
 import '../providers/encryption_provider.dart';
 import '../services/device_link/link_ceremony_controller.dart';
-import '../services/device_link/pending_link_code.dart';
 import '../services/device_list/device_list_canonical.dart';
 import '../theme/rpg_theme.dart';
 import '../utils/account_lock_messages.dart';
@@ -14,14 +13,14 @@ import '../widgets/glass/glass_top_bar.dart';
 import '../utils/account_lock_arming.dart';
 import '../utils/web_display_mode.dart';
 import '../utils/web_ios_viewport_pin.dart';
-import 'link_device_screen.dart';
 import 'recovery_key_screen.dart';
 
-/// The account's devices (multi-device spec §4/§5.1 — Phase 2 T3).
+/// The account's devices and its lock (multi-device spec §4/§5.1). No phone can
+/// be linked from here any more: what is left is the lock, its words, and
+/// removing or naming a device that is still on the list.
 ///
 /// Owns the screen-scoped [LinkCeremonyController] and registers it as
-/// ConnectionProvider's provisioning sink for its lifetime; the primary-side
-/// link screen drives the same instance. The rendered list is ONLY the DAK-signed
+/// ConnectionProvider's provisioning sink for its lifetime. The rendered list is ONLY the DAK-signed
 /// canonical list, verified along the I7 chain against this device's own
 /// identity — never the server's bare word.
 class DevicesScreen extends StatefulWidget {
@@ -45,7 +44,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   /// (lxix): tombstones start collapsed; the toggle is per screen visit.
   bool _showRevoked = false;
 
-  /// How the last "Włącz łączenie" run ended when it did not arm and was not
+  /// How the last "Zablokuj konto" run ended when it did not arm and was not
   /// cancelled: said on this screen instead of silence.
   AccountLockStatus? _lockStatus;
   String? _lockNote;
@@ -72,7 +71,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
     _listOwed = accountLockInFlight.value;
     _registerSinkWhenFree();
     controller
-      ..addListener(_maybeOpenPendingLink)
       ..addListener(_maybeRevokeAsked)
       ..refreshDeviceList();
   }
@@ -113,43 +111,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     });
   }
 
-  /// A code that arrived by QR deep link opens the primary-side ceremony
-  /// with the code already entered — but only once this install is KNOWN to
-  /// hold the DAK ((lxviii) clause 2): a linked device that scanned a QR
-  /// must not be walked into a flow that fails with `linkNoDak`. The
-  /// verified list is NOT a precondition here: on a cold boot the DAK read
-  /// wins the race against the list fetch, and gating on the list would
-  /// park the code forever behind a list that never verifies. The ceremony
-  /// itself waits for the list at staging (and fails with a reason if it
-  /// never comes), so the user always sees a screen, never a silent no-op.
-  /// Consumed exactly once; a stale slot never replays.
-  ///
-  /// Role routing ((lxxvii)): an `n` code here starts the classic paste
-  /// flow. A `p` code on a KEYLESS install is consumed by the gate before
-  /// this screen can exist; one that still reaches a DAK holder is fed
-  /// through the same door and refused on-screen with `wrong_code_role` —
-  /// visible feedback beats a silently parked slot.
-  bool _openedPendingLink = false;
-  void _maybeOpenPendingLink() {
-    final controller = _controller;
-    if (controller == null || _openedPendingLink || !mounted) return;
-    if (controller.holdsDak != true || !PendingLinkCode.isArmed) return;
-    final code = PendingLinkCode.take();
-    if (code == null) return;
-    _openedPendingLink = true;
-    // Delivered from a controller notification, possibly mid-build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) =>
-              LinkDeviceScreen(controller: controller, initialCode: code),
-        ),
-      );
-    });
-  }
-
-  /// (lxxviii) clause 4: "Włącz łączenie" = (web: warning dialog, already
+  /// (lxxviii) clause 4: "Zablokuj konto" = (web: warning dialog, already
   /// confirmed by the caller) → the shared [armAccountLock] sequence (the DAK
   /// minted, MANDATORY [RecoveryKeyScreen] with the sealed identity backup,
   /// ONLY THEN the enrolment). Backing out of the phrase screen — or its
@@ -218,9 +180,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     accountLockInFlight.removeListener(_onLockInFlight);
     final controller = _controller;
     if (controller != null) {
-      controller
-        ..removeListener(_maybeOpenPendingLink)
-        ..removeListener(_maybeRevokeAsked);
+      controller.removeListener(_maybeRevokeAsked);
       _connection?.unregisterProvisioningSink(controller);
       controller.dispose();
     }
@@ -545,9 +505,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         );
       }
     } else if (controller.listState == DeviceListState.enrolled) {
-      // (lxviii) clause 2: the primary-side flow needs the DAK, and only the
-      // primary holds it (§5.5). A linked device is told where linking
-      // happens instead of being walked into `linkNoDak` after typing a code.
+      // Only the phone that holds the lock's key (DAK, §5.5) can make words
+      // that open the account; another one is told that it cannot.
       // `null` = not resolved yet: offer nothing rather than the wrong thing.
       switch (controller.holdsDak) {
         case true:
@@ -565,37 +524,25 @@ class _DevicesScreenState extends State<DevicesScreen> {
               const SizedBox(height: 12),
             ]);
           }
-          actions.add(
-            Semantics(
-              label: l10n.devicesLinkADevice,
-              button: true,
-              child: FilledButton(
-                key: const Key('devices-link-a-device'),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => LinkDeviceScreen(controller: controller),
-                    ),
-                  );
-                },
-                child: Text(l10n.devicesLinkADevice),
-              ),
-            ),
-          );
-          // (lxxviii) clause 4: an enrolled DAK-holding primary whose account
-          // has NO phrase-sealed backup (pre-(lxxviii) enrolments) is nudged
-          // — only on an EXPLICIT server false, never on unknown.
-          if (context.watch<EncryptionProvider>().hasIdentityBackup ==
-              false) {
-            actions.addAll([
-              const SizedBox(height: 16),
+          // The server's word on the words (since #519, on a locked account:
+          // words of this key epoch with a sealed copy). One answer for the
+          // line AND its button; not said yet = neither.
+          final wordsWork = context.watch<EncryptionProvider>().hasRecoveryPhrase;
+          if (wordsWork != null) {
+            actions.add(
               Text(
-                l10n.devicesBackupMissing,
-                key: const Key('devices-backup-missing'),
+                wordsWork ? l10n.devicesLocked : l10n.devicesLockedNoWords,
+                key: Key(
+                  wordsWork ? 'devices-locked' : 'devices-locked-no-words',
+                ),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
+            );
+          }
+          if (wordsWork == false) {
+            actions.addAll([
               const SizedBox(height: 8),
               OutlinedButton(
                 key: const Key('devices-create-backup'),

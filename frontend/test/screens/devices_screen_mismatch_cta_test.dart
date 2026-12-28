@@ -1,7 +1,7 @@
 // Amendment (lxviii) clauses 2-3 / (lxix) — the devices screen's enrolled
-// branch: only the DAK holder is offered the primary flow, chain failures
-// render for a healthy install, and revoked tombstones collapse behind one
-// disclosure.
+// branch: nobody is offered a link (plan 004), only the DAK holder is told to
+// make words, chain failures render for a healthy install, and revoked
+// tombstones collapse behind one disclosure.
 //
 // The KEYLESS cases that used to live here ((lxiv)/(lxvii) — mismatch,
 // incomplete, lock-refused) are gone with the branch itself: (lxxiii)
@@ -46,6 +46,15 @@ class _FakeConnectionProvider extends ConnectionProvider {
     this.sink = sink as LinkCeremonyController;
     super.registerProvisioningSink(sink);
   }
+}
+
+/// The server's word on whether the account's words work; null = not said yet.
+class _Words extends FakeEncryptionProvider {
+  _Words(this.work);
+  final bool? work;
+
+  @override
+  bool? get hasRecoveryPhrase => work;
 }
 
 _FakeConnectionProvider _connection = _FakeConnectionProvider();
@@ -94,14 +103,13 @@ void main() {
     expect(find.text(l10n.devicesChainInvalid), findsOneWidget);
   });
 
-  // Amendment (lxviii) clause 2 — only the DAK holder is offered the primary
-  // flow; a linked device is told where linking happens.
   group('enrolled', () {
     Future<LinkCeremonyController> pumpEnrolled(
       WidgetTester tester, {
       required bool? holdsDak,
+      bool? wordsWork,
     }) async {
-      await tester.pumpWidget(_host(FakeEncryptionProvider()));
+      await tester.pumpWidget(_host(_Words(wordsWork)));
       await tester.pumpAndSettle();
       final controller = _connection.sink!;
       controller.listState = DeviceListState.enrolled;
@@ -112,31 +120,53 @@ void main() {
       return controller;
     }
 
-    testWidgets('the primary (DAK holder) is offered "link a device"', (
+    final locked = find.byKey(const Key('devices-locked'));
+    final noWords = find.byKey(const Key('devices-locked-no-words'));
+    final makeWords = find.byKey(const Key('devices-create-backup'));
+    final note = find.byKey(const Key('devices-linked-device-note'));
+
+    testWidgets('the phone with the lock key: words work, so it only says that '
+        'the account is locked', (tester) async {
+      await pumpEnrolled(tester, holdsDak: true, wordsWork: true);
+      expect(locked, findsOneWidget);
+      expect(noWords, findsNothing);
+      expect(makeWords, findsNothing);
+      expect(note, findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+    });
+
+    // The line and its button hang on ONE answer: words from before a start
+    // over leave a sealed copy behind, and used to leave the button out.
+    testWidgets('no words work: the line that says so comes with the button', (
       tester,
     ) async {
+      await pumpEnrolled(tester, holdsDak: true, wordsWork: false);
+      expect(noWords, findsOneWidget);
+      expect(makeWords, findsOneWidget);
+      expect(locked, findsNothing);
+    });
+
+    testWidgets('the server has not said yet: neither', (tester) async {
       await pumpEnrolled(tester, holdsDak: true);
-      expect(find.byKey(const Key('devices-link-a-device')), findsOneWidget);
-      expect(find.byKey(const Key('devices-linked-device-note')), findsNothing);
+      expect(locked, findsNothing);
+      expect(noWords, findsNothing);
+      expect(makeWords, findsNothing);
     });
 
-    testWidgets('a linked device (no DAK) gets the note, not the flow', (
+    testWidgets('a phone without the lock key is never told to make words', (
       tester,
     ) async {
-      await pumpEnrolled(tester, holdsDak: false);
-      expect(find.byKey(const Key('devices-link-a-device')), findsNothing);
-      expect(
-        find.byKey(const Key('devices-linked-device-note')),
-        findsOneWidget,
-      );
-      // Neither the device-side CTA: this install is linked and healthy.
-      expect(find.byKey(const Key('devices-link-this-device')), findsNothing);
+      await pumpEnrolled(tester, holdsDak: false, wordsWork: false);
+      expect(note, findsOneWidget);
+      expect(noWords, findsNothing);
+      expect(makeWords, findsNothing);
     });
 
-    testWidgets('unresolved DAK presence offers nothing yet', (tester) async {
-      await pumpEnrolled(tester, holdsDak: null);
-      expect(find.byKey(const Key('devices-link-a-device')), findsNothing);
-      expect(find.byKey(const Key('devices-linked-device-note')), findsNothing);
+    testWidgets('unresolved DAK presence says nothing yet', (tester) async {
+      await pumpEnrolled(tester, holdsDak: null, wordsWork: false);
+      expect(note, findsNothing);
+      expect(noWords, findsNothing);
+      expect(makeWords, findsNothing);
     });
 
     // Amendment (lxix) — tombstones are permanent in the signed bytes (§3:

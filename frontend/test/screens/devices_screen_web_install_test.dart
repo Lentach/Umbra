@@ -8,7 +8,7 @@
 // confirm then routes to the MANDATORY (lxxviii) phrase screen, and only a
 // phrase that landed a sealed backup lets the enrolment run at all.
 // Clause 2: an already-enrolled web primary in a plain tab is nudged (one
-// line, informational) above the "link a device" action.
+// line, informational).
 //
 // WEB DETECTION SEAM: `flutter test` runs the VM build (`kIsWeb == false`),
 // so these tests reach the web branches through
@@ -268,21 +268,11 @@ void main() {
   });
 
   group('clause 2: enrolled web primary', () {
-    testWidgets('a plain tab is nudged to install, above the link action', (
-      tester,
-    ) async {
+    testWidgets('a plain tab is nudged to install', (tester) async {
       debugInstalledDisplayModeOverride = false;
       await _pumpEnrolledPrimary(tester);
 
       expect(find.byKey(const Key('devices-install-nudge')), findsOneWidget);
-      expect(find.byKey(const Key('devices-link-a-device')), findsOneWidget);
-      final nudge = tester.getTopLeft(
-        find.byKey(const Key('devices-install-nudge')),
-      );
-      final button = tester.getTopLeft(
-        find.byKey(const Key('devices-link-a-device')),
-      );
-      expect(nudge.dy, lessThan(button.dy));
     });
 
     testWidgets('installed: no nudge', (tester) async {
@@ -290,7 +280,6 @@ void main() {
       await _pumpEnrolledPrimary(tester);
 
       expect(find.byKey(const Key('devices-install-nudge')), findsNothing);
-      expect(find.byKey(const Key('devices-link-a-device')), findsOneWidget);
     });
   });
 }

@@ -12,7 +12,7 @@ export async function play(s) {
   const [ann, ben, cid] = await s.people('abc');
   const [a0, b] = await Promise.all([s.device('a0', ann), s.device('b', ben)]);
   await s.befriend(a0, b); await Promise.all([a0.chat(ben), b.chat(ann)]); await b.say('k01 from b'); await a0.shows(['k01']); await a0.say('k02 from the old phone'); await b.shows(['k01', 'k02']);
-  await a0.allowLinking(); await a0.close(); await s.aDayLater(a0); await a0.close();
+  await a0.lock(); await a0.close(); await s.aDayLater(a0); await a0.close();
 
   const a1 = await s.device('a1', ann, { open: false }); await a1.tap('identityResetStartAction', 20); await a1.tap('recoveryPhraseNoneAction');
   await s.check('the gate says that the reset has begun and how long it takes', async () => { const n = await a1.until((all) => all.find((x) => x.text.startsWith(words('linkGateResetPendingBody'))), 15); return { ok: /[56] godzin/.test(n?.text ?? ''), note: n?.text }; }, a1);

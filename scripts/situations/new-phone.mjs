@@ -19,7 +19,7 @@ export async function play(s) {
   const [a0, b, c] = await Promise.all([s.device('a0', ann), s.device('b', ben), s.device('c', cid)]);
   await s.befriend(a0, b); await s.befriend(a0, c); await Promise.all([a0.chat(ben), b.chat(ann), c.chat(ann)]);
   await b.say('k01 from b'); await a0.shows(['k01']); await a0.say('k02 from the old phone'); await b.shows(['k01', 'k02']);
-  const twelve = await a0.allowLinking();
+  const twelve = await a0.lock();
   await s.crowd(CROWD / 2, ann); await s.server.restart(); await s.crowd(CROWD / 2, ann); // thirty people at one address: it takes 30 sign-ins in 15 minutes
   for (let i = 0; i < CROWD; i++) await a0.accept();
   await s.check('the old phone has thirty friends', async () => { const n = await a0.friends(); return { ok: n === CROWD + 2, note: n === CROWD + 2 ? undefined : `it counts ${n}` }; }, a0);

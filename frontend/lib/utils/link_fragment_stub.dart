@@ -1,8 +1,6 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../services/device_link/pending_link_code.dart';
 import 'anti_quantum_note_link.dart';
 
 /// (lxxvii) clause 4: on Android the /link intent-filter's URL fragment
@@ -10,45 +8,21 @@ import 'anti_quantum_note_link.dart';
 /// on the Kotlin side returns it ONCE).
 const MethodChannel _linkChannel = MethodChannel('fireplace/link');
 
-bool _warmDeliveryWired = false;
-
-/// Native builds: Android reads the VIEW-intent fragment from the platform
-/// channel; other native platforms have no URL to carry a link code.
-///
-/// The channel read is async while this boot-time call is sync (the web impl
-/// reads `Uri.base` synchronously), so the Android path arms
-/// [PendingLinkCode] directly when the read lands — same terminal state as
-/// `main.dart`'s `arm(...)` on web — and this function still returns null.
+/// Native builds: takes the link code an older app's QR brought in, cold or
+/// warm, and drops it. No phone can be linked any more; MainActivity still
+/// owns the intent filter, so the code must not stay parked there. Never
+/// logged. Returns null: there is no code for anybody.
 String? consumeLinkFragment() {
-  if (!Platform.isAndroid) return null;
-  _wireWarmDelivery();
+  if (defaultTargetPlatform != TargetPlatform.android) return null;
+  // A warm start (launchMode singleTop) pushes the fragment as a call.
+  _linkChannel.setMethodCallHandler((_) async => null);
   _linkChannel
       .invokeMethod<String>('consumeLinkFragment')
-      .then((fragment) {
-        if (fragment != null && fragment.startsWith('fp-link.')) {
-          PendingLinkCode.arm(fragment);
-        }
-      })
       // MissingPluginException: an embedding without the channel (tests,
       // add-to-app) simply has no deep link to consume.
-      .catchError((Object _) {});
+      .catchError((Object _) => null)
+      .ignore();
   return null;
-}
-
-/// A warm start (launchMode singleTop) delivers the fragment while the app is
-/// already running: MainActivity.onNewIntent pushes it here as a method call.
-void _wireWarmDelivery() {
-  if (_warmDeliveryWired) return;
-  _warmDeliveryWired = true;
-  _linkChannel.setMethodCallHandler((call) async {
-    if (call.method == 'linkFragment') {
-      final fragment = call.arguments;
-      if (fragment is String && fragment.startsWith('fp-link.')) {
-        PendingLinkCode.arm(fragment);
-      }
-    }
-    return null;
-  });
 }
 
 /// No-op on native — there is no address bar to scrub.
