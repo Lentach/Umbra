@@ -225,7 +225,9 @@ class PasscodeProvider extends ChangeNotifier {
   /// revokes keys and (on web) replaces the process in the middle of
   /// `adoptProvisionedIdentity`'s writes. Exempt exactly like the picker
   /// (amendment (lxxvi) clause 2). No self-cap: the ceremony has a server-side
-  /// 10-minute TTL and a terminal state on every path.
+  /// 10-minute TTL and a terminal state on every path. A move with the 12 words
+  /// raises it as well (`LinkRestoreSection`); each of its waits for the network
+  /// has a limit.
   final bool Function() _ceremonyActive;
 
   /// A departure signal that is CAUSED by an in-app surface, not by the user

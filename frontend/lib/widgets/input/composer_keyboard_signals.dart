@@ -62,7 +62,7 @@ final ValueNotifier<bool> composerNativePickerActive = ValueNotifier<bool>(
 /// device in the middle of the one flow that must not be interrupted.
 ///
 /// A move with the 12 words raises it too (`LinkRestoreSection`), until it is
-/// done or has failed; every wait in it is bounded.
+/// done or has failed; each of its waits for the network has a limit.
 final ValueNotifier<bool> linkCeremonyActive = ValueNotifier<bool>(false);
 
 const Duration _kNativePickerSpanCap = Duration(minutes: 3);

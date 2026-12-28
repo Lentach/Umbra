@@ -2357,7 +2357,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateRestoreNoBackup =>
-      'There is no key backup. Make words on your old phone, or start over.';
+      'There is no key backup. Make words on the phone where your account is open, or start over.';
 
   @override
   String get linkGateRestoreFailed => 'Restore failed. Try again.';
@@ -2371,7 +2371,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateWordsStartFresh =>
-      'Your words here erase the old messages on this phone and sign out the phone you use now. Save the message history on that phone first: Settings, Privacy and Safety.';
+      'Your words here erase the old messages on this phone and sign out the other phone, where your account is open now. Save the message history on that other phone first: Settings, Privacy and Safety.';
 
   @override
   String get linkGateWordsOutdated =>

@@ -2396,7 +2396,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateRestoreNoBackup =>
-      'Brak kopii kluczy. Utwórz słowa na starym telefonie albo zacznij od nowa.';
+      'Brak kopii kluczy. Utwórz słowa na telefonie, na którym konto jest otwarte, albo zacznij od nowa.';
 
   @override
   String get linkGateRestoreFailed =>
@@ -2411,7 +2411,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateWordsStartFresh =>
-      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.';
+      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje drugi telefon, na którym konto jest teraz otwarte. Najpierw zapisz historię wiadomości na tamtym telefonie: Ustawienia, Prywatność i bezpieczeństwo.';
 
   @override
   String get linkGateWordsOutdated =>

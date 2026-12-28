@@ -4121,7 +4121,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateRestoreNoBackup.
   ///
   /// In pl, this message translates to:
-  /// **'Brak kopii kluczy. Utwórz słowa na starym telefonie albo zacznij od nowa.'**
+  /// **'Brak kopii kluczy. Utwórz słowa na telefonie, na którym konto jest otwarte, albo zacznij od nowa.'**
   String get linkGateRestoreNoBackup;
 
   /// No description provided for @linkGateRestoreFailed.
@@ -4145,7 +4145,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateWordsStartFresh.
   ///
   /// In pl, this message translates to:
-  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.'**
+  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje drugi telefon, na którym konto jest teraz otwarte. Najpierw zapisz historię wiadomości na tamtym telefonie: Ustawienia, Prywatność i bezpieczeństwo.'**
   String get linkGateWordsStartFresh;
 
   /// No description provided for @linkGateWordsOutdated.
