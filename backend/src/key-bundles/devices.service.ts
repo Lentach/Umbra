@@ -203,8 +203,8 @@ export class DevicesService {
    * The counter is NEVER decremented: an aborted provisioning ceremony leaves
    * a gap, and gaps are expected and safe — the invariant is
    * monotonic-never-reused, not dense (spec §12 Stage-0 amendment (a)).
-   * Callers arrive in T3 (`openProvisioning` memoizes one allocation per
-   * provisioningId) and in T6 (§6.2 reset never re-mints device 1).
+   * Its one caller is the roster teardown: a reset or the 12 words never
+   * re-mint device 1. Linking opens no ceremony any more (decision 175).
    *
    * `manager` is the caller's transaction: the lock on the user row is then
    * held until it ends, which puts two roster teardowns of one account in

@@ -2,7 +2,10 @@ import { JwtService } from '@nestjs/jwt';
 import { Logger } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { Server, Socket } from 'socket.io';
-import { ChatProvisioningService } from './chat-provisioning.service';
+import {
+  ChatProvisioningService,
+  LINKING_CLOSED,
+} from './chat-provisioning.service';
 import { ProvisioningStagesService } from '../../key-bundles/provisioning-stages.service';
 import { DevicesService } from '../../key-bundles/devices.service';
 import {
@@ -155,12 +158,10 @@ describe('ChatProvisioningService', () => {
     errorSpy.mockRestore();
   });
 
-  /** Runs the ceremony up to an opened stage and returns it with its opener. */
-  async function openStage() {
+  /** A stage as it stood before linking was closed, with its opener. */
+  function openStage() {
     const opener = makeClient('opener-socket');
-    await service.handleOpenProvisioning(opener as unknown as Socket);
-    const answer = lastEmit(opener, 'provisioningOpened');
-    const provisioningId = answer?.provisioningId as string;
+    const { provisioningId } = stages.open(USER_ID, 'opener-socket', 2);
     return { opener, provisioningId };
   }
 
@@ -190,37 +191,32 @@ describe('ChatProvisioningService', () => {
   }
 
   describe('openProvisioning', () => {
-    it('refuses an account that never enrolled (spec §5.1 gate)', async () => {
-      deviceListService.getAuthorization.mockResolvedValue(null);
+    // Older apps print the answer as it is, and spin for ever without one.
+    it('refuses in plain words, opens nothing and spends no device number', () => {
       const client = makeClient();
+      const open = jest.spyOn(stages, 'open');
 
-      await service.handleOpenProvisioning(client as unknown as Socket);
+      service.handleOpenProvisioning(client as unknown as Socket);
 
-      expect(lastEmit(client, 'provisioningOpened')).toEqual({
-        success: false,
-        error: 'not_enrolled',
-      });
+      expect(client.emit.mock.calls).toEqual([
+        ['provisioningOpened', { success: false, error: LINKING_CLOSED }],
+      ]);
+      expect(open).not.toHaveBeenCalled();
       expect(devicesService.allocateDeviceId).not.toHaveBeenCalled();
     });
 
-    it('allocates once and answers WITHOUT the deviceId (amendment (a))', async () => {
-      const client = makeClient();
+    it('says nothing to a socket that is not signed in', () => {
+      const client = { ...makeClient(), data: {} };
 
-      await service.handleOpenProvisioning(client as unknown as Socket);
+      service.handleOpenProvisioning(client as unknown as Socket);
 
-      const answer = lastEmit(client, 'provisioningOpened');
-      expect(answer?.success).toBe(true);
-      expect(typeof answer?.provisioningId).toBe('string');
-      expect(typeof answer?.expiresAt).toBe('number');
-      // N learns its id from the blob ONLY.
-      expect(answer).not.toHaveProperty('deviceId');
-      expect(devicesService.allocateDeviceId).toHaveBeenCalledTimes(1);
+      expect(client.emit).not.toHaveBeenCalled();
     });
   });
 
   describe('provisioningHello', () => {
-    it('answers unknown_stage for an unknown id and for a foreign account', async () => {
-      const { provisioningId } = await openStage();
+    it('answers unknown_stage for an unknown id and for a foreign account', () => {
+      const { provisioningId } = openStage();
 
       const stranger = makeClient('stranger', 999);
       service.handleProvisioningHello(
@@ -245,8 +241,8 @@ describe('ChatProvisioningService', () => {
       });
     });
 
-    it('acks the memoized deviceId and relays to the opener socket only (with the deviceId — amendment (lxxvii))', async () => {
-      const { provisioningId } = await openStage();
+    it('acks the memoized deviceId and relays to the opener socket only (with the deviceId — amendment (lxxvii))', () => {
+      const { provisioningId } = openStage();
       const primary = pinHello(provisioningId);
 
       expect(lastEmit(primary, 'provisioningHelloAck')).toEqual({
@@ -261,8 +257,8 @@ describe('ChatProvisioningService', () => {
       });
     });
 
-    it('pins the FIRST ephemeral: identical retry idempotent, different rejected', async () => {
-      const { provisioningId } = await openStage();
+    it('pins the FIRST ephemeral: identical retry idempotent, different rejected', () => {
+      const { provisioningId } = openStage();
       pinHello(provisioningId);
 
       const retry = pinHello(provisioningId);
@@ -286,8 +282,8 @@ describe('ChatProvisioningService', () => {
       });
     });
 
-    it('rejects an ephemeral that is not 33 canonical base64 bytes', async () => {
-      const { provisioningId } = await openStage();
+    it('rejects an ephemeral that is not 33 canonical base64 bytes', () => {
+      const { provisioningId } = openStage();
       const primary = makeClient('primary-socket');
 
       service.handleProvisioningHello(
@@ -306,8 +302,8 @@ describe('ChatProvisioningService', () => {
     // OLDER client: it sends no `platform` at all, and the relay must be
     // byte-identical to the pre-(lxxx) one — not `platform: undefined`,
     // which `toHaveBeenCalledWith` would silently accept.
-    it('accepts a hello WITHOUT platform and relays exactly as before (F16)', async () => {
-      const { provisioningId } = await openStage();
+    it('accepts a hello WITHOUT platform and relays exactly as before (F16)', () => {
+      const { provisioningId } = openStage();
       const primary = pinHello(provisioningId);
 
       expect(lastEmit(primary, 'provisioningHelloAck')).toEqual({
@@ -327,8 +323,8 @@ describe('ChatProvisioningService', () => {
       ]);
     });
 
-    it('relays a valid platform label to the opener', async () => {
-      const { provisioningId } = await openStage();
+    it('relays a valid platform label to the opener', () => {
+      const { provisioningId } = openStage();
       const primary = makeClient('primary-socket');
 
       service.handleProvisioningHello(
@@ -357,8 +353,8 @@ describe('ChatProvisioningService', () => {
       ['empty', ''],
     ])(
       'rejects a platform with %s like any malformed field',
-      async (_label, platform) => {
-        const { provisioningId } = await openStage();
+      (_label, platform) => {
+        const { provisioningId } = openStage();
         const primary = makeClient('primary-socket');
 
         service.handleProvisioningHello(
@@ -378,7 +374,7 @@ describe('ChatProvisioningService', () => {
 
   describe('provisionDevice', () => {
     it('refuses a blob before the SAS round started (secrets-last, I3)', async () => {
-      const { provisioningId } = await openStage();
+      const { provisioningId } = openStage();
       const primary = await stageBlob(provisioningId);
 
       expect(lastEmit(primary, 'provisionDeviceAck')).toEqual({
@@ -388,7 +384,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it("role 'new': a socket other than the hello party's is not the primary (amendment (lxxvii))", async () => {
-      const { provisioningId, opener } = await openStage();
+      const { provisioningId, opener } = openStage();
       pinHello(provisioningId);
 
       // The new device itself (the opener) tries to stage the blob.
@@ -410,7 +406,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it('walks the verify gauntlet: canonical, version, signature', async () => {
-      const { provisioningId } = await openStage();
+      const { provisioningId } = openStage();
       pinHello(provisioningId);
       const primary = makeClient('primary-socket');
       const send = (overrides: Record<string, unknown>) =>
@@ -447,7 +443,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it('refuses a diff that is not exactly the memoized nameless device (amendment (i))', async () => {
-      const { provisioningId } = await openStage();
+      const { provisioningId } = openStage();
       pinHello(provisioningId);
       const primary = makeClient('primary-socket');
       const send = (listCanonical: string) =>
@@ -511,7 +507,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it('stages, relays the blob to the opener, and a retry OVERWRITES', async () => {
-      const { provisioningId } = await openStage();
+      const { provisioningId } = openStage();
       pinHello(provisioningId);
 
       const first = await stageBlob(provisioningId, 'blob-one');
@@ -531,7 +527,7 @@ describe('ChatProvisioningService', () => {
 
   describe('fetchProvisioningBlob', () => {
     it('serves the opener only, and only while a blob is staged', async () => {
-      const { provisioningId, opener } = await openStage();
+      const { provisioningId, opener } = openStage();
       pinHello(provisioningId);
 
       // Same account, different socket: refused (falsification 8's shape).
@@ -565,7 +561,7 @@ describe('ChatProvisioningService', () => {
 
   describe('provisioningComplete', () => {
     async function stagedCeremony() {
-      const opened = await openStage();
+      const opened = openStage();
       pinHello(opened.provisioningId);
       await stageBlob(opened.provisioningId);
       return opened;
@@ -589,7 +585,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it('rejects an un-staged completion', async () => {
-      const { provisioningId, opener } = await openStage();
+      const { provisioningId, opener } = openStage();
 
       await service.handleProvisioningComplete(
         opener as unknown as Socket,
@@ -788,8 +784,8 @@ describe('ChatProvisioningService', () => {
   });
 
   describe('cancelProvisioning', () => {
-    it('any session of the account cancels; the opener is notified', async () => {
-      const { provisioningId, opener } = await openStage();
+    it('any session of the account cancels; the opener is notified', () => {
+      const { provisioningId, opener } = openStage();
       const other = makeClient('other-socket');
 
       service.handleCancelProvisioning(
@@ -836,13 +832,14 @@ describe('ChatProvisioningService', () => {
 
   describe("role 'primary' opener (amendment (lxxvii), falsification F4)", () => {
     /** The PRIMARY opens; the new device says hello from a second socket. */
-    async function openAsPrimary() {
+    function openAsPrimary() {
       const primary = makeClient('primary-socket');
-      await service.handleOpenProvisioning(primary as unknown as Socket, {
-        role: 'primary',
-      });
-      const answer = lastEmit(primary, 'provisioningOpened');
-      const provisioningId = answer?.provisioningId as string;
+      const { provisioningId } = stages.open(
+        USER_ID,
+        'primary-socket',
+        2,
+        'primary',
+      );
       return { primary, provisioningId };
     }
 
@@ -871,22 +868,8 @@ describe('ChatProvisioningService', () => {
         server as unknown as Server,
       );
 
-    it('rejects an unknown role at open', async () => {
-      const client = makeClient();
-
-      await service.handleOpenProvisioning(client as unknown as Socket, {
-        role: 'attacker',
-      });
-
-      expect(lastEmit(client, 'provisioningOpened')).toEqual({
-        success: false,
-        error: 'open_failed',
-      });
-      expect(devicesService.allocateDeviceId).not.toHaveBeenCalled();
-    });
-
     it('relays hello (with deviceId) to the opener and the blob to the hello socket', async () => {
-      const { primary, provisioningId } = await openAsPrimary();
+      const { primary, provisioningId } = openAsPrimary();
       const newDevice = helloFromNewDevice(provisioningId);
 
       expect(lastEmit(newDevice, 'provisioningHelloAck')).toEqual({
@@ -914,7 +897,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it('refuses provisionDevice from the hello (new device) socket', async () => {
-      const { provisioningId } = await openAsPrimary();
+      const { provisioningId } = openAsPrimary();
       const newDevice = helloFromNewDevice(provisioningId);
 
       await provisionFrom(newDevice, provisioningId);
@@ -926,7 +909,7 @@ describe('ChatProvisioningService', () => {
     });
 
     it('blob fetch and complete bind to the new device, not the opener', async () => {
-      const { primary, provisioningId } = await openAsPrimary();
+      const { primary, provisioningId } = openAsPrimary();
       const newDevice = helloFromNewDevice(provisioningId);
       await provisionFrom(primary, provisioningId);
 
@@ -969,8 +952,8 @@ describe('ChatProvisioningService', () => {
       });
     });
 
-    it('cancel from one party notifies the OTHER party', async () => {
-      const { primary, provisioningId } = await openAsPrimary();
+    it('cancel from one party notifies the OTHER party', () => {
+      const { primary, provisioningId } = openAsPrimary();
       helloFromNewDevice(provisioningId);
 
       service.handleCancelProvisioning(

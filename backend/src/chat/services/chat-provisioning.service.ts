@@ -23,13 +23,21 @@ import { UsersService } from '../../users/users.service';
 import {
   CancelProvisioningDto,
   FetchProvisioningBlobDto,
-  OpenProvisioningDto,
   ProvisionDeviceDto,
   ProvisioningCompleteDto,
   ProvisioningHelloDto,
 } from '../dto/provisioning.dto';
 import { validateDto } from '../utils/dto.validator';
 import { userRoom } from '../utils/user-room';
+
+/**
+ * The answer to every `openProvisioning` (decision 175). Older apps print it
+ * as it is, behind "Linking failed" or "Linking aborted", so it is a sentence;
+ * the server does not know the person's language, so it is in both.
+ */
+export const LINKING_CLOSED =
+  'Linking is closed. Save chat history on the old phone before recovery. / ' +
+  'Łączenie wyłączone. Przed odzyskaniem konta zapisz historię na starym telefonie.';
 
 /** Serialized Curve25519 public keys are 33 bytes (0x05-prefixed). */
 const EPHEMERAL_PUBLIC_KEY_LENGTH = 33;
@@ -53,6 +61,9 @@ function socketUserId(client: Socket): number | undefined {
  * every other mutation. `ephPubN` never transits here at all (amendment (c) —
  * it is QR/manual-code only), so no payload, field, or log line may carry it.
  *
+ * Closed since decision 175: no stage can be opened any more, so everything
+ * below only answers `unknown_stage` to an app that still holds an old id.
+ *
  * Contract style matches chat-device-list: request-event → response-event,
  * refusals as `success:false` answers with stable codes. A stage lookup miss
  * is ALWAYS answered `unknown_stage` — expiry, foreign account, and genuinely
@@ -73,44 +84,18 @@ export class ChatProvisioningService {
   ) {}
 
   /**
-   * Either side opens a ceremony (amendment (lxxvii)): `role` defaults to
-   * 'new' (the joining device — byte-compatible with the roleless v1 open),
-   * 'primary' means the enrolled device opened and the joining device says
-   * hello. The deviceId is allocated exactly once HERE and memoized on the
-   * stage (amendment (a)); it is deliberately NOT in the answer — N learns
-   * its id from the decrypted blob only, the primary from
-   * `provisioningHelloAck` or the hello relay.
+   * No second device can be linked any more (decision 175). Opening a ceremony
+   * was the only way to begin one, so refusing it here closes linking for every
+   * app, whatever it sends. It must go on ANSWERING while an app from before
+   * that can exist: without an answer such an app shows an endless spinner,
+   * and its app lock stays open meanwhile. No device number is spent.
    */
-  async handleOpenProvisioning(client: Socket, data?: unknown): Promise<void> {
-    const userId = socketUserId(client);
-    if (!userId) return;
-    try {
-      const dto = validateDto(OpenProvisioningDto, data ?? {});
-      const role = dto.role ?? 'new';
-      const authorization =
-        await this.deviceListService.getAuthorization(userId);
-      if (!authorization) {
-        client.emit('provisioningOpened', {
-          success: false,
-          error: 'not_enrolled',
-        });
-        return;
-      }
-      const deviceId = await this.devicesService.allocateDeviceId(userId);
-      const stage = this.stages.open(userId, client.id, deviceId, role);
-      client.emit('provisioningOpened', {
-        success: true,
-        provisioningId: stage.provisioningId,
-        expiresAt: stage.expiresAt,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`openProvisioning failed: ${message}`);
-      client.emit('provisioningOpened', {
-        success: false,
-        error: 'open_failed',
-      });
-    }
+  handleOpenProvisioning(client: Socket): void {
+    if (!socketUserId(client)) return;
+    client.emit('provisioningOpened', {
+      success: false,
+      error: LINKING_CLOSED,
+    });
   }
 
   /**
