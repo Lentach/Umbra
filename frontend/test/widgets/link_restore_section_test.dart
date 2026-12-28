@@ -6,6 +6,7 @@ import 'package:fireplace/screens/link_restore_section.dart';
 import 'package:fireplace/services/device_link/identity_backup.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/recovery_phrase.dart';
+import 'package:fireplace/widgets/input/composer_keyboard_signals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,6 +114,35 @@ void main() {
     expect(emitted, contains('getIdentityBackup'));
     expect(provider.restoreFailure, IdentityRestoreFailure.noBackup);
     expect(find.text(l10n.linkGateRestoreNoBackup), findsOneWidget);
+  });
+
+  testWidgets('while the words run, leaving the app does not lock it: a code '
+      'typed in between would start the keys a second time beside the move', (
+    tester,
+  ) async {
+    addTearDown(() => linkCeremonyActive.value = false);
+    await pumpSection(tester);
+    provider.setEmitCallback((_, _) {});
+    await tester.tap(find.byKey(const Key('link-gate-restore')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('link-gate-restore-field')),
+      RecoveryPhrase.generate().join(' '),
+    );
+    expect(linkCeremonyActive.value, isFalse, reason: 'nothing runs yet');
+
+    final submit = find.byKey(const Key('link-gate-restore-submit'));
+    await tester.tap(submit);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(linkCeremonyActive.value, isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(linkCeremonyActive.value, isTrue, reason: 'it runs without its page');
+
+    provider.onIdentityBackup({'exists': false});
+    await tester.pump();
+    expect(linkCeremonyActive.value, isFalse, reason: 'it failed and is over');
   });
 
   // A3-MISC-9 (the gate's copy of the phrase field).
