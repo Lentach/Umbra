@@ -2,7 +2,7 @@
 
 The only project file Oh-My-Pi injects (it shadows root `CLAUDE.md`), so every line here is load-bearing; everything else is a deliberate read.
 
-**FIRST RULE (owner, 2026-12-26): we work only on the native apps, Android and iOS.** The web version is a test version: no features, no repairs, no tries and no issues for it, also when it breaks.
+**FIRST RULE (owner, 2026-12-26, changed 2026-12-28): we work on the native apps, Android and iOS.** The web version is a test version and gets no new features. It is repaired only when it loses messages or locks people out; anything else that breaks there stays, without an issue.
 
 ## Read, in order
 
