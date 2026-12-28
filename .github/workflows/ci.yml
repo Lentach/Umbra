@@ -602,13 +602,19 @@ jobs:
       # Same skip-gate, same silent-green hazard (RESTORE_PROBE). The only
       # automatic proof that the 12 words bring the same keys back and sign the
       # old phone out, and since linking is closed they are the only quick way
-      # to a new phone. LAST on purpose: its three accounts fill the register
-      # bucket of this server (2 + 1 + 2 + 2 + 3 = 10 an hour).
+      # to a new phone. The four probes above register eight accounts and this one
+      # three, over the ten an hour of `/auth/register`; that counter lives in the
+      # server's memory, so the server starts anew first.
       - name: Run the restore from the 12 words
         working-directory: frontend
         shell: bash
         run: |
           set -o pipefail
+          docker compose restart backend
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:3000/health > /dev/null 2>&1 && break
+            sleep 5
+          done
           flutter test test_e2e/identity_restore_test.dart \
             --dart-define=RESTORE_PROBE=true | tee restore-probe.log
           if ! grep -Eq '(^|[^0-9])[1-9][0-9]* tests? passed|\+[1-9][0-9]*[ :].*All tests passed' restore-probe.log; then
