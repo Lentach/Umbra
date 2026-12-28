@@ -2,7 +2,7 @@
 
 Against the published 0.2.151: #520, #521, #523, #524, #525, and the message box of #529. Nothing under `frontend/android`, no new package. The server half (#519) is live since 2026-12-27 and works with 0.2.151 too. With an older server the page with the words says "yes" for any words.
 
-Tried on 2026-12-28. The way back: `way-back.md` beside this page. Both hashes: `docs/runbooks/android-release.md`.
+Tried and released on 2026-12-28. The way back: `way-back.md` beside this page. Both hashes: `docs/runbooks/android-release.md`.
 
 ## What people get
 
@@ -11,20 +11,20 @@ Tried on 2026-12-28. The way back: `way-back.md` beside this page. Both hashes: 
 | The app is closed or the connection breaks while the 12 words bring the account onto a new phone | The app opens and nothing written there ever goes out | The page "Link this device" again; "I have my recovery phrase" and the same words finish the move |
 | New words on a phone that lacks the key the account is locked with | Words are shown that open nothing | A sentence says why there are none now, no words |
 | Words from before a start over | "Restore failed. Try again", for ever, and this phone's old texts are gone first | "You have no working words for this account", no field |
-| A friend made, or removed, in the last hours before the move | Missing on the new phone, and the removed one is back | Right, when new words were made or the history file was saved before the move |
+| A friend made, or removed, in the last hours before the move | Missing on the new phone, and the removed one is back | Right, when the old phone has 0.2.153 too and new words were made there first, or the history file was saved there and the person went back to Umbra |
 | A friend who comes only from the history file | Shows after a restart; no text passes | There at once, texts pass |
 | Before the words are typed | Nothing about what they cost | "First save your message history" on the old phone, and what is erased or signed out |
 | A reset runs and the words turn up | Both go on | The words end the reset, and the page says so |
 
 ## What it does not change
 
-- Without new words and without the history file saved before the move, changes of the contacts from the last six hours can still be missing on the new phone.
+- Without new words and without the history file saved before the move, changes of the contacts from the last six hours can still be missing on the new phone. The same when the person hands the file to another app and never goes back to Umbra: the contacts go up when Umbra is in front again.
 - A start over within the first hours after a friend was made, without new words in between: that friend is missing, for the same reason.
 - "Forgot the code" within the first hours after a friend was made: that friend does not come back, for the same reason. 0.2.151 does the same (played on both).
 - An account that was never locked: a friend's texts do not arrive on a new phone (#522).
 - A text a friend writes after a start over and before accepting the new key does not arrive, and nobody is told (#452).
 - The button on the page after a storage loss: #526. The way through Settings works.
-- Chrome can still hold the tab of an older offer and then asks "Download file again?" about the old file; "Cancel" is right, the new file comes by itself. Seen once, on an emulator.
+- Chrome can still hold the tab of an older offer and then asks "Download file again?" about the OLD file. Seen once, on an emulator; what follows after "Cancel" was not played.
 
 ## The file of the tries
 
@@ -32,7 +32,9 @@ GitHub's own build of pull request #533, signed for tries on the PC. Its tree is
 
 **A build on the PC is not GitHub's build.** Measured on the same commit with the same commit time (0.2.151): 16 of 503 entries differ, among them `libwebcrypto.so` and `libdartjni.so` for all three processors. GitHub's builds of 0.2.151 and 0.2.153 differ only in `libapp.so` and the version in the manifest: 499 of 503 entries are the same. So what a PC build shows is not shown for the file that people get.
 
-TAG_COMPARE
+**After the tag** GitHub's real file was compared with the tried one: 503 entries, 500 the same; in the three `libapp.so` the same size, 0 bytes of machine code and no text differ but commit and build time. The data table is in another order (778,371, 983,398 and 778,219 bytes); why that is harmless, and the control: `docs/runbooks/android-release.md`, "Rehearse the update".
+
+**The real file** (`6b2f1b89304fddd1…`) was then started once: over the published 0.2.151, taken by the app's own offer on a test server; none gone, texts both ways. Offered to everybody since 2026-12-28 01:59 UTC.
 
 ## The update over the published 0.2.151
 
@@ -44,7 +46,7 @@ Android 11, both files as people have them, a test server with the live server's
 
 None gone. Signed in as before, the first install date kept, the lock asks after more than a minute and refuses a wrong code. The red and the waiting text went once each. Signed out and in again: the same rows. The app's log has no line of a loss.
 
-**By the app's own offer,** before anything was public: the test server offered 0.2.153 the way the live one does and handed out the same file. By taps alone: the line above the chats, "Pobierz", Chrome, "This type of file can harm your device", "Open", Android's installer, "Install", "Open": 13 s. The same rows after it, the line gone, texts both ways. Not seen: Android's switch "Allow from this source"; the emulator had allowed Chrome before.
+**By the app's own offer,** before anything was public: the test server offered 0.2.153 the way the live one does and handed out the same file. By taps alone: the line above the chats, "Pobierz", Chrome, "This type of file can harm your device", "Open", Android's installer, "Install", "Open": 13 s from Chrome's first page to the open app. The same rows after it, the line gone, texts both ways. Not seen: Android's switch "Allow from this source"; the emulator had allowed Chrome before.
 
 **From the published 0.2.145 straight to 0.2.153** (people who left 0.2.151 out): two friends, one just removed, a red text, one whose answer was lost, one that waited for new keys. 15 rows, 16 at the first start (one came while it was closed), 16 at the second: none gone, the removed friend not back, the red and the waiting one went once each.
 
@@ -63,13 +65,15 @@ Android 10 (old phone) to Android 11 (new phone), GitHub's file itself on both, 
 | Clean, the friend still on 0.2.137 | The same as with a friend on 0.2.151 |
 | A minute without a network, the friend still on 0.2.137 | The same as with a friend on 0.2.151 |
 | Words from before a start over, the old phone with its texts still on it | No field, the sentence; its message store is as big as before |
+| New words made after a start over whose answer from the server was lost | They open the other phone at once; the friend is there; the same words work once more |
+| A reset counts down, then the words turn up | They open it, the reset is cancelled; still in after its time ran out |
 | Cut off at the last step, then the way-back file 0.2.154 over it | `way-back.md` |
 
 ## Everyday things
 
 Android 16, the same code built for the test server, friends in browsers on 0.2.151: 47 checks. One is wrong, and old: two texts over a line that dies in silence can stand the wrong way round at the friend (#479). Two more were called wrong by the script and are right when looked at: the friend's window showed fewer rows than the phone, and the keyboard had made a first letter a capital.
 
-The message box (#529) at the phone's own size, on a Samsung (Android 15), a Huawei (Android 10) and the Android 16 emulator: one tap opens the keyboard and the box goes above it; so it does after a send, back from the gallery, after the timer page, back from the friend's card; a half typed text stays.
+The message box (#529) at the phone's own size, with the file itself on Android 11 and with test builds on a Samsung (Android 15), a Huawei (Android 10) and the Android 16 emulator: one tap opens the keyboard and the box goes above it; so it does after a send, back from the gallery, after the timer page, back from the friend's card; a half typed text stays.
 
 ## Real phones
 
@@ -91,7 +95,7 @@ The release file has the live address built in. On a rooted emulator it still re
 ## Not shown
 
 - The iPhone: the same Dart code, not driven.
-- An update from 0.2.137 or older.
+- An update from 0.2.140 or older.
 - A move with this very file on real phones: there a test copy of the same code ran.
 - A phone that was away while its waiting messages ran out (#421); not touched since 0.2.151.
 - That an old voice note still sounds after the update: its row is there, the sound was not measured.
