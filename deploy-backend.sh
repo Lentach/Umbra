@@ -5,8 +5,22 @@
 # GET /version, then recreates only the backend container. The frontend is deployed
 # separately from a dev PC via deploy-web.ps1 (the 2 GB VM cannot build Flutter web).
 #
-# Usage (on the VM):  cd ~/fireplace && ./deploy-backend.sh
+# Usage (on the VM):  cd ~/fireplace && ./deploy-backend.sh <full commit number>
+#   Only .env changed:                ./deploy-backend.sh --same      (the commit that runs now)
+#
+# It deploys exactly the commit you checked, never "the newest": another merge a minute
+# before the deploy, or documents merged since, change nothing. Forward only; the way back
+# is in .omp/rules/production-vm-deploy.md. Self-test: scripts/deploy-backend.selftest.sh.
+# A change of this script itself counts from the next deploy on: this run ends as it began.
 set -euo pipefail
+
+TARGET="${1:-}"
+if (( $# != 1 )) || [[ "$TARGET" != --same && ! "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "ERROR: name the commit to deploy, all 40 signs: ./deploy-backend.sh <full commit number>" >&2
+  echo "       (the one whose CI you have just seen green), or --same when only .env changed." >&2
+  echo "       Nothing was changed." >&2
+  exit 2
+fi
 
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 cd "$REPO_DIR"
@@ -15,8 +29,40 @@ COMPOSE_FILE="docker-compose.prod.yml"
 ENV_FILE="$REPO_DIR/.env"
 CONTAINER="fireplace-backend-1"
 
-echo "==> git pull"
-git pull --ff-only
+# The commit must be on the branch that is checked out here (master, or a branch under test).
+if ! BRANCH="$(git symbolic-ref --quiet --short HEAD)"; then
+  echo "ERROR: $REPO_DIR is on no branch. Nothing was changed." >&2
+  exit 1
+fi
+# What lies in the folder goes into the image: an edited file, or a stray .sql among the
+# migrations, would go live under the number of a clean commit.
+DIRTY="$(git status --porcelain -- backend docker-compose.prod.yml frontend/pubspec.yaml)"
+if [[ -n "$DIRTY" ]]; then
+  echo "ERROR: files in $REPO_DIR that are not in the commit. Nothing was changed." >&2
+  echo "$DIRTY" >&2
+  exit 1
+fi
+if [[ "$TARGET" == --same ]]; then
+  LIVE="$(curl -fsS http://127.0.0.1:3000/version | sed -n 's/.*"gitCommit":"\([0-9a-f]\{7,40\}\)".*/\1/p')" || LIVE=""
+  if [[ -z "$LIVE" ]] || ! TARGET="$(git rev-parse --verify --quiet "$LIVE^{commit}")"; then
+    echo "ERROR: the running server does not say which commit it is. Name the number. Nothing was changed." >&2
+    exit 1
+  fi
+fi
+echo "==> git fetch"
+git fetch --quiet origin
+if ! git merge-base --is-ancestor "$TARGET" "origin/$BRANCH" 2>/dev/null; then
+  echo "ERROR: $TARGET is not on origin/$BRANCH. Nothing was changed." >&2
+  exit 1
+fi
+echo "==> $BRANCH to $TARGET"
+git merge --ff-only --quiet "$TARGET"
+# An older commit is "already up to date" for git: the folder would stay on the newer one.
+if [[ "$(git rev-parse HEAD)" != "$TARGET" ]]; then
+  echo "ERROR: this folder stands on $(git rev-parse HEAD), which is newer. This script only goes forward;" >&2
+  echo "       the way back: .omp/rules/production-vm-deploy.md. Nothing was changed." >&2
+  exit 1
+fi
 
 # --- version metadata (makes GET /version report the real pubspec semver + commit) ---
 GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"

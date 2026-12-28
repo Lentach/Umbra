@@ -1,9 +1,19 @@
 # Testing and CI reference
 
-On-demand detail for root `CLAUDE.md` §3 (Tests and CI bullets point here). The parsed test-count
-sentences (`N unit tests, N suites` / `N Flutter tests, N skipped`) stay in root `CLAUDE.md` — the
-`scripts/verify-claude-*-test-counts.mjs` verifiers read them there, never here. Every count below is
+On-demand detail for root `CLAUDE.md` §3 (Tests and CI bullets point here). Every count below is
 a VOLATILE claim: re-measure before quoting.
+
+## How many tests there are (`scripts/test-count-floor.json`)
+
+Until 2026-12-28 the numbers stood in root `CLAUDE.md` and had to match exactly: 110 of 348 commits in two
+weeks changed that line, and pull requests conflicted on it. Now they are a floor:
+
+- **New tests need no edit.** Fewer passed tests or suites than the floor, or more skipped ones, is red.
+- **A new version number raises it:** a loss smaller than what was added since is not seen, so with a new version in
+  `pubspec.yaml` the two count steps are red until `release` and the counts follow. Write them into the release
+  commit at once: the last green run on `master` says them in its line `OK, backend: …` and `OK, frontend: …`.
+- **More tests removed than added since:** lower the floor in the same pull request, where it shows.
+- A local Flutter run without the native webcrypto library shows 15 fewer passed and 15 more skipped: nothing is lost.
 
 ## Backend integration suites
 
@@ -69,7 +79,8 @@ needs Docker with the staging image and Chrome. What each one plays: `docs/archi
 
 ## CI jobs (`.github/workflows/ci.yml`)
 
-- `backend` — impact self-test, jest, backend count verifier, box import-graph checker
+- `changes` — documents only, or code? On documents only every other job is `skipped`.
+- `backend` — impact self-test, jest, "no test got lost", the self-test of `deploy-backend.sh`, box import-graph checker
   `scripts/verify-box-imports.mjs` (I1), box integration suite against a Postgres service
   container, no-account-id log checker `scripts/verify-no-user-logs.mjs`, lint ratchet, knip.
 - `frontend` — analyze, Dart lint ratchet, and the two messaging-refactor checks:
@@ -80,9 +91,9 @@ needs Docker with the staging image and Chrome. What each one plays: `docs/archi
 - `frontend-tests` — `flutter test` split by DIRECTORY into 4 parallel legs (providers+root,
   services, widgets+models+theme, screens+main+utils). Not `--total-shards`: it shards test
   cases, so every leg still pays every file's compile/load. A new top-level `test/` dir must join
-  a leg or it never runs; `frontend-test-counts` then fails on the short sum. Emptying a listed
+  a leg or it never runs; `frontend-test-counts` names its files. Emptying a listed
   dir fails its leg (`loading test/<dir> (failed)`: git drops empty dirs) — remove it from the leg.
-- `frontend-test-counts` — sums the 4 leg logs and checks them against root `CLAUDE.md`.
+- `frontend-test-counts` — every test file is in exactly one leg, and the sum of the 4 leg logs holds the floor.
 - `session-lock` — in headless Chrome: the Web Lock probe and the probe of the iPhone's focus guard.
 - `e2e-wire` — full-stack harness against a real backend + Postgres.
 - `e2e-isolated-probes` — the opt-in reset, enrolled-lock, encryption-proof, box round-trip and restore (12 words)
@@ -94,9 +105,36 @@ needs Docker with the staging image and Chrome. What each one plays: `docs/archi
 disaster-recovery bugs on its first two runs; its `continue-on-error` was removed after 5
 consecutive greens, so a wire regression now fails the CI run.
 
-## Why CI is detection, not a gate
+## The gate
 
-Branch protection is a paid feature and the API returns 403 on this free-plan repo (PUBLIC since
-2026-08-18 — `gh repo view --json isPrivate` → false, re-verified 2026-09-05), so nothing
-mechanically blocks a push or a merge. `gh run list --branch master` returned weeks-old rows twice
+**GitHub asks for two rows: `CI gate` and `Secret scan (gitleaks)`. Any other red row counts as well, for you:** the Kotlin
+tests, the APK and the iPhone build start only when their files change, so GitHub cannot ask for them.
+ `CI gate` is the last job of `ci.yml`: green
+when every job is green, or when only documents changed and nothing had to run (`scripts/ci-gate.mjs`). A job that is
+`skipped` is no proof of anything; the gate tells a skip that is meant from one that is not.
+
+**GitHub enforces it with the ruleset `.github/rulesets/master.json`:** no push to `master`, no merge without the two green
+rows, no exception for anybody (every agent works with the owner's own account, so an exception for the admin
+would be one for all). It asks for no approval: nobody can approve their own pull request. **On or off only on the owner's own yes:**
+
+```bash
+gh api repos/Lentach/Umbra/rulesets --jq '.[] | [.id, .name, .enforcement] | @tsv'     # is it on?
+gh api -X POST repos/Lentach/Umbra/rulesets --input .github/rulesets/master.json       # on, the first time
+gh api -X PUT  repos/Lentach/Umbra/rulesets/<id> -f enforcement=disabled               # off (or =active)
+```
+
+**Documents from the main folder, which stays on `master`:**
+
+```bash
+git push origin HEAD:refs/heads/docs/<slug>              # the commit made on the local master
+gh pr create --head docs/<slug> --title "docs: …" --body "Documents only."
+gh pr checks <n> --watch                                 # until `CI gate` is green
+gh pr merge <n> --merge && git pull --ff-only            # --merge: after a squash the local master would not fit
+```
+
+- A pull request onto another branch than `master` always runs everything, documents too: it can be pointed at `master` later.
+- Never `[skip ci]` in a commit text: no row reports then, and the pull request waits for ever. Push another commit.
+- A pull request from before 2026-12-28 has no row `CI gate` until its next push.
+- A merge of documents starts no `ci.yml` on `master`: no row "Backend tests", no `CI gate` there.
+- `gh run list --branch master` returned weeks-old rows twice
 (2026-09-08) — hence the commit-scoped `gh api .../commits/master/check-runs` query.

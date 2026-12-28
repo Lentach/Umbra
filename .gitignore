@@ -74,9 +74,9 @@ docs/superpowers/
 local/
 omp-session*.html
 
-# `flutter test` transcript that `scripts/verify-claude-frontend-test-counts.mjs
+# `flutter test` transcript that `scripts/verify-test-counts.mjs
 # --log` reads. Regenerated on every run and machine-specific; it exists only to
-# let the verifier check the counts recorded in CLAUDE.md §3.
+# let the script see that no test got lost.
 frontend/test-output.txt
 backend/test-output.txt
 

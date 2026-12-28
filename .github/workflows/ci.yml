@@ -1,31 +1,15 @@
 name: CI
 
-# `paths-ignore` is duplicated per trigger on purpose: GitHub Actions does NOT
-# support YAML anchors in workflow files.
+# Documents only: a push to master is skipped by `paths-ignore`; a pull request is not, its job
+# `changes` skips the tests instead. WHY not `paths-ignore` for both: a workflow that never starts reports
+# nothing, and a pull request that waits for a required check then hangs for ever. The list below
+# is the only one, `scripts/ci-gate.mjs` reads it here.
 #
-# WHY: measured on 2026-08-18 over 188 runs / 689 jobs since Aug 1 (job
-# started_at -> completed_at, rounded up per minute, GitHub's own billing rule):
-# 2084 billable minutes against a 2000-minute free private-repo allowance, which
-# is exactly why every job started failing in 2s with `steps: []`. 609 of those
-# minutes were spent on commits that changed ONLY prose. 583 of the 609 came
-# from commits touching NO CLAUDE.md at all - almost all of them session
-# summaries (now in the private repo `umbra-notes`).
+# WHY skip at all: 609 of the 2084 CI minutes of August 2026 went into commits that changed only prose.
+# A mix of prose and code still runs everything.
 #
-# CLAUDE.md is deliberately NOT ignored. `scripts/verify-claude-*-test-counts.mjs`
-# gate the test counts written in those files; skipping CI on a CLAUDE.md edit
-# would let a wrong count sit unverified until the next code push. 26 minutes a
-# month is a fair price for keeping that guard armed.
-#
-# A mixed commit (prose + code) still runs everything: `paths-ignore` only skips
-# when EVERY changed path matches.
-#
-# CAVEAT for whoever makes this repo public: branch protection is a paid feature
-# and returns 403 today, so no check here can be "required". Once the repo is
-# public, protection becomes available - and if you then mark these jobs as
-# required status checks, a docs-only PR will hang forever on "Expected -
-# waiting for status" because a skipped workflow never reports. In that case
-# replace this with the dummy-job pattern (a second workflow with inverted
-# `paths` exposing the same four job names and exiting 0).
+# CLAUDE.md, AGENTS.md, .claude/ and .omp/ are deliberately NOT in the list: an agent merges a pull request
+# of documents only without asking the owner (root CLAUDE.md §1), and the rules are not such documents.
 on:
   push:
     branches:
@@ -34,15 +18,8 @@ on:
       - '.cursor/**'
       - 'docs/**'
       - 'README.md'
-      - 'AGENTS.md'
       - 'CONTEXT-MAP.md'
   pull_request:
-    paths-ignore:
-      - '.cursor/**'
-      - 'docs/**'
-      - 'README.md'
-      - 'AGENTS.md'
-      - 'CONTEXT-MAP.md'
 
 # One in-flight run per ref. Pushing twice in a minute used to pay for both; now
 # the superseded run is cancelled and only the tip is validated - which is the
@@ -56,8 +33,31 @@ permissions:
   contents: read
 
 jobs:
+  # The gate, first half: does this run have to test anything? (scripts/ci-gate.mjs)
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      # Depth 2: on a pull request HEAD is its merge into the base, and HEAD^1 the base.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Self-test scripts/ci-gate.mjs
+        run: node scripts/ci-gate.mjs --self-test
+
+      - name: Documents only, or code?
+        id: scope
+        run: node scripts/ci-gate.mjs scope
+
   backend:
     name: Backend tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
 
     # A real Postgres for the box integration suite (metadata-privacy PR1.1). The
@@ -100,12 +100,19 @@ jobs:
       - name: Install backend dependencies
         run: npm ci
 
+      # `shell: bash` brings pipefail: without it a red `npm test` passed this step, and only the
+      # next one (its log has no clean summary then) turned the job red.
       - name: Run backend tests
+        shell: bash
         run: npm test 2>&1 | tee test-output.txt
 
-      - name: Verify CLAUDE.md backend test counts
+      - name: No backend test got lost
         working-directory: .
-        run: node scripts/verify-claude-backend-test-counts.mjs --log backend/test-output.txt
+        run: node scripts/verify-test-counts.mjs --self-test && node scripts/verify-test-counts.mjs backend --log backend/test-output.txt
+
+      - name: Self-test deploy-backend.sh
+        working-directory: .
+        run: bash scripts/deploy-backend.selftest.sh
 
       # Invariant I1: nothing under backend/src/box may reach auth/, auth-core/, refresh-tokens/, users/ or
       # chat/ — transitively, so a one-hop leak (box -> push -> fcm-tokens ->
@@ -151,6 +158,8 @@ jobs:
 
   frontend:
     name: Flutter analyze
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
 
     defaults:
@@ -215,12 +224,12 @@ jobs:
   # Split by DIRECTORY, not `--total-shards`: that flag shards test CASES, so every
   # leg still loads every file (measured: one of 4 shards took 165s locally vs 139s
   # for the whole suite). Legs are balanced on per-file timings from 2026-11-16.
-  # A test file outside every leg never runs — but then the shard sum falls short of
-  # CLAUDE.md's count and `frontend-test-counts` goes red, so a new top-level test dir
-  # must be added to a leg here. Costs ~1 extra billable minute of Flutter setup per
-  # leg — watch the free-minute budget noted at the top of this file.
+  # A test file outside every leg never runs, so `frontend-test-counts` goes red and names it: a new
+  # top-level test dir must be added to a leg here. Costs ~1 extra minute of Flutter setup per leg.
   frontend-tests:
     name: Flutter tests (${{ matrix.leg }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -307,7 +316,7 @@ jobs:
           retention-days: 1
 
   frontend-test-counts:
-    name: Verify CLAUDE.md frontend test counts
+    name: No Flutter test got lost
     needs: frontend-tests
     runs-on: ubuntu-latest
     steps:
@@ -320,8 +329,8 @@ jobs:
           pattern: flutter-test-log-*
           path: logs
 
-      - name: Verify CLAUDE.md frontend test counts (sum of shards)
-        run: node scripts/verify-claude-frontend-test-counts.mjs $(for f in logs/*/test-output.txt; do printf -- '--log %s ' "$f"; done)
+      - name: Every test file is in a leg, and the sum of the legs holds the floor
+        run: node scripts/verify-test-counts.mjs frontend $(for f in logs/*/test-output.txt; do printf -- '--log %s ' "$f"; done)
 
   # The ONLY automated check on the origin-wide Web Lock half of the E2E fix
   # (`fd89e7e`, 0.0.126). It has to be its own job because the guard lives in
@@ -343,6 +352,8 @@ jobs:
   # never reports produced the hang message and exit 1.
   session-lock:
     name: E2E session Web Lock probe
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -379,19 +390,15 @@ jobs:
   # with the harness step green in every one, after catching two real disaster-recovery
   # bugs on its first two attempts. A wire regression now turns the CI run RED.
   #
-  # RED IS NOT A GATE. Be precise about what this does and does not do: GitHub branch
-  # protection is a paid feature and the API returns 403 on this private free-plan repo,
-  # so nothing here can BLOCK a push or a merge. CI only reports, and only after `master`
-  # has already changed — and the project explicitly allows small fixes pushed straight
-  # to `master`. Treating red as a blocker is a PROJECT POLICY carried out by a human or
-  # agent checking the run, not something GitHub enforces. Do not let a future reader
-  # believe a merge was prevented; it was not.
+  # Red blocks the merge through the job `gate` at the end of this file.
   #
   # Do NOT path-filter this job: wire breakage is routinely caused by an edit OUTSIDE the
   # files you would think to list. If it turns flaky, restore `continue-on-error: true`
   # deliberately and say so in the session summary — do not silently disable it.
   e2e-wire:
     name: E2E wire harness
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # Real sockets + libsignal can wedge; cap well under GitHub's multi-hour default so a
     # hung run does not burn a runner before the `if: always()` teardown gets to fire.
@@ -488,6 +495,8 @@ jobs:
   # they need accounts nothing else depends on. A dedicated stack gives them that.
   e2e-isolated-probes:
     name: E2E isolated probes
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -629,3 +638,30 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down   # no -v: CLAUDE.md 4 bans that flag; do not normalise it
+
+  # The gate, second half: ONE row for the whole workflow, the only one of it that GitHub requires
+  # (docs/agents/testing-and-ci.md, "The gate"). A new job goes into `needs`; forgotten, the row is red.
+  gate:
+    name: CI gate
+    needs:
+      - changes
+      - backend
+      - frontend
+      - frontend-tests
+      - frontend-test-counts
+      - session-lock
+      - e2e-wire
+      - e2e-isolated-probes
+    # always(): a skipped job counts as PASSED for GitHub, and without this line the gate itself is
+    # skipped as soon as one of the jobs above fails or the run is cancelled.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Every job green, or documents only
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-gate.mjs verdict
