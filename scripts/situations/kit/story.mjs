@@ -70,14 +70,6 @@ export class Story {
     }));
     this.crowded = true;
   }
-  /** Links [fresh], which stands at its gate, to [first]. Gives back the code each of them showed. */
-  async link(first, fresh) {
-    await first.devicesPage(); await first.enterLinkCode(await fresh.linkCode());
-    const codes = [await first.securityCode(), await fresh.securityCode()];
-    if (codes[0] && codes[0] === codes[1]) { await first.tap('linkApprove'); await fresh.settle(40); }
-    return codes;
-  }
-
   /** [device] was closed for a day and is opened again. The copy of the contacts, which the app may owe for up to six hours, is with the server by then; it may already owe the next one. */
   async aDayLater(device) {
     const copy = () => this.server.sql(`select rev from contact_backups join users on users.id = "userId" where username = '${device.account.name}'`);

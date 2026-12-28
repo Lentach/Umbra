@@ -16,16 +16,16 @@ chats on it are gone for good.
 
 - An iPhone with iOS 16.4 or newer that does not have Umbra's web app yet, and a computer.
 - Two throwaway accounts, P (the phone) and F (its friend). On the computer, in two browser profiles: both sign in, F
-  invites P, P accepts, one text each way. Then P turns on "Włącz łączenie" (Ustawienia, Urządzenia; the browser must
-  have the app installed) and you write down the twelve words. Leave P's browser open for a day, or link any second
-  device to P: only then the copy of the contact list is surely on the server.
+  invites P, P accepts, one text each way. Then P taps "Zablokuj konto" (up to 0.2.151 "Włącz łączenie"; Ustawienia, Urządzenia;
+  the browser must have the app installed) and you write down the twelve words. Leave P's browser open for a day: only
+  then the copy of the contact list is surely on the server.
 
 ## The steps
 
 | # | Do | You should see |
 |---|---|---|
-| 1 | iPhone: open the site in Safari, "Udostępnij", "Do ekranu początkowego". Open it from the home screen, sign in as P | The page "Połącz to urządzenie" |
-| 2 | "Mam frazę odzyskiwania", the twelve words | Within a minute the app, with F in it. On the computer P is signed out and told why |
+| 1 | iPhone: open the site in Safari, "Udostępnij", "Do ekranu początkowego". Open it from the home screen, sign in as P | The page "Przenieś tu swoje konto" (up to 0.2.151 "Połącz to urządzenie") |
+| 2 | The twelve words, "Mam frazę odzyskiwania" | Within a minute the app, with F in it. On the computer P is signed out and told why |
 | 3 | Ustawienia, "Włącz powiadomienia push", allow | It says that they are on |
 | 4 | Lock the phone. F writes three texts, one a minute | One card for each, within about ten seconds |
 | 5 | Open the app from the last card | The chat with all three, each once, in order |

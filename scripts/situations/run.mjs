@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { Ground, Server, bundle } from './kit/ground.mjs';
 import { Noticed, Story } from './kit/story.mjs';
 
-const ALL = ['second-device', 'removed', 'passcode', 'new-phone', 'reset'];
+const ALL = ['passcode', 'new-phone', 'reset'];
 const args = process.argv.slice(2); const flags = args.filter((x) => x.startsWith('--')); const [folder, ...chosen] = args.filter((x) => !x.startsWith('--'));
 const names = chosen.length ? chosen : ALL; const back = flags.includes('--old-mistake');
 if (!folder || names.some((n) => !ALL.includes(n))) { console.log(`node scripts/situations/run.mjs <folder of a web build> [${ALL.join('|')} ...] [--old-mistake]`); process.exit(2); }

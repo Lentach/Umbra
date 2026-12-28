@@ -82,9 +82,10 @@ These are decisions, not oversights. The table in §4 refers to them as
 
 ## 3. Limits that are not decisions
 
-- **An account that never linked a second device has no reset delay.** With
+- **An account that is not locked has no reset delay.** With
   the password alone, someone can publish a new identity for that account at
-  once. Linking a device is what arms the lock. The account's own devices see
+  once. The lock is armed at sign-up in the app, or with "Lock the account" in
+  Settings, Devices. The account's own devices see
   the change when they next connect; friends' apps treat the new key as in
   item 1.
 - **Recovery phrase set on an app up to 0.2.89.** Those versions sent the
@@ -116,7 +117,7 @@ These are decisions, not oversights. The table in §4 refers to them as
 | Thief of a backup | Read a nightly backup file | Backups are encrypted with a passphrase, and leave out waiting messages and media (queue rows and push registrations are included) | With the passphrase: everything the database thief gets, plus the server's secrets, including the key that signs login tokens |
 | Operator who only reads | Read database, logs, memory | As for the database thief. Log strings carry no account id or username (a mechanical scan in CI; device ids are logged). Queue code cannot import account code (CI) | Sees the login password inside TLS, so can unlock that user's contact backup and learn their queue addresses. From memory: the account behind every queue and who writes to whom, through the one box connection per device (item 4). Contact-backup upload times move together across friends. Item 4 |
 | **Operator who acts** | Serve wrong keys or device lists, replay, drop, serve a modified web app; everything a password thief can do | Device lists are signed by a key the server does not hold, and peers check the chain. A changed identity key is held until accepted (item 1). A session-replacing message is read only when asked for, on sibling and request queues | First contact (item 1). E143g (item 2). The web app (item 3). An account with a pre-0.2.90 recovery phrase: the operator may hold its signing key (§3). A forged `sessionRebuildNeeded` tests whether a named account is a friend (not accepted, `docs/METADATA.md` "Known gaps") |
-| Password thief | Log in | Linking a device also needs a code exchanged with the primary device, the same short code on both screens, and an approve tap on the primary. On an account that has linked a device, an identity reset waits 6 hours (1 hour with a recovery phrase enrolled at least 6 hours earlier) and is announced to the account's connected devices | An account that never linked a device (§3). Can read the contact backup. Devices that are offline learn of a pending reset only when they next connect; contacts are not told by the server |
+| Password thief | Log in | No current app links a second device (decision 175); the apps before that also needed a code exchanged with the primary device, the same short code on both screens, and an approve tap on the primary. On a locked account an identity reset waits 6 hours (1 hour with a recovery phrase enrolled at least 6 hours earlier) and is announced to the account's connected devices | An account that is not locked (§3). Can read the contact backup. Devices that are offline learn of a pending reset only when they next connect; contacts are not told by the server |
 | Revoked device | Still holds the account identity key, and a friend's old queue address until that friend's device rotates it (the retired queue is deleted about 30 days later) | Each remaining device sends friends a signed updated list; a friend that processes it stops addressing the revoked device and rotates its queue | A friend that missed the announcement keeps sending to it until corrected. E143g (item 2) |
 | Device thief | Read local storage | Android: Keystore-held keys, encrypted database, sealed caches. The iPhone app (not published): the same, its keys in the Keychain and bound to that phone | An unlocked or rooted device (item 5) |
 | Recording adversary with a later quantum computer | Open recorded handshakes | Nothing | Item 6 |

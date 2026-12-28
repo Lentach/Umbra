@@ -121,32 +121,34 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get devicesExplainer =>
-      'Nowe urządzenie dodasz tylko z urządzenia głównego.';
+      'Nie można tu już połączyć kolejnego telefonu.';
 
   @override
-  String get devicesLinkedDeviceNote =>
-      'To urządzenie jest połączone. Nowe urządzenia dodaje się z urządzenia głównego.';
+  String get devicesLinkedDeviceNote => 'Ten telefon nie może zmienić blokady.';
+
+  @override
+  String get devicesLocked => 'To konto jest zablokowane Twoimi 12 słowami.';
+
+  @override
+  String get devicesLockedNoWords =>
+      'To konto jest zablokowane, ale nie masz działających słów. Utwórz je teraz.';
 
   @override
   String get devicesNotEnrolled =>
-      'To konto nie jest zablokowane, więc nie można do niego łączyć urządzeń. Włączenie łączenia blokuje konto Twoimi 12 słowami.';
+      'To konto nie jest zablokowane. Blokada chroni je Twoimi 12 słowami.';
 
   @override
-  String get devicesEnableLinking => 'Włącz łączenie';
-
-  @override
-  String get devicesLinkADevice => 'Połącz urządzenie';
+  String get devicesEnableLinking => 'Zablokuj konto';
 
   @override
   String get devicesLinkThisDevice => 'Połącz to urządzenie';
 
   @override
-  String get devicesAlreadyEnrolled =>
-      'Łączenie włączono na innym urządzeniu. Dodawaj stamtąd.';
+  String get devicesAlreadyEnrolled => 'To konto jest już zablokowane.';
 
   @override
   String get devicesEnrollFailed =>
-      'Nie udało się włączyć łączenia. Spróbuj ponownie.';
+      'Nie udało się zablokować konta. Spróbuj ponownie.';
 
   @override
   String get devicesChainInvalid =>
@@ -174,15 +176,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get devicesRevokeExplainer =>
-      'Zostanie wylogowane. Gdy połączysz je ponownie, zacznie od zera, bez starych wiadomości.';
+      'Zostanie wylogowane, a wiadomości na nim nie da się już otworzyć.';
 
   @override
   String get devicesRevokeFailed =>
       'Nie udało się usunąć tego urządzenia. Spróbuj ponownie.';
 
   @override
-  String get deviceRevokedNotice =>
-      'To urządzenie usunięto z konta. Zaloguj się i połącz je ponownie.';
+  String get deviceRevokedNotice => 'Ten telefon usunięto z konta.';
 
   @override
   String get deviceMismatchTitle => 'To urządzenie zostało usunięte z konta';
@@ -787,21 +788,31 @@ class AppLocalizationsPl extends AppLocalizations {
   String get identityResetStartAction => 'Rozpocznij reset';
 
   @override
-  String get linkGateTitle => 'Połącz to urządzenie';
+  String get linkGateTitle => 'Przenieś tu swoje konto';
 
   @override
   String get linkGateBody =>
       'To urządzenie nie ma kluczy konta. Połącz je z urządzenia głównego.';
 
   @override
-  String get linkGateWaiting => 'Czekam na urządzenie główne…';
-
-  @override
   String get linkGateStaleBody =>
-      'Klucze tutaj są nieaktualne. Połączenie zacznie to urządzenie od zera — stare wiadomości z niego znikną.';
+      'Przywrócenie konta usunie stare wiadomości z tego telefonu.';
 
   @override
-  String get linkGateNoPrimaryQuestion => 'Nie masz już urządzenia głównego?';
+  String get linkGateOldPhoneHint =>
+      'Nie masz słów, ale stary telefon działa? Utwórz je na nim: Ustawienia, Klucz odzyskiwania.';
+
+  @override
+  String get linkGateOtherPhoneHint =>
+      'Nie masz słów? Utwórz je na drugim telefonie, na którym konto jest teraz otwarte: Ustawienia, Klucz odzyskiwania.';
+
+  @override
+  String get linkGateNoPrimaryQuestion =>
+      'Nie masz ani słów, ani starego telefonu?';
+
+  @override
+  String get linkGateNoOtherPhoneQuestion =>
+      'Nie masz ani słów, ani drugiego telefonu?';
 
   @override
   String get linkGateResetHint =>
@@ -812,7 +823,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String linkGateResetPendingBody(String remaining) {
-    return 'Za $remaining konto dostanie nowe klucze. Odzyskałeś urządzenie główne? Anuluj i połącz stamtąd.';
+    return 'Nowe klucze za $remaining. Nadal możesz anulować reset.';
   }
 
   @override
@@ -2225,7 +2236,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get passcodeEraseWarningEnrolled =>
-      'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, z innego urządzenia albo po 6 godzinach oczekiwania z nowymi kluczami.';
+      'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, albo po 6 godzinach oczekiwania z nowymi kluczami.';
 
   @override
   String get linkScanAction => 'Zeskanuj kod';
@@ -2255,8 +2266,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Zeskanuj ten kod nowym urządzeniem.';
 
   @override
-  String get linkGateScanBody =>
-      'Zeskanuj kod z urządzenia głównego albo pokaż mu ten. Połączenie zacznie to urządzenie od zera.';
+  String get linkGateScanBody => 'Przywróć konto za pomocą słów odzyskiwania.';
 
   @override
   String get recoveryKeyBackupExplainer =>
@@ -2359,7 +2369,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get siblingSilentBody =>
-      'To urządzenie nie było używane od 30 dni. Po usunięciu zostanie wylogowane, a połączone ponownie zacznie od zera. Jeśli nadal go używasz, zostaw je.';
+      'To urządzenie nie było używane od 30 dni. Po usunięciu zostanie wylogowane. Jeśli nadal go używasz, zostaw je.';
 
   @override
   String get siblingSilentKeep => 'Zostaw';
@@ -2375,8 +2385,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get linkGateRestoreTitle => 'Przywróć konto z frazy';
 
   @override
-  String get linkGateRestoreBody =>
-      'Wpisz 12 słów. To urządzenie stanie się głównym.';
+  String get linkGateRestoreBody => 'Wpisz 12 słów.';
 
   @override
   String get linkGateRestoring => 'Przywracam klucze…';
@@ -2387,7 +2396,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateRestoreNoBackup =>
-      'Brak kopii kluczy. Połącz z urządzenia głównego albo zresetuj.';
+      'Brak kopii kluczy. Utwórz słowa na telefonie, na którym konto jest otwarte, albo zacznij od nowa.';
 
   @override
   String get linkGateRestoreFailed =>
@@ -2402,7 +2411,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateWordsStartFresh =>
-      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.';
+      'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje drugi telefon, na którym konto jest teraz otwarte. Najpierw zapisz historię wiadomości na tamtym telefonie: Ustawienia, Prywatność i bezpieczeństwo.';
 
   @override
   String get linkGateWordsOutdated =>
@@ -2420,15 +2429,11 @@ class AppLocalizationsPl extends AppLocalizations {
       'Masz jednak swoje słowa? Wpisz je poniżej, a odliczanie samo się skończy.';
 
   @override
-  String get devicesBackupMissing =>
-      'Brak kopii kluczy. Utwórz frazę odzyskiwania.';
-
-  @override
   String get devicesCreateBackupAction => 'Utwórz frazę odzyskiwania';
 
   @override
   String get deviceRevokedRestoredNotice =>
-      'Konto przywrócono na innym urządzeniu. Połącz to ponownie.';
+      'Twoje konto otwarto na innym telefonie za pomocą 12 słów.';
 
   @override
   String peerIdentityChangedSystemLine(String name) {
@@ -2722,7 +2727,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get secureAccountLockedNoKey =>
-      'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.';
+      'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się usuwać innych urządzeń.';
 
   @override
   String get accountLockStateUnknownTitle =>

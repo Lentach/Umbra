@@ -60,6 +60,9 @@ final ValueNotifier<bool> composerNativePickerActive = ValueNotifier<bool>(
 /// ceremony has its own 10-minute server TTL and a terminal state on every
 /// path, and force-clearing under a slow human SAS compare would lock the
 /// device in the middle of the one flow that must not be interrupted.
+///
+/// A move with the 12 words raises it too (`LinkRestoreSection`), until it is
+/// done or has failed; each of its waits for the network has a limit.
 final ValueNotifier<bool> linkCeremonyActive = ValueNotifier<bool>(false);
 
 const Duration _kNativePickerSpanCap = Duration(minutes: 3);

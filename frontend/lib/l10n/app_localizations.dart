@@ -311,32 +311,38 @@ abstract class AppLocalizations {
   /// No description provided for @devicesExplainer.
   ///
   /// In pl, this message translates to:
-  /// **'Nowe urządzenie dodasz tylko z urządzenia głównego.'**
+  /// **'Nie można tu już połączyć kolejnego telefonu.'**
   String get devicesExplainer;
 
   /// No description provided for @devicesLinkedDeviceNote.
   ///
   /// In pl, this message translates to:
-  /// **'To urządzenie jest połączone. Nowe urządzenia dodaje się z urządzenia głównego.'**
+  /// **'Ten telefon nie może zmienić blokady.'**
   String get devicesLinkedDeviceNote;
+
+  /// No description provided for @devicesLocked.
+  ///
+  /// In pl, this message translates to:
+  /// **'To konto jest zablokowane Twoimi 12 słowami.'**
+  String get devicesLocked;
+
+  /// No description provided for @devicesLockedNoWords.
+  ///
+  /// In pl, this message translates to:
+  /// **'To konto jest zablokowane, ale nie masz działających słów. Utwórz je teraz.'**
+  String get devicesLockedNoWords;
 
   /// No description provided for @devicesNotEnrolled.
   ///
   /// In pl, this message translates to:
-  /// **'To konto nie jest zablokowane, więc nie można do niego łączyć urządzeń. Włączenie łączenia blokuje konto Twoimi 12 słowami.'**
+  /// **'To konto nie jest zablokowane. Blokada chroni je Twoimi 12 słowami.'**
   String get devicesNotEnrolled;
 
   /// No description provided for @devicesEnableLinking.
   ///
   /// In pl, this message translates to:
-  /// **'Włącz łączenie'**
+  /// **'Zablokuj konto'**
   String get devicesEnableLinking;
-
-  /// No description provided for @devicesLinkADevice.
-  ///
-  /// In pl, this message translates to:
-  /// **'Połącz urządzenie'**
-  String get devicesLinkADevice;
 
   /// No description provided for @devicesLinkThisDevice.
   ///
@@ -347,13 +353,13 @@ abstract class AppLocalizations {
   /// No description provided for @devicesAlreadyEnrolled.
   ///
   /// In pl, this message translates to:
-  /// **'Łączenie włączono na innym urządzeniu. Dodawaj stamtąd.'**
+  /// **'To konto jest już zablokowane.'**
   String get devicesAlreadyEnrolled;
 
   /// No description provided for @devicesEnrollFailed.
   ///
   /// In pl, this message translates to:
-  /// **'Nie udało się włączyć łączenia. Spróbuj ponownie.'**
+  /// **'Nie udało się zablokować konta. Spróbuj ponownie.'**
   String get devicesEnrollFailed;
 
   /// No description provided for @devicesChainInvalid.
@@ -389,7 +395,7 @@ abstract class AppLocalizations {
   /// No description provided for @devicesRevokeExplainer.
   ///
   /// In pl, this message translates to:
-  /// **'Zostanie wylogowane. Gdy połączysz je ponownie, zacznie od zera, bez starych wiadomości.'**
+  /// **'Zostanie wylogowane, a wiadomości na nim nie da się już otworzyć.'**
   String get devicesRevokeExplainer;
 
   /// No description provided for @devicesRevokeFailed.
@@ -401,7 +407,7 @@ abstract class AppLocalizations {
   /// No description provided for @deviceRevokedNotice.
   ///
   /// In pl, this message translates to:
-  /// **'To urządzenie usunięto z konta. Zaloguj się i połącz je ponownie.'**
+  /// **'Ten telefon usunięto z konta.'**
   String get deviceRevokedNotice;
 
   /// No description provided for @deviceMismatchTitle.
@@ -1379,7 +1385,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateTitle.
   ///
   /// In pl, this message translates to:
-  /// **'Połącz to urządzenie'**
+  /// **'Przenieś tu swoje konto'**
   String get linkGateTitle;
 
   /// No description provided for @linkGateBody.
@@ -1388,23 +1394,35 @@ abstract class AppLocalizations {
   /// **'To urządzenie nie ma kluczy konta. Połącz je z urządzenia głównego.'**
   String get linkGateBody;
 
-  /// No description provided for @linkGateWaiting.
-  ///
-  /// In pl, this message translates to:
-  /// **'Czekam na urządzenie główne…'**
-  String get linkGateWaiting;
-
   /// No description provided for @linkGateStaleBody.
   ///
   /// In pl, this message translates to:
-  /// **'Klucze tutaj są nieaktualne. Połączenie zacznie to urządzenie od zera — stare wiadomości z niego znikną.'**
+  /// **'Przywrócenie konta usunie stare wiadomości z tego telefonu.'**
   String get linkGateStaleBody;
+
+  /// No description provided for @linkGateOldPhoneHint.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie masz słów, ale stary telefon działa? Utwórz je na nim: Ustawienia, Klucz odzyskiwania.'**
+  String get linkGateOldPhoneHint;
+
+  /// No description provided for @linkGateOtherPhoneHint.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie masz słów? Utwórz je na drugim telefonie, na którym konto jest teraz otwarte: Ustawienia, Klucz odzyskiwania.'**
+  String get linkGateOtherPhoneHint;
 
   /// No description provided for @linkGateNoPrimaryQuestion.
   ///
   /// In pl, this message translates to:
-  /// **'Nie masz już urządzenia głównego?'**
+  /// **'Nie masz ani słów, ani starego telefonu?'**
   String get linkGateNoPrimaryQuestion;
+
+  /// No description provided for @linkGateNoOtherPhoneQuestion.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie masz ani słów, ani drugiego telefonu?'**
+  String get linkGateNoOtherPhoneQuestion;
 
   /// No description provided for @linkGateResetHint.
   ///
@@ -1421,7 +1439,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateResetPendingBody.
   ///
   /// In pl, this message translates to:
-  /// **'Za {remaining} konto dostanie nowe klucze. Odzyskałeś urządzenie główne? Anuluj i połącz stamtąd.'**
+  /// **'Nowe klucze za {remaining}. Nadal możesz anulować reset.'**
   String linkGateResetPendingBody(String remaining);
 
   /// No description provided for @linkGateResetPhraseTooNew.
@@ -3833,7 +3851,7 @@ abstract class AppLocalizations {
   /// No description provided for @passcodeEraseWarningEnrolled.
   ///
   /// In pl, this message translates to:
-  /// **'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, z innego urządzenia albo po 6 godzinach oczekiwania z nowymi kluczami.'**
+  /// **'Usunie dane aplikacji. Potem odzyskasz konto, wpisując swoje 12 słów, albo po 6 godzinach oczekiwania z nowymi kluczami.'**
   String get passcodeEraseWarningEnrolled;
 
   /// No description provided for @linkScanAction.
@@ -3887,7 +3905,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateScanBody.
   ///
   /// In pl, this message translates to:
-  /// **'Zeskanuj kod z urządzenia głównego albo pokaż mu ten. Połączenie zacznie to urządzenie od zera.'**
+  /// **'Przywróć konto za pomocą słów odzyskiwania.'**
   String get linkGateScanBody;
 
   /// No description provided for @recoveryKeyBackupExplainer.
@@ -4055,7 +4073,7 @@ abstract class AppLocalizations {
   /// No description provided for @siblingSilentBody.
   ///
   /// In pl, this message translates to:
-  /// **'To urządzenie nie było używane od 30 dni. Po usunięciu zostanie wylogowane, a połączone ponownie zacznie od zera. Jeśli nadal go używasz, zostaw je.'**
+  /// **'To urządzenie nie było używane od 30 dni. Po usunięciu zostanie wylogowane. Jeśli nadal go używasz, zostaw je.'**
   String get siblingSilentBody;
 
   /// No description provided for @siblingSilentKeep.
@@ -4085,7 +4103,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateRestoreBody.
   ///
   /// In pl, this message translates to:
-  /// **'Wpisz 12 słów. To urządzenie stanie się głównym.'**
+  /// **'Wpisz 12 słów.'**
   String get linkGateRestoreBody;
 
   /// No description provided for @linkGateRestoring.
@@ -4103,7 +4121,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateRestoreNoBackup.
   ///
   /// In pl, this message translates to:
-  /// **'Brak kopii kluczy. Połącz z urządzenia głównego albo zresetuj.'**
+  /// **'Brak kopii kluczy. Utwórz słowa na telefonie, na którym konto jest otwarte, albo zacznij od nowa.'**
   String get linkGateRestoreNoBackup;
 
   /// No description provided for @linkGateRestoreFailed.
@@ -4127,7 +4145,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateWordsStartFresh.
   ///
   /// In pl, this message translates to:
-  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje telefon, którego teraz używasz. Najpierw zapisz na nim historię wiadomości: Ustawienia, Prywatność i bezpieczeństwo.'**
+  /// **'Wpisanie tu słów usunie z tego telefonu stare wiadomości i wyloguje drugi telefon, na którym konto jest teraz otwarte. Najpierw zapisz historię wiadomości na tamtym telefonie: Ustawienia, Prywatność i bezpieczeństwo.'**
   String get linkGateWordsStartFresh;
 
   /// No description provided for @linkGateWordsOutdated.
@@ -4154,12 +4172,6 @@ abstract class AppLocalizations {
   /// **'Masz jednak swoje słowa? Wpisz je poniżej, a odliczanie samo się skończy.'**
   String get linkGateResetPendingWords;
 
-  /// No description provided for @devicesBackupMissing.
-  ///
-  /// In pl, this message translates to:
-  /// **'Brak kopii kluczy. Utwórz frazę odzyskiwania.'**
-  String get devicesBackupMissing;
-
   /// No description provided for @devicesCreateBackupAction.
   ///
   /// In pl, this message translates to:
@@ -4169,7 +4181,7 @@ abstract class AppLocalizations {
   /// No description provided for @deviceRevokedRestoredNotice.
   ///
   /// In pl, this message translates to:
-  /// **'Konto przywrócono na innym urządzeniu. Połącz to ponownie.'**
+  /// **'Twoje konto otwarto na innym telefonie za pomocą 12 słów.'**
   String get deviceRevokedRestoredNotice;
 
   /// No description provided for @peerIdentityChangedSystemLine.
@@ -4661,7 +4673,7 @@ abstract class AppLocalizations {
   /// No description provided for @secureAccountLockedNoKey.
   ///
   /// In pl, this message translates to:
-  /// **'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.'**
+  /// **'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się usuwać innych urządzeń.'**
   String get secureAccountLockedNoKey;
 
   /// No description provided for @accountLockStateUnknownTitle.

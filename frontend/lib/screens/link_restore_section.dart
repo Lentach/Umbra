@@ -6,13 +6,17 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/encryption_provider.dart';
 import '../services/recovery_phrase.dart';
+import '../widgets/input/composer_keyboard_signals.dart';
 import '../widgets/recovery_words_field.dart';
 
 /// The gate's third door (amendment (lxxviii) clause 3): restore this
 /// account's identity from the 12-word recovery phrase.
 ///
-/// Collapsed to a single button; expanding shows the phrase field inline —
-/// the gate is not a route, so there is no Navigator to push a screen onto.
+/// Open by itself once the page is ready ([opensItself]): the words are the way
+/// onto this phone. Where they would take this phone's old messages
+/// ([EncryptionProvider.restoreMayStartFresh]) it stays a single button until
+/// the person taps it. The field is inline — the gate is not a route, so there
+/// is no Navigator to push a screen onto.
 /// The section never closes the gate itself: a successful restore flips
 /// `needsDeviceLink` through the adopt + rebind, and `AuthGate` unmounts the
 /// whole screen.
@@ -22,7 +26,11 @@ import '../widgets/recovery_words_field.dart';
 /// ([EncryptionProvider.hasRecoveryPhrase]): on a phone with old texts, words
 /// that cannot work would take those texts for nothing.
 class LinkRestoreSection extends StatefulWidget {
-  const LinkRestoreSection({super.key});
+  const LinkRestoreSection({required this.opensItself, super.key});
+
+  /// The page knows that this phone lacks the account's keys. False while it
+  /// is still asking: then only a tap opens the section.
+  final bool opensItself;
 
   @override
   State<LinkRestoreSection> createState() => _LinkRestoreSectionState();
@@ -30,8 +38,14 @@ class LinkRestoreSection extends StatefulWidget {
 
 class _LinkRestoreSectionState extends State<LinkRestoreSection> {
   final TextEditingController _controller = TextEditingController();
-  bool _open = false;
   bool _malformed = false;
+
+  /// The person asked for the words here, by a tap or by sending them. Holds
+  /// the section open also where it would not open by itself.
+  bool _chosen = false;
+
+  /// Whether the section is open, as the last build had it.
+  bool _open = false;
 
   /// The server was asked whether the words work, and may still answer.
   bool _asking = false;
@@ -48,10 +62,23 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     if (mounted) setState(() => _asking = false);
   }
 
+  /// Follows the section open and shut, by whichever way. After the frame:
+  /// asking tells the provider, which must not happen in the middle of a build.
+  /// This very frame already says that it checks, never an older "no".
+  void _follow({required bool open, required bool? wordsWork}) {
+    if (open == _open) return;
+    _open = open;
+    _asking = open && wordsWork != true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || open != _open) return;
+      _askAgain?.cancel();
+      if (open) _askWhileOpen();
+    });
+  }
+
   /// A "no" is asked again too: new words may have been made on the old phone
   /// since the server said it.
-  void _openIt() {
-    setState(() => _open = true);
+  void _askWhileOpen() {
     if (context.read<EncryptionProvider>().hasRecoveryPhrase == true) return;
     unawaited(_ask());
     _askAgain = Timer.periodic(_askEvery, (timer) {
@@ -70,6 +97,11 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     super.dispose();
   }
 
+  static bool _runs(IdentityRestoreStage stage) =>
+      stage != IdentityRestoreStage.idle &&
+      stage != IdentityRestoreStage.done &&
+      stage != IdentityRestoreStage.failed;
+
   void _submit() {
     // Same local validation as the reset prompt: the BIP39 checksum catches a
     // typo before any server round trip is spent.
@@ -78,7 +110,22 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
       setState(() => _malformed = true);
       return;
     }
-    context.read<EncryptionProvider>().restoreFromPhrase(phrase);
+    _chosen = true;
+    final encryption = context.read<EncryptionProvider>();
+    if (!_runs(encryption.restoreStage)) unawaited(_move(encryption, phrase));
+  }
+
+  /// Leaving the app in the middle does not lock it ([linkCeremonyActive]): the
+  /// code typed on the return would start the keys beside the move, and the
+  /// friends would not learn of this phone until the next start. It runs on
+  /// when the page goes.
+  static Future<void> _move(EncryptionProvider encryption, String words) async {
+    linkCeremonyActive.value = true;
+    try {
+      await encryption.restoreFromPhrase(words);
+    } finally {
+      linkCeremonyActive.value = false;
+    }
   }
 
   String _failureLabel(AppLocalizations l10n, IdentityRestoreFailure? failure) {
@@ -102,10 +149,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     final failure = context.select<EncryptionProvider, IdentityRestoreFailure?>(
       (e) => e.restoreFailure,
     );
-    final busy =
-        stage != IdentityRestoreStage.idle &&
-        stage != IdentityRestoreStage.done &&
-        stage != IdentityRestoreStage.failed;
+    final busy = _runs(stage);
 
     final wordsWork = context.select<EncryptionProvider, bool?>(
       (e) => e.hasRecoveryPhrase,
@@ -130,6 +174,15 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
       ],
     ];
 
+    // Where the old messages would go only a tap opens the field; that no words
+    // work opens none, so it is said there too.
+    _follow(
+      open:
+          _chosen ||
+          busy ||
+          (widget.opensItself && (!startsFresh || wordsWork == false)),
+      wordsWork: wordsWork,
+    );
     if (!_open) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -137,7 +190,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
           ...aboutTheReset,
           OutlinedButton(
             key: const Key('link-gate-restore'),
-            onPressed: _openIt,
+            onPressed: () => setState(() => _chosen = true),
             child: Text(l10n.linkGateRestoreAction),
           ),
         ],

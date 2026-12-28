@@ -121,32 +121,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDeviceNativeApp => 'This device';
 
   @override
-  String get devicesExplainer =>
-      'Add new devices from the primary device only.';
+  String get devicesExplainer => 'You can no longer link another phone here.';
 
   @override
-  String get devicesLinkedDeviceNote =>
-      'This device is linked. New devices are added from the primary device.';
+  String get devicesLinkedDeviceNote => 'This phone cannot change the lock.';
+
+  @override
+  String get devicesLocked => 'This account is locked with your 12 words.';
+
+  @override
+  String get devicesLockedNoWords =>
+      'This account is locked, but you have no working words. Make them now.';
 
   @override
   String get devicesNotEnrolled =>
-      'This account is not locked, so devices cannot be linked to it. Turning on linking locks the account with your 12 words.';
+      'This account is not locked. The lock protects it with your 12 words.';
 
   @override
-  String get devicesEnableLinking => 'Enable linking';
-
-  @override
-  String get devicesLinkADevice => 'Link a device';
+  String get devicesEnableLinking => 'Lock the account';
 
   @override
   String get devicesLinkThisDevice => 'Link this device';
 
   @override
-  String get devicesAlreadyEnrolled =>
-      'Linking is enabled on another device. Add from there.';
+  String get devicesAlreadyEnrolled => 'This account is already locked.';
 
   @override
-  String get devicesEnrollFailed => 'Could not enable linking. Try again.';
+  String get devicesEnrollFailed => 'Could not lock the account. Try again.';
 
   @override
   String get devicesChainInvalid =>
@@ -174,14 +175,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get devicesRevokeExplainer =>
-      'It will be signed out. Linked again, it starts fresh, without its old messages.';
+      'It will be signed out, and its messages cannot be opened there any more.';
 
   @override
   String get devicesRevokeFailed => 'Could not remove that device. Try again.';
 
   @override
-  String get deviceRevokedNotice =>
-      'This device was removed. Sign in and link it again.';
+  String get deviceRevokedNotice => 'This phone was removed from the account.';
 
   @override
   String get deviceMismatchTitle => 'This device was removed from the account';
@@ -776,21 +776,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get identityResetStartAction => 'Start reset';
 
   @override
-  String get linkGateTitle => 'Link this device';
+  String get linkGateTitle => 'Bring your account here';
 
   @override
   String get linkGateBody =>
       'This device has no account keys. Link it from the primary device.';
 
   @override
-  String get linkGateWaiting => 'Waiting for your main device…';
-
-  @override
   String get linkGateStaleBody =>
-      'Keys here are stale. Linking starts this device fresh — its old messages are removed.';
+      'Restoring here will erase the old messages on this phone.';
 
   @override
-  String get linkGateNoPrimaryQuestion => 'No longer have your main device?';
+  String get linkGateOldPhoneHint =>
+      'No words, but your old phone works? Make them there: Settings, Recovery key.';
+
+  @override
+  String get linkGateOtherPhoneHint =>
+      'No words? Make them on the other phone, where your account is open now: Settings, Recovery key.';
+
+  @override
+  String get linkGateNoPrimaryQuestion => 'No words and no old phone?';
+
+  @override
+  String get linkGateNoOtherPhoneQuestion => 'No words and no other phone?';
 
   @override
   String get linkGateResetHint =>
@@ -801,7 +809,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String linkGateResetPendingBody(String remaining) {
-    return 'New keys in $remaining. Got the primary back? Cancel and link from there.';
+    return 'New keys in $remaining. You can still cancel the reset.';
   }
 
   @override
@@ -2187,7 +2195,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passcodeEraseWarningEnrolled =>
-      'Erases the app\'s data. Then get the account back by typing your 12 words, from another device, or after a 6-hour wait with new keys.';
+      'Erases the app\'s data. Then get the account back with your 12 words, or after a 6-hour wait with new keys.';
 
   @override
   String get linkScanAction => 'Scan code';
@@ -2219,7 +2227,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateScanBody =>
-      'Scan the primary\'s code, or show it this one. Linking starts this device fresh.';
+      'Use your recovery words to restore your account.';
 
   @override
   String get recoveryKeyBackupExplainer =>
@@ -2322,7 +2330,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get siblingSilentBody =>
-      'This device has not been used for 30 days. If you remove it, it is signed out, and linked again it starts fresh. If you still use it, keep it.';
+      'This device has not been used for 30 days. If you remove it, it is signed out. If you still use it, keep it.';
 
   @override
   String get siblingSilentKeep => 'Keep';
@@ -2338,8 +2346,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linkGateRestoreTitle => 'Restore from recovery phrase';
 
   @override
-  String get linkGateRestoreBody =>
-      'Enter the 12 words. This device becomes primary.';
+  String get linkGateRestoreBody => 'Enter the 12 words.';
 
   @override
   String get linkGateRestoring => 'Restoring keys…';
@@ -2350,7 +2357,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateRestoreNoBackup =>
-      'No key backup. Link from the primary or reset.';
+      'There is no key backup. Make words on the phone where your account is open, or start over.';
 
   @override
   String get linkGateRestoreFailed => 'Restore failed. Try again.';
@@ -2364,7 +2371,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateWordsStartFresh =>
-      'Your words here erase the old messages on this phone and sign out the phone you use now. Save the message history on that phone first: Settings, Privacy and Safety.';
+      'Your words here erase the old messages on this phone and sign out the other phone, where your account is open now. Save the message history on that other phone first: Settings, Privacy and Safety.';
 
   @override
   String get linkGateWordsOutdated =>
@@ -2382,14 +2389,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Found your words? Enter them below; the countdown then ends by itself.';
 
   @override
-  String get devicesBackupMissing => 'No key backup. Create a recovery phrase.';
-
-  @override
   String get devicesCreateBackupAction => 'Create recovery phrase';
 
   @override
   String get deviceRevokedRestoredNotice =>
-      'Account restored on another device. Link this one again.';
+      'Your account was opened on another phone with your 12 words.';
 
   @override
   String peerIdentityChangedSystemLine(String name) {
@@ -2679,7 +2683,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get secureAccountLockedNoKey =>
-      'The account is already locked, but the key of that lock is not on this device. This device cannot add or remove devices.';
+      'The account is already locked, but the key of that lock is not on this device. This device cannot remove other devices.';
 
   @override
   String get accountLockStateUnknownTitle =>

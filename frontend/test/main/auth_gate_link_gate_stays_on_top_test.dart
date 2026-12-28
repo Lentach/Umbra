@@ -64,6 +64,11 @@ class _ToggleGate extends EncryptionProvider {
   @override
   bool get needsDeviceLink => _gated;
 
+  /// The words stand open on the gate and ask the server about themselves until
+  /// it answers; nobody answers here.
+  @override
+  bool? get hasRecoveryPhrase => true;
+
   void raiseGate() {
     _gated = true;
     notifyListeners();
