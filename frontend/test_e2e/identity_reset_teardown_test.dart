@@ -1,6 +1,7 @@
 // §6.2 identity reset, END TO END against a real backend and a real Postgres:
 // the roster teardown (amendment (f)/(xxviii)) and falsification 12, the
-// per-device epoch claim.
+// per-device epoch claim. And removing ONE device (§5.5), which needs the same
+// thing: an account that still has a device from before linking was closed.
 //
 //   docker-compose up
 //   cd frontend && flutter test test_e2e/identity_reset_teardown_test.dart \
@@ -37,6 +38,8 @@ import 'dart:convert';
 
 import 'package:fireplace/services/device_list/device_authority_engine.dart';
 import 'package:fireplace/services/device_list/device_list_cache.dart';
+import 'package:fireplace/services/device_list/device_list_canonical.dart';
+import 'package:fireplace/services/session_refresh_exception.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
@@ -51,7 +54,7 @@ void main() {
   enableRealNetwork();
 
   // The skip lives on the GROUP, not on the test. A test-level `skip:` still
-  // runs the group's `setUpAll` — which registers an account and links a
+  // runs the group's `setUpAll` — which registers an account and seeds a
   // device — so the default run would pay this probe's whole cost, including
   // the registration the budget has no room for, to then skip it. Observed,
   // not assumed.
@@ -73,6 +76,40 @@ void main() {
         final rows = await e2eSql(sql);
         if (rows.isEmpty || rows.first.isEmpty) return null;
         return rows.first.first;
+      }
+
+      /// Gives carol a device as the ceremony used to leave one: none can be
+      /// linked any more (decision 175), but an account can still have one
+      /// from before. Its one-time pre-keys carry a marker to look for.
+      Future<void> seedDevice(int deviceId) async {
+        await e2eSql(
+          'UPDATE users SET "nextDeviceId" = ${deviceId + 1} '
+          'WHERE id = ${carol.userId} AND "nextDeviceId" = $deviceId;',
+        );
+        await e2eSql(
+          'INSERT INTO devices ("userId","deviceId","platform","isPrimary") '
+          "VALUES (${carol.userId}, $deviceId, 'harness', false);",
+        );
+        await e2eSql(
+          'INSERT INTO key_bundles ("userId","deviceId","registrationId",'
+          '"identityPublicKey","signedPreKeyId","signedPreKeyPublic",'
+          '"signedPreKeySignature") VALUES (${carol.userId}, $deviceId, '
+          "${4240 + deviceId}, '$carolIdentityPublic', 0, 'd$deviceId-spk', "
+          "'d$deviceId-spk-signature');",
+        );
+        await e2eSql(
+          'INSERT INTO one_time_pre_keys ("userId","deviceId","keyId",'
+          '"publicKey","identityPublicKey") '
+          "SELECT ${carol.userId}, $deviceId, k, "
+          "'carol-d$deviceId-otp-$runTag-' || k, "
+          "'$carolIdentityPublic' FROM generate_series(0, 2) AS k;",
+        );
+        expect(
+          await scalar(
+            'SELECT "nextDeviceId" FROM users WHERE id = ${carol.userId};',
+          ),
+          '${deviceId + 1}',
+        );
       }
 
       setUpAll(() async {
@@ -105,42 +142,148 @@ void main() {
         // trivial. Falsification 12 claims purge/claim/count stay strictly
         // inside `(identityPublicKey, deviceId)`. With ONE device that claim is
         // trivially true and the test cannot fail (§12 (xxxvi)), so the account
-        // gets a second device. None can be linked any more (decision 175), but
-        // an account can still have one from before: its rows are put there as
-        // the ceremony used to leave them, with one-time pre-keys carrying a
-        // marker this test can look for afterwards.
-        await e2eSql(
-          'UPDATE users SET "nextDeviceId" = 3 WHERE id = ${carol.userId} '
-          'AND "nextDeviceId" = $deviceTwoId;',
-        );
-        await e2eSql(
-          'INSERT INTO devices ("userId","deviceId","platform","isPrimary") '
-          "VALUES (${carol.userId}, $deviceTwoId, 'harness', false);",
-        );
-        await e2eSql(
-          'INSERT INTO key_bundles ("userId","deviceId","registrationId",'
-          '"identityPublicKey","signedPreKeyId","signedPreKeyPublic",'
-          '"signedPreKeySignature") VALUES (${carol.userId}, $deviceTwoId, '
-          "4242, '$carolIdentityPublic', 0, 'd2-spk', 'd2-spk-signature');",
-        );
-        await e2eSql(
-          'INSERT INTO one_time_pre_keys ("userId","deviceId","keyId",'
-          '"publicKey","identityPublicKey") '
-          "SELECT ${carol.userId}, $deviceTwoId, k, 'carol-d2-otp-$runTag-' || k, "
-          "'$carolIdentityPublic' FROM generate_series(0, 2) AS k;",
-        );
-        expect(
-          await scalar(
-            'SELECT "nextDeviceId" FROM users WHERE id = ${carol.userId};',
-          ),
-          '3',
-        );
+        // gets a second device.
+        await seedDevice(deviceTwoId);
       });
 
       tearDownAll(() {
         carol.dispose();
         recovering?.dispose();
       });
+
+      // Stands before the reset, which revokes every device there is.
+      test('§5.5: removing one device tells it, ends its session for good and '
+          'purges its keys, and leaves the device beside it alone', () async {
+        const removedId = 3;
+        await seedDevice(removedId);
+
+        // A session of its own, through the real refresh door: the row stands
+        // for the one the ceremony used to issue.
+        final sessionId = await scalar('SELECT gen_random_uuid();');
+        final refreshToken = '$sessionId.remove-probe-$runTag';
+        await e2eSql(
+          'INSERT INTO refresh_tokens '
+          '(id,user_id,token_hash,expires_at,device_id) '
+          "VALUES ('$sessionId', ${carol.userId}, "
+          "encode(sha256('$refreshToken'::bytea), 'hex'), "
+          "now() + interval '1 day', $removedId);",
+        );
+        final session = await carol.api.refreshSession(refreshToken);
+        final removed = E2eClient('gone', baseUrl)..adoptAccountFrom(carol);
+        addTearDown(removed.dispose);
+        removed.accessToken = session['access_token'] as String;
+        await removed.connectSocket();
+
+        Future<Map<String, dynamic>> currentAuth() async =>
+            ((await carol.fetchDeviceList(carol.userId))['authorization']
+                    as Map)
+                .cast<String, dynamic>();
+
+        /// The stored list one version on, with [removedId] live or revoked.
+        Future<Map<String, dynamic>> signNext({int? revokedAtMs}) async {
+          final stored = parseCanonicalDeviceList(
+            base64Decode((await currentAuth())['listCanonical'] as String),
+          );
+          return carolEngine.signList(
+            DeviceList(
+              userId: carol.userId,
+              version: stored.version + 1,
+              devices: [
+                for (final d in stored.devices)
+                  if (d.deviceId != removedId) d,
+                DeviceListEntry(
+                  deviceId: removedId,
+                  platform: 'harness',
+                  addedAtMs: DateTime.now().millisecondsSinceEpoch,
+                  revokedAtMs: revokedAtMs,
+                ),
+              ],
+            ),
+          );
+        }
+
+        final listed = await carol.updateDeviceList(await signNext());
+        expect(listed['success'], isTrue, reason: '$listed');
+        final before = await currentAuth();
+        final revoking = await signNext(
+          revokedAtMs: DateTime.now().millisecondsSinceEpoch,
+        );
+
+        // The primary holds the only key that signs lists: it cannot go.
+        final self = await carol.revokeDevice({'deviceId': 1, ...revoking});
+        expect(self['error'], 'cannot_revoke_self', reason: '$self');
+
+        // Honestly signed, but this list still calls the device live. Peers
+        // follow the list, so they would go on sending to it.
+        final mismatch = await carol.revokeDevice({
+          'deviceId': removedId,
+          'listCanonical': before['listCanonical'],
+          'listSignature': before['listSignature'],
+        });
+        expect(mismatch['error'], 'list_device_mismatch', reason: '$mismatch');
+        expect(
+          (await currentAuth())['listCanonical'],
+          before['listCanonical'],
+          reason: 'a refusal writes nothing',
+        );
+
+        carol.events.discard('deviceListChanged');
+        final result = await carol.revokeDevice({
+          'deviceId': removedId,
+          ...revoking,
+        });
+        expect(result['success'], isTrue, reason: '$result');
+
+        final notice = await removed.events.next(
+          'deviceRevoked',
+          reason: 'the removed device must learn WHY its session ended',
+        );
+        expect(notice, containsPair('deviceId', removedId));
+        await carol.events.next(
+          'deviceListChanged',
+          where: (p) => p is Map && p['listVersion'] == result['listVersion'],
+          reason: 'the account learns that the list moved',
+        );
+        expect(
+          (await currentAuth())['listCanonical'],
+          revoking['listCanonical'],
+          reason: 'the stored list is byte for byte what the primary signed',
+        );
+
+        final again = await carol.revokeDevice({
+          'deviceId': removedId,
+          ...revoking,
+        });
+        expect(again['error'], 'already_revoked', reason: '$again');
+
+        // Its access token is still good, and buys nothing at either door.
+        removed.socketService.disconnect();
+        final refused = await removed.connectExpectingRevoked();
+        expect(refused['deviceId'], removedId);
+        await expectLater(
+          carol.api.refreshSession(refreshToken),
+          throwsA(
+            isA<SessionRefreshInvalidException>().having(
+              (e) => e.deviceRevoked,
+              'deviceRevoked',
+              isTrue,
+            ),
+          ),
+        );
+
+        // Its keys are gone, those of the device beside it are not.
+        Future<List<List<String>>> perDevice(String table) => e2eSql(
+          'SELECT "deviceId", count(*) FROM $table '
+          'WHERE "userId" = ${carol.userId} AND "deviceId" <> 1 '
+          'GROUP BY 1 ORDER BY 1;',
+        );
+        expect(await perDevice('key_bundles'), [
+          ['$deviceTwoId', '1'],
+        ]);
+        expect(await perDevice('one_time_pre_keys'), [
+          ['$deviceTwoId', '3'],
+        ]);
+      }, timeout: const Timeout(Duration(minutes: 2)));
 
       test(
         'the replacement is refused until the SQL-aged sweep authorizes it, then '

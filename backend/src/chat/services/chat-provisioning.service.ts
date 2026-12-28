@@ -61,11 +61,13 @@ function socketUserId(client: Socket): number | undefined {
  * every other mutation. `ephPubN` never transits here at all (amendment (c) —
  * it is QR/manual-code only), so no payload, field, or log line may carry it.
  *
- * Closed since decision 175: no stage can be opened any more, so everything
- * below only answers `unknown_stage` to an app that still holds an old id.
+ * Closed since decision 175: `openProvisioning` answers {@link LINKING_CLOSED}
+ * and no stage can exist any more, so every other event here only answers
+ * `unknown_stage`, to an app that still holds an old id.
  *
  * Contract style matches chat-device-list: request-event → response-event,
- * refusals as `success:false` answers with stable codes. A stage lookup miss
+ * refusals as `success:false` answers, with stable codes for all but that
+ * sentence. A stage lookup miss
  * is ALWAYS answered `unknown_stage` — expiry, foreign account, and genuinely
  * unknown ids are deliberately indistinguishable to the caller.
  */
