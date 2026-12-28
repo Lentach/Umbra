@@ -309,6 +309,8 @@ void main() {
             reason: 'a phone that is online must learn that it is out',
           );
           expect(heard, containsPair('deviceId', 1));
+          // The sentence at its sign-in page is chosen by this word.
+          expect(heard, containsPair('reason', 'reset'));
           carol.socketService.disconnect();
           final refused = await carol.connectExpectingRevoked();
           expect(refused['deviceId'], 1);

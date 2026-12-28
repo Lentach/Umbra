@@ -433,6 +433,8 @@ void main() {
             reason: 'a phone that is online must learn that it is out',
           );
           expect(heard, containsPair('deviceId', 1));
+          // The sentence at its sign-in page is chosen by this word.
+          expect(heard, containsPair('reason', 'restored'));
           subject.socketService.disconnect();
           final refused = await subject.connectExpectingRevoked();
           expect(refused['deviceId'], 1);
