@@ -727,12 +727,12 @@ before the words are entered on the new one. Use EXACTLY this:
 > **Moving Umbra to a new phone.** Do not create a new account, and do not uninstall Umbra from the old
 > phone before you are done.
 >
-> **On the old phone first:** update Umbra. Then open Settings → Devices: it has to say that the account
-> is locked with your 12 words. If it does not, use the button there (if there is none, do this on your
-> main phone) and write the 12 words down on paper: they are the only quick way back if you lose the
-> phone. Last of all, with the internet on: Settings → Privacy and Safety → save your message history,
-> keep the file and its password, come back to Umbra, wait for "Backup saved" and leave it open for a
-> minute. If you add or remove a friend after that, save the file again.
+> **On the old phone first, with the internet on:** update Umbra. Then open Settings → Devices: it has to
+> say that the account is locked with your 12 words. If it does not, use the button there (if there is
+> none, do this on your main phone) and write the 12 words down on paper: they are the only quick way back
+> if you lose the phone. Last of all: Settings → Privacy and Safety → save your message history, keep the
+> file and its password, come back to Umbra, wait for "Backup saved" and leave it open for a minute. If
+> you add or remove a friend after that, save the file again.
 >
 > **Then on the new phone:** install the app, sign in with the SAME username and password, and enter
 > the 12 words. Your friends are there. The old phone is signed out, and its messages cannot be opened
@@ -741,9 +741,10 @@ before the words are entered on the new one. Use EXACTLY this:
 > **Never delete your account, and on the phone never uninstall or use "Clear storage"**: that destroys
 > the history on it.
 
-Why the update comes first: the sentence on the Devices page is new in the version that takes linking
-away (up to 0.2.153 the page offers to link a device), and only since 0.2.153 a saved history file sends
-the newest friends up at once. Without a file and without new words a change goes up within six hours; who
+Send it only once the version that takes linking away is offered. Why the update comes first: the
+sentence on the Devices page is new in that version (up to 0.2.153 the page offers to link a device),
+and only since 0.2.153 a saved history file sends the newest friends up at once. Without a file and
+without new words a change goes up within six hours while the app runs, else at its next start; who
 moves before that misses a new friend and has a removed one back (#518, point 2).
 
 A Play listing must state **one account on one phone, moved with the 12 words**.
