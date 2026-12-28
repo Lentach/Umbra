@@ -337,6 +337,15 @@ signature.
 - **0.2.152 is taken** by the way-back file (20152, the plain code of `v0.2.145`; `way-back.md` there), so the next version is 0.2.153, the web's
   included. The offer goes back by `.env.bak.pre-apk-0.2.151`, the server image is `rollback-166b4add`.
 
+**Build record — 0.2.153, 2026-12-28 (tag `v0.2.153` on `bc6b8f3e`, all checks green; Android only, the web stays 0.2.151; signed, tried, offered to the apps since 2026-12-28 01:59 UTC).**
+versionCode `20153`. The move to a new phone: #520, #521, #523 to #525 (the server half #519 is live since 2026-12-27), and the message box of #529. GitHub's unsigned file: 56,596,347 bytes,
+SHA256 `81c5cb76d1cbff900184ffb60364662ddff09a6f7ac4c3791b490d7aca56590c`. Signed on the PC with `sign-ci-apk.ps1 -Tag`: 56,600,495 bytes, SHA256
+`6b2f1b89304fddd199654ba61752503e974c5804b573b3dc710b0f0f4c72271c`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the signature.
+- **Tried:** `messaging-refactor-archive/release-0.2.153/android.md`, before the tag, with GitHub's own build of pull request #533 (unsigned `f62ffbae1eda873e3478ee9fd677fdbcc9d23c8359175c89429e6de734b6861e`): the
+  same tree. Entry by entry only `libapp.so` differs from the tag's file: the machine code is identical, the texts are the same but for commit and time. A build on the PC would not do for this: `libwebcrypto.so` comes out different there.
+- **0.2.154 is taken** by the way-back file (20154, the plain code of `v0.2.151`; `way-back.md` there), so the next version is 0.2.155, the web's
+  included. The offer goes back by `.env.bak.pre-apk-0.2.153`, the server image is `rollback-671fcfa0`.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
@@ -470,6 +479,7 @@ What decides is an update over a real history, not a fresh install. In this orde
 
 1. **Before the tag:** which Android has the phone that decides, and is somebody signed in on it? The published version with a history, the new one over it, on that Android as well. Recipe, ten minutes: `docs/plans/messaging-refactor-archive/release-0.2.137/android.md`.
 2. **The way back, before the tag too:** it is forward only, with the old code under a higher number, and the old code may not fit the new data. `way-back.md` in the same folder.
+   **Since 0.2.153 the file is tried before the tag:** the pull request with the version number builds it (artifact `umbra-unsigned-apk`, 14 days), signed for tries it goes to a test server on a rooted emulator, the app's own offer too (`release-0.2.153/android.md`, "Recipe"). After the tag only the three `libapp.so` may differ, and in them: the same size and layout, **not one byte of machine code** (`.text`), no text but commit and build time. The data table (`.rodata`) differs in about 12 percent (778,367 of 6,699,200 bytes on arm64; 5 percent of the whole file), because two other constant texts put it in another order. Proved by a control: the same `app.dill` with both pairs of commit and time through Flutter's `gen_snapshot`: 0 bytes of code, 778,240 of data; the same input twice is identical. So no limit of bytes decides, but `so-check.py` (private kit, `designs/android-update-kit/0.2.153/`).
 3. Tag, GitHub's build, signature ("Build in CI" above). GitHub's page is public at once; no app looks there.
 4. **The very file on an emulator, against the live server,** before it goes to the server: two throwaway accounts, the published version with a history, the file over it, deleted the same day.
 5. The file and its `.sha256` into `~/fireplace/apk/`. `GET /version` still offers the old one, so nobody is told.
