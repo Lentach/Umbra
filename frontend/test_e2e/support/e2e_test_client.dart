@@ -596,6 +596,20 @@ class E2eClient {
     return (answer as Map).cast<String, dynamic>();
   }
 
+  /// Emits `revokeDevice` (§5.5) and returns the server's
+  /// `deviceRevocationCompleted` answer.
+  Future<Map<String, dynamic>> revokeDevice(
+    Map<String, dynamic> payload,
+  ) async {
+    events.discard('deviceRevocationCompleted');
+    socketService.socket!.emit('revokeDevice', payload);
+    final answer = await events.next(
+      'deviceRevocationCompleted',
+      reason: '$label revokeDevice answer',
+    );
+    return (answer as Map).cast<String, dynamic>();
+  }
+
   /// Emits `getDeviceList` for THIS account and returns the `deviceList`
   /// answer: `{userId, authorization: {...} | null}`.
   ///
