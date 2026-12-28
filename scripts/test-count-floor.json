@@ -1,0 +1,10 @@
+{
+  "backend": {
+    "tests": 1053,
+    "suites": 57
+  },
+  "frontend": {
+    "tests": 6545,
+    "skipped": 1
+  }
+}

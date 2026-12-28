@@ -1,4 +1,4 @@
-- Shared main checkout on `master`: stage by explicit path only, never `git add -A`; push `git push origin HEAD:master`.
+- Shared main checkout on `master`: stage by explicit path only, never `git add -A`; nothing is pushed to `master`, a pull request with a green `CI gate` goes there (`docs/agents/testing-and-ci.md` "The gate").
 - Never `git commit --no-verify`; never trim a fresh session summary to fit the gate — move detail out.
 - Never `gh run list`; CI = `gh api repos/Lentach/Umbra/commits/master/check-runs`.
 - Never `git revert 0cbf17b`; before a composer/attachment-picker change read `frontend/docs/composer-media.md`; a behaviour change there needs a repro.

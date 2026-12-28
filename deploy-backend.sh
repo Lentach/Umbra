@@ -5,8 +5,20 @@
 # GET /version, then recreates only the backend container. The frontend is deployed
 # separately from a dev PC via deploy-web.ps1 (the 2 GB VM cannot build Flutter web).
 #
-# Usage (on the VM):  cd ~/fireplace && ./deploy-backend.sh
+# Usage (on the VM):  cd ~/fireplace && ./deploy-backend.sh <full commit number>
+#   After a change of .env alone:     ./deploy-backend.sh "$(git rev-parse HEAD)"
+#
+# It deploys exactly the commit you checked, never "the newest": another merge a minute
+# before the deploy, or documents merged since, change nothing. Forward only; the way back
+# is in .omp/rules/production-vm-deploy.md. Self-test: scripts/deploy-backend.selftest.sh.
 set -euo pipefail
+
+TARGET="${1:-}"
+if (( $# != 1 )) || [[ ! "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "ERROR: name the commit to deploy, all 40 signs: ./deploy-backend.sh <full commit number>" >&2
+  echo "       (the one whose CI you have just seen green; nothing was changed)" >&2
+  exit 2
+fi
 
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 cd "$REPO_DIR"
@@ -15,8 +27,25 @@ COMPOSE_FILE="docker-compose.prod.yml"
 ENV_FILE="$REPO_DIR/.env"
 CONTAINER="fireplace-backend-1"
 
-echo "==> git pull"
-git pull --ff-only
+# The commit must be on the branch that is checked out here (master, or a branch under test).
+if ! BRANCH="$(git symbolic-ref --quiet --short HEAD)"; then
+  echo "ERROR: $REPO_DIR is on no branch. Nothing was changed." >&2
+  exit 1
+fi
+echo "==> git fetch"
+git fetch --quiet origin
+if ! git merge-base --is-ancestor "$TARGET" "origin/$BRANCH" 2>/dev/null; then
+  echo "ERROR: $TARGET is not on origin/$BRANCH. Nothing was changed." >&2
+  exit 1
+fi
+echo "==> $BRANCH to $TARGET"
+git merge --ff-only --quiet "$TARGET"
+# An older commit is "already up to date" for git: the folder would stay on the newer one.
+if [[ "$(git rev-parse HEAD)" != "$TARGET" ]]; then
+  echo "ERROR: this folder stands on $(git rev-parse HEAD), which is newer. This script only goes forward;" >&2
+  echo "       the way back: .omp/rules/production-vm-deploy.md. Nothing was changed." >&2
+  exit 1
+fi
 
 # --- version metadata (makes GET /version report the real pubspec semver + commit) ---
 GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
