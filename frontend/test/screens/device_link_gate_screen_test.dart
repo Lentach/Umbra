@@ -567,6 +567,32 @@ void main() {
       await teardown(tester);
     });
 
+    // An old phone found again after a start over on another one. Its only
+    // other door is the reset, which would sign that other phone out.
+    testWidgets('none work and this phone has old messages: it says so all the '
+        'same, and new words made meanwhile still wait for a tap', (
+      tester,
+    ) async {
+      final encryption = _FakeEncryption(
+        startsFresh: true,
+        incomplete: true,
+        wordsWork: false,
+      );
+      await tester.pumpWidget(gateHost(encryption));
+      await pumpFrames(tester);
+
+      expect(find.text(l10n.linkGateStaleBody), findsOneWidget);
+      expect(find.text(l10n.linkGateWordsOutdated), findsOneWidget);
+      expect(field, findsNothing);
+
+      encryption.change(() => encryption.wordsWork = true);
+      await pumpFrames(tester);
+      expect(field, findsNothing);
+      expect(openButton, findsOneWidget);
+
+      await teardown(tester);
+    });
+
     testWidgets(
       'this phone has old messages: it says that they go, and takes no words '
       'before a tap, also while a reset counts down',
@@ -583,6 +609,9 @@ void main() {
         expect(find.text(l10n.linkGateScanBody), findsNothing);
         expect(field, findsNothing);
         expect(encryption.asked, 0);
+        // The old phone is the one in the hand here.
+        expect(find.text(l10n.linkGateOldPhoneHint), findsNothing);
+        expect(find.text(l10n.linkGateOtherPhoneHint), findsOneWidget);
 
         await tester.ensureVisible(openButton);
         await tester.tap(openButton);

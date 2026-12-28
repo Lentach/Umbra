@@ -157,8 +157,13 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
       ],
     ];
 
+    // Where the old messages would go only a tap opens the field; that no words
+    // work opens none, so it is said there too.
     _follow(
-      open: _chosen || busy || (widget.opensItself && !startsFresh),
+      open:
+          _chosen ||
+          busy ||
+          (widget.opensItself && (!startsFresh || wordsWork == false)),
       wordsWork: wordsWork,
     );
     if (!_open) {

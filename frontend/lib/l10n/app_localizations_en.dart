@@ -791,6 +791,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No words, but your old phone works? Make them there: Settings, Recovery key.';
 
   @override
+  String get linkGateOtherPhoneHint =>
+      'No words? Make them on the phone you use now: Settings, Recovery key.';
+
+  @override
   String get linkGateNoPrimaryQuestion => 'No words and no old phone?';
 
   @override
@@ -2676,7 +2680,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get secureAccountLockedNoKey =>
-      'The account is already locked, but the key of that lock is not on this device. This device cannot add or remove devices.';
+      'The account is already locked, but the key of that lock is not on this device. This device cannot remove other devices.';
 
   @override
   String get accountLockStateUnknownTitle =>

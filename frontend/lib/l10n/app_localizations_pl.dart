@@ -803,6 +803,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie masz słów, ale stary telefon działa? Utwórz je na nim: Ustawienia, Klucz odzyskiwania.';
 
   @override
+  String get linkGateOtherPhoneHint =>
+      'Nie masz słów? Utwórz je na telefonie, którego teraz używasz: Ustawienia, Klucz odzyskiwania.';
+
+  @override
   String get linkGateNoPrimaryQuestion =>
       'Nie masz ani słów, ani starego telefonu?';
 
@@ -2719,7 +2723,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get secureAccountLockedNoKey =>
-      'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.';
+      'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się usuwać innych urządzeń.';
 
   @override
   String get accountLockStateUnknownTitle =>

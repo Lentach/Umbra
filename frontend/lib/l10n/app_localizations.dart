@@ -1406,6 +1406,12 @@ abstract class AppLocalizations {
   /// **'Nie masz słów, ale stary telefon działa? Utwórz je na nim: Ustawienia, Klucz odzyskiwania.'**
   String get linkGateOldPhoneHint;
 
+  /// No description provided for @linkGateOtherPhoneHint.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie masz słów? Utwórz je na telefonie, którego teraz używasz: Ustawienia, Klucz odzyskiwania.'**
+  String get linkGateOtherPhoneHint;
+
   /// No description provided for @linkGateNoPrimaryQuestion.
   ///
   /// In pl, this message translates to:
@@ -4661,7 +4667,7 @@ abstract class AppLocalizations {
   /// No description provided for @secureAccountLockedNoKey.
   ///
   /// In pl, this message translates to:
-  /// **'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się dodawać ani usuwać urządzeń.'**
+  /// **'Konto jest już zablokowane, ale klucz tej blokady nie jest na tym urządzeniu. Z tego urządzenia nie da się usuwać innych urządzeń.'**
   String get secureAccountLockedNoKey;
 
   /// No description provided for @accountLockStateUnknownTitle.

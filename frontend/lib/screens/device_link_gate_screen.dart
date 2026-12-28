@@ -115,7 +115,9 @@ class _DeviceLinkGateScreenState extends State<DeviceLinkGateScreen> {
     if (!checkingOnly && encryption.hasRecoveryPhrase != false) {
       children.add(
         Text(
-          l10n.linkGateOldPhoneHint,
+          encryption.restoreMayStartFresh
+              ? l10n.linkGateOtherPhoneHint
+              : l10n.linkGateOldPhoneHint,
           key: const Key('link-gate-old-phone-hint'),
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall?.copyWith(

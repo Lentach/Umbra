@@ -374,7 +374,7 @@ the account's identity keys survive logout on that device, so the §6.1 lock has
 Only the true fresh-install state (what a friend's phone is in) reaches the gate.
 
 Two flow facts this run pinned down, both un-recorded before:
-- **Enabling linking forces a recovery phrase first** — `Włącz łączenie` routes to the recovery-key
+- **Enabling linking forces a recovery phrase first** — `Włącz łączenie` (`Zablokuj konto` since decision 175) routes to the recovery-key
   screen with NO "Później" escape, and the 12 words + a word challenge must be completed before the
   device becomes primary. Budget for it when writing user instructions.
 - **A keyless login RE-MINTS the identity on an UN-ENROLLED account** — diag logs
@@ -698,90 +698,48 @@ Android Developers "Sign your app" (https://developer.android.com/studio/publish
 differently, so follow whatever the live Console says. The labels above are quotes from those pages,
 not from a Console session; no Play account exists yet.
 
-## User wording (APK) — rewritten 2026-09-13: LINK THE DEVICE, never a new account
+## User wording (APK): the 12 words open the account on a new phone
 
-**Multi-device is LIVE on prod** (verified 2026-09-13: `/version` → `0.2.41 / 49c77c10`,
-`/version.json` → `0.2.41 / 9d13d25`; `git merge-base --is-ancestor 2c553b2 <each>` passes for the
-PR #144 merge). The previous "NEW ACCOUNTS ONLY / one account works on one device" text was written
-while #144 was merged-but-undeployed and is now simply false.
-
-The model (`docs/design/multi-device.md` §1, §5.1, §8): one account = **1 primary + up to 2 linked
-= 3 concurrent devices**; adding one REQUIRES physical possession of the primary (QR + SAS word
-comparison; the QR is a link step, never a credential — I3). **Logging in does not create a
-device**: `resolveLoginDeviceId` (`backend/src/auth/auth.service.ts:158`) hands a fresh install the
-LIVE PRIMARY's id.
+**No app links a second device any more (decision 175).** One account works on one phone, and moves to
+the next one with its 12 words. An account that linked a second device before keeps it until it is
+removed or signs out. **Signing in does not create a device**: `resolveLoginDeviceId`
+(`backend/src/auth/auth.service.ts`) hands a fresh install the LIVE PRIMARY's id.
 
 Two starting states, and they do NOT behave the same:
 
-1. **Account already enrolled** (linked devices enabled on the primary): the §6.1 registration lock
-   refuses a password-only identity replacement — device-proven 2026-09-13, logcat reads
-   `[EncryptionService] Identity incomplete — refusing to regenerate` — and `AuthGate` renders
-   `DeviceLinkGateScreen` (`frontend/lib/screens/device_link_gate_screen.dart:24-35`).
-   **The gate used to be COVERABLE — FIXED in 0.2.42 (`23be77d`, issue #175).** On 0.2.41 a route
-   pushed AFTER the verdict rendered on top (`MainShell` keeps BUILDING under `Offstage`, and its
-   pending-notification consumer replayed the previous account's tap), so the user met a keyless
-   `[encrypted]` shell and had to press Back. Now `DeviceLinkGateRouteGuard` removes page routes
-   pushed while gated, and the cold-start tap is delivered once per process. Re-verified on the
-   0.2.42 APK: the same sequence lands on the gate, and the gate's own scanner still opens.
-2. **Account NOT enrolled** (linking never enabled) — **the re-mint is device-proven (a `pm clear`
-   install logged in with no gate), but the FLIP-FLOP itself is still INFERENCE, never
-   exercised:** §6.1 is not armed (§8, amendment
-   (lxxiii)), so the phone re-mints the identity **into the primary slot** — and because every
-   client
-   re-uploads its key bundle on EVERY socket connect (`encryption_provider.dart`), two live devices
-   then clobber each other's identity epoch on every reconnect: a permanent flip-flop that burns
-   both sides' prekeys and spams identity notices. **Enable linking on the web FIRST, then link the
-   phone.** Never install-and-log-in on an un-enrolled account while the PWA is still live.
-   **A recovery phrase protects an un-enrolled account only since 0.2.114, and only its keys.** Before
-   that a login after `pm clear` re-minted silently, also with 12 words saved (device-proven
-   2026-09-13). Now "Wpisz 12 słów, aby zachować klucze" (`KeepKeysWordsScreen`) asks for the words
-   BEFORE new keys are made; going on without them re-mints as described here. With the words the old
-   identity comes back, but the friends' messages do not arrive afterwards (#522).
-   **And the peer does not merely see a muted note:** the "nowe urządzenie — klucze
-   zaktualizowane" line is only half of it — their next send hard-fails with
-   `AccountIdentityMismatch` until they confirm the new safety number (full account in
-   § "What a reinstall / Clear storage costs" below).
+1. **The account is locked** (sign-up in the app does it; else Settings, Devices, "Zablokuj konto"): the
+   §6.1 registration lock refuses keys that come with the password alone, and `AuthGate` renders
+   `DeviceLinkGateScreen`, "Przenieś tu swoje konto", with the field for the 12 words open. The words
+   bring the same keys, the friends see no key change, and the old phone is signed out.
+2. **The account is NOT locked: lock it BEFORE installing the app on another phone.** §6.1 is not armed
+   (`docs/design/multi-device.md` §8, amendment (lxxiii)), so a second install makes new keys **in the
+   primary slot**, and because every client re-uploads its key bundle on EVERY socket connect, two live
+   installs clobber each other's keys at every reconnect (the re-mint is device-proven, the flip-flop
+   INFERENCE). Since 0.2.114 "Wpisz 12 słów, aby zachować klucze" (`KeepKeysWordsScreen`) asks for the
+   words BEFORE new keys are made, where the account has them; the old identity comes back, but the
+   friends' messages do not arrive afterwards (#522). Without the words the friends' next send hard-fails
+   with `AccountIdentityMismatch` until they confirm the new safety number (§ "What a reinstall / Clear
+   storage costs" below).
 
-History does NOT transfer on link (Phase 4 "history-on-link" is unbuilt, §9): the phone starts
-empty and fills from new traffic. Old history stays readable on the device that already has it.
+The messages do NOT come along: they come from the history file, which has to be saved on the old phone
+before the words are entered on the new one. Use EXACTLY this:
 
-**Device-proven 2026-09-13** on the 0.2.41 release APK (Pixel_7 AVD, prod backend): enroll → code
-→ SAS `334 092` identical on both screens → approve on primary → `android · #2` in the device
-list → gate closes → self-sync works. Corrections the run forced on the earlier draft:
-the PRIMARY must be an INSTALLED PWA **to ENABLE linking** — that gate sits inside the
-`notEnrolled` branch (`devices_screen.dart:426`, a plain tab shows only "Najpierw zainstaluj Umbra
-jako aplikację"); once the account IS enrolled the browser-tab case gets only an informational
-nudge (`:468`) and `devices-link-a-device` still renders (`:485`), so **an enrolled account can
-approve a new device from a plain tab**. The ceremony is
-SYMMETRIC (both sides display a code — `.web.p` and `.android.n`; either side may scan or type
-the other's), and the comparison code is a **6-digit number, not words**. Use EXACTLY this:
+> **Moving Umbra to a new phone.** Do not create a new account, and do not uninstall Umbra from the old
+> phone before you are done.
+>
+> **On the old phone first:** Settings → Devices has to say that the account is locked with your 12
+> words. If it does not, lock it there and write the 12 words down on paper: they are the only quick way
+> back if you lose the phone. Then Settings → Privacy and Safety → save your message history, and keep
+> the file and its password.
+>
+> **Then on the new phone:** install the app, sign in with the SAME username and password, and enter
+> the 12 words. Your friends are there at once. The old phone is signed out, and its messages cannot be
+> opened there any more. Read the history file in under Settings → Privacy and Safety.
+>
+> **Never delete your account, and on the phone never uninstall or use "Clear storage"**: that destroys
+> the history on it.
 
-> Umbra for Android joins your existing account as a second device — **do not create a new
-> account**.
->
-> **On your computer/phone browser first:** Umbra must be INSTALLED as an app (browser menu →
-> Install / Add to Home Screen), otherwise the Devices screen only tells you to install it. Then:
-> Settings → Devices → **turn on linking**. You will be asked to write down 12 recovery words —
-> do it, on paper; they are the only way back if you lose the device.
->
-> **Then on the phone:** install the app, log in with the SAME username and password. The app
-> shows a "Link this device" screen with a QR code.
->
-> **Now connect them:** on the primary, Settings → Devices → **Link device**. It shows its own QR
-> code, and the phone can scan it — or scan/paste the phone's code there instead. Either
-> direction works. Both screens then show **the same 6-digit number**: check they match, then
-> approve on the primary.
->
-> Your old messages stay where they are — the phone starts from "Earlier messages aren't available
-> on this device" and receives everything sent from then on. Up to three devices per account.
-> **Never delete your account, never clear site data, and on the phone never uninstall or use
-> "Clear storage"** — that destroys that device's history. iPhone: keep using the web app as-is.
->
-> If the phone lands in a chat showing `[encrypted]` instead of the link screen, press Back — the
-> link screen is behind it.
-
-A Play listing must state **up to 3 devices per account, and adding one needs the first device in
-hand** — the old "one account, one device" claim must not ship.
+A Play listing must state **one account on one phone, moved with the 12 words**.
 
 ## What a reinstall / "Clear storage" costs — SETTLED 2026-09-13, NOT a ship-blocker
 
@@ -805,9 +763,9 @@ Device-proven on the shippable 0.2.42 APK (`7818786…`, Pixel_7 AVD, prod) acro
   appears as soon as your keys change, so they can clear it before they ever type** — on 0.2.42
   and earlier the default hid it behind a calm note and the first symptom was their message
   bouncing with "Ponów".
-- **The way to avoid the confirmation:** linked devices ON + the 12 words on paper. Then a
+- **The way to avoid the confirmation:** the account locked + the 12 words on paper. Then a
   reinstall meets the gate's "Mam frazę odzyskiwania", the SAME identity comes back, and no peer
-  sees a key change. With linking off a build before 0.2.114 re-mints silently; since then the login
+  sees a key change. Without the lock a build before 0.2.114 re-mints silently; since then the login
   asks for the 12 words first, where the account has them, but the friends' messages do not arrive
   afterwards (#522).
   **It is not completely free:** the restore REBINDS the device id, so a friend whose app was
@@ -821,8 +779,8 @@ Add this to the friend-facing text:
 > gone for good — and everyone you chat with has to confirm your new security code once before
 > their messages reach you again. Their app shows "Klucze … się zmieniły. Dotknij, aby sprawdzić";
 > they tap it and confirm the codes match, and that's it. If they miss it, their next message to
-> you bounces with "Ponów" until they do. To avoid the whole thing: turn on linked devices, write
-> the 12 words down on paper, and after a reinstall use **"Mam frazę odzyskiwania"** instead of
+> you bounces with "Ponów" until they do. To avoid the whole thing: lock the account (Settings → Devices),
+> write the 12 words down on paper, and after a reinstall use **"Mam frazę odzyskiwania"** instead of
 > just logging in — that brings the same keys back, so nobody has to confirm a code. If a friend
 > had the app open while you did it, they may need to close and reopen it once before messages
 > flow again.
