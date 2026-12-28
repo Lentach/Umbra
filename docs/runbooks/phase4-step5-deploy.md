@@ -1,5 +1,7 @@
 # Phase 4 step 5 deploy: archive, drop, release
 
+**Done in November 2026.** Its commands are of that time: `deploy-backend.sh` needs a commit number since 2026-12-28 and goes only forward.
+
 One-off runbook for the release that drops the old server path (migration `0027`, PR #210). Authority: `docs/plans/metadata-privacy-decisions.md` 126–131. General deploy mechanics: `.omp/rules/production-vm-deploy.md`; APK: `docs/runbooks/android-release.md`.
 
 ## Gates (all before the owner is asked for the go)

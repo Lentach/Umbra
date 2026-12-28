@@ -17,9 +17,9 @@ npm test             # jest --config jest.config.json
 
 Other scripts: `npm run lint:check` (report only, what CI runs — use this one), `npm run knip` (CI gate), `npm run test:int` (Postgres integration suites), `npm run test:watch`, `npm run test:cov`, `npm run test:debug`, `npm run lint` (rewrites files), `npm run format`.
 
-Backend test count is documented in root `CLAUDE.md`, not here. CI captures backend Jest output and runs `node scripts/verify-claude-backend-test-counts.mjs --log backend/test-output.txt`.
+CI fails when tests get lost (`scripts/test-count-floor.json`; new tests need no edit): `node scripts/verify-test-counts.mjs backend --log <Jest output>`.
 
-Production backend deploy runs on the VM only: `cd ~/fireplace && ./deploy-backend.sh` (what it does → rt "Deploy script").
+Production backend deploy runs on the VM only: `cd ~/fireplace && ./deploy-backend.sh <full commit number>` (what it does → rt "Deploy script").
 
 ## 2. Runtime architecture
 

@@ -47,8 +47,8 @@ user's only path is uninstall, which destroys their Signal keys and history.
 
 ## Part 1 — `FIREBASE_SERVICE_ACCOUNT` on the VM
 
-⚠️ Heads-up before you start: step 5 runs `./deploy-backend.sh`, which pulls
-master. **Updated 2026-08-14:** the §2 hard-delete fix and `APP_VERSION 0.1.8`
+⚠️ Heads-up before you start: step 5 runs `./deploy-backend.sh`, which deploys
+the commit you name (until 2026-12-28 it took the newest master). **Updated 2026-08-14:** the §2 hard-delete fix and `APP_VERSION 0.1.8`
 this used to warn about shipped on 2026-08-05 (prod backend `7a845430`). Today
 the only unshipped backend commit is `f6e4aa8` (dev-dep lockfile + a
 media-cleanup mtime clamp) — no migration, no entity change, so the deploy is
@@ -84,7 +84,7 @@ sig-sealing is live and drained.
    and on the PC: delete the JSON from Downloads (and from the Recycle Bin).
 5. **Deploy the backend:**
    ```bash
-   cd ~/fireplace && ./deploy-backend.sh
+   cd ~/fireplace && ./deploy-backend.sh --same   # only .env changed
    ```
 6. **Verify:**
    ```bash

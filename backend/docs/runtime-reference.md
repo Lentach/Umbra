@@ -4,9 +4,9 @@ Detail relocated from `backend/CLAUDE.md` §1, §2, §3, §6 and §9. The one-li
 
 ## Deploy script (§1)
 
-Production backend deploy runs on the VM only (`cd ~/fireplace && ./deploy-backend.sh`).
+Production backend deploy runs on the VM only (`cd ~/fireplace && ./deploy-backend.sh <full commit number>`).
 
-`deploy-backend.sh` does `git pull --ff-only`, derives `APP_VERSION` from `frontend/pubspec.yaml`, validates `.env`, builds/up's `docker-compose.prod.yml`, waits for Docker health, curls local `/version` and `/health`.
+`deploy-backend.sh` moves the folder forward to exactly the named commit (it has to be on origin's branch; no number, an unknown or an older one is refused before anything is touched; `scripts/deploy-backend.selftest.sh` plays that in CI), derives `APP_VERSION` from `frontend/pubspec.yaml`, validates `.env`, builds/up's `docker-compose.prod.yml`, waits for Docker health, curls local `/version` and `/health`.
 
 ## Box module (§2)
 
