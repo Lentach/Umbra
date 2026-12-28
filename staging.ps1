@@ -19,7 +19,7 @@
 # Migration rehearsal workflow:
 #   .\staging.ps1 up ; .\staging.ps1 restore ~\fireplace-backups\chatdb-<ts>.dump.gpg
 #   .\staging.ps1 sql migration.sql ; .\staging.ps1 harness
-#   -> green? run the same SQL on the VPS, then ./deploy-backend.sh there.
+#   -> green? run the same SQL on the VPS, then ./deploy-backend.sh <full commit number> there.
 
 param(
     [Parameter(Position = 0)] [string]$Command = 'help',

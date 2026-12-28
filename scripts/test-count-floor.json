@@ -1,4 +1,5 @@
 {
+  "release": "0.2.153",
   "backend": {
     "tests": 1053,
     "suites": 57

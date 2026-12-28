@@ -6,17 +6,19 @@
 # separately from a dev PC via deploy-web.ps1 (the 2 GB VM cannot build Flutter web).
 #
 # Usage (on the VM):  cd ~/fireplace && ./deploy-backend.sh <full commit number>
-#   After a change of .env alone:     ./deploy-backend.sh "$(git rev-parse HEAD)"
+#   Only .env changed:                ./deploy-backend.sh --same      (the commit that runs now)
 #
 # It deploys exactly the commit you checked, never "the newest": another merge a minute
 # before the deploy, or documents merged since, change nothing. Forward only; the way back
 # is in .omp/rules/production-vm-deploy.md. Self-test: scripts/deploy-backend.selftest.sh.
+# A change of this script itself counts from the next deploy on: this run ends as it began.
 set -euo pipefail
 
 TARGET="${1:-}"
-if (( $# != 1 )) || [[ ! "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
+if (( $# != 1 )) || [[ "$TARGET" != --same && ! "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
   echo "ERROR: name the commit to deploy, all 40 signs: ./deploy-backend.sh <full commit number>" >&2
-  echo "       (the one whose CI you have just seen green; nothing was changed)" >&2
+  echo "       (the one whose CI you have just seen green), or --same when only .env changed." >&2
+  echo "       Nothing was changed." >&2
   exit 2
 fi
 
@@ -31,6 +33,21 @@ CONTAINER="fireplace-backend-1"
 if ! BRANCH="$(git symbolic-ref --quiet --short HEAD)"; then
   echo "ERROR: $REPO_DIR is on no branch. Nothing was changed." >&2
   exit 1
+fi
+# What lies in the folder goes into the image: an edited file, or a stray .sql among the
+# migrations, would go live under the number of a clean commit.
+DIRTY="$(git status --porcelain -- backend docker-compose.prod.yml frontend/pubspec.yaml)"
+if [[ -n "$DIRTY" ]]; then
+  echo "ERROR: files in $REPO_DIR that are not in the commit. Nothing was changed." >&2
+  echo "$DIRTY" >&2
+  exit 1
+fi
+if [[ "$TARGET" == --same ]]; then
+  LIVE="$(curl -fsS http://127.0.0.1:3000/version | sed -n 's/.*"gitCommit":"\([0-9a-f]\{7,40\}\)".*/\1/p')" || LIVE=""
+  if [[ -z "$LIVE" ]] || ! TARGET="$(git rev-parse --verify --quiet "$LIVE^{commit}")"; then
+    echo "ERROR: the running server does not say which commit it is. Name the number. Nothing was changed." >&2
+    exit 1
+  fi
 fi
 echo "==> git fetch"
 git fetch --quiet origin

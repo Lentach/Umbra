@@ -84,7 +84,7 @@ sig-sealing is live and drained.
    and on the PC: delete the JSON from Downloads (and from the Recycle Bin).
 5. **Deploy the backend:**
    ```bash
-   cd ~/fireplace && ./deploy-backend.sh "$(git rev-parse HEAD)"   # only .env changed
+   cd ~/fireplace && ./deploy-backend.sh --same   # only .env changed
    ```
 6. **Verify:**
    ```bash

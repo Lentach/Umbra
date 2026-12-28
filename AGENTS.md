@@ -22,7 +22,7 @@ The only project file Oh-My-Pi injects (it shadows root `CLAUDE.md`), so every l
 - Metadata-privacy decisions: `docs/plans/metadata-privacy-decisions.md` is the authority. Read it before asking or answering; ask the owner only OWNER-class questions, batched per phase (S8).
 - **Every code change is driven on a device before it is "done"**: built app on an Android emulator/phone or an iPhone, on the changed path. A browser, tests and CI do not count.
 - Never `--no-verify` (pre-commit: gitleaks + context budget). Never trim a fresh summary to fit — move detail out.
-- Prod: CI green first (`gh api repos/Lentach/Umbra/commits/master/check-runs`, never `gh run list`). Never `docker compose down -v` / `volume rm` / bare `up -d`. Never tell a user to clear site data.
+- Prod: CI green first, on the very commit that goes live (`gh api repos/Lentach/Umbra/commits/<sha>/check-runs`, never `gh run list`). Never `docker compose down -v` / `volume rm` / bare `up -d`. Never tell a user to clear site data.
 - Task end: `umbra-session-end`; fresh session: `umbra-session-start`.
 
 Keep this file under 3 000 bytes (the gate is 4 000): hard rules + pointers only. New facts go to `CLAUDE.md`, a tier file, an area doc, or `traps.md`.
