@@ -9,10 +9,10 @@ Until 2026-12-28 the numbers stood in root `CLAUDE.md` and had to match exactly:
 weeks changed that line, and pull requests conflicted on it. Now they are a floor:
 
 - **New tests need no edit.** Fewer passed tests or suites than the floor, or more skipped ones, is red.
-- **Removed on purpose:** lower the floor in the same pull request, where it shows.
-- **Every release commit raises it,** or what gets lost among the new tests is not seen: take the logs of a green
-  run, `node scripts/verify-test-counts.mjs backend --log <file> --update`, the same with `frontend` and one
-  `--log` per leg (`gh run download <run id> -p 'flutter-test-log-*'`, kept for a day).
+- **A new version number raises it:** a loss smaller than what was added since is not seen, so with a new version in
+  `pubspec.yaml` the two count steps are red until `release` and the counts follow. Write them into the release
+  commit at once: the last green run on `master` says them in its line `OK, backend: …` and `OK, frontend: …`.
+- **More tests removed than added since:** lower the floor in the same pull request, where it shows.
 - A local Flutter run without the native webcrypto library shows 15 fewer passed and 15 more skipped: nothing is lost.
 
 ## Backend integration suites
@@ -107,7 +107,9 @@ consecutive greens, so a wire regression now fails the CI run.
 
 ## The gate
 
-**Two rows decide about a merge: `CI gate` and `Secret scan (gitleaks)`.** `CI gate` is the last job of `ci.yml`: green
+**GitHub asks for two rows: `CI gate` and `Secret scan (gitleaks)`. Any other red row counts as well, for you:** the Kotlin
+tests, the APK and the iPhone build start only when their files change, so GitHub cannot ask for them.
+ `CI gate` is the last job of `ci.yml`: green
 when every job is green, or when only documents changed and nothing had to run (`scripts/ci-gate.mjs`). A job that is
 `skipped` is no proof of anything; the gate tells a skip that is meant from one that is not.
 
@@ -130,6 +132,8 @@ gh pr checks <n> --watch                                 # until `CI gate` is gr
 gh pr merge <n> --merge && git pull --ff-only            # --merge: after a squash the local master would not fit
 ```
 
+- A pull request onto another branch than `master` always runs everything, documents too: it can be pointed at `master` later.
+- Never `[skip ci]` in a commit text: no row reports then, and the pull request waits for ever. Push another commit.
 - A pull request from before 2026-12-28 has no row `CI gate` until its next push.
 - A merge of documents starts no `ci.yml` on `master`: no row "Backend tests", no `CI gate` there.
 - `gh run list --branch master` returned weeks-old rows twice

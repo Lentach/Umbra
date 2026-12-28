@@ -52,7 +52,9 @@ cd ~/fireplace
 ```
 
 No number, a short, unknown or older one: it refuses before it touches anything (forward only; back: "Way back of a release"
-below). **Only `.env` changed: `./deploy-backend.sh "$(git rev-parse HEAD)"`**, after a look that `/version` names that commit.
+below). It refuses too when files lie in the folder that are not in the commit.
+**Only `.env` changed: `./deploy-backend.sh --same`** takes the commit that runs now. **Is the folder on a commit from before
+2026-12-28, its old script ignores the number and takes the newest master:** first `git fetch && git merge --ff-only <full number>`.
 
 What it does: `git fetch`, forward to that commit → computes `APP_VERSION` (from `frontend/pubspec.yaml`), `GIT_COMMIT`,
 `BUILD_TIME` → `docker compose -f docker-compose.prod.yml build backend` → `up -d backend` →
@@ -207,7 +209,7 @@ cd ~/fireplace && mv -T frontend-build ~/web-bad && mv -T ~/web-rollback-<sha> f
 ```
 
 nginx: the header of `infra/nginx/fireplace.conf`. If the release changed `docker-compose.prod.yml`, check out
-the old commit first. With a migration in between, read the DEPLOY STATE in the diary's `LATEST.md` first: some
+the old commit first, and `git checkout master` right after: the deploy script refuses a folder on no branch. With a migration in between, read the DEPLOY STATE in the diary's `LATEST.md` first: some
 need a script from `migrations/down/` by hand.
 
 ## Contact inbox service (standalone, VM-only)
@@ -271,7 +273,7 @@ all of `/contact*`. Fastify + SQLite + web-push, one Docker container.
   the container unhealthy and fails the deploy). The dev compose (`NODE_ENV=development`) also
   auto-DDLs via TypeORM; prod does not.
 - **`.env`** in `~/fireplace/.env` is gitignored / not overwritten by `git pull`; it supplies all
-  secrets + origins for compose interpolation. After edits: `./deploy-backend.sh "$(git rev-parse HEAD)"`.
+  secrets + origins for compose interpolation. After edits: `./deploy-backend.sh --same`.
 - **Postgres:** DB name is **`chatdb`**: `docker compose -f docker-compose.prod.yml exec db psql -U postgres -d chatdb`.
   `pg_stat_statements` is preloaded (compose `command:`, since 2026-09-12; extension created in `chatdb`):
   `SELECT calls, mean_exec_time, left(query,80) FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;`
@@ -324,7 +326,7 @@ all of `/contact*`. Fastify + SQLite + web-push, one Docker container.
 - **Restore (media):** `gpg -d media-<ts>.tar.gz.gpg > /tmp/m.tgz` then
   `docker run --rm -v fireplace_media_storage:/data -v /tmp:/b alpine sh -c 'cd /data && tar xzf /b/m.tgz'`.
 - **Restore (.env):** MANUAL (never auto-clobbered): `gpg -d env-<ts>.gpg > /tmp/env.restored`, review,
-  then place at `~/fireplace/.env` and `./deploy-backend.sh "$(git rev-parse HEAD)"`.
+  then place at `~/fireplace/.env` and `./deploy-backend.sh --same`.
 - **Restart policy:** `docker-compose.prod.yml` sets `restart: unless-stopped` on backend + db
   (survives VM reboot). `deploy-backend.sh` runs `up -d` (both services) with the version env set,
   so it applies automatically. **NEVER run a bare `docker compose -f docker-compose.prod.yml up -d`
@@ -332,7 +334,7 @@ all of `/contact*`. Fastify + SQLite + web-push, one Docker container.
   Dockerfile default (`0.0.1 / unknown`). Always go through `./deploy-backend.sh`.
 - **Media volume ownership:** the backend runs as non-root `node` (uid 1000); `deploy-backend.sh`
   chowns `fireplace_media_storage` idempotently before `up -d`. If media uploads ever 500 with
-  EACCES, re-run `./deploy-backend.sh` (or the chown line from it) rather than widening permissions.
+  EACCES, re-run `./deploy-backend.sh --same` (or the chown line from it) rather than widening permissions.
 - **Uptime monitor (external):** point UptimeRobot / healthchecks.io at
   `https://fireplace.ignorelist.com/health` (expect `{"status":"ok","db":"ok"}`) so an outage pages
   you instead of being noticed by hand.
@@ -342,7 +344,7 @@ all of `/contact*`. Fastify + SQLite + web-push, one Docker container.
 - **Alarm:** `BOX_ALERT_URL` in `~/fireplace/.env` = a healthchecks.io check (Period 10 min, Grace
   30 min; the owner's account, email on). The reaper pings it every 10 min; `/fail` when any box total
   is ≥ 50 % of the open band or the ceiling. A missing ping (backend down) alerts too. After setting it:
-  `./deploy-backend.sh "$(git rev-parse HEAD)"` (never `restart`), then check the check turns green within 10 min.
+  `./deploy-backend.sh --same` (never `restart`), then check the check turns green within 10 min.
 - **Look:** `docker compose -f docker-compose.prod.yml exec -T db psql -U postgres -d chatdb -c 'select * from box_totals'`
   (ceiling 120 000 msgs / 6 GiB; open band 60 000 / 3 GiB) and the `[box] ceiling` / `[box] refusals` log lines.
 - **Purge (operator, during an incident only):** dry run first, then the same flags plus `--execute`:
@@ -356,8 +358,8 @@ all of `/contact*`. Fastify + SQLite + web-push, one Docker container.
 
 ## Agent checklist after a production-related PR
 
-1. User pushed `master` (agent does not SSH unless asked).
-2. Backend change → remind `./deploy-backend.sh` on the VM. Frontend change → remind `deploy-web.ps1` on the PC.
+1. The pull request is merged (agent does not SSH unless asked).
+2. Backend change → remind `./deploy-backend.sh <full commit number>` on the VM. Frontend change → remind `deploy-web.ps1` on the PC.
 3. Mention new `pubspec` version if bumped.
 4. Do not claim prod is updated until confirmed via `curl /version.json` (frontend) / `curl /version` (backend) / Settings line.
 
@@ -439,7 +441,7 @@ bundle's key (E90a). `deploy-web.ps1` therefore reads the live backend's key ove
 publish a bundle (`main.dart.js`) that does not carry it.
 Rotating the pair (decision 90): (1) new pair in `~/fireplace/.env` and `~/fireplace-inbox/.env` (it
 shares the pair), then `cd ~/fireplace-inbox && docker compose up -d --force-recreate` (the inbox reads
-its `.env` only at container start); (2) `./deploy-backend.sh "$(git rev-parse HEAD)"`; (3) `.\deploy-web.ps1 -VapidPublicKey
+its `.env` only at container start); (2) `./deploy-backend.sh --same`; (3) `.\deploy-web.ps1 -VapidPublicKey
 <new public key>` (the script's default is the OLD key until edited); (4) delete every
 `box_notifiers` row with `platform='webpush'` created before step 3 (all old-key; the account table
 `web_push_subscription` was dropped in Phase 4 step 5, so the box notifier is the only web registration

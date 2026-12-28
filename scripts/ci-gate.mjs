@@ -28,10 +28,14 @@ export function documentPaths(workflow) {
   });
 }
 
-/** Anything unclear counts as code: an empty list of files, a file outside the list. */
-export function needsTests(files, documents) {
+/**
+ * Anything unclear counts as code: an empty list of files, a file outside the list, and every pull request
+ * onto another branch than master. That one can be pointed at master later (GitHub does it by itself when
+ * its base is deleted): no new run starts then, and a "documents only" would stand on the code below it.
+ */
+export function needsTests(files, documents, onMaster) {
   const isDocument = (file) => documents.some((d) => (d.endsWith("/**") ? file.startsWith(d.slice(0, -2)) : file === d));
-  return files.length === 0 || !files.every(isDocument);
+  return !onMaster || files.length === 0 || !files.every(isDocument);
 }
 
 export function jobIds(workflow) {
@@ -61,8 +65,10 @@ function scope() {
     // The checkout is the merge of the pull request into its base, so its first parent is the base.
     // --no-renames: a file moved out of the code into docs/ is a change of the code.
     const files = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], { encoding: "utf8" }).split("\0").filter(Boolean);
-    code = needsTests(files, documentPaths(readFileSync(workflowFile, "utf8")));
-    console.log(`${files.length} changed files`);
+    const base = process.env.GITHUB_BASE_REF;
+    const master = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).repository.default_branch;
+    code = needsTests(files, documentPaths(readFileSync(workflowFile, "utf8")), base === master);
+    console.log(`${files.length} changed files, onto ${base}`);
   }
   console.log(code ? "Code: every job runs." : "Documents only: no tests.");
   appendFileSync(process.env.GITHUB_OUTPUT, `code=${code}\n`);
@@ -89,11 +95,12 @@ function selfTest() {
   };
 
   const documents = ["docs/**", "README.md"];
-  is("documents only", needsTests(["docs/a/b.md", "README.md"], documents), false);
-  is("documents and code", needsTests(["docs/a.md", "backend/src/main.ts"], documents), true);
-  is("a folder that only begins like docs", needsTests(["docs-old/a.md"], documents), true);
-  is("a file of the same name elsewhere", needsTests(["frontend/README.md"], documents), true);
-  is("no file at all", needsTests([], documents), true);
+  is("documents only", needsTests(["docs/a/b.md", "README.md"], documents, true), false);
+  is("documents only, onto another branch", needsTests(["docs/a/b.md"], documents, false), true);
+  is("documents and code", needsTests(["docs/a.md", "backend/src/main.ts"], documents, true), true);
+  is("a folder that only begins like docs", needsTests(["docs-old/a.md"], documents, true), true);
+  is("a file of the same name elsewhere", needsTests(["frontend/README.md"], documents, true), true);
+  is("no file at all", needsTests([], documents, true), true);
   throws("a glob nobody taught it", () => documentPaths("on:\n  push:\n    paths-ignore:\n      - '**/*.md'\n"));
 
   const jobs = ["changes", "backend", "e2e", "gate"];
@@ -111,8 +118,8 @@ function selfTest() {
 
   // The real workflow: its list is readable, and the gate waits for every job.
   const workflow = readFileSync(workflowFile, "utf8");
-  is("ci.yml: the rules are not documents", needsTests(["CLAUDE.md"], documentPaths(workflow)) && needsTests(["AGENTS.md"], documentPaths(workflow)), true);
-  is("ci.yml: docs/ are documents", needsTests(["docs/agents/traps.md"], documentPaths(workflow)), false);
+  is("ci.yml: the rules are not documents", needsTests(["CLAUDE.md"], documentPaths(workflow), true) && needsTests(["AGENTS.md"], documentPaths(workflow), true), true);
+  is("ci.yml: docs/ are documents", needsTests(["docs/agents/traps.md"], documentPaths(workflow), true), false);
   const gate = workflow.split(/^ {2}gate:\r?$/m)[1] ?? "";
   is("ci.yml: the gate always runs", /^ {4}if: always\(\)\r?$/m.test(gate), true);
   const waitsFor = [...(gate.match(/^ {4}needs:\r?\n((?: {6}- .*\r?\n)+)/m)?.[1] ?? "").matchAll(/- ([\w-]+)/g)].map((m) => m[1]);

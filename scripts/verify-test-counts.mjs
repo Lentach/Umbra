@@ -3,18 +3,19 @@
 //
 //   node scripts/verify-test-counts.mjs backend  --log backend/test-output.txt
 //   node scripts/verify-test-counts.mjs frontend --log a.txt [--log b.txt …]   # one log per CI leg, summed
-//   … --update        # write the counts of these logs as the new floor (scripts/test-count-floor.json)
 //   node scripts/verify-test-counts.mjs --self-test
 //
-// It reads the log of a run that is over and never starts one. NEW tests need no edit: the floor is a
-// floor. It is raised with --update in every release commit, so what could get lost unseen is never more
-// than one release's new tests. Whoever removes tests lowers it in the same pull request, where it shows.
+// It reads the log of a run that is over and never starts one. NEW tests need no edit: the floor
+// (scripts/test-count-floor.json) is a floor. What it does not see: a loss that is smaller than what was
+// added since it was raised. So it goes up with every new version number in frontend/pubspec.yaml: until
+// `release` and the counts follow, this is red and says what to write. Whoever removes more tests than
+// were added lowers it in the same pull request, where it shows.
 //
 // A floor alone would not see a new test folder that no CI leg runs (the sum just does not grow), so
 // `frontend` also holds every test file against the legs in ci.yml.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -54,6 +55,13 @@ export function lost(actual, floor) {
   return reasons;
 }
 
+/** The version in pubspec.yaml that the floor does not know yet, or null. */
+export function newRelease(pubspec, floors) {
+  const version = pubspec.match(/^version:\s*([\d.]+)/m)?.[1];
+  if (!version) throw new Error("frontend/pubspec.yaml: no version");
+  return version === floors.release ? null : version;
+}
+
 /** Test files that are not in exactly one leg. `legs`: the `paths:` lines of ci.yml. */
 export function outsideLegs(files, legs) {
   const inLeg = (file, leg) =>
@@ -66,7 +74,7 @@ export function outsideLegs(files, legs) {
 
 const legPaths = (workflow) => [...workflow.matchAll(/^ {12}paths: (test\/.*?)\s*$/gm)].map((m) => m[1]);
 
-function check(tier, logs, update) {
+function check(tier, logs) {
   const read = logs.map((log) => (tier === "backend" ? parseJest : parseFlutter)(readFileSync(log, "utf8")));
   const actual = read.reduce((sum, one) => Object.fromEntries(Object.keys(one).map((k) => [k, sum[k] + one[k]])));
   const floors = JSON.parse(readFileSync(floorFile, "utf8"));
@@ -89,14 +97,14 @@ function check(tier, logs, update) {
     }
   }
 
-  if (update) {
-    writeFileSync(floorFile, JSON.stringify({ ...floors, [tier]: actual }, null, 2) + "\n");
-    console.log(`${tier}: the floor is now ${said}`);
-    return;
-  }
   const reasons = lost(actual, floor);
   if (reasons.length) {
-    console.error(`${tier}: tests got lost.\n  ${reasons.join("\n  ")}\nRemoved on purpose? Then lower the floor in this pull request: --update.`);
+    console.error(`${tier}: tests got lost.\n  ${reasons.join("\n  ")}\nRemoved on purpose? Then lower the floor in this pull request: "${tier}": ${JSON.stringify(actual)} in scripts/test-count-floor.json.`);
+    process.exit(1);
+  }
+  const release = newRelease(readFileSync(path.join(root, "frontend/pubspec.yaml"), "utf8"), floors);
+  if (release) {
+    console.error(`${tier}: no test is lost, but ${release} is a new version and raises the floor.\nIn scripts/test-count-floor.json: "release": "${release}", "${tier}": ${JSON.stringify(actual)}`);
     process.exit(1);
   }
   console.log(`OK, ${tier}: ${said} (floor: ${Object.entries(floor).map(([k, n]) => `${n} ${k}`).join(", ")})`);
@@ -128,6 +136,9 @@ function selfTest() {
   is("one more skipped, though others are new", lost({ tests: 140, skipped: 2 }, floor).length, 1);
   is("a suite less", lost({ tests: 100, suites: 9 }, { tests: 100, suites: 10 }).length, 1);
 
+  is("the same version", newRelease("name: a\nversion: 1.2.3\n", { release: "1.2.3" }), null);
+  is("a new version", newRelease("version: 1.2.4\r\n", { release: "1.2.3" }), "1.2.4");
+
   const legs = ["test/providers test/*_test.dart", "test/widgets test/models"];
   is("every file in one leg", outsideLegs(["test/providers/a/b_test.dart", "test/widget_test.dart", "test/models/c_test.dart"], legs), []);
   is("a new folder", outsideLegs(["test/security/a_test.dart"], legs), ["test/security/a_test.dart: in 0 legs"]);
@@ -145,8 +156,8 @@ function selfTest() {
 const [tier, ...args] = process.argv.slice(2);
 const logs = args.flatMap((a, i) => (a === "--log" ? [args[i + 1]] : []));
 if (tier === "--self-test") selfTest();
-else if ((tier === "backend" || tier === "frontend") && logs.length && logs.every(Boolean)) check(tier, logs, args.includes("--update"));
+else if ((tier === "backend" || tier === "frontend") && logs.length && logs.every(Boolean)) check(tier, logs);
 else {
-  console.error("usage: node scripts/verify-test-counts.mjs backend|frontend --log <file> [--log <file> …] [--update] | --self-test");
+  console.error("usage: node scripts/verify-test-counts.mjs backend|frontend --log <file> [--log <file> …] | --self-test");
   process.exit(2);
 }
