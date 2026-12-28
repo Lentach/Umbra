@@ -300,9 +300,15 @@ void main() {
           recovering!.accessToken = accepted['access_token'] as String;
           await recovering!.connectSocket();
 
-          // The phone the account was on is out, on the wire too: its token is
-          // still good, but the connect gate refuses the revoked device and
-          // says why. The words and "start over" both rest on this.
+          // The phone the account was on is out, on the wire too. It was online
+          // and heard why at once; and though its token is still good, the
+          // connect gate refuses it with the same word. The 12 words and
+          // "start over" both rest on this.
+          final heard = await carol.events.next(
+            'deviceRevoked',
+            reason: 'a phone that is online must learn that it is out',
+          );
+          expect(heard, containsPair('deviceId', 1));
           carol.socketService.disconnect();
           final refused = await carol.connectExpectingRevoked();
           expect(refused['deviceId'], 1);

@@ -85,7 +85,7 @@ needs Docker with the staging image and Chrome. What each one plays: `docs/archi
 - `frontend-test-counts` — sums the 4 leg logs and checks them against root `CLAUDE.md`.
 - `session-lock` — in headless Chrome: the Web Lock probe and the probe of the iPhone's focus guard.
 - `e2e-wire` — full-stack harness against a real backend + Postgres.
-- `e2e-isolated-probes` — the opt-in reset, enrolled-lock, encryption-proof and box round-trip
+- `e2e-isolated-probes` — the opt-in reset, enrolled-lock, encryption-proof, box round-trip and restore (12 words)
   probes on their own stack.
 
 ### `e2e-wire` history

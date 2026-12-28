@@ -125,7 +125,7 @@ ChatGateway delegates to 5 focused domain services:
 | ChatSearchService | User search |
 | ChatDeviceListService | Signed device lists |
 | ChatDeviceRevocationService | Device revocation |
-| ChatProvisioningService | Linking a new device |
+| ChatProvisioningService | Refuses to link a new device |
 
 ### E2E Encryption
 

@@ -426,7 +426,13 @@ void main() {
             ),
             '0',
           );
-          // The old phone's token is still good, and it is refused all the same.
+          // The old phone was online and heard why it is out; its token is
+          // still good, and it is refused all the same.
+          final heard = await subject.events.next(
+            'deviceRevoked',
+            reason: 'a phone that is online must learn that it is out',
+          );
+          expect(heard, containsPair('deviceId', 1));
           subject.socketService.disconnect();
           final refused = await subject.connectExpectingRevoked();
           expect(refused['deviceId'], 1);
