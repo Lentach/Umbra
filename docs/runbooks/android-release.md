@@ -346,6 +346,15 @@ SHA256 `81c5cb76d1cbff900184ffb60364662ddff09a6f7ac4c3791b490d7aca56590c`. Signe
 - **0.2.154 is taken** by the way-back file (20154, the plain code of `v0.2.151`; `way-back.md` there), so the next version is 0.2.155, the web's
   included. The offer goes back by `.env.bak.pre-apk-0.2.153`, the server image is `rollback-671fcfa0`.
 
+**Build record — 0.2.155, 2026-12-28 (tag `v0.2.155` on `63cfafb6`, all checks green; Android only, the web stays 0.2.151; signed, tried, offered to the apps since 2026-12-28 16:37 UTC).**
+versionCode `20155`. #535: a new phone asks for the 12 words, no second phone is linked any more. GitHub's unsigned file: 56,309,039 bytes,
+SHA256 `5f1f890a55fb912041a77deb329f6b9cd19dd151ac3520adbdbc869943f76e4d`. Signed on the PC with `sign-ci-apk.ps1 -Tag`: 56,313,775 bytes, SHA256
+`2861f793e4e09fc9fbfe2b64c4d67506d72c89c06c719ccb3ac0f0e7f363a69f`. Signer pinned, v2 only, 16KB, byte for byte the unsigned file plus the signature.
+- **Tried:** `messaging-refactor-archive/release-0.2.155/android.md`, before the tag, with GitHub's own build of pull request #535 (unsigned `e7ce970957a339db254b627f932041345d6ce04d48d03560c1dfa2a863f8cc38`): the same tree.
+- **0.2.156 is taken** by the way-back file (20156, the plain code of `v0.2.153`; `way-back.md` there), so the next version is 0.2.157, the web's
+  included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.155`, the server image is `rollback-bc6b8f3e` (the same server code).
+- The offer was made with the release commit's full number, not with `--same`: the server's folder stood on a newer commit (a merge of tools) than the running server, and by its text the script refuses that. `/version` names `63cfafb6` since then; the server's code is the same.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
