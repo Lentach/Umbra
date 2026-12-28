@@ -17,3 +17,4 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 ## Order (owner, 2026-12-25)
 
 Beside the role an open issue carries one of these: `1-next` (first in line), `2-soon`, `3-later` (nobody is hurt by it), `done` (built already, can be closed). They give the order only. None of them is a yes to begin: the owner says when, also for `ready-for-agent`.
+
