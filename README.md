@@ -142,7 +142,7 @@ All message content is encrypted client-side before leaving the device. The serv
 
 ## Running Tests
 
-The expected test counts are CI-gated in root `CLAUDE.md` §3, so they are not repeated here.
+CI fails when tests get lost: the floor is `scripts/test-count-floor.json`.
 
 Backend (unit tests, no DB required):
 
@@ -190,7 +190,7 @@ Production is an **OVH VPS** (`ubuntu@51.68.138.13`, Warsaw) serving
 cannot compile the Flutter web bundle (dart2js OOM):
 
     # Backend — on the VM (builds the Docker image, runs migrations, verifies /health):
-    cd ~/fireplace && ./deploy-backend.sh
+    cd ~/fireplace && ./deploy-backend.sh <full commit number>
 
     # Frontend — on your PC (builds web, publishes via atomic swap to the VM):
     git pull ; .\deploy-web.ps1

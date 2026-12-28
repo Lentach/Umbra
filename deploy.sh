@@ -9,7 +9,7 @@
 # GCP VM referenced by the original flow is decommissioned.
 #
 # Use the split deploy instead:
-#   Backend  (on the VM):  cd ~/fireplace && ./deploy-backend.sh
+#   Backend  (on the VM):  cd ~/fireplace && ./deploy-backend.sh <full commit number>
 #   Frontend (on your PC): git pull ; .\deploy-web.ps1
 # See CLAUDE.md §4 and .omp/rules/production-vm-deploy.md.
 
