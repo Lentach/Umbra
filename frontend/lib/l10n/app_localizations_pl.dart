@@ -804,11 +804,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get linkGateOtherPhoneHint =>
-      'Nie masz słów? Utwórz je na telefonie, którego teraz używasz: Ustawienia, Klucz odzyskiwania.';
+      'Nie masz słów? Utwórz je na drugim telefonie, na którym konto jest teraz otwarte: Ustawienia, Klucz odzyskiwania.';
 
   @override
   String get linkGateNoPrimaryQuestion =>
       'Nie masz ani słów, ani starego telefonu?';
+
+  @override
+  String get linkGateNoOtherPhoneQuestion =>
+      'Nie masz ani słów, ani drugiego telefonu?';
 
   @override
   String get linkGateResetHint =>

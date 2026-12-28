@@ -1409,7 +1409,7 @@ abstract class AppLocalizations {
   /// No description provided for @linkGateOtherPhoneHint.
   ///
   /// In pl, this message translates to:
-  /// **'Nie masz słów? Utwórz je na telefonie, którego teraz używasz: Ustawienia, Klucz odzyskiwania.'**
+  /// **'Nie masz słów? Utwórz je na drugim telefonie, na którym konto jest teraz otwarte: Ustawienia, Klucz odzyskiwania.'**
   String get linkGateOtherPhoneHint;
 
   /// No description provided for @linkGateNoPrimaryQuestion.
@@ -1417,6 +1417,12 @@ abstract class AppLocalizations {
   /// In pl, this message translates to:
   /// **'Nie masz ani słów, ani starego telefonu?'**
   String get linkGateNoPrimaryQuestion;
+
+  /// No description provided for @linkGateNoOtherPhoneQuestion.
+  ///
+  /// In pl, this message translates to:
+  /// **'Nie masz ani słów, ani drugiego telefonu?'**
+  String get linkGateNoOtherPhoneQuestion;
 
   /// No description provided for @linkGateResetHint.
   ///

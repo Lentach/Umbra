@@ -594,6 +594,23 @@ void main() {
     });
 
     testWidgets(
+      'a phone found again, with no reset running: where to make words and '
+      'when to start over speak of the OTHER phone, not of the one in the hand',
+      (tester) async {
+        await tester.pumpWidget(
+          gateHost(_FakeEncryption(startsFresh: true, incomplete: true)),
+        );
+        await pumpFrames(tester);
+
+        expect(find.text(l10n.linkGateOtherPhoneHint), findsOneWidget);
+        expect(find.text(l10n.linkGateNoOtherPhoneQuestion), findsOneWidget);
+        expect(find.text(l10n.linkGateNoPrimaryQuestion), findsNothing);
+
+        await teardown(tester);
+      },
+    );
+
+    testWidgets(
       'this phone has old messages: it says that they go, and takes no words '
       'before a tap, also while a reset counts down',
       (tester) async {

@@ -792,10 +792,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkGateOtherPhoneHint =>
-      'No words? Make them on the phone you use now: Settings, Recovery key.';
+      'No words? Make them on the other phone, where your account is open now: Settings, Recovery key.';
 
   @override
   String get linkGateNoPrimaryQuestion => 'No words and no old phone?';
+
+  @override
+  String get linkGateNoOtherPhoneQuestion => 'No words and no other phone?';
 
   @override
   String get linkGateResetHint =>
