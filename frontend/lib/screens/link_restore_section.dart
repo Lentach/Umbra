@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/encryption_provider.dart';
 import '../services/recovery_phrase.dart';
+import '../widgets/input/composer_keyboard_signals.dart';
 import '../widgets/recovery_words_field.dart';
 
 /// The gate's third door (amendment (lxxviii) clause 3): restore this
@@ -96,6 +97,11 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     super.dispose();
   }
 
+  static bool _runs(IdentityRestoreStage stage) =>
+      stage != IdentityRestoreStage.idle &&
+      stage != IdentityRestoreStage.done &&
+      stage != IdentityRestoreStage.failed;
+
   void _submit() {
     // Same local validation as the reset prompt: the BIP39 checksum catches a
     // typo before any server round trip is spent.
@@ -105,7 +111,21 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
       return;
     }
     _chosen = true;
-    context.read<EncryptionProvider>().restoreFromPhrase(phrase);
+    final encryption = context.read<EncryptionProvider>();
+    if (!_runs(encryption.restoreStage)) unawaited(_move(encryption, phrase));
+  }
+
+  /// Leaving the app in the middle does not lock it ([linkCeremonyActive]): the
+  /// code typed on the return would start the keys beside the move, and the
+  /// friends would not learn of this phone until the next start. It runs on
+  /// when the page goes.
+  static Future<void> _move(EncryptionProvider encryption, String words) async {
+    linkCeremonyActive.value = true;
+    try {
+      await encryption.restoreFromPhrase(words);
+    } finally {
+      linkCeremonyActive.value = false;
+    }
   }
 
   String _failureLabel(AppLocalizations l10n, IdentityRestoreFailure? failure) {
@@ -129,10 +149,7 @@ class _LinkRestoreSectionState extends State<LinkRestoreSection> {
     final failure = context.select<EncryptionProvider, IdentityRestoreFailure?>(
       (e) => e.restoreFailure,
     );
-    final busy =
-        stage != IdentityRestoreStage.idle &&
-        stage != IdentityRestoreStage.done &&
-        stage != IdentityRestoreStage.failed;
+    final busy = _runs(stage);
 
     final wordsWork = context.select<EncryptionProvider, bool?>(
       (e) => e.hasRecoveryPhrase,

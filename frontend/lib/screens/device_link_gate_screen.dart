@@ -131,7 +131,9 @@ class _DeviceLinkGateScreenState extends State<DeviceLinkGateScreen> {
       children.addAll([
         const SizedBox(height: 16),
         Text(
-          l10n.linkGateNoPrimaryQuestion,
+          encryption.restoreMayStartFresh
+              ? l10n.linkGateNoOtherPhoneQuestion
+              : l10n.linkGateNoPrimaryQuestion,
           textAlign: TextAlign.center,
           style: theme.textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w600,
