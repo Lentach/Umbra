@@ -48,7 +48,7 @@ import 'unsent_files.dart';
 /// `onDisconnect`).
 enum OutboxReset {
   /// A fresh connect or a switch of account: the send latch, the key-change
-  /// verdicts, the RAM-only waiting rows, the never-goes marks, the wire ids,
+  /// verdicts, the never-goes marks, the wire ids,
   /// the box marks, the kept marks and the held attachment bytes go, and the
   /// 4 s retry is cancelled. A pump running for the same account goes on
   /// (it reads the records).
@@ -196,9 +196,8 @@ abstract interface class MessageOutbox {
   /// The shell's attachment send [tempId] ended (see [sendStarted]).
   void sendEnded(String tempId);
 
-  /// Whether something runs or waits that a restart would cut or lose: a send
-  /// from its start (reading the file included) to its end, an attachment
-  /// that only this process holds, or work under [holding].
+  /// Whether something runs that a restart would cut: a send from its start
+  /// (reading the file included) to its end, or work under [holding].
   bool get busy;
 
   /// Runs [work] and counts it for [busy] to its end: an edit, a delete for
@@ -225,8 +224,7 @@ abstract interface class MessageOutbox {
   /// it and in what is held here of it (the size of a photo just read).
   void changeRow(String tempId, MessageModel Function(MessageModel) update);
 
-  /// Whether [tempId] waits in this process alone: an attachment that is not on
-  /// the box yet. It goes only while the app stays open.
+  /// Whether [tempId] goes with this process: the storage took no entry of it.
   bool waitsInMemory(String? tempId);
 
   /// The encrypted file of [tempId], an attachment of ours that is not on the
@@ -322,13 +320,13 @@ typedef ChatTimerSend =
       required void Function() refused,
     });
 
-/// One message waiting to be sent: its record (null for an attachment whose
-/// bytes live only in RAM) and its place in the friend's order.
+/// One message waiting to be sent: its record and its place in the friend's
+/// order.
 typedef _Waiter = ({
   String tempId,
   int conversationId,
   int order,
-  Map<String, dynamic>? record,
+  Map<String, dynamic> record,
 });
 
 /// How one waiting message's attempt ended.
@@ -345,16 +343,6 @@ enum _WaiterResult {
   /// overtakes it.
   passing,
 }
-
-/// A box attachment encrypted but not yet uploaded (item 3 / media wiring,
-/// E17b), with the plaintext `recording` a voice note was read from: the
-/// upload that succeeds deletes it, whichever attempt that is.
-typedef _BoxMediaBody = ({
-  Uint8List ciphertext,
-  String key,
-  String iv,
-  String? recording,
-});
 
 /// A box message's quote and timer, read from its row when the send
 /// started: an attachment's row may leave the open rows during its upload
@@ -609,13 +597,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// tempIds the pump is sending now: they may not be queued again.
   final Set<String> _pumpOwned = {};
 
-  /// Waiting rows with no record to wait in: an attachment whose bytes live
-  /// only in RAM. They wait in this process; after a restart they are gone
-  /// like any failed attachment.
-  final Map<String, ({int conversationId, int at})> _ramWaiting = {};
-
   /// The row of every send from its start to its end, and after that of an
-  /// attachment only this process holds, waiting or red: the chat it stands in
+  /// attachment only this process holds, red: the chat it stands in
   /// may be left, and is opened again with it ([unsentRows]).
   final Map<String, MessageModel> _rowsHeld = {};
 
@@ -624,7 +607,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   final Map<(int, int), List<_Confirmed>> _confirmed = {};
 
   /// tempIds whose last attempt failed for a reason that never passes (too
-  /// long, quote gone): the pump turns them into ordinary failed rows.
+  /// long, quote gone, its file refused): the pump makes them failed rows.
   final Set<String> _sendNeverGoes = {};
 
   /// Friends whose chat timer was refused by the closed gate: the CURRENT
@@ -713,13 +696,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   @override
   ConfirmedAgain? confirmedAgain;
 
-  /// Box attachments encrypted but not yet uploaded, by tempId (E17b): a
-  /// retry uploads the SAME ciphertext, key and IV — `MediaCryptoService`
-  /// takes no caller key, so re-encrypting would mint new ones. Held from a
-  /// failed route lookup on, too, so that send retries like any other. Gone
-  /// with a successful upload; a restart loses them, and the row stays
-  /// failed for the user to send again.
-  final Map<String, _BoxMediaBody> _boxMediaBodies = {};
+  /// The ciphertext of attachments that are not on the box yet and had no room
+  /// on the device ([_holdBoxMedia]), by tempId. A restart loses it.
+  final Map<String, Uint8List> _boxMediaBodies = {};
 
   // ---------- MessageOutbox ----------
 
@@ -893,8 +872,7 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   @override
-  bool get busy =>
-      _held > 0 || _runningSends.isNotEmpty || _ramWaiting.isNotEmpty;
+  bool get busy => _held > 0 || _runningSends.isNotEmpty;
 
   /// What runs under [holding].
   int _held = 0;
@@ -918,7 +896,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     _timeline.openConversationId,
     for (final c in _chats.all) c.id,
     for (final s in _runningSends.values) ?s.chat,
-    for (final w in _ramWaiting.values) w.conversationId,
     for (final m in _rowsHeld.values) m.conversationId,
   });
 
@@ -932,13 +909,13 @@ final class BoxMessageOutbox implements MessageOutbox {
   }
 
   @override
-  bool waitsInMemory(String? tempId) => _ramWaiting.containsKey(tempId);
+  bool waitsInMemory(String? tempId) => !(_keptIn[tempId]?.seen ?? false);
 
   @override
   Future<Uint8List?> unsentFile(String tempId) async {
     final own = _account.userId;
     if (own == null) return null;
-    return _boxMediaBodies[tempId]?.ciphertext ?? await _files.get(own, tempId);
+    return _boxMediaBodies[tempId] ?? await _files.get(own, tempId);
   }
 
   @override
@@ -985,7 +962,6 @@ final class BoxMessageOutbox implements MessageOutbox {
         _identityRefusedSendTempIds.clear();
         // The rows and the held attachment bytes are gone with this clear; a
         // pump running for the same account goes on (it reads the records).
-        _ramWaiting.clear();
         _sendNeverGoes.clear();
         _sendTokenByTempId.clear();
         _boxTempIds.clear();
@@ -1015,7 +991,6 @@ final class BoxMessageOutbox implements MessageOutbox {
         _pumping.clear();
         _pumpAgain.clear();
         _pumpOwned.clear();
-        _ramWaiting.clear();
         _sendNeverGoes.clear();
         _userDeletedTempIds.clear();
         _timerOwed.clear();
@@ -1059,7 +1034,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     'pumping': {..._pumping},
     'pumpAgain': {..._pumpAgain},
     'pumpOwned': {..._pumpOwned},
-    'ramWaiting': {..._ramWaiting.keys},
     'neverGoes': {..._sendNeverGoes},
     'timerOwed': {..._timerOwed},
     'userDeleted': {..._userDeletedTempIds},
@@ -1092,7 +1066,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     _pumping.add((own, friend));
     _pumpAgain.add((own, friend));
     _pumpOwned.add(tempId);
-    _ramWaiting[tempId] = (conversationId: 0, at: 0);
     _sendNeverGoes.add(tempId);
     _timerOwed.add((own, friend));
     _userDeletedTempIds.add(tempId);
@@ -1126,12 +1099,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       status: MessageDeliveryStatus.delivered,
       by: {4},
     );
-    _boxMediaBodies[tempId] = (
-      ciphertext: Uint8List(0),
-      key: 'key',
-      iv: 'iv',
-      recording: null,
-    );
+    _boxMediaBodies[tempId] = Uint8List(0);
     _scheduleDelayedRetry(tempId);
   }
 
@@ -1172,29 +1140,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     if (conv == null) return false;
     final recipientId = conv_helpers.getOtherUserId(conv, _account.userId);
 
-    // A box attachment whose upload never succeeded (item 3 / media wiring,
-    // E17b): the SAME held ciphertext, key and IV go up again, under the
-    // row's own timer and quote. One uploaded already (`box:<id>` + keys)
-    // re-sends the frames only, below.
-    if (message.messageType != MessageType.text &&
-        message.messageType != MessageType.ping &&
-        !isBoxMediaUrl(message.mediaUrl) &&
-        _boxMediaBodies.containsKey(tempId)) {
-      _showSending(tempId);
-      return _sendMediaOverBox(
-        recipientId: recipientId,
-        tempId: tempId,
-        messageType: message.messageType.name.toUpperCase(),
-        content: message.content,
-        effectiveExpiresIn: message.disappearAfterSeconds,
-        effectiveReplyToId: message.replyToMessageId,
-        mediaDuration: message.mediaDuration,
-        mediaWidth: message.mediaWidth,
-        mediaHeight: message.mediaHeight,
-        mediaThumbHash: message.mediaThumbHash,
-      );
-    }
-
     if (message.messageType == MessageType.ping) {
       _showSending(tempId);
       return _encryptAndSend(
@@ -1212,7 +1157,8 @@ final class BoxMessageOutbox implements MessageOutbox {
       // Uploaded to the box already: the blob URL and keys live on the model,
       // so only the frames go again (geometry + ThumbHash ride along, or a
       // clip that failed once reaches the peer as a square legacy bubble).
-      if (isBoxMediaUrl(url) && key != null && iv != null) {
+      // One that is not goes up first, the SAME ciphertext and key (E17b).
+      if (isKeyedMediaUrl(url) && key != null && iv != null) {
         _showSending(tempId);
         return _encryptAndSend(
           recipientId: recipientId,
@@ -1329,6 +1275,23 @@ final class BoxMessageOutbox implements MessageOutbox {
     // recording) may come after a sign-out: whoever is signed in below is the
     // account that began this send.
     if (_abandoned(tempId)) return false;
+    // Not on the box yet: its file goes up first, and then it is back here.
+    if (unsentMediaIdOf(mediaUrl) != null) {
+      return _sendMediaOverBox(
+        recipientId: recipientId,
+        tempId: tempId,
+        messageType: messageType,
+        content: content,
+        effectiveReplyToId: effectiveReplyToId,
+        mediaKey: mediaKey,
+        mediaIv: mediaIv,
+        mediaDuration: mediaDuration,
+        mediaWidth: mediaWidth,
+        mediaHeight: mediaHeight,
+        mediaThumbHash: mediaThumbHash,
+        boxRowAtSend: boxRowAtSend,
+      );
+    }
     // The account this send belongs to, read before the first await: a
     // sign-out or account switch while it runs must not see its kept copy
     // (decision 104) written into the next session.
@@ -1492,6 +1455,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       if (conversationId != null &&
           sendOwner != null &&
           !_pumpOwned.contains(tempId) &&
+          _hasEntry(tempId) &&
           await _friendQueueBusy(sendOwner, recipientId, conversationId)) {
         await _holdForGate(recipientId, tempId);
         return false;
@@ -2039,12 +2003,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// A peer with no route, a list that cannot be verified, a refused upload
   /// or no answer fails the row ('Ponów', decisions 19, 31) — never an
   /// upload to the server. So does a reply whose quote cannot be named: it
-  /// is never sent without it. Each of those holds the encrypted file for
-  /// its retry (E17b); a route that is simply absent holds it too, so the
-  /// retry uploads once the peer has one. [bytes] is the plaintext of a first
-  /// send; without it this is a retry of an upload that never succeeded: it
-  /// uploads the SAME held ciphertext, key and IV. [recording] is a voice
-  /// note's plaintext file, deleted once the upload succeeds.
+  /// is never sent without it. [bytes] is the plaintext of a first send, held
+  /// encrypted before any of that ([_holdBoxMedia]), [recording] a voice
+  /// note's plaintext file. Without [bytes] this is a later attempt: the SAME
+  /// ciphertext goes up, under [mediaKey] and [mediaIv] (E17b).
   Future<bool> _sendMediaOverBox({
     required int recipientId,
     required String tempId,
@@ -2054,29 +2016,27 @@ final class BoxMessageOutbox implements MessageOutbox {
     String content = '',
     int? effectiveExpiresIn,
     int? effectiveReplyToId,
+    String? mediaKey,
+    String? mediaIv,
     int? mediaDuration,
     int? mediaWidth,
     int? mediaHeight,
     String? mediaThumbHash,
+    _BoxRowAtSend? boxRowAtSend,
   }) async {
     // The row is not failed under an upload in flight.
     _boxInFlight.add(tempId);
     var noted = false;
-    // A retry's is held with its ciphertext, which a sign-out forgets.
-    final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;
     try {
       // Before the first await: the row leaves the open rows once the user
       // opens another chat, and the frames still quote and time it.
       final row = _rowOf(tempId);
-      final atSend = (
-        replyTo: row?.replyTo,
-        ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
-      );
-      final outbox = _boxLinks.outbox;
-      final addresses = outbox?.addressesFor(recipientId) ?? const {};
-      // A send to a friend that has a line of waiting messages, or a pump
-      // running, joins the END of it (no overtaking); the held bytes wait in
-      // this process.
+      final atSend =
+          boxRowAtSend ??
+          (
+            replyTo: row?.replyTo,
+            ttl: row == null ? effectiveExpiresIn : row.disappearAfterSeconds,
+          );
       final owner = _account.userId;
       final conversationId =
           row?.conversationId ??
@@ -2087,42 +2047,31 @@ final class BoxMessageOutbox implements MessageOutbox {
               .firstOrNull
               ?.id;
       noted = _noteRunningSend(tempId, conversationId);
-      if (owner != null &&
-          conversationId != null &&
+      if (owner == null || _abandoned(tempId)) return false;
+      final held = bytes == null
+          ? null
+          : await _holdBoxMedia(owner, tempId, bytes, row, recording);
+      // Read only now: the encryption of a large video took its time.
+      final outbox = _boxLinks.outbox;
+      final addresses = outbox?.addressesFor(recipientId) ?? const {};
+      // Behind a line, or a running pump, it joins the END (no overtaking).
+      if (conversationId != null &&
           !_pumpOwned.contains(tempId) &&
+          _hasEntry(tempId) &&
           await _friendQueueBusy(owner, recipientId, conversationId)) {
-        if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
         await _holdForGate(recipientId, tempId);
         return false;
       }
       // The route spends the one try a full device gets.
       if (_abandoned(tempId)) return false;
-      if (outbox == null || addresses.isEmpty) {
-        if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
-        e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
-        _markMessageFailed(tempId, 'Could not send. Try again.');
-        return false;
-      }
-      final BoxRoute? route;
-      try {
-        route = await _frames.route(recipientId, outbox, addresses);
-      } on Object {
-        // The row fails for a retry, which uploads what is held here.
-        if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
-        rethrow;
-      }
+      final route = outbox == null || addresses.isEmpty
+          ? null
+          : await _frames.route(recipientId, outbox, addresses);
       if (route == null) {
-        if (bytes != null) await _holdBoxMedia(tempId, bytes, recording);
         e2eFlowLog('BOX_RETRY_NO_ROUTE', {'tempId': tempId});
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
-      final body = bytes != null
-          ? await _holdBoxMedia(tempId, bytes, recording)
-          : _boxMediaBodies[tempId];
-      if (body == null) throw StateError('no held attachment');
-      if (_abandoned(tempId)) return false;
-      // After the hold: the retry uploads what is held here.
       if (_peersAllPaused(route, recipientId, tempId)) return false;
       // Before the upload: a closed gate (a calm hold, a stale address) takes
       // no file for the old key either.
@@ -2136,14 +2085,27 @@ final class BoxMessageOutbox implements MessageOutbox {
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       }
+      final key = held?.keyBase64 ?? mediaKey;
+      final iv = held?.ivBase64 ?? mediaIv;
+      final ciphertext = held?.ciphertext ?? await unsentFile(tempId);
+      if (_abandoned(tempId)) return false;
+      if (ciphertext == null || key == null || iv == null) {
+        _sendNeverGoes.add(tempId);
+        E2ePersistentDiag.record('UNSENT_FILE_MISSING', {'type': messageType});
+        _markMessageFailed(tempId, 'Could not send. Try again.');
+        return false;
+      }
       return await _uploadBoxMediaAndSend(
         route,
-        body,
+        ciphertext,
         atSend,
+        owner: owner,
         recipientId: recipientId,
         tempId: tempId,
         messageType: messageType,
         content: content,
+        mediaKey: key,
+        mediaIv: iv,
         effectiveExpiresIn: effectiveExpiresIn,
         effectiveReplyToId: effectiveReplyToId,
         mediaDuration: mediaDuration,
@@ -2161,7 +2123,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     } finally {
       _boxInFlight.remove(tempId);
       // Nobody will try this one again: its plaintext does not stay.
-      if (_abandoned(tempId)) await _deleteRecording(tempId, plainVoice);
+      if (_abandoned(tempId)) await _deleteRecording(tempId, recording);
       if (noted) _runningSends.remove(tempId);
       _tryEnded(tempId);
     }
@@ -2181,40 +2143,77 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
   }
 
-  /// Encrypts [bytes] once for the box and holds them under [tempId] for
-  /// every attempt to come (E17b), with the voice note's [recording]; a send
-  /// that outlived its sign-out has none, and is not held.
-  Future<_BoxMediaBody> _holdBoxMedia(
+  /// Encrypts [bytes] once for every attempt (E17b) and puts them on the device
+  /// before anything can fail or hang (#455): the file, then the entry that
+  /// names it and holds its key; without room for both they are held in this
+  /// process alone. Then the [row] shows them, and the [recording] goes.
+  Future<EncryptedMedia> _holdBoxMedia(
+    int owner,
     String tempId,
     Uint8List bytes,
+    MessageModel? row,
     String? recording,
   ) async {
-    final encrypted = await _mediaCrypto.encrypt(bytes);
-    final body = (
-      ciphertext: encrypted.ciphertext,
-      key: encrypted.keyBase64,
-      iv: encrypted.ivBase64,
-      recording: recording,
+    final held = await _mediaCrypto.encrypt(bytes);
+    if (_abandoned(tempId)) return held;
+    final url = unsentMediaUrl(tempId);
+    final ttl = row?.disappearAfterSeconds;
+    final life = ttl == null ? kUnsentFileLife : Duration(seconds: ttl);
+    final ends = (row?.createdAt ?? DateTime.now()).add(life);
+    if (row != null &&
+        await _files.put(owner, tempId, held.ciphertext, ends: ends)) {
+      await _keepBoxUnsent(
+        tempId,
+        owner: owner,
+        conversationId: row.conversationId,
+        createdAt: row.createdAt,
+        triedAt: row.triedAt,
+        content: row.content,
+        messageType: row.messageType.name.toUpperCase(),
+        ttl: ttl,
+        replyToId: row.replyToMessageId,
+        replyTo: row.replyTo,
+        mediaUrl: url,
+        mediaKey: held.keyBase64,
+        mediaIv: held.ivBase64,
+        mediaDuration: row.mediaDuration,
+        mediaWidth: row.mediaWidth,
+        mediaHeight: row.mediaHeight,
+        mediaThumbHash: row.mediaThumbHash,
+      );
+      if (!_hasEntry(tempId)) await _kept.drop(owner, tempId);
+    }
+    if (_abandoned(tempId)) return held;
+    if (!_hasEntry(tempId)) _boxMediaBodies[tempId] = held.ciphertext;
+    changeRow(
+      tempId,
+      (m) => m.copyWith(
+        mediaUrl: url,
+        mediaKey: held.keyBase64,
+        mediaIv: held.ivBase64,
+      ),
     );
-    if (!_abandoned(tempId)) _boxMediaBodies[tempId] = body;
-    return body;
+    await _deleteRecording(tempId, recording);
+    return held;
   }
 
-  /// Uploads [body] ONCE, padded to a ladder rung, against the FIRST live
+  /// Uploads [ciphertext] ONCE, padded to a ladder rung, against the FIRST live
   /// peer device's queue, whose daily budget pays (decision 44), then sends
   /// the frames — the same id to every peer device and sibling, quoting and
-  /// timed by [atSend] — through the box path of [_encryptAndSend]. The row
-  /// names the id before anything else can fail, so a retry re-sends frames
-  /// and never uploads again (E17b); the sender keeps its own copy
-  /// (decision 40), which replaces a voice note's plaintext recording.
+  /// timed by [atSend] — through the box path of [_encryptAndSend]. The entry,
+  /// then the row name the id before anything else can fail, so a retry
+  /// re-sends frames and never uploads again (E17b).
   Future<bool> _uploadBoxMediaAndSend(
     BoxRoute route,
-    _BoxMediaBody body,
+    Uint8List ciphertext,
     _BoxRowAtSend atSend, {
+    required int owner,
     required int recipientId,
     required String tempId,
     required String messageType,
     required String content,
+    required String mediaKey,
+    required String mediaIv,
     int? effectiveExpiresIn,
     int? effectiveReplyToId,
     int? mediaDuration,
@@ -2230,7 +2229,8 @@ final class BoxMessageOutbox implements MessageOutbox {
       return false;
     }
     final outbox = route.outbox;
-    final framed = frameMediaToRung(body.ciphertext);
+    final media = _boxLinks.media;
+    final framed = frameMediaToRung(ciphertext);
     final answer = switch (outbox) {
       final BoxFriendGateOutbox gate => await gate.uploadMediaFriend(
         route.targets.first,
@@ -2239,8 +2239,6 @@ final class BoxMessageOutbox implements MessageOutbox {
       ),
       _ => await outbox.uploadMedia(route.targets.first, framed),
     };
-    // The copy of the file below is filed under the account signed in now.
-    if (_abandoned(tempId)) return false;
     final Uint8List id;
     final Uint8List? secret;
     switch (answer) {
@@ -2253,6 +2251,7 @@ final class BoxMessageOutbox implements MessageOutbox {
           'tempId': tempId,
           'code': code.wire,
         });
+        _sendNeverGoes.add(tempId);
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
       case BoxUnknown(:final reason):
@@ -2260,34 +2259,39 @@ final class BoxMessageOutbox implements MessageOutbox {
           'tempId': tempId,
           'reason': reason.name,
         });
+        // Every try takes the whole file: only a break of the line may pass.
+        if (reason != BoxUnknownReason.offline) _sendNeverGoes.add(tempId);
         _markMessageFailed(tempId, 'Could not send. Try again.');
         return false;
     }
-    _boxMediaBodies.remove(tempId);
     final url = boxMediaUrl(boxB64(id));
-    final user = _account.userId;
-    // A copy that fails to write is downloaded like anyone's at a restore.
-    if (user != null) _boxLinks.media?.keep(user, id, body.ciphertext).ignore();
-    // Plan D3: the secret stays on this device, beside the copy; it is not
-    // in the record and never in an envelope.
-    if (user != null && secret != null) {
-      _boxLinks.media?.keepDeleteSecret(user, id, secret).ignore();
+    // Changed, not written anew: its time, its place and its timer stay. Its
+    // file stays too, until it went: a power cut may take this change back.
+    final chat = _hasEntry(tempId) ? _keptIn[tempId]!.chat : null;
+    final named =
+        chat != null &&
+        await _kept.change(owner, chat, tempId, (e) => {...e, 'mediaUrl': url});
+    for (final keep in [
+      () => media?.keep(owner, id, ciphertext),
+      // Plan D3: the secret stays on this device, beside the copy; it is not
+      // in the record and never in an envelope.
+      if (secret case final it?) () => media?.keepDeleteSecret(owner, id, it),
+    ]) {
+      try {
+        if (!_abandoned(tempId)) await keep();
+      } on Object catch (e) {
+        // A full phone has no room for a second copy of a large video. It is
+        // downloaded like anyone's then, and never fails the send.
+        e2eFlowLog('BOX_OWN_COPY_NOT_KEPT', {'error': '${e.runtimeType}'});
+      }
     }
-    if (_change(
-      tempId,
-      (m) => m.copyWith(
-        mediaUrl: url,
-        mediaKey: body.key,
-        mediaIv: body.iv,
-        mediaDuration: mediaDuration,
-        mediaWidth: mediaWidth,
-        mediaHeight: mediaHeight,
-        mediaThumbHash: mediaThumbHash,
-      ),
-    )) {
-      changed.raise();
+    if (_abandoned(tempId)) {
+      // The row does not name the copy yet, so nobody else can.
+      media?.forget(owner, id).ignore();
+      return false;
     }
-    await _deleteRecording(tempId, body.recording);
+    changeRow(tempId, (m) => m.copyWith(mediaUrl: url));
+    _boxMediaBodies.remove(tempId);
     return _encryptAndSend(
       recipientId: recipientId,
       content: content,
@@ -2297,12 +2301,13 @@ final class BoxMessageOutbox implements MessageOutbox {
       messageType: messageType,
       mediaUrl: url,
       mediaDuration: mediaDuration,
-      mediaKey: body.key,
-      mediaIv: body.iv,
+      mediaKey: mediaKey,
+      mediaIv: mediaIv,
       mediaWidth: mediaWidth,
       mediaHeight: mediaHeight,
       mediaThumbHash: mediaThumbHash,
       boxRowAtSend: atSend,
+      waitingRecord: named ? const {} : null,
     );
   }
 
@@ -2341,8 +2346,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     // One kick per friend that has something waiting or an owed timer.
     <int>{
       for (final e in waiting.values) ?_chats.peerOf(e['c'] as int, own: own),
-      for (final w in _ramWaiting.values)
-        ?_chats.peerOf(w.conversationId, own: own),
       for (final (o, f) in [..._timerOwed, ..._confirmed.keys])
         if (o == own) f,
       // A re-send whose gate or route was not ready waits for such a kick.
@@ -2442,13 +2445,6 @@ final class BoxMessageOutbox implements MessageOutbox {
           order: (value['qa'] as int?) ?? (value['at'] as int),
           record: value,
         ),
-      for (final MapEntry(:key, :value) in _ramWaiting.entries)
-        (
-          tempId: key,
-          conversationId: value.conversationId,
-          order: value.at,
-          record: null,
-        ),
     ]..sort(_byWaitingOrder);
     for (final w in all) {
       if (_chats.peerOf(w.conversationId, own: own) == friend) return w;
@@ -2473,7 +2469,6 @@ final class BoxMessageOutbox implements MessageOutbox {
       return _WaiterResult.passing;
     }
     final rec = w.record;
-    if (rec == null) return _sendRamWaiter(own, friend, w);
     final wire = rec['w'];
     final type = rec['type'];
     final content = rec['content'];
@@ -2546,47 +2541,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     }
   }
 
-  /// An attachment whose bytes live only in RAM goes through the row's own
-  /// retry path. It needs its row and either its held bytes (not uploaded
-  /// yet) or the `box:` url and keys the upload gave it (uploaded: only the
-  /// frames go, and the row's record names the same url); with neither it can
-  /// never go.
-  Future<_WaiterResult> _sendRamWaiter(int own, int friend, _Waiter w) async {
-    final tempId = w.tempId;
-    final row = _rowOf(tempId);
-    if (row == null) return _WaiterResult.never;
-    final uploaded =
-        isBoxMediaUrl(row.mediaUrl) &&
-        row.mediaKey != null &&
-        row.mediaIv != null;
-    if (!uploaded && !_boxMediaBodies.containsKey(tempId)) {
-      return _WaiterResult.never;
-    }
-    _pumpOwned.add(tempId);
-    try {
-      _sendNeverGoes.remove(tempId);
-      final ok = await _retryNow(tempId);
-      if (!_account.isLive(own)) return _WaiterResult.passing;
-      if (ok) {
-        _ramWaiting.remove(tempId);
-        return _WaiterResult.sent;
-      }
-      if (_userDeletedTempIds.contains(tempId)) return _WaiterResult.sent;
-      if (_sendNeverGoes.remove(tempId)) return _WaiterResult.never;
-      if (_keptIn[tempId]?.seen ?? false) {
-        // Its file is up and it has a kept copy: it waits like a text from now
-        // on, at the place it has.
-        _ramWaiting.remove(tempId);
-        await _kept.setWaiting(own, tempId, waiting: true, queuedAt: w.order);
-      }
-      _setRowWaiting(tempId, waiting: true);
-      return _WaiterResult.passing;
-    } finally {
-      _pumpOwned.remove(tempId);
-      _tryEnded(tempId);
-    }
-  }
-
   /// Takes [tempId] for the pump in ONE synchronous step: the row flips to
   /// `sending`, so a Retry (which needs a failed row) and a second pump
   /// attempt both stand aside.
@@ -2615,7 +2569,6 @@ final class BoxMessageOutbox implements MessageOutbox {
   Future<void> _dropWaiter(int own, _Waiter w) async {
     final tempId = w.tempId;
     await _kept.drop(own, tempId);
-    _ramWaiting.remove(tempId);
     _rowsHeld.remove(tempId);
     _keptIn.remove(tempId);
     _boxTempIds.remove(tempId);
@@ -2629,9 +2582,6 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// then joins the END of the line instead of overtaking.
   Future<bool> _friendQueueBusy(int own, int friend, int conversationId) async {
     if (_pumping.contains((own, friend))) return true;
-    if (_ramWaiting.values.any((w) => w.conversationId == conversationId)) {
-      return true;
-    }
     final waiting = await _kept.waiting(own);
     return waiting.values.any((e) => e['c'] == conversationId);
   }
@@ -2641,7 +2591,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// the gate opens. [toEnd] gives it a new place at the end of the line (a
   /// Retry on an ordinary failed row while the gate is closed). The line is
   /// that of the account signed in now: a send that outlived its own joins
-  /// none.
+  /// none. Nor does one with no entry, which no pump would ever find: it is
+  /// red, the person's to send again.
   Future<void> _holdForGate(
     int friend,
     String tempId, {
@@ -2649,6 +2600,10 @@ final class BoxMessageOutbox implements MessageOutbox {
   }) async {
     if (_abandoned(tempId)) return;
     final own = _account.userId;
+    if (own == null || !_hasEntry(tempId)) {
+      _markMessageFailed(tempId, 'Could not send. Try again.');
+      return;
+    }
     e2eFlowLog('BOX_SEND_WAITS', {'tempId': tempId, 'peer': friend});
     _emittedSendTempIds.remove(tempId);
     // A Retry gave it a new place already; the line and the chat agree on it.
@@ -2664,31 +2619,12 @@ final class BoxMessageOutbox implements MessageOutbox {
     )) {
       changed.raise();
     }
-    if (own == null) return;
-    if (_keptIn.containsKey(tempId)) {
-      _ramWaiting.remove(tempId);
-      await _kept.setWaiting(
-        own,
-        tempId,
-        waiting: true,
-        queuedAt: place?.millisecondsSinceEpoch,
-      );
-    } else {
-      final row = _rowOf(tempId);
-      final conversationId =
-          row?.conversationId ??
-          _chats.all
-              .where((c) => conv_helpers.getOtherUserId(c, own) == friend)
-              .firstOrNull
-              ?.id;
-      if (conversationId != null) {
-        _ramWaiting[tempId] = (
-          conversationId: conversationId,
-          at: (place ?? row?.createdAt ?? DateTime.now())
-              .millisecondsSinceEpoch,
-        );
-      }
-    }
+    await _kept.setWaiting(
+      own,
+      tempId,
+      waiting: true,
+      queuedAt: place?.millisecondsSinceEpoch,
+    );
     // The pump's own refusal does not kick itself: that would spin.
     if (_account.userId == own && !_pumpOwned.contains(tempId)) {
       kick(friend);
@@ -2699,7 +2635,8 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// ordinary retry must stay in the same step): a waiting row only kicks the
   /// pump; an ordinary one joins the end of the line while the gate is closed
   /// or a line exists (a pump running, a waiting row of the chat on screen).
-  /// Null when the retry is an ordinary one; else the work taken over.
+  /// Null when the retry is an ordinary one, or has no entry to wait with; else
+  /// the work taken over.
   Future<void>? _retryJoinsLine(MessageModel row, int friend) {
     final own = _account.userId;
     if (own == null) return null;
@@ -2707,11 +2644,11 @@ final class BoxMessageOutbox implements MessageOutbox {
       kick(friend);
       return Future<void>.value();
     }
+    if (!_hasEntry(row.tempId!)) return null;
     final addresses = _boxLinks.outbox?.addressesFor(friend) ?? const {};
     final closed = _frames.permitFor(friend, to: addresses.values) == null;
     final busy =
         _pumping.contains((own, friend)) ||
-        _ramWaiting.values.any((w) => w.conversationId == row.conversationId) ||
         _timeline.rows.any(
           (m) => m.waitingToSend && m.conversationId == row.conversationId,
         );
@@ -2797,14 +2734,13 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   /// [tempId] stops waiting and stays an ordinary failed row.
   Future<void> _endWaiting(int own, String tempId) async {
-    _ramWaiting.remove(tempId);
     _setRowWaiting(tempId, waiting: false);
     await _kept.setWaiting(own, tempId, waiting: false);
   }
 
   /// The friendship with [friend] ended: everything that waited for it (the
-  /// loaded rows, RAM-only attachments and the stored records of its chats,
-  /// [conversationIds] adding chats already taken off the list) becomes an
+  /// loaded rows and the stored records of its chats, [conversationIds]
+  /// adding chats already taken off the list) becomes an
   /// ordinary failed row, the person's to delete or retry. What is owed to
   /// the friend (arrival confirmations, a re-send mark) goes too: a later
   /// friendship, perhaps under a new identity, must not be sent it.
@@ -2825,12 +2761,6 @@ final class BoxMessageOutbox implements MessageOutbox {
         if (conv_helpers.getOtherUserId(c, own) == friend) c.id,
     };
     final ended = <String>{};
-    for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
-      if (ids.contains(value.conversationId)) {
-        _ramWaiting.remove(key);
-        ended.add(key);
-      }
-    }
     for (final m in _timeline.rows) {
       if (m.waitingToSend && ids.contains(m.conversationId)) {
         ended.add(m.tempId!);
@@ -2865,9 +2795,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     final own = _account.userId;
     if (own == null || conversationIds.isEmpty) return;
     final gone = <String>{};
-    for (final MapEntry(:key, :value) in _ramWaiting.entries.toList()) {
-      if (conversationIds.contains(value.conversationId)) gone.add(key);
-    }
     for (final MapEntry(:key, :value) in _runningSends.entries) {
       if (conversationIds.contains(value.chat)) gone.add(key);
     }
@@ -2912,7 +2839,6 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final tempId in tempIds) {
       _userDeletedTempIds.add(tempId);
       _cancelDelayedRetry(tempId);
-      _ramWaiting.remove(tempId);
       _sendNeverGoes.remove(tempId);
       _identityRefusedSendTempIds.remove(tempId);
       _keptIn.remove(tempId);
@@ -3301,13 +3227,16 @@ final class BoxMessageOutbox implements MessageOutbox {
     return true;
   }
 
+  /// Whether the storage was seen to hold an entry of [tempId].
+  bool _hasEntry(String tempId) => _keptIn[tempId]?.seen ?? false;
+
   /// An attempt for [tempId] is over: a confirmation that came meanwhile is
   /// offered again. Nothing while an outer one still runs.
   void _tryEnded(String tempId) {
     if (_isRunning(tempId) || _promoting.containsKey(tempId)) return;
     // Its kept copy shows it from now on. What has none is held on: an
-    // attachment that is not on the box, a text the storage did not take.
-    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);
+    // attachment or a text the storage did not take.
+    if (_hasEntry(tempId)) _rowsHeld.remove(tempId);
     final held = _confirmedMeanwhile.remove(tempId);
     if (held == null || !_account.isLive(held.own)) return;
     confirmedAgain?.call(
@@ -3376,7 +3305,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       for (final MapEntry(key: tempId, value: entry) in entries.entries)
         if (!_userDeletedTempIds.contains(tempId))
           ?_unsentRow(own, conversationId, tempId, entry),
-      // Held by this process alone: an attachment that is not on the box yet.
+      // Held by this process alone: what the storage took no entry of.
       for (final MapEntry(key: tempId, value: row) in _rowsHeld.entries)
         if (row.conversationId == conversationId &&
             !entries.containsKey(tempId) &&
@@ -3551,7 +3480,6 @@ final class BoxMessageOutbox implements MessageOutbox {
         return;
       }
       _keptIn.remove(tempId);
-      _ramWaiting.remove(tempId);
       _rowsHeld.remove(tempId);
       await _kept.drop(own, tempId);
       if (own != _account.userId || await _deletedWhileStored(tempId, localId)) {
@@ -3675,9 +3603,6 @@ final class BoxMessageOutbox implements MessageOutbox {
   void _withdraw(String tempId, int conversationId, {String? wireId}) {
     final own = _account.userId!;
     final wire = _sendTokenByTempId[tempId] ?? wireId;
-    final recording = _boxMediaBodies[tempId]?.recording;
-    // A running send deletes its own recording when it stops.
-    if (!_isRunning(tempId)) _deleteRecording(tempId, recording).ignore();
     _forgetKept([tempId]);
     _timeline.removeUnsent(tempId);
     _kept.drop(own, tempId).ignore();

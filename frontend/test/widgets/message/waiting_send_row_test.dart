@@ -255,8 +255,8 @@ void main() {
     expect(forMe, findsNothing);
   });
 
-  testWidgets('a photo only this process holds asks to keep the app open '
-      '(#479)', (tester) async {
+  testWidgets('a photo that waits lies on the device: nothing asks to keep '
+      'the app open (#455)', (tester) async {
     h.provider.seedCalmHoldForTest(2, CalmHoldState.waiting);
     await tester.runAsync(() async {
       await h.provider.sendImageMessage(
@@ -268,9 +268,9 @@ void main() {
     final row = h.provider.messages.single;
     expect(row.waitingToSend, isTrue);
     h.provider.clearCalmHoldForTest(2);
-    expect(h.provider.sendWaitReason(row), SendWaitReason.onlyWhileOpen);
+    expect(h.provider.sendWaitReason(row), SendWaitReason.other);
     await pumpRow(tester, row, locale: const Locale('pl'));
-    expect(find.text('Czeka na wysłanie. Nie zamykaj Umbry'), findsOneWidget);
+    expect(find.text('Czeka na wysłanie'), findsOneWidget);
   });
 
   testWidgets('the text follows the reason while the row is on screen', (

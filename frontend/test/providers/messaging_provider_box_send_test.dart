@@ -10,6 +10,7 @@ import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/services/box/box_frame.dart';
 import 'package:fireplace/services/box/box_media_fetcher.dart';
 import 'package:fireplace/services/box/box_media_store.dart';
+import 'package:fireplace/services/box/box_media_url.dart';
 import 'package:fireplace/services/box/box_media_frame.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/contacts/contact_record.dart';
@@ -1909,7 +1910,7 @@ void main() {
         outbox.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
         expect(await sendImage(), isFalse);
         final failed = rowOf(MessageType.image);
-        expect(failed.mediaUrl, isNull);
+        expect(failed.mediaUrl, unsentMediaUrl(failed.tempId!));
 
         outbox.uploadAnswer = null;
         await provider.retryFailedMessage(failed.tempId!);
@@ -2090,7 +2091,8 @@ void main() {
       },
     );
 
-    group("a voice note's plaintext recording is deleted once uploaded", () {
+    group("a voice note's plaintext recording is deleted once its encrypted "
+        'copy is held', () {
       late File recording;
 
       setUp(() {
@@ -2106,19 +2108,18 @@ void main() {
         localAudioPath: recording.path,
       );
 
-      test('on the retry that uploads it', () async {
+      test('although nothing went up; the retry uploads the copy', () async {
         bob([1]);
         outbox.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
         await sendVoice();
         await pump();
         final failed = rowOf(MessageType.voice);
         expect(failed.deliveryStatus, MessageDeliveryStatus.failed);
-        expect(recording.existsSync(), isTrue, reason: 'nothing uploaded yet');
+        expect(recording.existsSync(), isFalse);
 
         outbox.uploadAnswer = null;
         await provider.retryFailedMessage(failed.tempId!);
         await pump();
-        expect(recording.existsSync(), isFalse);
         expect(
           rowOf(MessageType.voice).deliveryStatus,
           MessageDeliveryStatus.sent,

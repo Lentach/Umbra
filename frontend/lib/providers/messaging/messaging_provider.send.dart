@@ -617,9 +617,7 @@ extension MessagingSend on MessagingProvider {
     if (friend != null && hasCalmHold(friend)) {
       return SendWaitReason.calmLineUntapped;
     }
-    return _outbox.waitsInMemory(row.tempId)
-        ? SendWaitReason.onlyWhileOpen
-        : SendWaitReason.other;
+    return SendWaitReason.other;
   }
 
   int? _friendOfConversation(int conversationId, int own) {
