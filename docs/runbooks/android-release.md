@@ -364,6 +364,15 @@ SHA256 `1e9c0edf44896bb52cb944ac9e38da48bd0049bc042e6572289f9e0f18effa1b`. Signe
   included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.157` and `./deploy-backend.sh --same`; the server image is `rollback-2ad13559` (the same server code).
 - The offer was made with `--same`: the server's folder stood on the running commit, and between it and the release commit only a comment differs under `backend/`. `/version` goes on naming `2ad13559` and 0.2.155 for the server itself; the offer in it is 0.2.157.
 
+**Build record — 0.2.159, 2026-12-29 (tag `v0.2.159` on `90fecc0e`, all checks green; Android only, the web stays 0.2.151; signed, tried, offered to the apps since 2026-12-29 18:05 UTC).**
+versionCode `20159`. #549 to #552: photos, voice notes, videos and files that did not go out stay after the app is closed (#455). GitHub's unsigned file: 56,331,335 bytes,
+SHA256 `963ae3c76b4b06e725c4329717889f4f95cb7ecf6100d188101c1e71e1a9f13c`. Signed on the PC with `sign-ci-apk.ps1 -Tag`: 56,338,351 bytes, SHA256
+`dcce1d4a0bf3883c80411cb288ac01a6f088e38aad656fb747ac3104678581e1`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the signature.
+- **Tried:** `messaging-refactor-archive/release-0.2.159/android.md`, before the tag with GitHub's own build of pull request #559 (unsigned `89b4a0e179469b23cb547f3951afc2edb9f10a1770814693624e64d974f5322f`, the same tree), after it with the signed file, on the live server too.
+- **0.2.160 is taken** by the way-back file (20160, the plain code of `v0.2.157`; `way-back.md` there), so the next version is 0.2.161, the web's
+  included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.159` and `./deploy-backend.sh --same`; the server image is `rollback-2ad13559` (the same server code).
+- Offered with `--same`: nothing under `backend/` differs between the running commit and the release commit but a comment. `/version` goes on naming `2ad13559` and 0.2.155 for the server itself; the offer in it is 0.2.159.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
@@ -506,7 +515,7 @@ What decides is an update over a real history, not a fresh install. In this orde
    - Look at the base image too (`docker buildx imagetools inspect node:22-alpine` beside `docker buildx du --verbose`): a newer one gives the server another Node by this very step.
    - Then the smoke check with the commit of the live WEB build (`/version.json`): `node scripts/smoke/post-deploy-smoke.mjs --commit <sha>`. Without `--commit` it looks for master's commit in the web files and says FAILED on a good server.
    - The offer alone goes back by the copy of `.env` and the same command, whatever was merged since. Before the copy goes back: did any other value in `.env` change since? Then only the three `ANDROID_APK_*` lines go back.
-8. **Right after it, once as somebody who is offered it.** The oldest version that many may still have, on an emulator, signed in, with a small history: two throwaway accounts on the live server, on the owner's yes, not during the nightly backup (04:00 UTC). A cold start, the line, "Pobierz", the browser, the install, all by taps; the rows before, after and at a second start. Nothing earlier shows the line itself: the app takes only an `https` link on its own server's host (`apk_update_service.dart`), so the test server never offers one. For 0.2.137 this took 26 minutes, from 0.2.120; for 0.2.151 four, from 0.2.137, because the older version stood signed in and closed before the offer.
+8. **Right after it, once as somebody who is offered it.** The oldest version that many may still have, on an emulator, signed in, with a small history: two throwaway accounts on the live server, on the owner's yes, not during the nightly backup (04:00 UTC). A cold start, the line, "Pobierz", the browser, the install, all by taps; the rows before, after and at a second start. A test build never shows the line: the app takes only an `https` link on its own server's host (`apk_update_service.dart`). The release file on a closed-off emulator does (step 2, since 0.2.153); only this step shows the live server's own answer and its own file. For 0.2.137 this took 26 minutes, from 0.2.120; for 0.2.151 four, from 0.2.137, because the older version stood signed in and closed before the offer. For 0.2.159 the same two accounts served step 4 and this one: the friend sat on 0.2.145 in a second emulator; 17 minutes from the first sign-up to both deletions (the steps `l0` to `l9` in the diary's `designs/android-update-kit/0.2.159/`).
 
 Between the tag and the phone's yes nothing under `frontend/` is merged: a repair must fit on top of exactly this version.
 
