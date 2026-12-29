@@ -30,7 +30,7 @@ GitHub's own build of pull request #545, signed on the PC, against a test server
 | A pause over closing the app (Android 11), and to its end (11 and 16) | it goes on; the right code opens |
 | The phone started anew after a pause had ended | no pause |
 | 0.2.155 put back over it, and forward again, in an absence and in a pause | both show the pause under way; the code asked once after the way forward |
-| A Samsung (Android 15): 29 s and 71 s with the screen off, a pause with the app closed in it, the right code | open; asks; it goes on; opens |
+| A Samsung (Android 15) and, after the offer, a Huawei (Android 10): under 30 s and over 60 s with the screen off, a pause with the app closed in it, the right code | open; asks; it goes on; opens |
 | The phone switched off in a running pause of 60 s and started again (Android 11) | the 60 s counted from its start: 15 left at 46 s; the right code opened |
 | One hour chosen, the phone started anew in the absence (Android 11) | it asks; without a restart open after 65 s |
 
@@ -39,7 +39,7 @@ With a build before the last change to the pause (nothing else in the app differ
 ## Not shown
 
 - A real iPhone, above all its clock while it sleeps.
-- This very file on a real phone: there a test copy of the same code ran. A Huawei (Android 10) was planned and not reached.
+- This very file on a real phone: there a test copy of the same code ran.
 - 32-bit phones; Android 7 to 9 and 12 to 14.
 - An update from a version older than 0.2.155.
 - Throwaway accounts on the live server (runbook, "Rehearse the update", steps 4 and 8).
