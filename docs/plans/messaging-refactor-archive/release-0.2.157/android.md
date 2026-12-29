@@ -34,7 +34,7 @@ GitHub's own build of pull request #545, signed on the PC, against a test server
 | The phone switched off in a running pause of 60 s and started again (Android 11) | the 60 s counted from its start: 15 left at 46 s; the right code opened |
 | One hour chosen, the phone started anew in the absence (Android 11) | it asks; without a restart open after 65 s |
 
-With a build before the last change to the pause (nothing else in the app differs): the phone asleep (Doze) for 15 s and 62 s, "at once" as the chosen time, "I forgot the code" (it erases only after the typed word; the 12 words bring the account back). The iPhone simulator on GitHub reads the clock.
+With a build before the last change (how the two moments are stored, and from where the lock takes the time): the phone asleep (Doze) for 15 s and 62 s. "At once" as the chosen time and "I forgot the code" (it erases only after the typed word; the 12 words bring the account back) were played with that build as well, and once more after the release on a build of the tagged code (Android 11): the same. The iPhone simulator on GitHub reads the clock.
 
 ## Not shown
 
@@ -42,4 +42,5 @@ With a build before the last change to the pause (nothing else in the app differ
 - This very file on a real phone: there a test copy of the same code ran.
 - 32-bit phones; Android 7 to 9 and 12 to 14.
 - An update from a version older than 0.2.155.
+- The change to summer time and back.
 - Throwaway accounts on the live server (runbook, "Rehearse the update", steps 4 and 8).
