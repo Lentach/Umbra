@@ -1,11 +1,11 @@
 {
-  "release": "0.2.157",
+  "release": "0.2.159",
   "backend": {
     "tests": 1052,
     "suites": 57
   },
   "frontend": {
-    "tests": 6574,
+    "tests": 6664,
     "skipped": 1
   }
 }
