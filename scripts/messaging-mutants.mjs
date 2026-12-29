@@ -132,7 +132,8 @@ const SR_FILE = 'frontend/lib/services/messaging/stored_records.dart';
 // code, its fields and the reset arms live in the module.
 const OBX = 'frontend/lib/services/messaging/message_outbox.dart';
 /** The outbox's notice once an upload gave the row its box url (N07, K17). */
-const UPLOAD_DONE_RAISE = '    )) {\n      changed.raise();\n    }\n    await _deleteRecording(tempId, body.recording);\n';
+const UPLOAD_DONE_RAISE = '    changeRow(tempId, (m) => m.copyWith(mediaUrl: url));\n';
+const UPLOAD_DONE_SILENT = '    _change(tempId, (m) => m.copyWith(mediaUrl: url));\n';
 const MO = ['test/services/messaging/message_outbox_test.dart'];
 const KEPT_PURGE = [`${T}messaging_provider_box_chat_purge_test.dart`];
 // PR 2.4-0 (tests only, before the receive side moves): how the read chains
@@ -152,13 +153,13 @@ const LR_P = `        ${LR_M}`;
 const ARM = (kind) => `      case OutboxReset.${kind}:\n`;
 /** The reconnect arm's wire-id cell: it keeps the ids of the sends that reached the box. */
 const LR_KEEP_BOXED = `${LR_P}_sendTokenByTempId.removeWhere(\n          (tempId, _) =>\n              !${LR_M}_boxTempIds.contains(tempId) && !${LR_M}_keptIn.containsKey(tempId),\n        );\n`;
-/** The four arms as LR_FILE writes them: a string is a cell's statement, `{ text }` is not a cell. */
+/** The four arms as LR_FILE writes them: a string is a cell's statement, `{ text }` is not a cell, `{ gone }` keeps the number of one that is no more. */
 const LR_ARMS = {
   freshConnect: [
     `${LR_P}_emittedSendTempIds.clear();\n`,
     `${LR_P}_identityRefusedSendTempIds.clear();\n`,
     { text: '        // The rows and the held attachment bytes are gone with this clear; a\n        // pump running for the same account goes on (it reads the records).\n' },
-    `${LR_P}_ramWaiting.clear();\n`,
+    { gone: 'the line in memory, #455' },
     `${LR_P}_sendNeverGoes.clear();\n`,
     `${LR_P}_sendTokenByTempId.clear();\n`,
     `${LR_P}_boxTempIds.clear();\n`,
@@ -182,7 +183,7 @@ const LR_ARMS = {
     `${LR_P}_pumping.clear();\n`,
     `${LR_P}_pumpAgain.clear();\n`,
     `${LR_P}_pumpOwned.clear();\n`,
-    `${LR_P}_ramWaiting.clear();\n`,
+    { gone: 'the line in memory, #455' },
     `${LR_P}_sendNeverGoes.clear();\n`,
     `${LR_P}_userDeletedTempIds.clear();\n`,
     `${LR_P}_timerOwed.clear();\n`,
@@ -205,17 +206,17 @@ const LR_ARMS = {
  */
 const RESET_CELLS = Object.entries(LR_ARMS).flatMap(([kind, parts]) =>
   parts.flatMap((part, i) => {
-    if (typeof part !== 'string') return [];
-    const before = ARM(kind) + parts.slice(0, i).map((p) => (typeof p === 'string' ? p : p.text)).join('');
+    if (typeof part !== 'string') return part.gone ? [null] : [];
+    const before = ARM(kind) + parts.slice(0, i).map((p) => (typeof p === 'string' ? p : p.text ?? '')).join('');
     const emptied = parts.filter((p) => typeof p === 'string').length === 1;
     const replace = emptied ? `${before}${LR_P.match(/^ */)[0]}break;\n` : before;
     return [{ kind, find: before + part, replace, line: part.trim().split('\n')[0] }];
   }),
-).map((c, i) => ({
+).flatMap((c, i) => (c === null ? [] : [{
   id: `LR${String(i + 1).padStart(2, '0')}`, pr: '2.3-2', file: LR_FILE,
   what: `the ${c.kind} reset keeps what it clears: ${c.line}`,
   find: c.find, replace: c.replace, tests: MO,
-}));
+}]));
 
 // Anchors in `MessagingProvider.onConnect` / `clearAll` that several mutants share.
 const FRESH = '      // Fresh connect or switch user: clear ALL message state\n      _timeline.reset(TimelineReset.freshConnect);\n';
@@ -1244,16 +1245,18 @@ const SEND_OUTLIVED = [
     '    if (_abandoned(tempId)) return false;\n    _boxInFlight.add(tempId);\n', '    _boxInFlight.add(tempId);\n'),
   so('SO02', "a send that failed at the sign-out writes its friend's number to the log",
     '      if (_abandoned(tempId)) return false;\n      _signal.clearPendingPreKeyFetch(recipientId);\n', '      _signal.clearPendingPreKeyFetch(recipientId);\n'),
-  so('SO04', 'an attachment that was encrypted over a sign-out is uploaded',
-    '      if (_abandoned(tempId)) return false;\n      // After the hold', '      // After the hold'),
-  so('SO05', "an uploaded attachment is filed as the next account's own",
-    '    if (_abandoned(tempId)) return false;\n    final Uint8List id;\n', '    final Uint8List id;\n'),
+  so('SO04', 'an attachment whose friend was looked up over a sign-out is uploaded',
+    '      if (_abandoned(tempId)) return false;\n      if (ciphertext == null', '      if (ciphertext == null'),
+  so('SO05', 'the own copy of an attachment is filed after its account signed out',
+    '        if (!_abandoned(tempId)) await keep();\n', '        await keep();\n'),
   so('SO06', 'the encrypted file of a signed-out account is held for a retry',
-    '    if (!_abandoned(tempId)) _boxMediaBodies[tempId] = body;\n', '    _boxMediaBodies[tempId] = body;\n'),
+    '    if (_abandoned(tempId)) return held;\n    if (!_hasEntry(tempId))', '    if (!_hasEntry(tempId))'),
   so('SO07', "a send of a signed-out account joins the next account's line",
-    '    if (_abandoned(tempId)) return;\n    final own = _account.userId;\n', '    final own = _account.userId;\n'),
+    // Either check alone keeps it out: at a sign-out its entry goes too.
+    '    if (_abandoned(tempId)) return;\n    final own = _account.userId;\n    if (own == null || !_hasEntry(tempId)) {\n',
+    '    final own = _account.userId;\n    if (own == null) {\n'),
   so('SO08', 'the plaintext recording of a stopped voice note stays on the device',
-    '      if (_abandoned(tempId)) await _deleteRecording(tempId, plainVoice);\n', ''),
+    '      if (_abandoned(tempId)) await _deleteRecording(tempId, recording);\n', ''),
   so('SO09', 'a voice note tried again does not say whose it is while its recording is read',
     '        final noted = _noteRunningSend(tempId, message.conversationId);\n', '        const noted = false;\n'),
   so('SO10', 'a sign-out forgets whose sends are running',
@@ -1266,14 +1269,14 @@ const SEND_OUTLIVED = [
     SIGN_OUT_CELLS, `${SIGN_OUT_CELLS}        _runningSends.updateAll((_, s) => (own: -1, chat: s.chat));\n`, SWITCH_TESTS),
   so('SO12', 'an attachment may reach the outbox without saying when it started',
     '      _runningSends.containsKey(tempId),\n', '      true,\n'),
-  so('SO14', "a voice note whose recording was deleted over a sign-out is kept as the next account's unsent one",
-    '    if (_abandoned(tempId)) return false;\n    // The account this send belongs to', '    // The account this send belongs to'),
+  so('SO14', 'an attachment that went up over a sign-out is sent by the account signed in now',
+    '    if (_abandoned(tempId)) return false;\n    // Not on the box yet', '    // Not on the box yet'),
   so('SO15', "a stopped text uses up the next account's one try at a full device",
     '      // gets.\n      if (_abandoned(tempId)) return false;\n', '      // gets.\n'),
   so('SO16', "a stopped attachment uses up the next account's one try at a full device",
     '      // The route spends the one try a full device gets.\n      if (_abandoned(tempId)) return false;\n', ''),
-  so('SO23', 'the plaintext recording of a voice note stopped while it is tried again stays on the device',
-    '    final plainVoice = recording ?? _boxMediaBodies[tempId]?.recording;\n', '    final plainVoice = recording;\n'),
+  // SO23 (the recording of a note that is tried again) went with #455: it is
+  // gone once its encrypted copy is held (US10).
   so('SO19', 'a recording that was being stopped over a sign-in is sent by the account signed in now',
     '      if (_accountLeft) {\n', '      if (_accountLeft && false) {\n', CIB_TESTS, `${CIB}send.dart`),
   so('SO20', 'the plaintext of a recording nobody may send stays on the device',
@@ -2304,7 +2307,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR22', pr: '479-1', file: OBX, what: 'the line does not go in the order shown after a Retry',
-    find: '        queuedAt: place?.millisecondsSinceEpoch,\n',
+    find: '      queuedAt: place?.millisecondsSinceEpoch,\n',
     replace: '', tests: MO,
   },
   {
@@ -2354,7 +2357,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR32', pr: '479-1', file: OBX, what: 'a photo that turned red in a closed chat is gone',
-    find: '    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);\n',
+    find: '    if (_hasEntry(tempId)) _rowsHeld.remove(tempId);\n',
     replace: '    _rowsHeld.remove(tempId);\n', tests: MO,
   },
   {
@@ -2408,11 +2411,6 @@ const TELL_TRUTH = [
     replace: '    }\n    for (final m in [\n', tests: MO,
   },
   {
-    id: 'TR44', pr: '479-1', file: OBX, what: 'a waiting photo whose file is up turns red once its row is let go',
-    find: '        _ramWaiting.remove(tempId);\n        await _kept.setWaiting(own, tempId, waiting: true, queuedAt: w.order);\n',
-    replace: '', tests: MO,
-  },
-  {
     id: 'TR45', pr: '479-1', file: OBX, what: 'a row held in RAM keeps the words of a deleted quote',
     find: '      _rowsHeld[tempId] = _quotedAsLeft(_rowsHeld[tempId]!);\n',
     replace: '', tests: MO,
@@ -2444,7 +2442,7 @@ const TELL_TRUTH = [
   },
   {
     id: 'TR51', pr: '479-1', file: OBX, what: 'a text the storage did not take is gone with its chat left',
-    find: '    if (_keptIn[tempId]?.seen ?? false) _rowsHeld.remove(tempId);\n',
+    find: '    if (_hasEntry(tempId)) _rowsHeld.remove(tempId);\n',
     replace: '    if (_keptIn.containsKey(tempId)) _rowsHeld.remove(tempId);\n', tests: MO,
   },
   {
@@ -2570,6 +2568,68 @@ const UNSENT_IO = 'frontend/lib/services/messaging/unsent_files_io.dart';
 const UNSENT_TESTS = ['test/services/messaging/unsent_files_test.dart'];
 const UNSENT_ROWS = ['test/widgets/message/unsent_attachment_test.dart'];
 /** An attachment that did not go out outlives the app (#455). */
+const us = (id, what, find, replace) => ({ id, pr: '455-3', file: OBX, what, find, replace, tests: MO });
+// The send keeps the file (#455). No fault here puts the file's write into the
+// queue of the entries (a large video would hold up every text): `_alone` is
+// private to `kept_sends.dart`. The test that a text overtakes it stands alone.
+const KEEPS_THE_FILE = [
+  us('US01', 'the file goes with the upload: after a power cut its entry names it again, and it can never go',
+    '    _boxMediaBodies.remove(tempId);\n    return _encryptAndSend(\n',
+    '    _boxMediaBodies.remove(tempId);\n    if (named) await _files.drop(owner, tempId);\n    return _encryptAndSend(\n'),
+  us('US02', 'a waiting photo the box refuses goes up again at every kick, and no text behind it ever goes',
+    "        _sendNeverGoes.add(tempId);\n        _markMessageFailed(tempId, 'Could not send. Try again.');\n        return false;\n      case BoxUnknown(:final reason):\n",
+    "        _markMessageFailed(tempId, 'Could not send. Try again.');\n        return false;\n      case BoxUnknown(:final reason):\n"),
+  us('US03', 'an entry names a file the device had no room for',
+    '    if (row != null &&\n        await _files.put(owner, tempId, held.ciphertext, ends: ends)) {\n',
+    '    if (row != null) {\n      await _files.put(owner, tempId, held.ciphertext, ends: ends);\n'),
+  us('US04', 'an attachment that lies on the device is held in memory as well',
+    '    if (!_hasEntry(tempId)) _boxMediaBodies[tempId] = held.ciphertext;\n', '    _boxMediaBodies[tempId] = held.ciphertext;\n'),
+  us('US05', 'the entry is written anew after the upload: it leaves the line, and its timer begins again',
+    '      waitingRecord: named ? const {} : null,\n', ''),
+  us('US06', 'no own copy of an attachment the device had no room for',
+    '      () => media?.keep(owner, id, ciphertext),\n', '      if (named) () => media?.keep(owner, id, ciphertext),\n'),
+  us('US07', 'a full phone turns a photo red after every upload',
+    '        if (!_abandoned(tempId)) await keep();\n      } on Object catch (e) {\n', '        if (!_abandoned(tempId)) await keep();\n      } on FormatException catch (e) {\n'),
+  us('US08', 'deleted between the entry and the row: the own copy stays',
+    '      media?.forget(owner, id).ignore();\n', ''),
+  us('US09', 'the pump takes quote and timer from the row, which is not there',
+    '        boxRowAtSend: boxRowAtSend,\n', ''),
+  us('US10', 'the recording stays once its encrypted copy is held',
+    '    await _deleteRecording(tempId, recording);\n    return held;\n', '    return held;\n'),
+  us('US11', 'an entry the storage did not take counts as one',
+    '  bool _hasEntry(String tempId) => _keptIn[tempId]?.seen ?? false;\n', '  bool _hasEntry(String tempId) => _keptIn.containsKey(tempId);\n'),
+  us('US12', 'a file that cannot be read just now is a lost one',
+    'held?.ciphertext ?? await unsentFile(tempId);\n', 'held?.ciphertext ?? await unsentFile(tempId).onError((_, _) => null);\n'),
+  us('US13', 'a message whose file is gone waits for ever, and everybody behind it',
+    "        _sendNeverGoes.add(tempId);\n        E2ePersistentDiag.record('UNSENT_FILE_MISSING'", "        E2ePersistentDiag.record('UNSENT_FILE_MISSING'"),
+  us('US14', 'a Retry of what has no entry joins a line nobody will find it in',
+    '    if (!_hasEntry(row.tempId!)) return null;\n', ''),
+  us('US15', 'a text the storage did not take joins the line',
+    '          !_pumpOwned.contains(tempId) &&\n          _hasEntry(tempId) &&\n          await _friendQueueBusy(sendOwner', '          !_pumpOwned.contains(tempId) &&\n          await _friendQueueBusy(sendOwner'),
+  us('US16', 'an attachment the device had no room for joins the line',
+    '          !_pumpOwned.contains(tempId) &&\n          _hasEntry(tempId) &&\n          await _friendQueueBusy(owner', '          !_pumpOwned.contains(tempId) &&\n          await _friendQueueBusy(owner'),
+  us('US17', 'what has no entry says it waits, and nothing ever sends it',
+    '    if (own == null || !_hasEntry(tempId)) {\n', '    if (own == null) {\n'),
+  us('US18', 'a file whose entry was not taken, or whose message was deleted meanwhile, stays',
+    '      if (!_hasEntry(tempId)) await _kept.drop(owner, tempId);\n', ''),
+  us('US19', 'the file of a deleted or signed-out send is written all the same',
+    '    if (_abandoned(tempId)) return held;\n    final url = unsentMediaUrl(tempId);\n', '    final url = unsentMediaUrl(tempId);\n'),
+  us('US20', 'the entry never says that the file is on the box: it goes up again at every try',
+    "(e) => {...e, 'mediaUrl': url});\n", '(e) => null);\n'),
+  us('US21', 'a waiting photo that needs longer than an upload may goes up again at every kick, and no text behind it ever goes',
+    '        if (reason != BoxUnknownReason.offline) _sendNeverGoes.add(tempId);\n', ''),
+  us('US22', 'a waiting photo is red after a short break of the line',
+    '        if (reason != BoxUnknownReason.offline) _sendNeverGoes.add(tempId);\n', '        _sendNeverGoes.add(tempId);\n'),
+  us('US23', 'the file of a photo with a timer stays for 60 days',
+    'final life = ttl == null ? kUnsentFileLife : Duration(seconds: ttl);\n', 'const life = kUnsentFileLife;\n'),
+  { ...us('US24', 'the next start of the app takes every unsent photo',
+    'const Duration kUnsentFileLife = Duration(days: 60);', 'const Duration kUnsentFileLife = Duration(seconds: 60);'),
+    file: 'frontend/lib/services/messaging/unsent_files.dart' },
+  us('US25', 'Retry on a photo whose entry was pushed out makes it vanish unsent',
+    '      waitingRecord: named ? const {} : null,\n', '      waitingRecord: const {},\n'),
+  us('US26', 'a photo on the box that no entry names does not say that it goes with the app',
+    '  bool waitsInMemory(String? tempId) => !(_keptIn[tempId]?.seen ?? false);\n', '  bool waitsInMemory(String? tempId) => _boxMediaBodies.containsKey(tempId);\n'),
+];
 const NOT_LOST = [
   {
     id: 'UF01', pr: '455-1', file: UNSENT_IO, what: 'the sweep takes a file whose end has not come',
@@ -2666,6 +2726,7 @@ const NOT_LOST = [
     id: 'UR14', pr: '455-2', file: 'frontend/lib/widgets/message/gif_message_content.dart', what: 'a tap on a GIF that did not load seems to do nothing',
     find: '(snap.data?.isError ?? true)', replace: '!snap.hasData', tests: ['test/widgets/message/media_load_retry_test.dart'],
   },
+  ...KEEPS_THE_FILE,
 ];
 
 const MUTANTS = [
@@ -2918,7 +2979,7 @@ const MUTANTS = [
     what: 'sign-out does not clear the pump state',
     find:
       '        _pumping.clear();\n        _pumpAgain.clear();\n        _pumpOwned.clear();\n' +
-      '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _userDeletedTempIds.clear();\n' +
+      '        _sendNeverGoes.clear();\n        _userDeletedTempIds.clear();\n' +
       '        _timerOwed.clear();\n        _boxResendDue.clear();\n        _boxSentSeq.clear();\n',
     replace: '',
     tests: RESETS,
@@ -3026,7 +3087,7 @@ const MUTANTS = [
   {
     id: 'N07', pr: '2.0-4', file: OBX, what: 'a media upload done (row gets its box url) does not notify',
     find: UPLOAD_DONE_RAISE,
-    replace: UPLOAD_DONE_RAISE.replace(' {\n      changed.raise();\n    }', ' {}'),
+    replace: UPLOAD_DONE_SILENT,
     tests: NOTIFY,
   },
   {
@@ -4177,7 +4238,7 @@ const MUTANTS = [
   },
   {
     id: 'K17', pr: '2.3-2', file: OBX, what: 'an upload done (the row gets its box url) does not notify',
-    find: UPLOAD_DONE_RAISE, replace: UPLOAD_DONE_RAISE.replace(' {\n      changed.raise();\n    }', ' {}'), tests: MO,
+    find: UPLOAD_DONE_RAISE, replace: UPLOAD_DONE_SILENT, tests: MO,
   },
   {
     id: 'K18', pr: '2.3-2', file: OBX, what: 'a receipt promotes a send waiting in line',
@@ -4227,8 +4288,8 @@ const MUTANTS = [
     tests: MO,
   },
   {
-    id: 'K16', pr: '2.3-2', file: OBX, what: 'the encrypted attachment is not held for its retry (a Retry cannot upload it)',
-    find: '    if (!_abandoned(tempId)) _boxMediaBodies[tempId] = body;\n', replace: '', tests: MO,
+    id: 'K16', pr: '2.3-2', file: OBX, what: 'an attachment the device has no room for is not held for its retry (a Retry cannot upload it)',
+    find: '    if (!_hasEntry(tempId)) _boxMediaBodies[tempId] = held.ciphertext;\n', replace: '', tests: MO,
   },
   {
     id: 'K19', pr: '2.3-2', file: OBX, what: 'an ended friendship keeps its re-send mark',
@@ -4360,8 +4421,8 @@ const MUTANTS = [
   },
   {
     id: 'Y03', pr: '380', file: OBX, what: 'a purged chat\'s kept send is not marked deleted: a pump that read it first still sends it',
-    find: '      _userDeletedTempIds.add(tempId);\n      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
-    replace: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
+    find: '      _userDeletedTempIds.add(tempId);\n      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
+    replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
     tests: [...KEPT_PURGE, ...MO],
   },
   {
@@ -4392,14 +4453,14 @@ const MUTANTS = [
   },
   {
     id: 'Y09', pr: '380', file: OBX, what: 'a fresh connect forgets the sends running now',
-    find: '        _ramWaiting.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
-    replace: '        _ramWaiting.clear();\n        _runningSends.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    find: '        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
+    replace: '        _runningSends.clear();\n        _sendNeverGoes.clear();\n        _sendTokenByTempId.clear();\n',
     tests: MO,
   },
   {
-    id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s waiting attachment stays in the outbox\'s RAM line',
-    find: '      _cancelDelayedRetry(tempId);\n      _ramWaiting.remove(tempId);\n      _sendNeverGoes',
-    replace: '      _cancelDelayedRetry(tempId);\n      _sendNeverGoes',
+    id: 'Y04', pr: '380', file: OBX, what: 'a purged chat\'s attachment stays in the outbox\'s memory',
+    find: '      _boxMediaBodies.remove(tempId);\n      _confirmedMeanwhile.remove(tempId);\n',
+    replace: '      _confirmedMeanwhile.remove(tempId);\n',
     tests: MO,
   },
   // PR 2.4-0: the read chains.

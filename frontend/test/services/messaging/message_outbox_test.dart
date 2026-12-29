@@ -75,8 +75,15 @@ class _OutboxEncryption extends ScriptedSendEncryption {
     if (refuseKept || (refuseMessages && tempId != 'probe')) {
       return probeHold?.future ?? Future.value();
     }
-    return super.saveBoxUnsent(userId, tempId, entry);
+    saved.add((tempId, entry));
+    return super
+        .saveBoxUnsent(userId, tempId, entry)
+        .then((_) => onSaved?.call(entry));
   }
+
+  /// Every kept copy as it was written, and what is called once it lies there.
+  final List<(String, Map<String, Object?>)> saved = [];
+  void Function(Map<String, Object?> entry)? onSaved;
 
   /// The storage was asked whether it works, and while set it answers that
   /// once this completes (with [refuseKept]).
@@ -224,19 +231,83 @@ class _HeldRecording implements File {
 class _Copies implements BoxMediaFetcher {
   final List<int> keptFor = [];
 
+  /// The ids (`boxB64`) with a copy here, those whose delete secret is, and
+  /// those that were forgotten.
+  final Map<String, Uint8List> held = {};
+  final Set<String> secrets = {};
+  final List<String> forgotten = [];
+
+  /// A phone with no room for a second copy, or for the secret.
+  bool keepFails = false;
+  bool secretFails = false;
+
+  /// While set, a copy is kept once it completes.
+  Completer<void>? keepHold;
+
+  /// Called once a copy, or its secret, is kept.
+  void Function()? onKeep;
+  void Function()? onSecret;
+
   @override
-  Future<void> keep(int userId, Uint8List id, Uint8List ciphertext) async =>
-      keptFor.add(userId);
+  Future<void> keep(int userId, Uint8List id, Uint8List ciphertext) async {
+    keptFor.add(userId);
+    await keepHold?.future;
+    if (keepFails) throw const FileSystemException('no space left');
+    held[boxB64(id)] = ciphertext;
+    onKeep?.call();
+  }
 
   @override
   Future<void> keepDeleteSecret(
     int userId,
     Uint8List id,
     Uint8List secret,
-  ) async => keptFor.add(userId);
+  ) async {
+    keptFor.add(userId);
+    if (secretFails) throw const FileSystemException('no space left');
+    secrets.add(boxB64(id));
+    onSecret?.call();
+  }
+
+  @override
+  Future<void> forget(int userId, Uint8List id) async {
+    forgotten.add(boxB64(id));
+    held.remove(boxB64(id));
+    secrets.remove(boxB64(id));
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The device's place for unsent attachments, with a slow disk and one that
+/// cannot be read now.
+class _HeldFiles extends MemoryUnsentFiles {
+  /// While set, a file is written once it completes.
+  Completer<void>? putHold;
+
+  /// This many reads fail.
+  int failingReads = 0;
+
+  /// Every file that was begun to be written.
+  final List<String> begun = [];
+
+  @override
+  Future<bool> put(
+    int own,
+    String tempId,
+    Uint8List ciphertext, {
+    required DateTime ends,
+  }) async {
+    begun.add(tempId);
+    await putHold?.future;
+    return super.put(own, tempId, ciphertext, ends: ends);
+  }
+
+  @override
+  Future<Uint8List?> get(int own, String tempId) async => failingReads-- > 0
+      ? throw const FileSystemException('cannot be read')
+      : await super.get(own, tempId);
 }
 
 /// The box, with each local id it hands out in the same [log].
@@ -274,7 +345,10 @@ void main() {
   late _OutboxEncryption encryption;
   late _LogBox box;
   late _HeldCrypto crypto;
-  late MemoryUnsentFiles files;
+  late _HeldFiles files;
+
+  /// This device's own copies of what [box] took.
+  late _Copies copies;
   late List<String> log;
 
   /// This account signs out, and [user] signs in on this device (null: nobody
@@ -332,10 +406,13 @@ void main() {
     }
   }
 
-  /// The outbox over its fakes, as every test starts.
-  Future<void> build() async {
-    FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({});
+  /// The outbox over its fakes, as every test starts; with [kept], over what
+  /// the device held before ([restart]).
+  Future<void> build({_HeldFiles? kept}) async {
+    if (kept == null) {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+    }
     E2eDiagLog.clear();
     final service = EncryptionService();
     await service.initialize(
@@ -350,7 +427,8 @@ void main() {
     box = _LogBox(log);
     box.addresses[bob] = {4: boxAddress(4)};
     crypto = _HeldCrypto();
-    files = MemoryUnsentFiles();
+    files = kept ?? _HeldFiles();
+    copies = _Copies();
     final conversations = ConversationsProvider();
     // Chat 10 is the chat with Bob in every account: its id is made from his.
     void chatWithBob(int user) {
@@ -369,7 +447,8 @@ void main() {
       ..userId = own
       ..token = 'tok';
     final signal = EncryptionSignalPort()..provider = encryption;
-    final links = BoxLinkHolder()..attach(BoxLinks(outbox: box), alive: null);
+    final links = BoxLinkHolder()
+      ..attach(BoxLinks(outbox: box, media: copies), alive: null);
     final chats = ConversationsChatDirectory()..provider = conversations;
     final timeline = OpenChatTimeline();
     final lists = BoxDeviceListRefresh(
@@ -473,6 +552,13 @@ void main() {
   setUp(build);
   tearDown(() => dispose());
 
+  /// The app is closed and opened again: what lies on the device is there,
+  /// what only its memory held is not. No chat is open.
+  Future<void> restart() async {
+    dispose();
+    await build(kept: files);
+  }
+
   /// [body] on an outbox built again in fake time: a future made in the real
   /// zone never completes inside `fakeAsync`.
   void inFakeTime(void Function(FakeAsync clock) body) {
@@ -497,6 +583,21 @@ void main() {
         deliveryStatus: MessageDeliveryStatus.sending,
         tempId: tempId,
       );
+
+  const quoted = (senderId: bob, wireId: 'wire-quoted-1');
+
+  /// Reply [text], as t1, to a message of Bob's.
+  MessageModel replyWith(String text) => pending('t1', text: text).copyWith(
+    replyToMessageId: 7,
+    replyTo: const ReplyToPreview(
+      id: 7,
+      content: 'the code is 4711',
+      senderUsername: 'bob',
+      messageType: MessageType.text,
+      wireId: 'wire-quoted-1',
+      senderId: bob,
+    ),
+  );
 
   Future<bool> send(String tempId, {String text = 'hi'}) =>
       outbox.send(recipientId: bob, content: text, tempId: tempId);
@@ -590,7 +691,6 @@ void main() {
       'pumping': {(own, bob)},
       'pumpAgain': {(own, bob)},
       'pumpOwned': {'t1'},
-      'ramWaiting': {'t1'},
       'neverGoes': {'t1'},
       'timerOwed': {(own, bob)},
       'userDeleted': {'t1'},
@@ -630,7 +730,6 @@ void main() {
         left({
           'emitted',
           'refused',
-          'ramWaiting',
           'neverGoes',
           'wireIds',
           'boxTempIds',
@@ -719,18 +818,15 @@ void main() {
       );
     });
 
-    test('a waiting attachment that lives only in RAM goes too', () async {
+    test('an attachment that this process alone holds goes too', () async {
       outbox
         ..fillForTest(own: own, friend: bob, tempId: 't1')
         ..sendEnded('t1');
-      expect(outbox.stateForTest()['ramWaiting'], {'t1'});
-      expect(outbox.busy, isTrue, reason: 'a restart would lose it');
+      expect(outbox.stateForTest()['mediaBodies'], {'t1'});
 
       // fillForTest files it under chat 0.
       await outbox.dropKeptOfChats({0});
 
-      expect(outbox.stateForTest()['ramWaiting'], isEmpty);
-      expect(outbox.busy, isFalse);
       expect(outbox.stateForTest()['mediaBodies'], isEmpty);
       expect(outbox.stateForTest()['retrySlot'], isNull);
     });
@@ -750,6 +846,7 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
+      files.full = true;
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       expect(await sendImage(), isFalse);
       expect(outbox.stateForTest()['mediaBodies'], {'m1'});
@@ -774,6 +871,7 @@ void main() {
           messageType: MessageType.image,
         ),
       ]);
+      files.full = true;
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       expect(await sendImage(), isFalse);
       showChat([], at: 11);
@@ -908,13 +1006,19 @@ void main() {
         ),
       ]);
       raises = 0;
+      final upload = box.uploadHold = Completer<void>();
       final answer = box.hold = Completer<void>();
 
       final sending = sendImage();
       await settle();
+      expect(rowOf('m1').mediaUrl, unsentMediaUrl('m1'));
+      expect(raises, 1, reason: 'its picture is there to be shown');
 
+      raises = 0;
+      upload.complete();
+      await settle();
       expect(box.delivered, hasLength(1), reason: 'the box has not answered');
-      expect(rowOf('m1').mediaUrl, isNotNull);
+      expect(isBoxMediaUrl(rowOf('m1').mediaUrl), isTrue);
       expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sending);
       expect(raises, 1);
       answer.complete();
@@ -1207,6 +1311,628 @@ void main() {
       await outbox.withdrawWire(chat, (senderId: own, wireId: 'wire-m1'));
       await nothingIsKept();
       expect(await outbox.unsentRows(chat), isEmpty);
+    });
+  });
+
+  group('an attachment outlives the app (#455)', () {
+    MessageModel attachment(
+      String tempId, {
+      MessageType type = MessageType.image,
+      int id = -101,
+      String? url,
+    }) => pending(
+      tempId,
+      id: id,
+      text: '',
+    ).copyWith(messageType: type, mediaUrl: url);
+
+    /// Entry [tempId] as the storage holds it.
+    Future<Map<String, dynamic>?> entryOf(String tempId) async =>
+        (await encryption.store.boxUnsent(own, chat))[tempId];
+
+    /// What that entry holds of an attachment that is not on the box yet.
+    Future<Map<String, dynamic>> fileOf(String tempId) async =>
+        (await entryOf(tempId))!['file'] as Map<String, dynamic>;
+
+    /// What Bob's device was handed, in order.
+    List<Map<String, dynamic>> got() => [
+      for (final (_, frame) in box.delivered)
+        jsonDecode(utf8.decode(frame.signal)) as Map<String, dynamic>,
+    ];
+
+    Future<void> nothingIsKept() async {
+      await settle();
+      expect(await encryption.store.boxUnsent(own, chat), isEmpty);
+      expect(await encryption.store.boxUnsentWaiting(own), isEmpty);
+      expect(files.held, isEmpty, reason: 'its file');
+      expect(outbox.stateForTest()['mediaBodies'], isEmpty);
+    }
+
+    /// The chat opened after a restart, as its first page shows it.
+    Future<MessageModel> reopened(String tempId) async {
+      showChat(await outbox.unsentRows(chat));
+      return rowOf(tempId);
+    }
+
+    void noWay() => box.addresses.remove(bob);
+    void aWay() => box.addresses[bob] = {4: boxAddress(4)};
+
+    test('red: after a restart it is there with its picture, and Retry sends '
+        'it once, encrypted once', () async {
+      noWay();
+      showChat([attachment('m1')]);
+      expect(await sendImage(), isFalse);
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
+      expect(outbox.waitsInMemory('m1'), isFalse);
+      final wire = (await fileOf('m1'))['w'];
+
+      await restart();
+      final red = await reopened('m1');
+      expect(red.deliveryStatus, MessageDeliveryStatus.failed);
+      expect(red.waitingToSend, isFalse);
+      expect(
+        await outbox.unsentFile('m1'),
+        [3, 2, 1, ...List.filled(16, 1)],
+      );
+
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(crypto.encrypted, isEmpty, reason: 'it was, before the restart');
+      expect(box.uploads, hasLength(1));
+      expect(got().single['msgId'], wire);
+      await nothingIsKept();
+    });
+
+    test('a voice note: its recording goes once its copy lies there, and the '
+        'copy outlives the app', () async {
+      final dir = await Directory.systemTemp.createTemp('outbox_voice');
+      addTearDown(() => dir.delete(recursive: true));
+      final recording = File('${dir.path}/voice_1.m4a')
+        ..writeAsBytesSync([1, 2, 3]);
+      final held = _HeldRecording(recording, Future<void>.value());
+      var asked = false;
+      encryption.onSaved = (_) => asked = held.asked;
+      noWay();
+      showChat([
+        attachment(
+          'm1',
+          type: MessageType.voice,
+          url: recording.path,
+        ).copyWith(mediaDuration: 4),
+      ]);
+      outbox.sendStarted('m1', chat);
+      await IOOverrides.runZoned(
+        () => outbox.sendMedia(
+          recipientId: bob,
+          tempId: 'm1',
+          messageType: 'VOICE',
+          bytes: Uint8List.fromList([1, 2, 3]),
+          recording: recording.path,
+          mediaDuration: 4,
+        ),
+        createFile: (_) => held,
+      );
+      outbox.sendEnded('m1');
+      expect(asked, isFalse, reason: 'not before its copy lies there');
+      expect(recording.existsSync(), isFalse);
+
+      await restart();
+      final red = await reopened('m1');
+      expect((red.messageType, red.mediaDuration), (MessageType.voice, 4));
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(got().single['mediaDuration'], 4);
+      await nothingIsKept();
+    });
+
+    test('its file stays until he took the message, also once its entry says '
+        'where it is on the box', () async {
+      final upload = box.uploadHold = Completer<void>();
+      final answer = box.hold = Completer<void>();
+      showChat([attachment('m1')]);
+      final running = sendImage();
+      await settle();
+      expect(rowOf('m1').mediaUrl, unsentMediaUrl('m1'), reason: 'it is shown');
+      expect((await fileOf('m1'))['mediaUrl'], unsentMediaUrl('m1'));
+      expect(files.held, hasLength(1));
+
+      upload.complete();
+      await settle();
+      expect((await entryOf('m1'))!['mediaUrl'], startsWith('box:'));
+      expect(files.held, hasLength(1), reason: 'the entry may be forgotten');
+      expect(copies.held.keys, box.media.keys, reason: 'the own copy');
+      expect(copies.secrets, box.media.keys);
+
+      answer.complete();
+      expect(await running, isTrue);
+      await nothingIsKept();
+    });
+
+    test('closed after the upload, before its entry could say so: it goes up '
+        'again, and he gets one message', () async {
+      final upload = box.uploadHold = Completer<void>();
+      showChat([attachment('m1')]);
+      unawaited(sendImage());
+      await settle();
+      final wire = (await fileOf('m1'))['w'];
+      encryption.refuseKept = true;
+      box.hold = Completer<void>();
+      upload.complete();
+      await settle();
+      expect(got().single['msgId'], wire, reason: 'the message goes');
+      expect(files.held, hasLength(1), reason: 'its entry still names it');
+
+      await restart();
+      expect((await reopened('m1')).mediaUrl, unsentMediaUrl('m1'));
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(box.uploads, hasLength(1));
+      expect(got().single['msgId'], wire, reason: 'he drops the repeat');
+      await nothingIsKept();
+    });
+
+    test('the phone loses its power after the upload and forgets the last '
+        'entry: the file is still there, and he gets one message', () async {
+      Map<String, Object?>? first;
+      encryption.onSaved = (entry) => first ??= entry;
+      box.refuse.add(4);
+      showChat([attachment('m1')]);
+      expect(await sendImage(), isFalse);
+      expect((await entryOf('m1'))!['mediaUrl'], startsWith('box:'));
+      final wire = got().single['msgId'];
+      await settle();
+
+      await encryption.store.saveBoxUnsent(own, 'm1', first!);
+      await restart();
+      expect((await reopened('m1')).mediaUrl, unsentMediaUrl('m1'));
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(got().single['msgId'], wire);
+      await nothingIsKept();
+    });
+
+    test('its entry pushed out by newer ones: Retry sends it all the '
+        'same', () async {
+      noWay();
+      showChat([attachment('m1')]);
+      await sendImage();
+      await encryption.store.dropBoxUnsent(own, 'm1');
+
+      aWay();
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(got(), hasLength(1));
+      await nothingIsKept();
+    });
+
+    test('its file ends with its timer, or after 60 days', () async {
+      for (final (timer, life) in [
+        (null, const Duration(days: 60)),
+        (90, const Duration(seconds: 90)),
+      ]) {
+        await build();
+        noWay();
+        final row = attachment('m1').copyWith(disappearAfterSeconds: timer);
+        showChat([row]);
+        await sendImage();
+        expect(files.ends[(own, 'm1')], row.createdAt.add(life));
+      }
+    });
+
+    for (final (moment, hold) in <(String, Completer<void> Function())>[
+      ('while it is encrypted', () => crypto.hold = Completer<void>()),
+      ('while its file is written', () => files.putHold = Completer<void>()),
+      ('while it goes up', () => box.uploadHold = Completer<void>()),
+    ]) {
+      for (final (how, gone) in <(String, Future<void> Function())>[
+        ('deleted', () async => expect(outbox.withdraw(-101), isTrue)),
+        ('its chat cleared', () => outbox.dropKeptOfChats({chat})),
+        ('all local messages destroyed', () => outbox.dropAllKept()),
+        (
+          'its friend removed',
+          () async {
+            await outbox.endFriend(bob, const [chat]);
+            await outbox.dropKeptOfChats({chat});
+          },
+        ),
+        ('signed out', () async => signInAs(null)),
+      ]) {
+        test('$how $moment: nothing of it is left, and nothing goes', () async {
+          final held = hold();
+          showChat([attachment('m1')]);
+          final running = sendImage();
+          await settle();
+          await gone();
+          held.complete();
+          expect(await running, isFalse);
+          await nothingIsKept();
+          expect(box.delivered, isEmpty);
+          expect(copies.keptFor, isEmpty, reason: 'its own copy');
+          if (box.uploads.isEmpty && files.putHold == null) {
+            expect(files.begun, isEmpty, reason: 'not for a moment');
+          }
+        });
+      }
+    }
+
+    test('deleted once its entry says where it is, and once its own copy is '
+        'kept: nothing of it is left, and nothing goes', () async {
+      void delete() => outbox.withdraw(-101);
+      for (final moment in [
+        () => encryption.onSaved = (entry) {
+          if ('${entry['mediaUrl']}'.startsWith('box:')) delete();
+        },
+        () => copies.onKeep = delete,
+        () => copies.onSecret = delete,
+      ]) {
+        await build();
+        moment();
+        showChat([attachment('m1')]);
+        expect(await sendImage(), isFalse);
+        await nothingIsKept();
+        expect(box.delivered, isEmpty);
+        expect(copies.held, isEmpty);
+        expect(copies.secrets, isEmpty);
+        expect(copies.forgotten, box.media.keys);
+      }
+    });
+
+    group('the phone has no room for its file:', () {
+      setUp(() => files.full = true);
+
+      test('it goes all the same, its own copy kept', () async {
+        showChat([attachment('m1')]);
+        expect(await sendImage(), isTrue);
+        expect(box.uploads, hasLength(1));
+        expect(got(), hasLength(1));
+        expect(copies.held.keys, box.media.keys);
+        await nothingIsKept();
+      });
+
+      test('red, it is shown while the app is open and Retry sends it; after '
+          'a restart it is gone', () async {
+        noWay();
+        showChat([attachment('m1')]);
+        expect(await sendImage(), isFalse);
+        expect(outbox.waitsInMemory('m1'), isTrue);
+        expect(await entryOf('m1'), isNull, reason: 'it would name no file');
+        expect(await outbox.unsentFile('m1'), hasLength(19));
+
+        aWay();
+        await outbox.retry('m1');
+        expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+        expect(crypto.encrypted, hasLength(1));
+        await nothingIsKept();
+
+        noWay();
+        showChat([attachment('m1')]);
+        await sendImage();
+        await restart();
+        expect(await outbox.unsentRows(chat), isEmpty);
+      });
+
+      test('with his line closed it is red, not waiting: nothing would ever '
+          'send it by itself', () async {
+        box.gateClosed = true;
+        showChat([attachment('m1')]);
+        expect(await sendImage(), isFalse);
+        expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
+        expect(rowOf('m1').waitingToSend, isFalse);
+
+        box.gateClosed = false;
+        await outbox.retry('m1');
+        expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      });
+
+      test('it stands in no line, so it waits behind none: at once, and at a '
+          'Retry', () async {
+        await keepWaiting('w1');
+        // Two of one millisecond would go by their tempIds.
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        showChat([...await outbox.unsentRows(chat), attachment('m1')]);
+        expect(rowOf('w1').waitingToSend, isTrue);
+        box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
+        expect(await sendImage(), isFalse);
+        expect(box.uploads, hasLength(1), reason: 'tried');
+
+        box.uploadAnswer = null;
+        await outbox.retry('m1');
+        expect(box.uploads, hasLength(2), reason: 'and tried again');
+        // On the box it has an entry like any other, and its place in the line.
+        await settle();
+        expect([for (final e in got()) e['content']], ['waits', '']);
+        expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      });
+    });
+
+    test('the phone has room for its file and not for its entry: the file '
+        'goes, the photo is held in memory, also once it is on the box', () async {
+      encryption.refuseMessages = true;
+      noWay();
+      showChat([attachment('m1')]);
+      expect(await sendImage(), isFalse);
+      expect(files.held, isEmpty);
+      expect(outbox.waitsInMemory('m1'), isTrue);
+
+      aWay();
+      box.refuse.add(4);
+      await outbox.retry('m1');
+      expect(rowOf('m1').mediaUrl, startsWith('box:'));
+      expect(outbox.waitsInMemory('m1'), isTrue, reason: 'still no entry');
+
+      box.refuse.clear();
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(box.uploads, hasLength(1));
+    });
+
+    test('waits for him over a restart, and goes in its place', () async {
+      box.gateClosed = true;
+      DateTime at(int s) => DateTime.now().add(Duration(seconds: s - 60));
+      showChat([
+        pending('t1', text: 'before').copyWith(createdAt: at(1)),
+        attachment('m1', id: -102).copyWith(createdAt: at(2)),
+        pending('t2', id: -103, text: 'after').copyWith(createdAt: at(3)),
+      ]);
+      await send('t1', text: 'before');
+      expect(await sendImage(), isFalse);
+      await send('t2', text: 'after');
+
+      await restart();
+      box.gateClosed = true;
+      outbox.kickAll();
+      await settle();
+      final waiting = await outbox.unsentRows(chat);
+      expect(waiting, hasLength(3));
+      expect(waiting.map((m) => m.waitingToSend), everyElement(isTrue));
+      expect(box.uploads, isEmpty);
+
+      box.gateClosed = false;
+      outbox.kickAll();
+      await settle();
+      expect(box.uploads, hasLength(1));
+      expect(
+        [for (final e in got()) (e['messageType'], e['content'])],
+        [(null, 'before'), ('IMAGE', ''), (null, 'after')],
+      );
+      await nothingIsKept();
+    });
+
+    test('waits, and its upload is refused or gets no answer in time: it is '
+        'red, and what waits behind it goes', () async {
+      for (final answer in const <BoxResult<BoxMediaRef>>[
+        BoxRefused(BoxCode.quotaExceeded),
+        BoxUnknown(BoxUnknownReason.timeout),
+        BoxUnknown(BoxUnknownReason.malformed),
+      ]) {
+        await build();
+        box.gateClosed = true;
+        showChat([attachment('m1'), pending('t1', id: -102)]);
+        await sendImage();
+        await send('t1');
+        box
+          ..gateClosed = false
+          ..uploadAnswer = answer;
+        outbox.kickAll();
+        await settle();
+        expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
+        expect(rowOf('m1').waitingToSend, isFalse, reason: '$answer');
+        expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
+        outbox.kickAll();
+        await settle();
+        expect(box.uploads, hasLength(1), reason: 'not again by itself');
+
+        await restart();
+        expect((await reopened('m1')).waitingToSend, isFalse);
+        await outbox.retry('m1');
+        expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+        await nothingIsKept();
+      }
+    });
+
+    test('waits, and there is no line while it goes up: it waits on, and so '
+        'does what is behind it', () async {
+      box.gateClosed = true;
+      showChat([attachment('m1'), pending('t1', id: -102)]);
+      await sendImage();
+      await send('t1');
+      box
+        ..gateClosed = false
+        ..uploadAnswer = const BoxUnknown(BoxUnknownReason.offline);
+      outbox.kickAll();
+      await settle();
+      expect(rowOf('m1').waitingToSend, isTrue);
+      expect(rowOf('t1').waitingToSend, isTrue);
+
+      box.uploadAnswer = null;
+      outbox.kickAll();
+      await settle();
+      expect([for (final e in got()) e['content']], ['', 'hi']);
+      await nothingIsKept();
+    });
+
+    test('on the box and not taken by him, it waits on, and next time only '
+        'the message goes', () async {
+      box.gateClosed = true;
+      showChat([attachment('m1')]);
+      await sendImage();
+      encryption.saved.clear();
+      box
+        ..gateClosed = false
+        ..refuse.add(4);
+      outbox.kickAll();
+      await settle();
+      expect(encryption.saved, isNotEmpty);
+      expect(
+        [for (final (_, entry) in encryption.saved) entry['q']],
+        everyElement(1),
+        reason: 'it never left the line',
+      );
+      expect(rowOf('m1').waitingToSend, isTrue);
+
+      box.refuse.clear();
+      outbox.kickAll();
+      await settle();
+      expect(box.uploads, hasLength(1));
+      expect(got(), hasLength(2));
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+      await nothingIsKept();
+    });
+
+    test('goes from its entry alone, its chat never opened: with its time, '
+        'its place, its quote and its timer', () async {
+      noWay();
+      showChat([
+        replyWith('').copyWith(
+          messageType: MessageType.image,
+          disappearAfterSeconds: 3600,
+        ),
+      ]);
+      outbox.sendStarted('t1', chat);
+      await outbox.sendMedia(
+        recipientId: bob,
+        tempId: 't1',
+        messageType: 'IMAGE',
+        bytes: Uint8List.fromList([1]),
+        effectiveReplyToId: 7,
+        effectiveExpiresIn: 3600,
+      );
+      outbox.sendEnded('t1');
+      aWay();
+      box.gateClosed = true;
+      await outbox.retry('t1');
+      await settle();
+      final before = (await entryOf('t1'))!;
+      final wire = (await fileOf('t1'))['w'];
+      expect(before, containsPair('q', 1));
+      expect(before['qa'], isA<int>());
+
+      await restart();
+      box.refuse.add(4);
+      outbox.kickAll();
+      await settle();
+      final after = (await entryOf('t1'))!;
+      expect(after['mediaUrl'], startsWith('box:'));
+      for (final key in ['c', 'at', 'ttl', 'q', 'qa', 'replyId']) {
+        expect(before[key], isNotNull, reason: key);
+        expect(after[key], before[key], reason: key);
+      }
+      expect('${before['reply']}', contains('wire-quoted-1'));
+      expect('${after['reply']}', '${before['reply']}');
+      expect(after['w'], wire);
+
+      box.refuse.clear();
+      outbox.kickAll();
+      await settle();
+      final sent = got().last;
+      expect(sent['ttl'], 3600);
+      expect('${sent['re']}', contains('wire-quoted-1'));
+      final record =
+          (await encryption.store.localMessageRecords(chat)).values.single;
+      expect('${record['replyTo']}', contains('wire-quoted-1'));
+      await nothingIsKept();
+    });
+
+    test('a large one being written holds up no text', () async {
+      files.putHold = Completer<void>();
+      showChat([attachment('m1'), pending('t1', id: -102)]);
+      unawaited(sendImage());
+      await settle();
+      expect(await send('t1').timeout(const Duration(seconds: 2)), isTrue);
+    });
+
+    test('its own copy, or what deletes it from the box, cannot be kept: he '
+        'gets it, once, and it is sent', () async {
+      for (final room in [true, false]) {
+        for (final fails in [
+          () => copies.keepFails = true,
+          () => copies.secretFails = true,
+        ]) {
+          await build();
+          files.full = !room;
+          fails();
+          showChat([attachment('m1')]);
+          expect(await sendImage(), isTrue);
+          expect(got(), hasLength(1));
+          expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+          await nothingIsKept();
+        }
+      }
+    });
+
+    test('whose file cannot be read just now waits on, or is red, and goes the '
+        'next time', () async {
+      box.gateClosed = true;
+      showChat([attachment('m1')]);
+      await sendImage();
+      box.gateClosed = false;
+      files.failingReads = 1;
+      outbox.kickAll();
+      await settle();
+      expect(rowOf('m1').waitingToSend, isTrue);
+      expect(box.uploads, isEmpty);
+      outbox.kickAll();
+      await settle();
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+
+      await build();
+      noWay();
+      showChat([attachment('m1')]);
+      await sendImage();
+      aWay();
+      files.failingReads = 1;
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
+      await outbox.retry('m1');
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
+    });
+
+    test('whose file is gone turns red, and holds up nobody', () async {
+      box.gateClosed = true;
+      showChat([attachment('m1'), pending('t1', id: -102)]);
+      await sendImage();
+      await send('t1');
+      files.held.clear();
+      box.gateClosed = false;
+      outbox.kickAll();
+      await settle();
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
+      expect(rowOf('m1').waitingToSend, isFalse);
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
+      expect(box.uploads, isEmpty);
+    });
+
+    test('an address of his that came while it was encrypted is used', () async {
+      noWay();
+      final encrypted = crypto.hold = Completer<void>();
+      showChat([attachment('m1')]);
+      final running = sendImage();
+      await settle();
+      aWay();
+      encrypted.complete();
+      expect(await running, isTrue);
+    });
+
+    test('a text the storage did not take stands in no line, so it waits behind '
+        'none', () async {
+      await keepWaiting('w1');
+      encryption.refuseKept = true;
+      showChat([pending('t1')]);
+      expect(await send('t1'), isTrue);
+    });
+
+    test('a text the storage did not take is red with his line closed, not '
+        'waiting', () async {
+      encryption.refuseKept = true;
+      box.gateClosed = true;
+      showChat([pending('t1')]);
+      expect(await send('t1'), isFalse);
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.failed);
+      expect(rowOf('t1').waitingToSend, isFalse);
+
+      box.gateClosed = false;
+      await outbox.retry('t1');
+      expect(rowOf('t1').deliveryStatus, MessageDeliveryStatus.sent);
     });
   });
 
@@ -1566,7 +2292,7 @@ void main() {
       ]);
       await send('t1');
       await sendImage();
-      expect(outbox.busy, isTrue);
+      expect(outbox.busy, isFalse, reason: 'a restart would lose nothing');
 
       await outbox.dropAllKept();
       showChat(const []);
@@ -1681,21 +2407,6 @@ void main() {
     });
   });
 
-  const quoted = (senderId: bob, wireId: 'wire-quoted-1');
-
-  /// Reply [text], as t1, to a message of Bob's.
-  MessageModel replyWith(String text) => pending('t1', text: text).copyWith(
-    replyToMessageId: 7,
-    replyTo: const ReplyToPreview(
-      id: 7,
-      content: 'the code is 4711',
-      senderUsername: 'bob',
-      messageType: MessageType.text,
-      wireId: 'wire-quoted-1',
-      senderId: bob,
-    ),
-  );
-
   group('a chat that was left meanwhile (#479)', () {
     /// The person goes back to the chat list.
     void leave() {
@@ -1752,18 +2463,31 @@ void main() {
       expect(cache().single.deliveryStatus, MessageDeliveryStatus.failed);
     });
 
+    test('keeps a photo on the device whose chat was left while its file was '
+        'still being read (#455)', () async {
+      box.addresses.remove(bob);
+      showChat([
+        pending('m1', text: '').copyWith(messageType: MessageType.image),
+      ]);
+      outbox.sendStarted('m1', chat);
+      leave();
+      expect(await sendImage(), isFalse);
+      expect(files.held, hasLength(1));
+      expect(
+        (await outbox.unsentRows(chat)).single.mediaUrl,
+        unsentMediaUrl('m1'),
+      );
+    });
+
     test('keeps the photo whose upload was refused: red, and Retry sends it', () async {
       showChat([
         pending('m1', text: '').copyWith(messageType: MessageType.image),
       ]);
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
-      final upload = box.uploadHold = Completer<void>();
-      final running = sendImage();
-      await settle();
+      outbox.sendStarted('m1', chat);
       leave();
       outbox.changeRow('m1', (m) => m.copyWith(mediaWidth: 40));
-      upload.complete();
-      expect(await running, isFalse);
+      expect(await sendImage(), isFalse);
 
       final shown = await outbox.unsentRows(chat);
       expect(shown.single.deliveryStatus, MessageDeliveryStatus.failed);
@@ -1845,6 +2569,7 @@ void main() {
       outbox.sendEnded('t1');
       leave();
       outbox.quoteGone(chat, quoted);
+      await settle();
       final shown = (await outbox.unsentRows(chat)).single;
       expect(shown.replyTo?.wireId, 'wire-quoted-1');
       expect(shown.replyTo?.content, isEmpty);
@@ -1881,7 +2606,7 @@ void main() {
         pending('m1', text: '').copyWith(messageType: MessageType.image),
       ]);
       expect(await sendImage(), isFalse);
-      expect(outbox.waitsInMemory('m1'), isTrue);
+      expect(outbox.waitsInMemory('m1'), isFalse);
       leave();
       final shown = await outbox.unsentRows(chat);
       expect(shown.single.waitingToSend, isTrue);
@@ -2138,9 +2863,10 @@ void main() {
       expect(nextBox.delivered, isEmpty, reason: 'sent');
       expect(nextCopies.keptFor, isEmpty, reason: 'its copy of the file');
       final state = outbox.stateForTest();
-      for (final held in ['ramWaiting', 'mediaBodies', 'kept', 'running']) {
+      for (final held in ['emitted', 'mediaBodies', 'kept', 'running']) {
         expect(state[held], isEmpty, reason: held);
       }
+      expect(files.held, isEmpty, reason: 'its file on the device');
       for (final user in [own, next]) {
         expect(
           await encryption.store.boxUnsent(user, chat),
@@ -2183,6 +2909,39 @@ void main() {
       signInAs(next);
       uploaded.complete();
       expect(await sending, isFalse);
+      await nothingLeft();
+    });
+
+    test('an attachment whose friend was being looked up and is found', () async {
+      final looked = encryption.holdFor[bob] = Completer<void>();
+      refreshLists();
+      photoStarted();
+      final sending = sendPhoto();
+      await settle();
+      expect(files.held, hasLength(1), reason: 'it waits');
+      expect(box.uploads, isEmpty);
+
+      signInAs(next);
+      looked.complete();
+      expect(await sending, isFalse);
+      expect(box.uploads, isEmpty);
+      await nothingLeft();
+    });
+
+    test('an attachment that is on the box and whose own copy was being '
+        'kept', () async {
+      photoStarted();
+      final keeping = copies.keepHold = Completer<void>();
+      final sending = sendPhoto();
+      await settle();
+      expect(box.uploads, hasLength(1));
+      expect(copies.keptFor, hasLength(1), reason: 'it waits');
+
+      signInAs(next);
+      keeping.complete();
+      expect(await sending, isFalse);
+      expect(box.delivered, isEmpty);
+      expect(copies.held, isEmpty);
       await nothingLeft();
     });
 
@@ -2242,7 +3001,10 @@ void main() {
       box.refuse.add(1);
       final answer = box.hold = Completer<void>();
       final retrying = outbox.retry('v1');
-      await settle();
+      // The recording is read, and deleted, on the real disk first.
+      while (box.delivered.isEmpty) {
+        await settle();
+      }
       final kept = await encryption.store.boxUnsent(own, chat);
       final wire = kept['v1']!['w'] as String;
       expect(
@@ -2275,8 +3037,8 @@ void main() {
       expect(recording.existsSync(), isFalse);
     });
 
-    test('a voice note that was uploaded and whose recording was being '
-        'deleted', () async {
+    test('a voice note that was put on the device and whose recording was '
+        'being deleted', () async {
       final recording = await recorded();
       final deleting = Completer<void>();
       final held = _HeldRecording(recording, deleting.future);
@@ -2285,22 +3047,24 @@ void main() {
         createFile: (_) => held,
       );
       await settle();
-      expect(box.uploads, hasLength(1));
+      expect(files.held, hasLength(1));
       expect(held.asked, isTrue, reason: 'it waits');
 
       signInAs(next);
       deleting.complete();
       expect(await sending, isFalse);
+      expect(box.uploads, isEmpty);
       await nothingLeft();
       expect(recording.existsSync(), isFalse);
     });
 
-    test('a voice note tried again from its encrypted copy: its recording '
-        'goes too', () async {
+    test('a voice note tried again from its encrypted copy; its recording '
+        'went when that was held', () async {
       final recording = await recorded();
       box.uploadAnswer = const BoxRefused(BoxCode.quotaExceeded);
       expect(await sendVoice(recording), isFalse);
       outbox.sendEnded('m1');
+      expect(recording.existsSync(), isFalse);
       final read = encryption.waitingReadHold = Completer<void>();
       encryption.waitingReads = 0;
       final retrying = outbox.retry('m1');
@@ -2312,7 +3076,6 @@ void main() {
       read.complete();
       await retrying;
       await nothingLeft();
-      expect(recording.existsSync(), isFalse);
     });
 
     // A device whose queue is full gets one try an hour later, then waits

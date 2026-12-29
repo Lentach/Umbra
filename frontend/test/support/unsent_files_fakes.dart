@@ -7,6 +7,9 @@ import 'package:fireplace/services/messaging/unsent_files.dart';
 class MemoryUnsentFiles implements UnsentFiles {
   final Map<(int, String), Uint8List> held = {};
 
+  /// When each was said to end; kept after it went.
+  final Map<(int, String), DateTime> ends = {};
+
   /// A full phone: nothing is taken any more.
   bool full = false;
 
@@ -19,6 +22,7 @@ class MemoryUnsentFiles implements UnsentFiles {
   }) async {
     if (full) return false;
     held[(own, tempId)] = Uint8List.fromList(ciphertext);
+    this.ends[(own, tempId)] = ends;
     return true;
   }
 

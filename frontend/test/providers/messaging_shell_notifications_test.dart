@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fireplace/models/message_model.dart';
+import 'package:fireplace/services/box/box_media_url.dart';
 import 'package:fireplace/utils/e2e_envelope.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,7 +42,8 @@ void main() {
   tearDown(() => shell.dispose());
 
   /// One row as a listener sees it: content, status, and `temp` while it is
-  /// still the optimistic row (negative id), `waiting` while it queues.
+  /// still the optimistic row (negative id), `waiting` while it queues, `held`
+  /// while its file lies on the device and not on the box yet.
   String rowText(MessageModel m) {
     final parts = <String>[
       if (m.messageType != MessageType.text) m.messageType.name,
@@ -49,7 +51,10 @@ void main() {
       m.deliveryStatus.name,
       if (m.waitingToSend) 'waiting',
       if (m.id < 0) 'temp',
-      if (m.mediaUrl != null) 'uploaded',
+      if (unsentMediaIdOf(m.mediaUrl) != null)
+        'held'
+      else if (m.mediaUrl != null)
+        'uploaded',
     ];
     return parts.where((p) => p.isNotEmpty).join('|');
   }
@@ -144,7 +149,7 @@ void main() {
   });
 
   group('sending a video', () {
-    test('optimistic row, upload done, sent row', () async {
+    test('optimistic row, its file on the device, upload done, sent row', () async {
       final seen = record();
 
       expect(
@@ -155,6 +160,7 @@ void main() {
 
       expect(seen, [
         'rows=[video|sending|temp] cache=[]',
+        'rows=[video|sending|temp|held] cache=[]',
         'rows=[video|sending|temp|uploaded] cache=[]',
         'rows=[video|sent|uploaded] cache=[]',
       ]);

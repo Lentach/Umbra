@@ -6,7 +6,7 @@ import 'unsent_files_io.dart'
     if (dart.library.js_interop) 'unsent_files_web.dart'
     as impl;
 
-/// The encrypted file of each attachment of ours that is not on the box yet,
+/// The encrypted file of each attachment of ours that did not go out yet,
 /// so that it outlives the app (#455). Its key lies in the entry of its
 /// message (`KeptSends`): once that is gone, the file cannot be opened any
 /// more.
