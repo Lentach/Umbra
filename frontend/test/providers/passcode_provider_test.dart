@@ -1717,6 +1717,9 @@ void main() {
 }
 
 class _ThrowingStore implements PasscodeStore {
+  @override
+  int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
   /// What the cheap non-secret store answers. The secret half below is what
   /// fails, which is the real-world shape: prefs answer, the Keystore does not.
   bool flag = false;

@@ -22,9 +22,10 @@ const int kPasscodeAutoLockDefaultSeconds = 60;
 /// Whether the lock screen must be shown when the app comes back to the
 /// foreground (or boots).
 ///
-/// [lastActiveAtMs] is the persisted wall-clock stamp written when the app was
-/// last seen in the foreground; null means "no stamp on disk", which is the
-/// cold-boot / cleared-storage shape.
+/// [lastActiveAtMs] is the persisted stamp written when the app was last seen
+/// in the foreground, [nowMs] now, both on the lock's clock
+/// (`services/lock_clock.dart`); null means "no stamp to go by": the cold-boot
+/// and cleared-storage shape, and on the phones a phone that was started anew.
 ///
 /// Fail-closed on anything unclear — a null stamp and a backwards clock both
 /// lock. Over-locking costs one code entry; under-locking hands the chat list

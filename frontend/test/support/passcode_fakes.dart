@@ -40,6 +40,9 @@ class MemoryPasscodeStore implements PasscodeStore {
   int credentialWrites = 0;
 
   @override
+  int nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+  @override
   Future<PasscodeRecord> load() async => record;
 
   @override
@@ -143,6 +146,9 @@ class TabPasscodeStore implements PasscodeStore {
 
   MemoryPasscodeStore get _own =>
       _kept ??= MemoryPasscodeStore()..record = disk.record;
+
+  @override
+  int nowMs() => disk.nowMs();
 
   Future<void> _write(Future<void> Function(PasscodeStore store) what) async {
     await what(_own);
