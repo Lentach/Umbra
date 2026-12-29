@@ -168,8 +168,11 @@ class _PlaybackControllerState extends State<PlaybackController>
     // copy or the box, never `/media`.
     final box = boxMediaSourceFor(context, mediaUrl);
     // The voice cache is per account (`AudioCacheStore`); with no signed-in
-    // account the note plays from memory and nothing is cached.
-    final account = context.read<MessagingProvider>().currentUserId;
+    // account the note plays from memory and nothing is cached. Nor is one of
+    // ours that is not out yet: each start of the app numbers those anew.
+    final account = widget.message.id < 0
+        ? null
+        : context.read<MessagingProvider>().currentUserId;
 
     final generation = ++_loadGeneration;
     setState(() {

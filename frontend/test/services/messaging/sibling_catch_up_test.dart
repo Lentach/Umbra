@@ -45,6 +45,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../support/box_send_fakes.dart';
 import '../../support/chat_seed.dart';
 import '../../support/device_module_fakes.dart';
+import '../../support/unsent_files_fakes.dart';
 
 /// Something to run once, at the moment a fake names.
 typedef _Once = Future<void> Function();
@@ -450,6 +451,7 @@ void main() {
           records: records,
           sendTimer: (peer, seconds, at, {required refused}) async {},
           mediaCrypto: ReversingMediaCrypto(),
+          files: MemoryUnsentFiles(),
         ),
       );
       catchUp = BoxSiblingCatchUp(

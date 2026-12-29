@@ -62,6 +62,7 @@ import '../services/messaging/signal_port.dart';
 import '../services/messaging/signal_sender.dart';
 import '../services/messaging/stored_records.dart';
 import '../services/messaging/timeline.dart';
+import '../services/messaging/unsent_files.dart';
 import '../services/encryption_service.dart';
 import '../services/profile/profile_photos.dart';
 import '../utils/e2e_envelope.dart';
@@ -479,6 +480,7 @@ class MessagingProvider extends ChangeNotifier {
     records: _records,
     sendTimer: _friendshipNews.sendTimer,
     mediaCrypto: MediaCryptoService(),
+    files: UnsentFiles.device(),
   )..changed.listen(notifyListeners);
 
   /// The box messages a chat holds, as they are shown and changed: received
@@ -877,8 +879,12 @@ class MessagingProvider extends ChangeNotifier {
 
   /// The unframed ciphertext of box attachment [url] for the widgets that
   /// show it (`loadDecryptedMediaBytes`' `BoxCiphertextSource`): this
-  /// device's copy, else a download. Null when there is none.
+  /// device's copy, else a download. Null when there is none. One of ours that
+  /// is not on the box yet has its own file.
   Future<Uint8List?> boxMediaCiphertext(String url) async {
+    if (unsentMediaIdOf(url) case final tempId?) {
+      return _outbox.unsentFile(tempId);
+    }
     final media = _boxLinks.media;
     final user = _account.userId;
     final id = boxMediaIdOf(url);

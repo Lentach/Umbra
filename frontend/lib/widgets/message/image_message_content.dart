@@ -66,13 +66,14 @@ class _ImageMessageContentState extends State<ImageMessageContent>
       mediaHeight: widget.message.mediaHeight,
       mediaThumbHash: widget.message.mediaThumbHash,
       child: FutureBuilder<Uint8List?>(
+        key: ValueKey(widget.message.mediaKey),
         future: _future,
         builder: (context, snap) {
           // Our own photo still uploading has no media yet: it is on its
           // way, not broken (owner report 2026-11-20: a red "failed to
           // load" showed for a few seconds on every send). A photo that
           // WAITS to be sent (`waitingToSend`) is on its way the same way.
-          if (snap.connectionState != ConnectionState.done ||
+          if ((snap.connectionState != ConnectionState.done && !snap.hasData) ||
               ((widget.message.deliveryStatus ==
                           MessageDeliveryStatus.sending ||
                       widget.message.waitingToSend) &&
@@ -82,7 +83,7 @@ class _ImageMessageContentState extends State<ImageMessageContent>
             );
           }
           if (snap.hasError || snap.data == null) {
-            // An own photo that was never uploaded has nothing to load: its
+            // An own photo too large to be sent has nothing to load: its
             // row offers to send it again.
             return MediaLoadFailed(
               onRetry: widget.message.mediaUrl?.isEmpty ?? true
@@ -97,7 +98,11 @@ class _ImageMessageContentState extends State<ImageMessageContent>
               message: widget.message,
               bytes: bytes,
             ).ignore(),
-            child: Image.memory(bytes, fit: BoxFit.contain),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+            ),
           );
         },
       ),

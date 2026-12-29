@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -27,9 +28,13 @@ import '../../support/profile_photo_fakes.dart';
 class _CountingStore extends MemoryBoxMediaStore {
   int reads = 0;
 
+  /// Holds every answer back until it is completed.
+  Completer<void>? held;
+
   @override
-  Future<Uint8List?> get(int userId, Uint8List id) {
+  Future<Uint8List?> get(int userId, Uint8List id) async {
     reads++;
+    await held?.future;
     return super.get(userId, id);
   }
 }
@@ -156,6 +161,26 @@ void main() {
 
         expect(find.byType(Image), findsOneWidget);
         expect(failed, findsNothing);
+        media.dispose();
+      });
+
+      testWidgets('a tap shows that it loads, until it did', (tester) async {
+        arrive();
+        await show(tester, type);
+        expect(failed, findsOneWidget);
+
+        serverHasTheFile();
+        store.held = Completer();
+        await tester.tap(find.byIcon(Icons.refresh));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(failed, findsNothing);
+
+        store.held!.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(Image), findsOneWidget);
         media.dispose();
       });
 

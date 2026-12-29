@@ -36,6 +36,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/box_send_fakes.dart';
 import '../../support/chat_seed.dart';
+import '../../support/unsent_files_fakes.dart';
 
 /// The record store with every write the chat rows ask of it in [log], by the
 /// message's number: a purge, a park or the reads behind a merge can be held.
@@ -373,6 +374,7 @@ void main() {
         records: records,
         sendTimer: (peer, seconds, at, {required refused}) async {},
         mediaCrypto: ReversingMediaCrypto(),
+        files: MemoryUnsentFiles(),
       ),
     )..changed.listen(() => raises++);
     view = (c) => chats.activeConversationIdOverride = c;

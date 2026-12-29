@@ -11,6 +11,7 @@ import 'package:fireplace/services/api_service.dart';
 import 'package:fireplace/services/box/box_device_list_refresh.dart';
 import 'package:fireplace/services/box/box_device_pause.dart';
 import 'package:fireplace/services/box/box_media_fetcher.dart';
+import 'package:fireplace/services/box/box_media_url.dart';
 import 'package:fireplace/services/box/box_wire.dart';
 import 'package:fireplace/services/encryption_service.dart';
 import 'package:fireplace/services/media_crypto_service.dart';
@@ -39,6 +40,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/box_send_fakes.dart';
 import '../../support/chat_seed.dart';
+import '../../support/unsent_files_fakes.dart';
 
 /// The record store as the outbox writes it, with every write it makes for a
 /// send in [log], and two holds: a read of the waiting list, and the write
@@ -272,6 +274,7 @@ void main() {
   late _OutboxEncryption encryption;
   late _LogBox box;
   late _HeldCrypto crypto;
+  late MemoryUnsentFiles files;
   late List<String> log;
 
   /// This account signs out, and [user] signs in on this device (null: nobody
@@ -347,6 +350,7 @@ void main() {
     box = _LogBox(log);
     box.addresses[bob] = {4: boxAddress(4)};
     crypto = _HeldCrypto();
+    files = MemoryUnsentFiles();
     final conversations = ConversationsProvider();
     // Chat 10 is the chat with Bob in every account: its id is made from his.
     void chatWithBob(int user) {
@@ -410,6 +414,7 @@ void main() {
       sendTimer: (peer, seconds, at, {required refused}) async =>
           refuseTimer = refused,
       mediaCrypto: crypto,
+      files: files,
     );
     outbox.changed.listen(() {
       raises++;
@@ -1126,6 +1131,82 @@ void main() {
       write.complete();
       await settle();
       expect((await outbox.unsentRows(chat)).single.waitingToSend, isFalse);
+    });
+  });
+
+  group('an attachment kept on the device before it is on the box (#455)', () {
+    /// Photo m1 as the storage holds it, and its file.
+    Future<void> keepPhoto({bool waiting = false}) async {
+      await encryption.store.saveBoxUnsent(own, 'm1', {
+        'c': chat,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'ttl': 60,
+        'file': {
+          'w': 'wire-m1',
+          'type': 'IMAGE',
+          'content': '',
+          'mediaUrl': unsentMediaUrl('m1'),
+          'mediaKey': 'key',
+          'mediaIv': 'iv',
+          'mediaDuration': 3,
+          'mediaWidth': 40,
+          'mediaHeight': 30,
+          'mediaThumbHash': 'hash',
+        },
+      });
+      if (waiting) {
+        await encryption.store.setBoxUnsentWaiting(own, 'm1', waiting: true);
+      }
+      files.held[(own, 'm1')] = Uint8List.fromList([9, 8]);
+    }
+
+    Future<void> nothingIsKept() async {
+      await settle();
+      expect(await encryption.store.boxUnsent(own, chat), isEmpty);
+      expect(files.held, isEmpty);
+    }
+
+    test('is red with all it had, and its bytes can be read', () async {
+      await keepPhoto();
+      final row = (await outbox.unsentRows(chat)).single;
+      expect(row.deliveryStatus, MessageDeliveryStatus.failed);
+      expect(row.waitingToSend, isFalse);
+      expect(row.messageType, MessageType.image);
+      expect(row.disappearAfterSeconds, 60);
+      expect(row.mediaUrl, unsentMediaUrl('m1'));
+      expect((row.mediaKey, row.mediaIv), ('key', 'iv'));
+      expect((row.mediaWidth, row.mediaHeight), (40, 30));
+      expect((row.mediaDuration, row.mediaThumbHash), (3, 'hash'));
+      expect(await outbox.unsentFile('m1'), [9, 8]);
+      expect(await outbox.unsentFile('m2'), isNull);
+
+      signInAs(null);
+      expect(await outbox.unsentFile('m1'), isNull);
+    });
+
+    test('is waiting when it waited', () async {
+      await keepPhoto(waiting: true);
+      final row = (await outbox.unsentRows(chat)).single;
+      expect(row.waitingToSend, isTrue);
+      expect(row.mediaUrl, unsentMediaUrl('m1'));
+    });
+
+    test('goes with its file when it was sent all the same', () async {
+      await keepPhoto();
+      final left = outbox.settleUnsent(
+        await outbox.unsentRows(chat),
+        sentWires: {'wire-m1'},
+        heldTempIds: const {},
+      );
+      expect(left, isEmpty);
+      await nothingIsKept();
+    });
+
+    test('goes with its file when another device deleted it for everyone', () async {
+      await keepPhoto();
+      await outbox.withdrawWire(chat, (senderId: own, wireId: 'wire-m1'));
+      await nothingIsKept();
+      expect(await outbox.unsentRows(chat), isEmpty);
     });
   });
 

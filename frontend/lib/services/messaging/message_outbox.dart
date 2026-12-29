@@ -41,6 +41,7 @@ import 'signal_port.dart';
 import 'signal_sender.dart';
 import 'stored_records.dart';
 import 'timeline.dart';
+import 'unsent_files.dart';
 
 /// What a reset of the shell forgets of the outbox ([MessageOutbox.reset]).
 /// A dispose runs the [disconnect] arm (the shell's `dispose` calls its
@@ -227,6 +228,10 @@ abstract interface class MessageOutbox {
   /// Whether [tempId] waits in this process alone: an attachment that is not on
   /// the box yet. It goes only while the app stays open.
   bool waitsInMemory(String? tempId);
+
+  /// The encrypted file of [tempId], an attachment of ours that is not on the
+  /// box yet; null when there is none.
+  Future<Uint8List?> unsentFile(String tempId);
 
   /// Takes a confirmation that came while its message was being sent, once that
   /// try has ended.
@@ -537,6 +542,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     required StoredRecords records,
     required ChatTimerSend sendTimer,
     required MediaCryptoService mediaCrypto,
+    required UnsentFiles files,
   }) : _account = account,
        _signal = signal,
        _rows = rows,
@@ -549,7 +555,8 @@ final class BoxMessageOutbox implements MessageOutbox {
        _api = api,
        _records = records,
        _sendTimer = sendTimer,
-       _mediaCrypto = mediaCrypto;
+       _mediaCrypto = mediaCrypto,
+       _files = files;
 
   final AccountView _account;
   final SignalPort _signal;
@@ -563,8 +570,9 @@ final class BoxMessageOutbox implements MessageOutbox {
   final ApiService _api;
   final StoredRecords _records;
   final ChatTimerSend _sendTimer;
+  final UnsentFiles _files;
 
-  late final KeptSends _kept = KeptSends(_rows);
+  late final KeptSends _kept = KeptSends(_rows, _files);
 
   /// Encrypts an attachment before its upload; replaced in tests.
   MediaCryptoService _mediaCrypto;
@@ -925,6 +933,13 @@ final class BoxMessageOutbox implements MessageOutbox {
 
   @override
   bool waitsInMemory(String? tempId) => _ramWaiting.containsKey(tempId);
+
+  @override
+  Future<Uint8List?> unsentFile(String tempId) async {
+    final own = _account.userId;
+    if (own == null) return null;
+    return _boxMediaBodies[tempId]?.ciphertext ?? await _files.get(own, tempId);
+  }
 
   @override
   Future<void> promoteConfirmed(

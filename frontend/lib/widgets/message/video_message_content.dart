@@ -108,14 +108,15 @@ class _VideoMessageContentState extends State<VideoMessageContent>
   /// its final position is known.
   bool _fullscreenOpen = false;
 
-  /// Uploaded AND decrypted. A history row arrives with its plaintext
+  /// Something to play, AND decrypted. A history row arrives with its plaintext
   /// `mediaUrl` column but no `mediaKey` until the Signal pass reaches it;
   /// loading then would fetch the blob only to fail the decrypt. A box
-  /// attachment (`box:<id>`, item 3 / media wiring) is uploaded too.
+  /// attachment (`box:<id>`, item 3 / media wiring) is uploaded too, and one
+  /// of ours that is not (`wait:`) plays from this device.
   bool get _hasUploadedBlob {
     final url = widget.message.mediaUrl;
     return url != null &&
-        (url.startsWith('http') || isBoxMediaUrl(url)) &&
+        (url.startsWith('http') || isKeyedMediaUrl(url)) &&
         widget.message.mediaKey != null &&
         widget.message.mediaIv != null;
   }
