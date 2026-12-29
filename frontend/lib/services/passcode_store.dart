@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/e2e_persistent_diag.dart';
 import '../utils/passcode_autolock.dart';
+import 'lock_clock.dart';
 import 'passcode_kdf.dart';
 import 'secure_kv.dart';
 
@@ -86,8 +87,14 @@ class PasscodeRecord {
   final Uint8List? verifier;
   final int iterations;
   final int autoLockSeconds;
+
+  /// When the app was left, on the store's clock ([PasscodeStore.nowMs]). Null
+  /// when that is not known; on the phones also when the phone was started anew
+  /// since.
   final int? lastActiveAtMs;
   final int failedAttempts;
+
+  /// When the pause after wrong codes ends, on the same clock.
   final int? lockoutUntilMs;
 }
 
@@ -96,6 +103,9 @@ class PasscodeRecord {
 /// Abstract so the provider's state machine is testable without any platform
 /// channel — the same reason `ContentSealer` and `SecureKv` are seams.
 abstract class PasscodeStore {
+  /// Now, on the clock the moments below are kept by ([LockClock.nowMs]).
+  int nowMs();
+
   Future<PasscodeRecord> load();
 
   /// [load], past the copy this page keeps: in the browser that copy does not
@@ -123,9 +133,11 @@ abstract class PasscodeStore {
 
   Future<void> saveAutoLockSeconds(int seconds);
 
-  /// null clears the stamp, which [shouldLockOnForeground] treats as "lock".
-  Future<void> saveLastActiveAt(int? epochMs);
+  /// [atMs] is a moment of [nowMs]. null clears the stamp, which
+  /// [shouldLockOnForeground] treats as "lock".
+  Future<void> saveLastActiveAt(int? atMs);
 
+  /// [lockoutUntilMs] is a moment of [nowMs].
   Future<void> saveAttemptState({
     required int failedAttempts,
     required int? lockoutUntilMs,
@@ -144,12 +156,17 @@ abstract class PasscodeStore {
 /// v1 is scoped as a UI gate: on web the verifier is readable, and the honest
 /// claim is "stops a person holding your phone", not "stops forensics".
 class DevicePasscodeStore implements PasscodeStore {
-  DevicePasscodeStore({SecureKv? secure, bool? useSecureStorage})
-    : _secure = secure ?? const FlutterSecureStorageKv(FlutterSecureStorage()),
-      _useSecure = useSecureStorage ?? keepsSecretsInSecureStorage;
+  DevicePasscodeStore({
+    SecureKv? secure,
+    bool? useSecureStorage,
+    LockClock? clock,
+  }) : _secure = secure ?? const FlutterSecureStorageKv(FlutterSecureStorage()),
+       _useSecure = useSecureStorage ?? keepsSecretsInSecureStorage,
+       _clock = clock ?? lockClock;
 
   final SecureKv _secure;
   final bool _useSecure;
+  final LockClock _clock;
 
   static const String enabledKey = 'passcode_enabled';
   static const String modeKey = 'passcode_mode';
@@ -157,6 +174,12 @@ class DevicePasscodeStore implements PasscodeStore {
   static const String lastActiveKey = 'passcode_last_active_at';
   static const String failedAttemptsKey = 'passcode_failed_attempts';
   static const String lockoutUntilKey = 'passcode_lockout_until';
+
+  /// [lastActiveKey] and [lockoutUntilKey] hold dates. Where the clock counts
+  /// since the phone was started, the same moment on that clock stands beside
+  /// each, under its name and this ending ([_writeMoment]), and that is what
+  /// counts. Older releases read the dates.
+  static const String sinceStartSuffix = '_since_start';
 
   /// Secret half. Names carry the `fp_` prefix of the other secure-storage
   /// families so an inventory of the Keystore namespace stays readable.
@@ -197,6 +220,9 @@ class DevicePasscodeStore implements PasscodeStore {
   static const Duration secretReadBudget = Duration(milliseconds: 4800);
 
   @override
+  int nowMs() => _clock.nowMs();
+
+  @override
   Future<bool> readEnabledFlag() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(enabledKey) ?? false;
@@ -220,16 +246,20 @@ class DevicePasscodeStore implements PasscodeStore {
     final autoLock =
         prefs.getInt(autoLockKey) ?? kPasscodeAutoLockDefaultSeconds;
 
+    final running = _clock.run();
     final secrets = await _readSecrets(prefs);
+    final run = await running;
 
     // Missing and UNANSWERED are different verdicts, and conflating them is
     // what turned a slow Keystore into a data-destroying lockout: a read that
     // completed and found nothing is terminal damage, a read that never
     // answered is retryable. Both keep the gate closed.
-    final enabled =
-        flagged && secrets.salt != null && secrets.verifier != null;
+    final enabled = flagged && secrets.salt != null && secrets.verifier != null;
     final unavailable = flagged && !enabled && secrets.readFailed;
     final damaged = flagged && !enabled && !secrets.readFailed;
+
+    final lastActiveAtMs = _leftAt(prefs, run);
+    final failedAttempts = prefs.getInt(failedAttemptsKey) ?? 0;
 
     return PasscodeRecord(
       enabled: enabled,
@@ -240,10 +270,98 @@ class DevicePasscodeStore implements PasscodeStore {
       verifier: enabled ? secrets.verifier : null,
       iterations: secrets.iterations,
       autoLockSeconds: autoLock,
-      lastActiveAtMs: prefs.getInt(lastActiveKey),
-      failedAttempts: prefs.getInt(failedAttemptsKey) ?? 0,
-      lockoutUntilMs: prefs.getInt(lockoutUntilKey),
+      lastActiveAtMs: lastActiveAtMs,
+      failedAttempts: failedAttempts,
+      lockoutUntilMs: await _pauseUntil(prefs, failedAttempts),
     );
+  }
+
+  /// When the app was left. Null, which locks, unless it was written on this
+  /// clock since the phone was last started ([run]).
+  int? _leftAt(SharedPreferences prefs, String run) {
+    final date = prefs.getInt(lastActiveKey);
+    if (date == null || !_clock.sinceStart) return date;
+    final left = _momentBeside(prefs, lastActiveKey, date);
+    return left?.run == run ? left?.atMs : null;
+  }
+
+  /// When the pause after [failedAttempts] wrong codes ends.
+  ///
+  /// It lasts its step, in time that has passed. One that was under way when
+  /// the phone was started anew lasts its step from that start on; one that an
+  /// older release has stored, its step from now on. Either is written down at
+  /// once and goes on from there, and one that is over is forgotten: neither
+  /// closing the app nor starting the phone brings it back. So nobody has more
+  /// than one step before them.
+  Future<int?> _pauseUntil(SharedPreferences prefs, int failedAttempts) async {
+    final date = prefs.getInt(lockoutUntilKey);
+    if (date == null || !_clock.sinceStart) return date;
+    final now = _clock.nowMs();
+    final step = passcodeBackoffFor(failedAttempts).inMilliseconds;
+    final kept = _momentBeside(prefs, lockoutUntilKey, date)?.atMs;
+    if (kept != null && kept > now && kept <= now + step) return kept;
+    final int? until;
+    if (kept == null) {
+      until = now + step;
+    } else {
+      // Later than a step from now: the phone was started anew, [now] ago.
+      until = kept > now && step > now ? step : null;
+    }
+    try {
+      await (until == null
+          ? _removeMoment(prefs, lockoutUntilKey)
+          : _writeMoment(prefs, lockoutUntilKey, until));
+    } on Object catch (e) {
+      // The lock screen has to come up all the same.
+      E2ePersistentDiag.record('PASSCODE_PAUSE_NOT_STORED', {
+        'errorType': e.runtimeType.toString(),
+      });
+    }
+    return until;
+  }
+
+  /// Stores [atMs], a moment of [nowMs], under [key]: as a date, and beside it,
+  /// where the clock counts since the phone was started, as it is.
+  Future<void> _writeMoment(
+    SharedPreferences prefs,
+    String key,
+    int atMs,
+  ) async {
+    if (!_clock.sinceStart) {
+      await prefs.setInt(key, atMs);
+      return;
+    }
+    final run = await _clock.run();
+    final date = DateTime.now().millisecondsSinceEpoch + atMs - _clock.nowMs();
+    // In one go: a [load] in between would find a date with nothing beside it.
+    await Future.wait([
+      prefs.setInt(key, date),
+      prefs.setString('$key$sinceStartSuffix', '$date|$atMs|$run'),
+    ]);
+  }
+
+  /// The moment that was stored together with [date] under [key]. Null when
+  /// there is none, or when an older release has written the date since: what
+  /// stands beside it is then not about this date.
+  ({int atMs, String run})? _momentBeside(
+    SharedPreferences prefs,
+    String key,
+    int date,
+  ) {
+    final parts = prefs.getString('$key$sinceStartSuffix')?.split('|');
+    if (parts == null || parts.length != 3 || parts[0] != '$date') return null;
+    final atMs = int.tryParse(parts[1]);
+    return atMs == null ? null : (atMs: atMs, run: parts[2]);
+  }
+
+  /// False when the date stays; without it, what stands beside it says nothing.
+  /// In one go as well, or it could take away what is stored next.
+  Future<bool> _removeMoment(SharedPreferences prefs, String key) async {
+    final [gone, ...] = await Future.wait([
+      prefs.remove(key),
+      if (_clock.sinceStart) prefs.remove('$key$sinceStartSuffix'),
+    ]);
+    return gone;
   }
 
   /// Reads salt/verifier/iterations, retrying the whole triple on any error.
@@ -262,12 +380,12 @@ class DevicePasscodeStore implements PasscodeStore {
       }
       try {
         final read = await (() async => (
-              salt: _decode(await _readSecret(prefs, saltKey)),
-              verifier: _decode(await _readSecret(prefs, verifierKey)),
-              iterations:
-                  int.tryParse(await _readSecret(prefs, iterationsKey) ?? '') ??
-                      kPasscodeKdfIterations,
-            ))().timeout(_secretAttemptTimeout);
+          salt: _decode(await _readSecret(prefs, saltKey)),
+          verifier: _decode(await _readSecret(prefs, verifierKey)),
+          iterations:
+              int.tryParse(await _readSecret(prefs, iterationsKey) ?? '') ??
+              kPasscodeKdfIterations,
+        ))().timeout(_secretAttemptTimeout);
         return (
           salt: read.salt,
           verifier: read.verifier,
@@ -324,16 +442,16 @@ class DevicePasscodeStore implements PasscodeStore {
   }
 
   @override
-  Future<void> saveLastActiveAt(int? epochMs) async {
+  Future<void> saveLastActiveAt(int? atMs) async {
     final prefs = await SharedPreferences.getInstance();
-    if (epochMs == null) {
+    if (atMs == null) {
       // A stamp that stays opens the next start, so a refusal is an error.
-      if (!await prefs.remove(lastActiveKey)) {
+      if (!await _removeMoment(prefs, lastActiveKey)) {
         throw StateError('the stamp was not removed');
       }
       return;
     }
-    await prefs.setInt(lastActiveKey, epochMs);
+    await _writeMoment(prefs, lastActiveKey, atMs);
   }
 
   @override
@@ -344,15 +462,15 @@ class DevicePasscodeStore implements PasscodeStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(failedAttemptsKey, failedAttempts);
     if (lockoutUntilMs == null) {
-      await prefs.remove(lockoutUntilKey);
+      await _removeMoment(prefs, lockoutUntilKey);
       return;
     }
-    await prefs.setInt(lockoutUntilKey, lockoutUntilMs);
+    await _writeMoment(prefs, lockoutUntilKey, lockoutUntilMs);
   }
 
   Future<void> _resetAttempts(SharedPreferences prefs) async {
     await prefs.remove(failedAttemptsKey);
-    await prefs.remove(lockoutUntilKey);
+    await _removeMoment(prefs, lockoutUntilKey);
   }
 
   Future<String?> _readSecret(SharedPreferences prefs, String key) async {

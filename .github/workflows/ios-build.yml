@@ -23,6 +23,7 @@ on:
       - 'frontend/lib/services/iphone_keychain_*.dart'
       - 'frontend/lib/services/auth_token_store.dart'
       - 'frontend/lib/services/passcode_store.dart'
+      - 'frontend/lib/services/lock_clock*.dart'
       - 'frontend/lib/services/local_data_*.dart'
       - 'frontend/lib/services/encryption/content_*.dart'
 

@@ -12,6 +12,7 @@ import 'package:fireplace/services/encryption/content_kv_opener_stub.dart'
 import 'package:fireplace/services/encryption/native_content_store.dart';
 import 'package:fireplace/services/iphone_keychain_io.dart';
 import 'package:fireplace/services/local_data_eraser.dart';
+import 'package:fireplace/services/lock_clock.dart';
 import 'package:fireplace/services/passcode_store.dart';
 import 'package:fireplace/services/recovery_phrase_export.dart';
 import 'package:fireplace/utils/download_utils_io.dart';
@@ -65,6 +66,17 @@ void main() {
     final file = await DriftRecordDb.databaseFile();
     final head = await File(file.path).openRead(0, 15).first;
     expect(String.fromCharCodes(head), isNot('SQLite format 3'));
+  });
+
+  test("the app lock's clock counts since the phone was started", () async {
+    expect(lockClock.sinceStart, isTrue);
+    final before = lockClock.nowMs();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    // Not the date, which is some 56 years by now.
+    expect(before, inInclusiveRange(1, const Duration(days: 365).inMilliseconds));
+    expect(lockClock.nowMs() - before, inInclusiveRange(290, 5000));
+    expect(await lockClock.run(), await lockClock.run());
   });
 
   // Through the app's own classes, with nothing handed in: what is asked is

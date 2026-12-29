@@ -3,6 +3,7 @@ package com.fireplace.app
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.provider.Settings
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -67,6 +68,20 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "fireplace/sensitive",
         ).setMethodCallHandler(sensitiveExport)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "fireplace/clock",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "starts") {
+                // How often this phone was started, or null.
+                result.success(
+                    Settings.Global.getString(contentResolver, Settings.Global.BOOT_COUNT)
+                        ?.toIntOrNull(),
+                )
+            } else {
+                result.notImplemented()
+            }
+        }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(
             messenger,

@@ -133,7 +133,6 @@ class PasscodeProvider extends ChangeNotifier {
     @visibleForTesting bool Function()? ceremonyActive,
   }) : _store = store ?? DevicePasscodeStore(),
        _kdf = kdf ?? const Pbkdf2PasscodeKdf(),
-       _now = nowMs ?? _wallClock,
        _vault = vault ?? ContentKeyWrap.instance,
        _gate = gate ?? PasscodeUnlockGate.instance,
        _revoker = revoker ?? E2eLockRevoker.instance,
@@ -149,6 +148,7 @@ class PasscodeProvider extends ChangeNotifier {
        _nativePickerActive =
            nativePickerActive ?? (() => composerNativePickerActive.value),
        _ceremonyActive = ceremonyActive ?? (() => linkCeremonyActive.value) {
+    _now = nowMs ?? _store.nowMs;
     // (lxxvi) clause 3: the adopt paths (`adoptProvisionedIdentity`,
     // `adoptRestoredIdentity`) land RAW keys in the stores and then call
     // `PasscodeWrapHook.run()`, which must reach the vault THIS provider
@@ -161,11 +161,11 @@ class PasscodeProvider extends ChangeNotifier {
     );
   }
 
-  static int _wallClock() => DateTime.now().millisecondsSinceEpoch;
-
   final PasscodeStore _store;
   final PasscodeKdf _kdf;
-  final int Function() _now;
+
+  /// The clock [_store] keeps its moments by.
+  late final int Function() _now;
 
   /// Phase 2: the passcode-derived wrap around the local content keys.
   final ContentKeyWrap _vault;
@@ -290,6 +290,10 @@ class PasscodeProvider extends ChangeNotifier {
   /// (`utils/page_lifecycle_web.dart`), so "cold boot" and "came back" are the
   /// same event there, and a stricter rule would make the user's auto-lock
   /// choice meaningless on the primary platform.
+  ///
+  /// On the phones the store knows no leaving from before the phone was started
+  /// ([PasscodeRecord.lastActiveAtMs]); on an iPhone, which does not number its
+  /// starts, none from before this process. No leaving means locked.
   Future<void> initialize() async {
     // The FLAG comes first, from the cheap non-secret store, because it is
     // the one fact that decides whether failing OPEN below is allowed at all.
