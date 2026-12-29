@@ -413,7 +413,7 @@ void main() {
     expect(rowOf('one').waitingToSend, isFalse);
   });
 
-  test('P3-3: a RAM-only picture whose upload went but whose frames failed '
+  test('P3-3: a picture whose upload went but whose frames failed '
       'for a PASSING reason stays WAITING (its record names the box: url): '
       'the next kick sends the frames from it, with no second upload', () async {
     outbox.closed = true;

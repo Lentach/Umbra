@@ -379,7 +379,10 @@ class ChatMessageBubble extends StatelessWidget {
                             mediaTimeOverlay,
                           ],
                         ),
-                        _failedRetry(textColor, contentAreaWidth),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _failedRetry(textColor, contentAreaWidth),
+                        ),
                       ],
                     );
                   } else {

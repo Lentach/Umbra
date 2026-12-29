@@ -14,9 +14,7 @@ const String _transcodeAudioPrefix = 'lc_audio_';
 const String _filePickerDir = 'file_picker';
 
 /// `RecordingController` records a voice note to `tempDir/voice_<ms>.m4a`.
-/// A failed send keeps it for the in-session 'Ponów', which re-reads it; no
-/// stored row survives a restart with a local path (decision 104 keeps a
-/// send only once its attachment is on the box), so at launch it is orphaned.
+/// A send deletes it once its encrypted copy is held; at launch it is orphaned.
 final RegExp _voiceRecording = RegExp(r'^voice_\d+\.m4a$');
 
 /// image_picker (Android) copies a gallery pick into
@@ -37,8 +35,7 @@ final RegExp _imagePickerCapture = RegExp(
 /// process did not get to delete, and the pickers' copies of every file the
 /// user picked. Run once at launch, after `runApp`; never throws.
 ///
-/// Also swept: `voice_*.m4a`, a recording whose send failed in an earlier
-/// process — its retry lived only in that process's memory.
+/// Also swept: `voice_*.m4a`, a recording an earlier process left.
 ///
 /// An iPhone has two such folders. `getTemporaryDirectory` is the app's cache
 /// folder there; the pickers and the transcoder write to the system temp

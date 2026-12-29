@@ -620,6 +620,10 @@ extension MessagingSend on MessagingProvider {
     return SendWaitReason.other;
   }
 
+  /// Whether [row], red and with a file to send, goes with this process.
+  bool onlyWhileOpen(MessageModel row) =>
+      row.mediaUrl != null && _outbox.waitsInMemory(row.tempId);
+
   int? _friendOfConversation(int conversationId, int own) {
     final conv = _conversationsProvider?.conversations
         .where((c) => c.id == conversationId)

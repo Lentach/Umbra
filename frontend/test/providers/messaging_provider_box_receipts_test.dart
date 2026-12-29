@@ -1507,6 +1507,31 @@ void main() {
       });
     }
 
+    test('an arrival receipt for a photo that is not on the box, as far as its '
+        'entry knows: no sent message that names no file (#455)', () async {
+      await encryption.store.saveBoxUnsent(1, 'm1', {
+        'c': 10,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'file': {
+          'w': 'wire-of-photo-m1',
+          'type': 'IMAGE',
+          'content': '',
+          'mediaUrl': 'wait:m1',
+          'mediaKey': 'key',
+          'mediaIv': 'iv',
+        },
+      });
+      await restart();
+      expect(provider.messages.last.mediaUrl, 'wait:m1');
+
+      await bobDoes(receipt(E2eReceiptKind.delivered, ['wire-of-photo-m1']));
+      expect(
+        provider.messages.last.deliveryStatus,
+        MessageDeliveryStatus.failed,
+      );
+      expect(await encryption.store.boxUnsent(1, 10), hasLength(1));
+    });
+
     test('its chat is cleared while a confirmed message is being filed here: '
         'nothing of it stays (#479)', () async {
       outbox.silent = true;

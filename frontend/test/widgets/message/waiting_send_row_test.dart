@@ -8,6 +8,7 @@ import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/services/messaging/calm_holds.dart';
 import 'package:fireplace/services/messaging/send_wait_reason.dart';
+import 'package:fireplace/services/messaging/unsent_files.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/widgets/conversation_tile.dart';
 import 'package:fireplace/widgets/dialogs/message_delete_dialog.dart';
@@ -24,6 +25,7 @@ import 'package:provider/provider.dart';
 
 import '../../support/box_send_harness.dart';
 import '../../support/l10n.dart';
+import '../../support/unsent_files_fakes.dart';
 
 /// Invariant slice 3b: a message waiting to be sent (`waitingToSend`, status
 /// still `failed`) is drawn CALM: a clock, grey words by the reason, no Retry,
@@ -271,6 +273,83 @@ void main() {
     expect(h.provider.sendWaitReason(row), SendWaitReason.other);
     await pumpRow(tester, row, locale: const Locale('pl'));
     expect(find.text('Czeka na wysłanie'), findsOneWidget);
+  });
+
+  testWidgets('a red photo the phone had no room for asks to keep the app '
+      'open; one that lies on the device does not (#455)', (tester) async {
+    final phone = debugUnsentFiles! as MemoryUnsentFiles;
+    addTearDown(() => phone.full = false);
+    h.bob([1], addressed: const []);
+    for (final full in [false, true]) {
+      phone.full = full;
+      await tester.runAsync(() async {
+        await h.provider.sendImageMessage(
+          XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
+          2,
+        );
+        await h.pump();
+      });
+      final row = h.provider.messages.reduce((a, b) => a.id < b.id ? a : b);
+      expect(row.waitingToSend, isFalse);
+      for (final (locale, words) in const [
+        (Locale('pl'), 'Nie zamykaj Umbry, dopóki się nie wyśle'),
+        (Locale('en'), 'Keep Umbra open until this is sent'),
+      ]) {
+        await pumpRow(tester, row, locale: locale);
+        await tester.pump();
+        expect(find.text(words), full ? findsOneWidget : findsNothing);
+        expect(find.byType(TextButton), findsOneWidget, reason: 'its Retry');
+      }
+    }
+  });
+
+  testWidgets('a red GIF that was never fetched has nothing to send, so it asks '
+      'for nothing (#455)', (tester) async {
+    await pumpRow(
+      tester,
+      MessageModel(
+        id: -5,
+        content: '',
+        senderId: 1,
+        senderUsername: '',
+        conversationId: 10,
+        createdAt: DateTime.now(),
+        tempId: 'g1',
+        messageType: MessageType.gif,
+        deliveryStatus: MessageDeliveryStatus.failed,
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(TextButton), findsOneWidget, reason: 'it is red');
+    expect(find.text('Keep Umbra open until this is sent'), findsNothing);
+  });
+
+  testWidgets('the words under a photo keep off its frame', (tester) async {
+    final phone = debugUnsentFiles! as MemoryUnsentFiles;
+    addTearDown(() => phone.full = false);
+    h.bob([1], addressed: const []);
+    phone.full = true;
+    await tester.runAsync(() async {
+      await h.provider.sendImageMessage(
+        XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
+        2,
+      );
+      await h.pump();
+    });
+    final red = h.provider.messages.single;
+    for (final width in [320.0, 360.0, 393.0, 412.0]) {
+      for (final (row, words) in [
+        (red, pl.messageKeepAppOpen),
+        (red.copyWith(waitingToSend: true), pl.messageWaitingToSend),
+      ]) {
+        await pumpRow(tester, row, locale: const Locale('pl'), width: width);
+        await tester.pump();
+        final frame = find.byKey(ValueKey('message-bubble-surface-${row.id}'));
+        final gap =
+            tester.getRect(frame).right - tester.getRect(find.text(words)).right;
+        expect(gap, greaterThanOrEqualTo(8), reason: '$words at $width');
+      }
+    }
   });
 
   testWidgets('the text follows the reason while the row is on screen', (

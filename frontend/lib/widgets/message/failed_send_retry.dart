@@ -73,7 +73,6 @@ class FailedSendRetry extends StatelessWidget {
     );
     final why = switch (reason) {
       SendWaitReason.calmLineUntapped => l10n.messageWaitingTapCalmLine,
-      SendWaitReason.onlyWhileOpen => l10n.messageWaitingOnlyWhileOpen,
       SendWaitReason.other => l10n.messageWaitingToSend,
     };
     final text = message.triedAt == null
@@ -132,6 +131,8 @@ class FailedSendRetry extends StatelessWidget {
         ? AppLocalizations.of(context).messageSendBlockedKeysChanged
         : message.triedAt != null
         ? AppLocalizations.of(context).messageMayHaveArrived
+        : context.read<MessagingProvider>().onlyWhileOpen(message)
+        ? AppLocalizations.of(context).messageKeepAppOpen
         : null;
     return Column(
       mainAxisSize: MainAxisSize.min,

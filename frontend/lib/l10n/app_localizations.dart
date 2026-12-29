@@ -1034,11 +1034,11 @@ abstract class AppLocalizations {
   /// **'Czeka: dotknij linii o nowym urządzeniu'**
   String get messageWaitingTapCalmLine;
 
-  /// Under an own photo, video or voice note that waits to be sent and is not on the server yet: closing the app loses it. Grey, a clock.
+  /// Beside Retry under an own photo, video or voice note that did not go out and that the phone could not keep: closing the app loses it.
   ///
   /// In pl, this message translates to:
-  /// **'Czeka na wysłanie. Nie zamykaj Umbry'**
-  String get messageWaitingOnlyWhileOpen;
+  /// **'Nie zamykaj Umbry, dopóki się nie wyśle'**
+  String get messageKeepAppOpen;
 
   /// On an own message that did not get the server's answer: red with Retry, or after the reason a waiting one waits. The friend may hold it already.
   ///

@@ -412,6 +412,7 @@ void main() {
     if (kept == null) {
       FlutterSecureStorage.setMockInitialValues({});
       SharedPreferences.setMockInitialValues({});
+      copies = _Copies();
     }
     E2eDiagLog.clear();
     final service = EncryptionService();
@@ -428,7 +429,6 @@ void main() {
     box.addresses[bob] = {4: boxAddress(4)};
     crypto = _HeldCrypto();
     files = kept ?? _HeldFiles();
-    copies = _Copies();
     final conversations = ConversationsProvider();
     // Chat 10 is the chat with Bob in every account: its id is made from his.
     void chatWithBob(int user) {
@@ -604,17 +604,17 @@ void main() {
 
   /// Attachment 'm1', whose row is shown, as the shell sends one: started,
   /// handed over, ended.
-  Future<bool> sendImage() async {
-    outbox.sendStarted('m1', chat);
+  Future<bool> sendImage([String tempId = 'm1']) async {
+    outbox.sendStarted(tempId, chat);
     try {
       return await outbox.sendMedia(
         recipientId: bob,
-        tempId: 'm1',
+        tempId: tempId,
         messageType: 'IMAGE',
         bytes: Uint8List.fromList([1, 2, 3]),
       );
     } finally {
-      outbox.sendEnded('m1');
+      outbox.sendEnded(tempId);
     }
   }
 
@@ -1464,6 +1464,18 @@ void main() {
 
       await restart();
       expect((await reopened('m1')).mediaUrl, unsentMediaUrl('m1'));
+      // He says that he has it: a sent message made of this entry would name
+      // no file.
+      await outbox.promoteConfirmed(
+        chat,
+        own,
+        '$wire',
+        MessageDeliveryStatus.delivered,
+        kept: await encryption.store.boxUnsent(own, chat),
+      );
+      expect(await encryption.store.localMessageRecords(chat), isEmpty);
+      expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.failed);
+
       await outbox.retry('m1');
       expect(rowOf('m1').deliveryStatus, MessageDeliveryStatus.sent);
       expect(box.uploads, hasLength(1));
@@ -1573,8 +1585,104 @@ void main() {
         expect(box.delivered, isEmpty);
         expect(copies.held, isEmpty);
         expect(copies.secrets, isEmpty);
-        expect(copies.forgotten, box.media.keys);
+        expect(copies.forgotten.toSet(), box.media.keys);
       }
+    });
+
+    test('on the box and not sent, then deleted or its chat cleared, that one '
+        'open or not: its own copy goes too', () async {
+      Future<void> elsewhere() => outbox.withdrawWire(chat, (
+        senderId: own,
+        wireId: outbox.wireIdFor('m1'),
+      ));
+      Future<void> cleared() => outbox.dropKeptOfChats({chat});
+      Future<void> left(Future<void> Function() delete) {
+        view(null);
+        showNothing();
+        cool();
+        return delete();
+      }
+
+      // The app died once it had stored that, before it took the entry.
+      Future<void> elsewhereAndDied() async {
+        await encryption.store.addBoxTombstone((
+          senderId: own,
+          wireId: outbox.wireIdFor('m1'),
+        ));
+        await restart();
+      }
+
+      for (final delete in [
+        () async => expect(outbox.withdraw(-101), isTrue),
+        elsewhere,
+        () async {
+          await elsewhereAndDied();
+          expect(await outbox.unsentRows(chat), isEmpty);
+        },
+        () async {
+          await encryption.store.setBoxUnsentWaiting(own, 'm1', waiting: true);
+          await elsewhereAndDied();
+          outbox.kickAll();
+        },
+        () => left(elsewhere),
+        cleared,
+        () => left(cleared),
+        () async {
+          await restart();
+          final row = await reopened('m1');
+          expect(outbox.withdraw(row.id), isTrue);
+        },
+      ]) {
+        await build();
+        box.refuse.add(4);
+        showChat([attachment('m1')]);
+        expect(await sendImage(), isFalse);
+        expect(copies.held.keys, box.media.keys);
+
+        await delete();
+        await nothingIsKept();
+        expect(copies.held, isEmpty);
+        expect(copies.secrets, isEmpty);
+      }
+    });
+
+    test('its chat cleared, or deleted: the own copy goes of one the storage '
+        'took no entry of, and stays of a sent one, which its record '
+        'names', () async {
+      for (final delete in [
+        () => outbox.dropKeptOfChats({chat}),
+        () async => expect(outbox.withdraw(-101), isTrue),
+      ]) {
+        await build();
+        showChat([attachment('m0', id: -100)]);
+        expect(await sendImage('m0'), isTrue);
+        await settle();
+        final sent = box.media.keys.single;
+
+        encryption.refuseKept = true;
+        box.refuse.add(4);
+        showChat([rowOf('m0'), attachment('m1')]);
+        expect(await sendImage(), isFalse);
+        expect(copies.held, hasLength(2));
+
+        await delete();
+        await settle();
+        expect(copies.held.keys, [sent]);
+        expect(copies.secrets, [sent]);
+      }
+    });
+
+    test('all local messages destroyed: no file of the account stays, also one '
+        'whose entry is gone', () async {
+      noWay();
+      showChat([attachment('m1')]);
+      await sendImage();
+      files.held[(own, 'stray')] = Uint8List(1);
+      files.held[(bob, 'his')] = Uint8List(1);
+
+      await outbox.dropAllKept();
+      await settle();
+      expect(files.held.keys, [(bob, 'his')]);
     });
 
     group('the phone has no room for its file:', () {

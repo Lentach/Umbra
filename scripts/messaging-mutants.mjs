@@ -2630,6 +2630,53 @@ const KEEPS_THE_FILE = [
   us('US26', 'a photo on the box that no entry names does not say that it goes with the app',
     '  bool waitsInMemory(String? tempId) => !(_keptIn[tempId]?.seen ?? false);\n', '  bool waitsInMemory(String? tempId) => _boxMediaBodies.containsKey(tempId);\n'),
 ];
+
+// #455, step 4: nothing of a deleted attachment stays, and what goes with the
+// app says so.
+const GOES_WITH_IT = [
+  {
+    id: 'UE01', pr: '455-4', file: OBX, what: 'deleted after its upload, the storage had taken no entry of it: the own copy stays',
+    find: '    _forgetCopy(own, _rowOf(tempId)?.mediaUrl);\n', replace: '', tests: MO,
+  },
+  {
+    id: 'UE02', pr: '455-4', file: OBX, what: 'deleted from elsewhere, its chat not open, or found deleted after a restart: the own copy stays',
+    find: "        .then((kept) => _forgetCopy(own, kept[tempId]?['mediaUrl']))\n", replace: '', tests: MO,
+  },
+  {
+    id: 'UE03', pr: '455-4', file: OBX, what: 'its chat cleared, not open: the own copy stays',
+    find: "        _forgetCopy(own, entries[tempId]?['mediaUrl']);\n", replace: '', tests: MO,
+  },
+  {
+    id: 'UE04', pr: '455-4', file: OBX, what: 'its chat cleared, no entry of it: the own copy stays',
+    find: '        if (m.id < 0) _forgetCopy(own, m.mediaUrl);\n', replace: '', tests: MO,
+  },
+  {
+    id: 'UE05', pr: '455-4', file: OBX, what: 'a cleared chat takes the delete secret of a sent photo before the box was asked to delete it',
+    find: '        if (m.id < 0) _forgetCopy(own, m.mediaUrl);\n', replace: '        _forgetCopy(own, m.mediaUrl);\n', tests: MO,
+  },
+  {
+    id: 'UE06', pr: '455-4', file: OBX, what: 'all local messages destroyed: a file without an entry stays',
+    find: '    if (all != null) _files.clear(all).ignore();\n', replace: '', tests: MO,
+  },
+  {
+    id: 'UE07', pr: '455-4', file: 'frontend/lib/widgets/message/failed_send_retry.dart', what: 'a red photo that goes with the app does not say so',
+    find: '.onlyWhileOpen(message)\n', replace: '.onlyWhileOpen(message) && false\n', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+  {
+    id: 'UE08', pr: '455-4', file: 'frontend/lib/widgets/message/chat_message_bubble.dart', what: 'the last letter under a photo stands on its frame',
+    find: '                          padding: const EdgeInsets.only(right: 8),\n                          child: _failedRetry(', replace: '                          padding: EdgeInsets.zero,\n                          child: _failedRetry(', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+  {
+    id: 'UE09', pr: '455-4', file: 'frontend/lib/services/messaging/chat_rows.dart', what: 'a receipt makes a sent message, without a file, of a photo that is not on the box as far as its entry knows',
+    find: '  ) async => await _rows.boxUnsent(own, conversationId) ?? const {};\n',
+    replace: "  ) async => {\n    for (final MapEntry(:key, :value) in (await _rows.boxUnsent(own, conversationId) ?? const {}).entries)\n      key: {...value, ...?value['file'] as Map<String, dynamic>?},\n  };\n",
+    tests: ['test/providers/messaging_provider_box_receipts_test.dart'],
+  },
+  {
+    id: 'UE10', pr: '455-4', file: 'frontend/lib/providers/messaging/messaging_provider.send.dart', what: 'a GIF that was never fetched, and a red text, promise to be sent while the app is open',
+    find: '      row.mediaUrl != null && _outbox.waitsInMemory(row.tempId);\n', replace: '      _outbox.waitsInMemory(row.tempId);\n', tests: ['test/widgets/message/waiting_send_row_test.dart'],
+  },
+];
 const NOT_LOST = [
   {
     id: 'UF01', pr: '455-1', file: UNSENT_IO, what: 'the sweep takes a file whose end has not come',
@@ -2727,6 +2774,7 @@ const NOT_LOST = [
     find: '(snap.data?.isError ?? true)', replace: '!snap.hasData', tests: ['test/widgets/message/media_load_retry_test.dart'],
   },
   ...KEEPS_THE_FILE,
+  ...GOES_WITH_IT,
 ];
 
 const MUTANTS = [

@@ -897,7 +897,7 @@ final class BoxMessageOutbox implements MessageOutbox {
     for (final c in _chats.all) c.id,
     for (final s in _runningSends.values) ?s.chat,
     for (final m in _rowsHeld.values) m.conversationId,
-  });
+  }, _account.userId);
 
   @override
   void quoteGone(int conversationId, WireKey wire) =>
@@ -2791,9 +2791,11 @@ final class BoxMessageOutbox implements MessageOutbox {
   /// the person deleted: a pump that read the record before this ran is
   /// refused by [_claimWaiter], and a send still running (a link preview,
   /// an upload) writes no kept copy when it fails later ([_keepBoxUnsent]).
-  Future<void> _dropKeptOfChats(Set<int> conversationIds) async {
+  /// Every file of the account [all] goes, also one whose entry is gone.
+  Future<void> _dropKeptOfChats(Set<int> conversationIds, [int? all]) async {
     final own = _account.userId;
     if (own == null || conversationIds.isEmpty) return;
+    if (all != null) _files.clear(all).ignore();
     final gone = <String>{};
     for (final MapEntry(:key, :value) in _runningSends.entries) {
       if (conversationIds.contains(value.chat)) gone.add(key);
@@ -2811,6 +2813,7 @@ final class BoxMessageOutbox implements MessageOutbox {
       final tempId = m.tempId;
       if (tempId != null && conversationIds.contains(m.conversationId)) {
         gone.add(tempId);
+        if (m.id < 0) _forgetCopy(own, m.mediaUrl);
       }
     }
     // The copy of one may still be on its way into the storage read below.
@@ -2825,12 +2828,19 @@ final class BoxMessageOutbox implements MessageOutbox {
       if (own != _account.userId) continue;
       _forgetKept(entries.keys);
       for (final tempId in entries.keys) {
+        _forgetCopy(own, entries[tempId]?['mediaUrl']);
         await _kept.drop(own, tempId);
       }
     }
     for (final tempId in unsent) {
       await _kept.drop(own, tempId);
     }
+  }
+
+  /// The own copy at [url] goes with its message, which was never sent.
+  void _forgetCopy(int own, Object? url) {
+    final id = url is String ? boxMediaIdOf(url) : null;
+    if (id != null) _boxLinks.media?.forget(own, id).ignore();
   }
 
   /// [tempIds] are kept sends of a purged chat: nothing may send, retry or
@@ -3603,9 +3613,14 @@ final class BoxMessageOutbox implements MessageOutbox {
   void _withdraw(String tempId, int conversationId, {String? wireId}) {
     final own = _account.userId!;
     final wire = _sendTokenByTempId[tempId] ?? wireId;
+    _forgetCopy(own, _rowOf(tempId)?.mediaUrl);
     _forgetKept([tempId]);
     _timeline.removeUnsent(tempId);
-    _kept.drop(own, tempId).ignore();
+    _kept
+        .of(own, conversationId)
+        .then((kept) => _forgetCopy(own, kept[tempId]?['mediaUrl']))
+        .whenComplete(() => _kept.drop(own, tempId))
+        .ignore();
     withdrawn?.call((
       tempId: tempId,
       conversationId: conversationId,
