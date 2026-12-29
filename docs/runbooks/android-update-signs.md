@@ -12,6 +12,8 @@ So a person who tests a version looks at four things before the update: the line
 
 Android 11 with Chrome 83, walked by taps on the live link, 2026-12-24, with 0.2.137 and again with 0.2.140, and from the line in the app with 0.2.151, 2026-12-26: the same pages. The phone spoke English, a Polish one shows its own words; a newer Chrome may word its first page differently, and a maker's Android may add a page.
 
+**Chrome 83 asks its question only when it was never used before:** once used, it loads the file, closes the tab with the question in it, and nothing goes on (2026-12-29, twice). For a play: `pm clear com.android.chrome` first. Chrome 133 on Android 16 asks nothing (the same day, loaded, not installed there): new, it says "File downloaded" with "Open"; used, with another tab open, it shows its page "Downloads" with the file's name.
+
 | Where | What stands there | Tap |
 |---|---|---|
 | In Umbra, one line above the chats | "Nowa wersja aplikacji", the number, "Pobierz", a small arrow. "Później" and "Nie odinstalowuj aplikacji" stand only behind the arrow | "Pobierz" |
