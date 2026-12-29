@@ -85,7 +85,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
   /// should be); the viewer then shows it alone and ignores list updates.
   bool _standalone = false;
 
-  /// Decrypted media by url, kept only for the pages near the current one:
+  /// Decrypted media by [_pageKey], kept only for the pages near the current one:
   /// the page and its copy/save controls share one load, and paging through
   /// a long chat never holds every photo in RAM.
   final Map<String, Future<Uint8List?>> _bytes = {};
@@ -107,7 +107,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
     }
     _initialIndex = index;
     if (widget.initialBytes case final bytes?) {
-      _bytes[widget.initial.mediaUrl!] = Future.value(bytes);
+      _bytes[_pageKey(widget.initial)] = Future.value(bytes);
     }
     _messaging.addListener(_onMessagesChanged);
   }
@@ -118,11 +118,15 @@ class _MediaGalleryState extends State<_MediaGallery> {
     super.dispose();
   }
 
+  /// What a page is known by. Not its address while the message has a tempId:
+  /// that changes when our own upload ends, and the picture on screen stays.
+  static String _pageKey(MessageModel m) => m.tempId ?? m.mediaUrl!;
+
   List<MessageModel> _galleryItems() =>
       _messaging.messages.where(isGalleryMedia).toList(growable: false);
 
   /// A new, deleted or expired message changes the pages under the open
-  /// viewer, which keeps its place by url (and closes if the photo on screen
+  /// viewer, which keeps its place by key (and closes if the photo on screen
   /// is the one that went).
   void _onMessagesChanged() {
     if (_standalone) return;
@@ -142,7 +146,7 @@ class _MediaGalleryState extends State<_MediaGallery> {
   }
 
   Future<Uint8List?> _bytesFor(MessageModel m) => _bytes.putIfAbsent(
-    m.mediaUrl!,
+    _pageKey(m),
     () => loadMessageMediaBytes(context, m).then<Uint8List?>(
       (bytes) => bytes,
       onError: (Object _) => null,
@@ -156,15 +160,15 @@ class _MediaGalleryState extends State<_MediaGallery> {
         i <= index + _kKeepAround;
         i++
       )
-        if (i >= 0 && i < _items.length) _items[i].mediaUrl,
+        if (i >= 0 && i < _items.length) _pageKey(_items[i]),
     };
-    _bytes.removeWhere((url, _) => !keep.contains(url));
+    _bytes.removeWhere((key, _) => !keep.contains(key));
   }
 
   @override
   Widget build(BuildContext context) {
     return FullscreenImageViewer(
-      pageKeys: [for (final m in _items) m.mediaUrl!],
+      pageKeys: [for (final m in _items) _pageKey(m)],
       initialIndex: _initialIndex,
       pageBuilder: (context, index) {
         final message = _items[index];

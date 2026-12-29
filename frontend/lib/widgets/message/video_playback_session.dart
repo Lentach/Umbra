@@ -104,7 +104,7 @@ class VideoPlaybackSession {
     // An optimistic bubble has no uploaded blob yet; nothing to fetch.
     if (url == null ||
         url.isEmpty ||
-        !(url.startsWith('http') || isBoxMediaUrl(url))) {
+        !(url.startsWith('http') || isKeyedMediaUrl(url))) {
       return VideoStageError.stillSending;
     }
     // Which step failed. The loader throws one undifferentiated exception,

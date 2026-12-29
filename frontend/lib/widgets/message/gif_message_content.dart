@@ -107,9 +107,11 @@ class _GifMessageContentState extends State<GifMessageContent>
       mediaHeight: widget.message.mediaHeight,
       mediaThumbHash: widget.message.mediaThumbHash,
       child: FutureBuilder<_GifDisplay>(
+        key: ValueKey(widget.message.mediaKey),
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          if (snap.connectionState != ConnectionState.done &&
+              (snap.data?.isError ?? true)) {
             return const Center(
               child: CircularProgressIndicator(strokeWidth: 2),
             );

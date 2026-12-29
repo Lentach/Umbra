@@ -2568,6 +2568,7 @@ const TELL_TRUTH = [
 
 const UNSENT_IO = 'frontend/lib/services/messaging/unsent_files_io.dart';
 const UNSENT_TESTS = ['test/services/messaging/unsent_files_test.dart'];
+const UNSENT_ROWS = ['test/widgets/message/unsent_attachment_test.dart'];
 /** An attachment that did not go out outlives the app (#455). */
 const NOT_LOST = [
   {
@@ -2608,6 +2609,62 @@ const NOT_LOST = [
   {
     id: 'UF09', pr: '455-1', file: UNSENT_IO, what: 'one file that cannot be deleted ends the sweep',
     find: 'Future<void> _delete(File file) => _quietly(file.delete);\n', replace: 'Future<void> _delete(File file) => file.delete();\n', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UR01', pr: '455-2', file: KEPT_SENDS, what: 'a waiting photo without its file can go out from an older release: its type stays at the top',
+    find: "const {'w', 'type', 'content'}.contains(key)", replace: "const {'w', 'content'}.contains(key)", tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'UR02', pr: '455-2', file: KEPT_SENDS, what: 'an older entry in a full storage counts as the new one',
+    find: "        return kept != null && kept['mediaUrl'] == entry['mediaUrl'];\n", replace: '        return kept != null;\n', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'UR03', pr: '455-2', file: 'frontend/lib/widgets/audio/playback_controller.dart', what: "an unsent note plays another one's sound: it is cached under its number",
+    find: '    final account = widget.message.id < 0\n        ? null\n        : context', replace: '    final account = widget.message.id == 0\n        ? null\n        : context', tests: ['test/widgets/audio/playback_controller_test.dart'],
+  },
+  {
+    id: 'UR04', pr: '455-2', file: 'frontend/lib/utils/encrypted_media_loader.dart', what: 'the file of an unsent attachment is asked of the network',
+    find: '  if (isKeyedMediaUrl(url)) {\n', replace: '  if (isBoxMediaUrl(url)) {\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR05', pr: '455-2', file: KEPT_SENDS, what: 'an entry goes and its file stays',
+    find: '    await _files.drop(own, tempId);\n', replace: '', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'UR06', pr: '455-2', file: KEPT_SENDS, what: 'a sign-out leaves the files',
+    find: '    await _files.clear(own);\n', replace: '', tests: KEPT_SENDS_TESTS,
+  },
+  {
+    id: 'UR07', pr: '455-2', file: 'frontend/lib/widgets/message/media_gallery.dart', what: 'the picture open in full closes when its own upload ends',
+    find: 'm.tempId ?? m.mediaUrl!;\n', replace: 'm.mediaUrl!;\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR08', pr: '455-2', file: 'frontend/lib/widgets/message/box_media_source.dart', what: 'an unsent photo has no source',
+    find: '    isKeyedMediaUrl(url)\n', replace: '    isBoxMediaUrl(url)\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR09', pr: '455-2', file: 'frontend/lib/widgets/message/video_playback_session.dart', what: 'an unsent video says "still sending" for ever',
+    find: '|| isKeyedMediaUrl(url))) {\n', replace: '|| isBoxMediaUrl(url))) {\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR10', pr: '455-2', file: 'frontend/lib/widgets/message/video_message_content.dart', what: 'an unsent video never starts in its row',
+    find: '|| isKeyedMediaUrl(url)) &&\n', replace: '|| isBoxMediaUrl(url)) &&\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR11', pr: '455-2', file: MP, what: 'the shell does not know the address of an unsent file',
+    find: '      return _outbox.unsentFile(tempId);\n', replace: '      return null;\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR12', pr: '455-2', file: 'frontend/lib/widgets/message/image_message_content.dart', what: 'a photo blinks when its upload ends',
+    find: '!= ConnectionState.done && !snap.hasData) ||\n', replace: '!= ConnectionState.done) ||\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR13', pr: '455-2', file: 'frontend/lib/widgets/message/gif_message_content.dart', what: 'a GIF blinks when its upload ends',
+    find: '!= ConnectionState.done &&\n              (snap.data?.isError ?? true)) {\n', replace: '!= ConnectionState.done) {\n', tests: UNSENT_ROWS,
+  },
+  {
+    id: 'UR14', pr: '455-2', file: 'frontend/lib/widgets/message/gif_message_content.dart', what: 'a tap on a GIF that did not load seems to do nothing',
+    find: '(snap.data?.isError ?? true)', replace: '!snap.hasData', tests: ['test/widgets/message/media_load_retry_test.dart'],
   },
 ];
 
@@ -4269,8 +4326,8 @@ const MUTANTS = [
   },
   {
     id: 'KR11', pr: '2.3-2', file: MP, what: "the shell does not listen to the outbox's notice",
-    find: '    mediaCrypto: MediaCryptoService(),\n  )..changed.listen(notifyListeners);\n',
-    replace: '    mediaCrypto: MediaCryptoService(),\n  );\n', tests: NOTIFY,
+    find: '    files: UnsentFiles.device(),\n  )..changed.listen(notifyListeners);\n',
+    replace: '    files: UnsentFiles.device(),\n  );\n', tests: NOTIFY,
   },
   {
     id: 'F541', pr: '#379', file: RR, what: 'the reset enrol is sent when the rebind connect returns (socket.io flushes it at transport connect), before socketReady',

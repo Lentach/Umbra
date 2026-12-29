@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:fireplace/services/messaging/unsent_files.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+
+import 'support/unsent_files_fakes.dart';
 
 /// Runs before every test file under `test/`.
 ///
@@ -15,6 +18,9 @@ import 'package:google_fonts/google_fonts.dart';
 /// runtime fetching off (as `main()` sets it), a face missing from the
 /// bundle, or misnamed (the lookup is by file name, case-sensitive), fails
 /// every test file here instead of rendering in the platform font.
+///
+/// Unsent attachments (#455) lie in memory, one place per file: a file of the
+/// real disk is never read or written inside `fakeAsync`.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -31,5 +37,6 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   }
   GoogleFonts.archivo(fontWeight: FontWeight.w900);
   await GoogleFonts.pendingFonts();
+  debugUnsentFiles = MemoryUnsentFiles();
   await testMain();
 }

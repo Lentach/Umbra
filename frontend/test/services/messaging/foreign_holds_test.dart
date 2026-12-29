@@ -35,6 +35,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/box_send_fakes.dart';
 import '../../support/chat_seed.dart';
 import '../../support/contact_seed.dart';
+import '../../support/unsent_files_fakes.dart';
 
 /// The encryption layer as a hold asks it, scripted, with each call in [log].
 class _HoldsEncryption extends ScriptedSendEncryption {
@@ -284,6 +285,7 @@ void main() {
         ),
         sendTimer: (peer, seconds, at, {required refused}) async {},
         mediaCrypto: ReversingMediaCrypto(),
+        files: MemoryUnsentFiles(),
       ),
     );
     view = (c) => directory.activeConversationIdOverride = c;

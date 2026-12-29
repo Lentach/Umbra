@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,10 +9,14 @@ import 'package:fireplace/l10n/app_localizations.dart';
 import 'package:fireplace/l10n/app_localizations_en.dart';
 import 'package:fireplace/models/message_model.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
+import 'package:fireplace/services/box/box_media_url.dart';
+import 'package:fireplace/services/messaging/unsent_files.dart';
 import 'package:fireplace/services/voice_audio_coordinator.dart';
 import 'package:fireplace/widgets/audio/playback_controller.dart';
 import 'package:fireplace/widgets/audio/voice_player.dart';
 import 'package:provider/provider.dart';
+
+import '../../support/unsent_files_fakes.dart';
 
 /// In-memory [VoicePlayer] so the controller's play/pause/seek/speed wiring can
 /// be tested without just_audio or the Web Audio DOM. Reports a known duration
@@ -85,9 +90,10 @@ class FakeVoicePlayer implements VoicePlayer {
 }
 
 MessageModel _voiceMessage({
+  int id = 1,
   String? mediaUrl = 'https://example.test/media/msgs/x.bin',
 }) => MessageModel(
-      id: 1,
+      id: id,
       content: '',
       senderId: 2,
       senderUsername: 'alice',
@@ -365,6 +371,47 @@ void main() {
     expect(fake.calls, isNot(contains('setAudioBytes')));
   });
 
+  testWidgets('a note of ours that is not out yet is looked for in no cache: '
+      'its number begins at -1 again at each start of the app (#455)', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    var cacheAsked = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      _,
+    ) async {
+      cacheAsked++;
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    final files = _AskedFiles();
+    debugUnsentFiles = files;
+    addTearDown(() => debugUnsentFiles = MemoryUnsentFiles());
+
+    final fake = FakeVoicePlayer();
+    await tester.pumpWidget(
+      _host(
+        fake,
+        _voiceMessage(id: -1, mediaUrl: unsentMediaUrl('t1')).copyWith(
+          mediaKey: base64Encode(List.filled(32, 1)),
+          mediaIv: base64Encode(List.filled(12, 1)),
+        ),
+      ),
+    );
+    await tester.tap(find.text('toggle'));
+    await tester.pump();
+
+    expect(files.asked, [(7, 't1')]);
+    expect(cacheAsked, 0);
+
+    // Let the toast of the missing file leave.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a voice note with no media URL says it failed to load',
       (tester) async {
     final fake = FakeVoicePlayer();
@@ -382,6 +429,16 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
+}
+
+class _AskedFiles extends MemoryUnsentFiles {
+  final List<(int, String)> asked = [];
+
+  @override
+  Future<Uint8List?> get(int own, String tempId) {
+    asked.add((own, tempId));
+    return super.get(own, tempId);
+  }
 }
 
 class _PlaybackHarness extends StatelessWidget {

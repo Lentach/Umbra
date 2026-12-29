@@ -20,7 +20,8 @@ typedef BoxCiphertextSource = Future<Uint8List?> Function(String url);
 /// their own existing failure UI (image -> error text, GIF -> broken-image
 /// icon, file -> snackbar). [api]/[crypto] are injectable for testing.
 ///
-/// A box attachment (`box:` url, E17a) comes from [box] instead — never
+/// A box attachment (`box:` url, E17a), and one of ours that is not on the
+/// box yet (`wait:`, #455), comes from [box] instead — never
 /// `/media`, never a Bearer token — and is always keyed; the cap applies to
 /// its UNFRAMED ciphertext, which a padded file (plan A1) fills to its rung
 /// minus the 4-byte prefix — so a 17 MiB file on the 32 MiB rung shows.
@@ -33,7 +34,7 @@ Future<Uint8List> loadDecryptedMediaBytes({
   MediaCryptoService? crypto,
   BoxCiphertextSource? box,
 }) async {
-  if (isBoxMediaUrl(url)) {
+  if (isKeyedMediaUrl(url)) {
     if (box == null || key == null || iv == null) {
       throw StateError('Box media needs its source and key');
     }
