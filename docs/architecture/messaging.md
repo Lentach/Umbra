@@ -51,14 +51,14 @@ Every outbound frame (message, edit, delete, reaction, receipt, typing, re-send)
 Order of writes for a text message [map; the marked lines lead]:
 1. Row appears in the open chat (RAM).
 2. For a text WITH A LINK only: link-preview network calls (`M/send.dart:827-838`; since PR 2.3-2 `BoxMessageOutbox._encryptAndSend` in `services/messaging/message_outbox.dart`) [lead].
-3. Kept copy written (`boxunsent_v1_<tempId>`, `M/send.dart:879`; since PR 2.3-2 `keep()` in the same function) [lead]. From here the text survives a kill.
+3. Kept copy written (`boxunsent_v1_<tempId>`, `M/send.dart:879`; since PR 2.3-2 `keep()` in the same function) [lead]. From here the text survives a kill. An attachment has both, its encrypted file and then the kept copy that names it, before its upload begins (`_holdBoxMedia`, #455).
 4. Duplicate latch (`_emittedSendTempIds`, `M/send.dart:786`; since PR 2.3-2 the same function) [lead]; friend-gate permit; route.
 5. Seal for every target device (each seal moves that device's ratchet), the mark of the try in the kept copy (`ta`, #479: a last look whether it was deleted), wire `send`.
 6. On "taken": plaintext record written, read back as proof, only then the kept copy is dropped (`M/box_send.dart:465-474`; since PR 2.3-2 `BoxMessageOutbox._sendOverBox`) [lead].
 
 **The order on the screen** (`OpenChatTimeline`, #479): above, what went or came, each added at the end of those and sorted by time when the chat is opened, red rows by the moment they turned red; below, ours still on their way (clock or waiting) in the order the pump sends them. Every change of an unsent row goes through `MessageOutbox` (`_change`, for the shell `changeRow`) and reaches the warm caches as well (`Timeline.changeUnsent`, `removeUnsent`, `putRow`): its chat may have been left.
 
-Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer); a timer ladder for frames some device did not take (`OwedFrameLadder`), in RAM only for a message and a delete; our own pins, edits and reactions wait on the device as well (`KeptActions`, decision 170). A retry always seals again; nothing keeps a ciphertext. The receiver drops a repeat by `(sender, wire id)`.
+Three separate retry mechanisms exist [map]: the user's retry button plus one 4-second automatic retry slot for timeouts; the pump for WAITING rows (persisted, kicked by state changes only, never a timer); a timer ladder for frames some device did not take (`OwedFrameLadder`), in RAM only for a message and a delete; our own pins, edits and reactions wait on the device as well (`KeptActions`, decision 170). A retry always seals again; nothing keeps the ciphertext of a message (an attachment's file is encrypted once and kept, `UnsentFiles`). The receiver drops a repeat by `(sender, wire id)`.
 
 Guards on one send [map; `_boxInFlight` lead]: `_emittedSendTempIds` (cleared on every connect; on a same-account reconnect a send that still runs keeps its own, #479), `_boxInFlight` (never cleared by a reset; released by each send's `finally`), `_pumpOwned` and `_userDeletedTempIds` (cleared by `clearAll` only), and the row's own `failed` status among the open chat's rows (`OpenChatTimeline` since PR 2.1-1). `_runningSends` (cleared by nothing; released by each send's end) says for which account a send began: one that outlived its sign-out stops (`_abandoned`, program §10 row 36).
 
@@ -116,7 +116,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 ## 6. State and resets
 
 - Three hand-written reset lists: `onConnect(false)`, `onConnect(true)` (`MP:935`) and `clearAll` (`MP:983`) [lead]. They are not derived from one another.
-- `clearAll` also deletes persisted data: the kept unsent copies of the user signing out (`_outbox.reset(OutboxReset.signOut)`, in `MessageOutbox` since PR 2.3-2; decision 104) [lead].
+- `clearAll` also deletes persisted data: the kept unsent copies, and the files, of the user signing out (`_outbox.reset(OutboxReset.signOut)`, in `MessageOutbox` since PR 2.3-2; decision 104) [lead].
 - Not reset by any of them: `_boxInFlight` [lead]; `_crossingsInFlight` (in `FriendshipStart` as `_crossings` since PR 2.5-3), `_announcingProfile`, `_syncingProfile` (in `BoxProfileSync` as `_announcing`, `_syncing` since PR 2.2-3), `_announcingOwnList` (in `BoxDeviceLists` as `_announcing` since PR 2.4-1), `_boxOwedFlushing` (in `SignalSender` since PR 2.2-1) (each released by its own `finally`) [map]. 41 of the 94 fields are untouched by `clearAll` [map].
 - 83 guards in all: 38 in the provider, 30 in `S/`, 3 in `ContactStore`, 12 in `ConnectionProvider` [map]. Box-session guards are reset by replacing the `BoxSession` object.
 - The friend write gate opens on two one-way latches in `BoxSession` (journal judged, addresses labelled) plus the provider's calm holds; none has a timeout [map].
@@ -132,7 +132,7 @@ The box answers `{ok:true}` for a send to a queue that does not exist (decisions
 
 Renaming any of these strands data on devices or makes old clients drop messages. Full table with `file:line`: the keys map; summary [map]:
 - Per-account rows `e2e_<uid>_…`: `contact_v1_<peer>`, `contact_v1_self`, `boxreq_v1`, `boxsib_v1`, `boxlid_v1`, `boxgone_v1`, `boxntf_v1`, `boxalive_v1`, `boxlook_v1`, `boxin_v1_<rid>.<id>` (ContactStore); `decrypted_<id>`, `decrypt_raw_v1_<id>`, `boxlists_v1`, `boxdel_v1`, `boxseen_v1`, `boxowed_v1`, `boxact_v1`, `boxunsent_v1_<tempId>` (a pin, an edit or a reaction that waits: `boxunsent_v1_act_<hash>`), `retired_v1`, `ledger_v1` (EncryptionService); `boxsync_v1` (`BoxCatchUp`, `S/box_catch_up.dart`; through the same store since program §10 row 1).
-- Other: `contact_backup_due_<uid>`, `wake_all_muted_v1`, `wake_check_v1`, `receipts_and_typing`; native `fp_content.db`; `box_media/<uid>/<mediaId>`; web IndexedDB `umbra-box-media` and `fireplace-push` (`box-nids`, `box-wake`, `notifier-code`, `pending-deep-link`, `wake-session`); lock names `fireplace-contacts-<uid>`, `fireplace-e2e-content-keys`.
+- Other: `contact_backup_due_<uid>`, `wake_all_muted_v1`, `wake_check_v1`, `receipts_and_typing`; native `fp_content.db`; `box_media/<uid>/<mediaId>` and `box_media/<uid>/unsent/<tempId>.<end in ms>` (#455); web IndexedDB `umbra-box-media` and `fireplace-push` (`box-nids`, `box-wake`, `notifier-code`, `pending-deep-link`, `wake-session`); lock names `fireplace-contacts-<uid>`, `fireplace-e2e-content-keys`.
 - Wire: every event and field in `docs/contracts/wire.md`; the 21 envelope kinds `t` in `utils/e2e_envelope.dart`. There is no envelope version: an old client consumes and drops a kind it does not know.
 
 ## 9. Tests
