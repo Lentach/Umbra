@@ -120,5 +120,5 @@ number: never attach it to a public issue.
 
 ## 7. What is different on the iPhone when you test
 
-- The passcode asks only after **more than a minute** away, also after closing the app for good. Wait two minutes.
+- The passcode asks after **more than a minute** away: wait two minutes. After closing the app for good it asks at every new start, however short the absence was (since 0.2.157, `frontend/docs/passcode-lock.md`).
 - Not tried on a real iPhone: a restart of the phone, an update over the old app, "erase everything", a second device, a power cut.
