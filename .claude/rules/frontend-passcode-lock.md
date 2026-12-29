@@ -1,6 +1,7 @@
 ---
 paths:
   - "frontend/lib/**/passcode*"
+  - "frontend/lib/services/lock_clock*"
   - "frontend/lib/utils/privacy_curtain*"
   - "frontend/lib/services/e2e_lock_revoker.dart"
   - "frontend/lib/services/encryption/content_key_wrap.dart"
