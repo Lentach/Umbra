@@ -36,6 +36,9 @@ import 'services/contacts/contact_store.dart';
 import 'services/content_key_canary.dart';
 import 'services/iphone_keychain_stub.dart'
     if (dart.library.io) 'services/iphone_keychain_io.dart';
+import 'services/messaging/unsent_files_web.dart'
+    if (dart.library.io) 'services/messaging/unsent_files_io.dart'
+    as unsent_files;
 import 'services/portrait_lock_service.dart';
 import 'services/wake_up_mute.dart';
 import 'theme/app_scroll_behavior.dart';
@@ -161,6 +164,7 @@ Future<void> main() async {
   // whose send failed in an earlier launch (hardening A5). After runApp: it
   // must never delay the first frame.
   unawaited(plaintext_temp.sweepStalePlaintextTempFiles());
+  unawaited(unsent_files.sweepUnsentFiles());
 }
 
 class FireplaceApp extends StatefulWidget {

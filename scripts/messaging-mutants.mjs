@@ -2566,8 +2566,54 @@ const TELL_TRUTH = [
   },
 ];
 
+const UNSENT_IO = 'frontend/lib/services/messaging/unsent_files_io.dart';
+const UNSENT_TESTS = ['test/services/messaging/unsent_files_test.dart'];
+/** An attachment that did not go out outlives the app (#455). */
+const NOT_LOST = [
+  {
+    id: 'UF01', pr: '455-1', file: UNSENT_IO, what: 'the sweep takes a file whose end has not come',
+    find: '    if (ends != null && ends < now.millisecondsSinceEpoch) await _delete(file);\n',
+    replace: '    if (ends != null) await _delete(file);\n', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF02', pr: '455-1', file: UNSENT_IO, what: 'the sweep takes a file that is being written',
+    find: '      if (_name(file).endsWith(_tmp) &&\n          file.statSync().modified.isBefore(start)) {\n',
+    replace: '      if (_name(file).endsWith(_tmp)) {\n', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF03', pr: '455-1', file: UNSENT_IO, what: 'a file over the limit is written all the same',
+    find: "{'size': size});\n        return false;\n", replace: "{'size': size});\n", tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF04', pr: '455-1', file: UNSENT_IO, what: 'a write that failed leaves its half behind',
+    find: '      if (half != null) await _delete(half);\n', replace: '', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF05', pr: '455-1', file: UNSENT_IO, what: "one account's end takes the files of all",
+    find: '    () async => (await _folder(own)).delete(recursive: true),\n',
+    replace: '    () async => (await _folder(own)).parent.parent.delete(recursive: true),\n', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF06', pr: '455-1', file: UNSENT_IO, what: 'a message takes the file of one whose name begins like its own',
+    find: "_name(file).startsWith('$tempId.');\n", replace: '_name(file).startsWith(tempId);\n', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF07', pr: '455-1', file: UNSENT_IO, what: 'files past their end keep a new one out until the next start',
+    find: '      await _takeEnded(folder, DateTime.now());\n', replace: '', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF08', pr: '455-1', file: UNSENT_IO, what: 'a file that cannot be read now counts as lost',
+    find: '      } on PathNotFoundException {\n        return null;\n', replace: '      } on Object {\n        return null;\n', tests: UNSENT_TESTS,
+  },
+  {
+    id: 'UF09', pr: '455-1', file: UNSENT_IO, what: 'one file that cannot be deleted ends the sweep',
+    find: 'Future<void> _delete(File file) => _quietly(file.delete);\n', replace: 'Future<void> _delete(File file) => file.delete();\n', tests: UNSENT_TESTS,
+  },
+];
+
 const MUTANTS = [
   ...TELL_TRUTH,
+  ...NOT_LOST,
   {
     id: 'M01', pr: 'phase 0', file: OBX,
     what: 'the duplicate-send latch never blocks',
