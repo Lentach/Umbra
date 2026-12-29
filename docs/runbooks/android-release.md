@@ -355,6 +355,15 @@ SHA256 `5f1f890a55fb912041a77deb329f6b9cd19dd151ac3520adbdbc869943f76e4d`. Signe
   included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.155`, the server image is `rollback-bc6b8f3e` (the same server code).
 - The offer was made with the release commit's full number, not with `--same`: the server's folder stood on a newer commit (a merge of tools) than the running server, and by its text the script refuses that. `/version` names `63cfafb6` since then; the server's code is the same.
 
+**Build record — 0.2.157, 2026-12-29 (tag `v0.2.157` on `c9f47d27`, all checks green; Android only, the web stays 0.2.151; signed, tried, offered to the apps since 2026-12-29 04:54 UTC).**
+versionCode `20157`. #545: the app lock measures time that has passed. GitHub's unsigned file: 56,310,619 bytes,
+SHA256 `1e9c0edf44896bb52cb944ac9e38da48bd0049bc042e6572289f9e0f18effa1b`. Signed on the PC with `sign-ci-apk.ps1 -Tag`: 56,317,871 bytes, SHA256
+`a1ac4169ef2c87d9edebadb4aa5bd52034cd2d08f1aba764699db6b5b217ae09`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the signature.
+- **Tried:** `messaging-refactor-archive/release-0.2.157/android.md`, before the tag, with GitHub's own build of pull request #545 (unsigned `bf40aecb7d172b4428ae807f8a50138727c3d99addf2e4aea2f26959a6958051`): the same tree.
+- **0.2.158 is taken** by the way-back file (20158, the plain code of `v0.2.155`; `way-back.md` there), so the next version is 0.2.159, the web's
+  included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.157` and `./deploy-backend.sh --same`; the server image is `rollback-2ad13559` (the same server code).
+- The offer was made with `--same`: the server's folder stood on the running commit, and between it and the release commit only a comment differs under `backend/`. `/version` goes on naming `2ad13559` and 0.2.155 for the server itself; the offer in it is 0.2.157.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
