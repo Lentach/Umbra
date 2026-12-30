@@ -982,7 +982,6 @@ class MessagingProvider extends ChangeNotifier {
   /// preserves for reconnect (same user).
   void onConnect(bool isReconnect) {
     if (!isReconnect) {
-      recordsClosed();
       // Fresh connect or switch user: clear ALL message state
       _timeline.reset(TimelineReset.freshConnect);
       _signalSender.reset(SignalReset.freshConnect);
