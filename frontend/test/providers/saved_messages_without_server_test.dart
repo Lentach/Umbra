@@ -19,6 +19,7 @@ import 'package:fireplace/services/passcode_unlock_gate.dart';
 import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/services/socket_service.dart';
 import 'package:fireplace/utils/message_ids.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -780,6 +781,55 @@ void main() {
     await pumpEventQueue();
     expect(messaging.recordsOpen, isFalse);
     expect(chats.lastMessages, isEmpty);
+  });
+
+  group('another account signs in: the encryption layer lets the one before '
+      'go', () {
+    const nobody = ServerIdentityGuard(exists: false);
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+    test('at once, though the connect itself is put off for a moment', () async {
+      final service = encryption.encryptionService;
+      await service.initialize(_me, checkServerIdentity: () async => nobody);
+      await start();
+      connection.disconnect(isLogout: true);
+      expect(service.activeUserId, _me, reason: 'the sign-in decides');
+
+      unawaited(connection.connect(7, 'token', 'http://api.test'));
+      expect(service.activeUserId, isNull);
+      expect(service.isInitialized, isFalse);
+    });
+
+    test('but never on a reconnect of its own', () async {
+      final service = encryption.encryptionService;
+      await service.initialize(_me, checkServerIdentity: () async => nobody);
+      await start();
+      await start();
+      expect(service.activeUserId, _me);
+      expect(service.isInitialized, isTrue);
+    });
+
+    test('also when its messages were still being opened then', () async {
+      await EncryptionService().initialize(
+        _me,
+        checkServerIdentity: () async => nobody,
+      );
+      final service = encryption.encryptionService;
+      final slow = Completer<void>();
+      connection.openRecords = (user) async {
+        await slow.future;
+        return service.openRecords(user);
+      };
+      await start();
+      connection
+        ..disconnect(isLogout: true)
+        ..openRecords = (_) async => false;
+      await start(7);
+      slow.complete();
+      await pumpEventQueue();
+      expect(service.activeUserId, isNull);
+      expect(messaging.recordsOpen, isFalse);
+    });
   });
 
   test('another account signs in: it sees its own alone', () async {

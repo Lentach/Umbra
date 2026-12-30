@@ -43,6 +43,10 @@ extension ConnectionLifecycle on ConnectionProvider {
     if (!wanted()) return;
     messaging.recordsEarly(EarlyRecords.opening);
     final opened = await open(userId);
+    // An opening that outlived its sign-in named an account that is gone.
+    if (_currentUserId case final now?) {
+      encryption.encryptionService.dropOtherAccount(now);
+    }
     if (!wanted()) return;
     if (!opened) {
       messaging.recordsEarly(EarlyRecords.refused);

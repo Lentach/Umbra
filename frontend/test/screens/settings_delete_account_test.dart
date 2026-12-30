@@ -41,9 +41,12 @@ class _Auth extends AuthProvider {
   /// What the flow throws once it gets going (a refused password).
   Exception? refuse;
 
+  /// Nobody is signed in once the account is gone.
+  bool deleted = false;
+
   @override
   UserModel? get currentUser =>
-      UserModel(id: 7, username: 'Marta', tag: '0007');
+      deleted ? null : UserModel(id: 7, username: 'Marta', tag: '0007');
 
   @override
   String? get token => 'test-token';
@@ -65,7 +68,7 @@ class _Auth extends AuthProvider {
     await hold?.future;
     if (refuse != null) throw refuse!;
     await send?.call();
-    return true;
+    return deleted = true;
   }
 }
 
@@ -73,6 +76,9 @@ class _Auth extends AuthProvider {
 /// (`ConnectionProvider.disconnect(isLogout: true)` calls [clearAll]).
 class _Encryption extends EncryptionProvider {
   int keyWipes = 0;
+
+  /// The account the last wipe was for.
+  int? wiped;
   int logoutResets = 0;
 
   /// While set, a friend's device list never comes: the goodbye is stuck
@@ -98,6 +104,7 @@ class _Encryption extends EncryptionProvider {
   @override
   Future<void> clearEncryptionKeys({int? userId}) async {
     keyWipes++;
+    wiped = userId;
     await duringWipe?.call();
   }
 
@@ -221,6 +228,7 @@ void main() {
 
     expect(auth.deleteCalls, 1);
     expect(encryption.keyWipes, 1, reason: 'local keys must be wiped');
+    expect(encryption.wiped, 7, reason: 'those of the deleted account');
     expect(encryption.logoutResets, 1, reason: 'closed as a logout');
   });
 

@@ -182,6 +182,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final enc = context.read<EncryptionProvider>();
       final conn = context.read<ConnectionProvider>();
       final messaging = context.read<MessagingProvider>();
+      // The wipe is told whose data goes; nobody is signed in by then.
+      final account = auth.currentUser?.id;
 
       // Decisions 113 and 163: the goodbyes are sealed after the password
       // check and before the delete, and delivered (with the queues retired)
@@ -193,7 +195,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // The connection closes FIRST: delivery work that outlived its budget
       // would otherwise reach the box and the store while the wipe runs.
       conn.disconnect(isLogout: true);
-      await enc.clearEncryptionKeys();
+      await enc.clearEncryptionKeys(userId: account);
 
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_constants.dart';
@@ -277,6 +278,8 @@ class _ConversationsScreenState extends State<ConversationsScreen>
         // PR3.1: the box — its own socket on the same server, no account.
         boxClient: (baseUrl) => BoxClient(baseUrl: baseUrl),
       );
+      // Phones only (#456): see [ConnectionProvider.openRecords].
+      if (!kIsWeb) conn.openRecords = enc.encryptionService.openRecords;
 
       // Wire MessagingProvider dependencies
       msg.setEncryptionProvider(enc);

@@ -334,6 +334,11 @@ class ConnectionProvider extends ChangeNotifier {
     String baseUrl, {
     bool immediate = false,
   }) async {
+    // Whoever signs in: from here on the encryption layer works for nobody
+    // else. Ahead of the cooldown, which can put the rest off; nothing for the
+    // same account.
+    _encryptionProvider?.encryptionService.dropOtherAccount(userId);
+
     // clock.now() (package:clock), not DateTime.now(): fake_async patches the
     // former, so the cooldown is deterministic under test — else a test's
     // forced reconnect inside the window is deferred forever, unseen.

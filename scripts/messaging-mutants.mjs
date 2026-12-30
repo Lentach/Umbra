@@ -2784,6 +2784,8 @@ const EARLY_HISTORY = `${PART}history.dart`;
 const EARLY_LIST = `${PART}box_local_rows.dart`;
 const CHAT_SCROLL = 'frontend/lib/screens/chat_detail/scroll.dart';
 const EARLY_TESTS = [`${T}saved_messages_without_server_test.dart`];
+const OPENING = 'frontend/lib/services/encryption_service.dart';
+const OPENING_TESTS = ['test/services/encryption_service_open_records_test.dart'];
 const WITHOUT_SERVER = [
   {
     id: 'WS01', pr: '456-1', file: EARLY, what: 'the messages are read before the app lock is open',
@@ -2976,6 +2978,107 @@ const WITHOUT_SERVER = [
   {
     id: 'WS48', pr: '456-1', file: EARLY, what: 'after a refused opening a message with a timer shows by the phone\'s own clock',
     find: '      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '      messaging.recordsEarly(EarlyRecords.shut);\n', tests: EARLY_TESTS,
+  },
+  // The encryption layer's own part: who may open, and that a start ends it.
+  {
+    id: 'WS49', pr: '456-1', file: OPENING, what: 'once an account was started another one may still be opened beside it',
+    find: '    if (kIsWeb || _started) return Future.value(false);\n', replace: '    if (kIsWeb) return Future.value(false);\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS50', pr: '456-1', file: OPENING, what: 'a start does not end the opening',
+    find: '    _started = true;\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS51', pr: '456-1', file: OPENING, what: 'who asks while another account is being opened is told that it is open',
+    find: '      return running.userId == userId ? running.done : Future.value(false);\n', replace: '      return running.done;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS52', pr: '456-1', file: OPENING, what: 'nobody knows that an opening runs',
+    find: '    _opening = (userId: userId, done: done);\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS53', pr: '456-1', file: OPENING, what: 'an opening that ended counts as running for good',
+    find: '    final done = _openRecords(userId).whenComplete(() => _opening = null);\n', replace: '    final done = _openRecords(userId);\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS54', pr: '456-1', file: OPENING, what: 'an account opened before answers on when the next one may not open',
+    find: '    // open: another account, or this one with its keys erased since.\n    _userId = null;\n', replace: '    // open: another account, or this one with its keys erased since.\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS55', pr: '456-1', file: OPENING, what: 'a link that was never settled shows the messages',
+    find: '      if (await _storage.read(key: _linkUnsettledKey(userId)) != null) {\n        return false;\n      }\n      if (!await _holdsWholeIdentity(userId)) return false;\n', replace: '      if (!await _holdsWholeIdentity(userId)) return false;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS56', pr: '456-1', file: OPENING, what: 'an install without the keys is opened',
+    find: '      if (!await _holdsWholeIdentity(userId)) return false;\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS57', pr: '456-1', file: OPENING, what: 'a damaged key counts as a whole one',
+    find: '      return _identityRecordPublicKey(record) != null &&\n          (jsonDecode', replace: '      return true ||\n          (jsonDecode', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS58', pr: '456-1', file: OPENING, what: 'keys in the old two parts keep the messages shut',
+    find: '    return await _storage.read(key: \'${p}identity_key_pair\') != null &&\n        int.tryParse(id ?? \'\') != null;\n', replace: '    return false;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS59', pr: '456-1', file: OPENING, what: 'half of the old two parts counts as the whole',
+    find: '    return await _storage.read(key: \'${p}identity_key_pair\') != null &&\n        int.tryParse(id ?? \'\') != null;\n', replace: '    return await _storage.read(key: \'${p}identity_key_pair\') != null;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS60', pr: '456-1', file: OPENING, what: 'an opening that broke off leaves its account answering',
+    find: '      // Half bound is not bound: [initialize] starts from nothing.\n      _userId = null;\n', replace: '      // Half bound is not bound: [initialize] starts from nothing.\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS61', pr: '456-1', file: OPENING, what: 'a start does not wait for the opening that runs',
+    find: '      if (_opening case final opening?) await opening.done;\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS62', pr: '456-1', file: OPENING, what: 'an account that was only opened may seal and open messages',
+    find: '    if (userId == null || !(_started || _initialized)) {\n', replace: '    if (userId == null) {\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS63', pr: '456-1', file: OPENING, what: 'a second start tells every change of keys twice',
+    find: '          if (!log.contains(atMs)) log.add(atMs);\n        }\n      }\n      for (final list in', replace: '          log.add(atMs);\n        }\n      }\n      for (final list in', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS64', pr: '456-1', file: OPENING, what: 'a reconnect of the same account lets it go',
+    find: '    if (_userId == null || _userId == userId) return;\n    _forgetAccountRam();\n', replace: '    if (_userId == null) return;\n    _forgetAccountRam();\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS65', pr: '456-1', file: OPENING, what: 'a change of account keeps the lists in memory',
+    find: '    if (_userId == null || _userId == userId) return;\n    _forgetAccountRam();\n', replace: '    if (_userId == null || _userId == userId) return;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS66', pr: '456-1', file: OPENING, what: 'a change of account keeps the mark of a replaced key',
+    find: '    _forgetAccountRam();\n    _ownIdentityReplacedAt = null;\n    _userId = null;\n', replace: '    _forgetAccountRam();\n    _userId = null;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS67', pr: '456-1', file: OPENING, what: 'an account that was let go stays named',
+    find: '    _userId = null;\n    _initialized = false;\n  }\n\n  /// Initialize the encryption service', replace: '    _initialized = false;\n  }\n\n  /// Initialize the encryption service', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS68', pr: '456-1', file: OPENING, what: 'an account that was let go stays started',
+    find: '    _userId = null;\n    _initialized = false;\n  }\n\n  /// Initialize the encryption service', replace: '    _userId = null;\n  }\n\n  /// Initialize the encryption service', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS69', pr: '456-1', file: CP, what: 'a sign-in does not tell the encryption layer who it is',
+    find: '    _encryptionProvider?.encryptionService.dropOtherAccount(userId);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS70', pr: '456-1', file: CP, what: 'a sign-in that is put off tells it late',
+    find: '    _encryptionProvider?.encryptionService.dropOtherAccount(userId);\n', replace: '    if (immediate) _encryptionProvider?.encryptionService.dropOtherAccount(userId);\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS71', pr: '456-1', file: EARLY, what: 'an opening that outlived its sign-in names the old account again',
+    find: '      encryption.encryptionService.dropOtherAccount(now);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS72', pr: '456-1', file: 'frontend/lib/screens/conversations_screen.dart', what: 'nobody opens the messages without a server',
+    find: '      if (!kIsWeb) conn.openRecords = enc.encryptionService.openRecords;\n', replace: '', tests: ['test/screens/conversations_saved_messages_test.dart'],
+  },
+  {
+    id: 'WS73', pr: '456-1', file: 'frontend/lib/screens/settings_screen.dart', what: 'the wipe of a deleted account is not told whose data goes',
+    find: '      await enc.clearEncryptionKeys(userId: account);\n', replace: '      await enc.clearEncryptionKeys();\n', tests: ['test/screens/settings_delete_account_test.dart'],
   },
 ];
 
