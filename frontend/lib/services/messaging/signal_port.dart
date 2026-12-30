@@ -293,8 +293,9 @@ abstract interface class MessageRows {
   /// member does nothing and answers null.
   bool get isWired;
 
-  /// Whether the records can be read: they open with the encryption, and until
-  /// then [localMessageRecords] answers "none", whatever is stored.
+  /// Whether the records can be read: they open with the encryption, on a
+  /// phone before it when no server answers (#456), and until then
+  /// [localMessageRecords] answers "none", whatever is stored.
   bool get recordsOpen;
 
   /// Whether message [messageId]'s record is stored; null when that cannot
@@ -439,8 +440,20 @@ final class EncryptionSignalPort
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
 
+  /// The records were opened ahead of the encryption (#456). It says nothing
+  /// about sealing or sending: that stays [isE2EReady].
+  bool openedEarly = false;
+
   @override
-  bool get recordsOpen => isE2EReady;
+  bool get recordsOpen {
+    if (isE2EReady) return true;
+    final encryption = provider;
+    // A page that hides the app until this install's keys are in order.
+    return openedEarly &&
+        encryption != null &&
+        !encryption.needsDeviceLink &&
+        !encryption.keepKeysPending;
+  }
 
   @override
   bool get hadIdentityReset => provider?.hadIdentityReset == true;

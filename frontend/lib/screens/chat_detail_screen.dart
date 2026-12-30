@@ -384,9 +384,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final auth = context.watch<AuthProvider>();
     final messages = _ownRows(messaging);
     final storedRead = messaging.storedRead(widget.conversationId);
-    final recordsOpen = context.select<EncryptionProvider, bool>(
-      (e) => e.isE2EReady,
-    );
+    final recordsOpen =
+        context.select<EncryptionProvider, bool>((e) => e.isE2EReady) ||
+        messaging.recordsOpen;
     final contactName = _getContactName();
 
     if (messages.isNotEmpty && messages.length != _lastMessageCount) {

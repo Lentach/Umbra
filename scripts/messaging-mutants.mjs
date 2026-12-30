@@ -2777,9 +2777,58 @@ const NOT_LOST = [
   ...GOES_WITH_IT,
 ];
 
+// #456: the stored messages shown before a server has answered.
+const EARLY = 'frontend/lib/providers/connection/connection_provider.lifecycle.dart';
+const EARLY_PORT = 'frontend/lib/services/messaging/signal_port.dart';
+const EARLY_HISTORY = `${PART}history.dart`;
+const EARLY_TESTS = [`${T}saved_messages_without_server_test.dart`];
+const WITHOUT_SERVER = [
+  {
+    id: 'WS01', pr: '456-1', file: EARLY, what: 'the messages are read before the app lock is open',
+    find: '    await PasscodeUnlockGate.instance.waitUntilOpen();\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS02', pr: '456-1', file: EARLY, what: 'an install that was another device of the account shows its messages',
+    find: '    if (await encryption.stillPreviousDeviceLife(userId)) return;\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS03', pr: '456-1', file: EARLY, what: 'messages opened during a sign-out show after it',
+    find: '        _connectGeneration == generation && !messaging.recordsOpen;\n', replace: '        !messaging.recordsOpen;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS04', pr: '456-1', file: EARLY, what: 'a refused opening counts as open',
+    find: '!await open(userId) || !wanted()) return;\n', replace: '(await open(userId) && !wanted())) return;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS05', pr: '456-1', file: EARLY, what: 'a delete the app did not finish shows its message again',
+    find: '      await encryption.drainPurgeBacklog();\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS06', pr: '456-1', file: EARLY_PORT, what: 'the records stay open under the page that asks for the keys',
+    find: '        !encryption.needsDeviceLink &&\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS07', pr: '456-1', file: CP, what: 'a lock that takes the stores away leaves the records open',
+    find: '        _messagingProvider?.recordsClosed();\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS08', pr: '456-1', file: EARLY_HISTORY, what: 'the chat list keeps no last words without a server',
+    find: '    notifyListeners();\n    unawaited(applyStoredBoxLastMessages());\n', replace: '    notifyListeners();\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS09', pr: '456-1', file: EARLY_HISTORY, what: 'a chat opened too early stays empty',
+    find: '    unawaited(applyStoredBoxLastMessages());\n    unawaited(rereadOpenChat());\n', replace: '    unawaited(applyStoredBoxLastMessages());\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS10', pr: '456-1', file: MP, what: 'the next account finds the records open',
+    find: '    recordsClosed();\n    notifyListeners();\n', replace: '    notifyListeners();\n', tests: EARLY_TESTS,
+  },
+];
+
 const MUTANTS = [
   ...TELL_TRUTH,
   ...NOT_LOST,
+  ...WITHOUT_SERVER,
   {
     id: 'M01', pr: 'phase 0', file: OBX,
     what: 'the duplicate-send latch never blocks',

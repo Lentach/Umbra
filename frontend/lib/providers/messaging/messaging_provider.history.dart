@@ -56,6 +56,25 @@ extension MessagingHistory on MessagingProvider {
   bool storedRead(int conversationId) =>
       _chatRows.storedRead(conversationId);
 
+  /// Whether this device's records can be read now
+  /// ([MessageRows.recordsOpen]).
+  bool get recordsOpen => _signal.recordsOpen;
+
+  /// The records opened before any server answered (#456): the chat list and
+  /// the chat on screen read them, as at E2E ready. Nothing is sealed or sent
+  /// for it. When E2E is ready later, the open chat is read again and the
+  /// list's one pass of the session is this one.
+  void recordsOpenedEarly() {
+    _signal.openedEarly = true;
+    notifyListeners();
+    unawaited(applyStoredBoxLastMessages());
+    unawaited(rereadOpenChat());
+  }
+
+  /// The account goes, or the stores are taken away: what opened early is
+  /// open no more.
+  void recordsClosed() => _signal.openedEarly = false;
+
   /// E2E is ready (every connect): the chat on screen reads its stored
   /// messages again. A launch with no network opens its chat while the
   /// record store has no signed-in user, which answers "none stored"
