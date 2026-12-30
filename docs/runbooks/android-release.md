@@ -373,6 +373,15 @@ SHA256 `963ae3c76b4b06e725c4329717889f4f95cb7ecf6100d188101c1e71e1a9f13c`. Signe
   included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.159` and `./deploy-backend.sh --same`; the server image is `rollback-2ad13559` (the same server code).
 - Offered with `--same`: nothing under `backend/` differs between the running commit and the release commit but a comment. `/version` goes on naming `2ad13559` and 0.2.155 for the server itself; the offer in it is 0.2.159.
 
+**Build record — 0.2.161, 2026-12-30 (tag `v0.2.161` on `8695eb22`, `CI gate` green; Android only, the web stays 0.2.151; signed, tried, offered to the apps since 2026-12-30 20:14 UTC).**
+versionCode `20161`. #568: a message with a timer waits until it is opened (#532, one half of #531). GitHub's unsigned file: 56,332,031 bytes,
+SHA256 `1c5fbc2bcd92b6d99d30c43fcf3ab50b17242c85033e01834938b080423e5728`. Signed on the PC with `sign-ci-apk.ps1 -Tag`: 56,338,351 bytes, SHA256
+`56fcc0a2bebf78faeac2aad5e7a55915c581dcb76e953da7a52804d6b4df4ef1`. Signer pinned, v2 only, 16KB 18/18, byte for byte the unsigned file plus the signature.
+- **Tried:** `messaging-refactor-archive/release-0.2.161/android.md`, before the tag a test copy on two real phones and GitHub's own build of pull request #570 (unsigned `d1b27295bb52c2283bcc82679a44b0901eab46e1659049ceb23114a03c30e61a`, the same tree) on an emulator, after it the signed file, on the live server too.
+- **0.2.162 is taken** by the way-back file (20162, the plain code of `v0.2.159`; `way-back.md` there), so the next version is 0.2.163, the web's
+  included. The offer goes back by the three `ANDROID_APK_*` lines of `.env.bak.pre-apk-0.2.161` and `./deploy-backend.sh --same`; the server image is `rollback-2ad13559` (the same server code).
+- Offered with `--same`, as 0.2.159 was. One row on `8695eb22` is red and is no test: GitHub's own robot (`Dependabot`) could not write its proposal for a developer's library of the backend.
+
 ⚠️ **Two earlier 0.2.42 builds exist and must NOT be shipped.** `601248e0…` was built from a
 working tree whose fix was still uncommitted, so its embedded `GIT_COMMIT` (`f35ef7b`) names a
 tree WITHOUT the fix. `7c8bb2ce…` (`fa97358`) was honest but predates the listener fix. Rule:
