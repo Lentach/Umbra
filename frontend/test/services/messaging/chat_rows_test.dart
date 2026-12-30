@@ -1300,7 +1300,10 @@ void main() {
         final old = base.subtract(const Duration(days: 2));
         final all = [
           carols(1),
-          carols(2, ttl: 60, sentAt: old.add(const Duration(days: 1))),
+          carols(
+            2,
+            ttl: 60,
+          ).copyWith(expiresAt: old.add(const Duration(days: 1))),
           carols(3),
         ];
         await stored([carols(1, sentAt: old), all[1], all[2]]);
@@ -1908,10 +1911,10 @@ void main() {
         'cache and its record', () async {
       final row = message(1, ttl: 60);
       final ours = message(2, from: own, ttl: 60);
-      final capped = message(
+      final late = message(
         3,
         ttl: 60,
-        sentAt: base.subtract(const Duration(days: 2)),
+        sentAt: base.subtract(const Duration(days: 20)),
       );
       final running = message(
         4,
@@ -1921,7 +1924,7 @@ void main() {
       await store(row);
       timeline.holdUnsaved(row);
       showChat([row, ours, running]);
-      timeline.addRow(capped);
+      timeline.addRow(late);
       begin();
 
       rows.startCountdowns(chat);
@@ -1933,9 +1936,13 @@ void main() {
       expect(timeline.unsaved(row.id)?.expiresAt, deadline);
       expect((await recordOf(row))?['ttlFrom'], isA<int>());
       expect(shown(ours)?.expiresAt, isNull);
-      expect(shown(capped)?.expiresAt, isNull);
+      expect(
+        shown(late)?.expiresAt,
+        deadline,
+        reason: 'opened weeks after it was sent, it has its whole time (#532)',
+      );
       expect(shown(running)?.expiresAt, running.expiresAt);
-      expect(log, ['store 1']);
+      expect(log, ['store 1', 'store 3']);
       expect(raises, 1);
 
       rows.startCountdowns(chat);

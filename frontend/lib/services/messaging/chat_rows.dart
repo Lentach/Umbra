@@ -1154,8 +1154,7 @@ final class BoxChatRows implements ChatRows {
           !isLocalMessageId(m.id) ||
           m.senderId == own ||
           ttl == null ||
-          m.expiresAt != null ||
-          isMessageExpired(m, now)) {
+          m.expiresAt != null) {
         continue;
       }
       final shown = m.copyWith(expiresAt: now.add(Duration(seconds: ttl)));

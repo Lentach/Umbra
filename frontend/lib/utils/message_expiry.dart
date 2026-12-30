@@ -1,24 +1,14 @@
 import '../models/message_model.dart';
 
-/// Never-read retention for read-mode messages (1 day from send).
-const int kNeverReadRetentionSeconds = 86400;
-
 const int kDisappearingMinSeconds = 5;
 const int kDisappearingMaxSeconds = 2592000;
 
-bool isMessageExpired(MessageModel message, [DateTime? now]) {
-  final n = now ?? DateTime.now();
-  if (message.expiresAt != null && message.expiresAt!.isBefore(n)) {
-    return true;
-  }
-  if (message.disappearAfterSeconds != null && message.expiresAt == null) {
-    final deadline = message.createdAt.add(
-      const Duration(seconds: kNeverReadRetentionSeconds),
-    );
-    if (n.isAfter(deadline)) return true;
-  }
-  return false;
-}
+/// Whether [message]'s countdown is over. One with a timer that has not
+/// started ([MessageModel.expiresAt] still null: a received one nobody has
+/// opened, one of ours that has not gone out) never is: it waits (decision
+/// 41 as amended 2026-12-28, #532).
+bool isMessageExpired(MessageModel message, [DateTime? now]) =>
+    message.expiresAt?.isBefore(now ?? DateTime.now()) ?? false;
 
 /// Delay between a message expiring and its plaintext being DESTROYED.
 ///
@@ -30,31 +20,6 @@ bool isMessageExpired(MessageModel message, [DateTime? now]) {
 /// that back many times over, and the cost of waiting is only that expired
 /// plaintext lingers a few minutes longer than the UI shows it.
 const Duration kExpiryPurgeGrace = Duration(minutes: 5);
-
-/// The instant [message] expires, or null if it never does.
-///
-/// Mirrors [isMessageExpired] exactly, including that a non-null `expiresAt`
-/// is authoritative and suppresses the never-read fallback. Any divergence
-/// between the two would let a message be destroyed while still displayed.
-DateTime? messageExpiryDeadline(MessageModel message) {
-  final expiresAt = message.expiresAt;
-  if (expiresAt != null) return expiresAt;
-  if (message.disappearAfterSeconds != null) {
-    return message.createdAt.add(
-      const Duration(seconds: kNeverReadRetentionSeconds),
-    );
-  }
-  return null;
-}
-
-// `mayDestroyExpiredPlaintext` was DELETED 2026-08-03, deliberately. It fed a
-// destruction decision from [messageExpiryDeadline]'s never-read fallback —
-// the exact rule that destroyed five still-served records on 2026-08-02 when
-// the expiry stamp was lost. It had no production caller; the real
-// destruction gate lives in `EncryptionService._recordExpiryDeadlineMs`,
-// which only honors a REAL server stamp. Do not reintroduce a destruction
-// decision built on [messageExpiryDeadline]: it is for DISPLAY, where the
-// fallback is correct and reversible.
 
 /// Split [totalSeconds] into days, hours, minutes, seconds.
 ({int days, int hours, int minutes, int seconds}) splitDisappearingSeconds(

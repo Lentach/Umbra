@@ -101,7 +101,7 @@
 
     Replies: a quote resolves only to a message held under the same `(s, w)` in the same chat, and then shows OUR copy's words, never the peer's `x`. Otherwise the snippet shows. A quote of a message that has a timer carries `x = ''`, and the sender's own row keeps no words of it either.
 
-    Timers (decision 41): the sender and its siblings' sent copies count from the send. A receiving device stamps the record's `_expiresAt` at the clamped send time + 1 d, and overwrites it ONCE with show time + `ttl` the first time the message is shown (its chat open and the app visible; the payload's `ttlFrom` marks the start). A retry keeps the row's own `ttl`.
+    Timers (decision 41): the sender and its siblings' sent copies count from the send. A receiving device stores the record without `_expiresAt` and stamps it ONCE, with show time + `ttl`, the first time the message is shown (its chat open and the app visible; the payload's `ttlFrom` marks the start); until then it waits, however long, and only the retention of every message ends it (decision 176, #532). A retry keeps the row's own `ttl`.
 
     Media (E17a, decisions 40 and 44):
     - The route is decided BEFORE the upload. The AES-GCM ciphertext is framed `uint32be(len) ‖ ct ‖ zeros` on the smallest ladder rung ≥ 4 + len, uploaded ONCE with `Box-Sid` = the first live peer device's queue, and the same id goes to every peer frame and sibling copy.

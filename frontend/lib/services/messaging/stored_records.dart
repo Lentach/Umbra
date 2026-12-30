@@ -22,7 +22,7 @@ const String kBoxTickKey = 'tick';
 /// The payload key of a box message's record holding when its countdown
 /// started, whole ms (item 3, decision 41): the send for our own copies,
 /// the first time this device showed it for a received one. Absent = not
-/// started, so only the 1-day unread cap runs.
+/// started: the message waits until it is shown.
 const String _boxCountdownFromKey = 'ttlFrom';
 
 /// The records of the box messages this device stores (decision 14: no
@@ -159,8 +159,7 @@ final class BoxStoredRecords implements StoredRecords {
             '$key': value,
         },
       // When its countdown started (decision 41): a restart restores the
-      // deadline of a started one, and leaves an unstarted one to the
-      // 1-day cap.
+      // deadline of a started one, and leaves an unstarted one waiting.
       if (ttl != null && expiresAt != null)
         _boxCountdownFromKey:
             expiresAt.toUtc().millisecondsSinceEpoch - ttl * 1000,
@@ -206,7 +205,10 @@ final class BoxStoredRecords implements StoredRecords {
         data,
         conversationId: decrypted.conversationId,
         createdAt: decrypted.createdAt,
-        expiresAt: _boxRecordExpiry(decrypted),
+        // The destruction stamp. A received one that nobody has opened yet has
+        // none and is destroyed by the retention of every message alone
+        // (`EncryptionService.retentionWindow`; #532).
+        expiresAt: expiresAt,
         disappearAfterSeconds: decrypted.disappearAfterSeconds,
         // A NEW pair is only ever stamped from an authenticated sender: a
         // wire id first reaches a row from an envelope that decrypted under
@@ -219,19 +221,6 @@ final class BoxStoredRecords implements StoredRecords {
     } finally {
       if (identical(_writing[key], decrypted)) _writing.remove(key);
     }
-  }
-
-  /// The destruction stamp of box message [msg]'s record (decision 41): its
-  /// deadline once its countdown runs, else — a received one not shown yet
-  /// — 1 day after the send, the unread cap. The stamp is what the
-  /// destruction gate honours (`EncryptionService._recordExpiryDeadlineMs`).
-  DateTime? _boxRecordExpiry(MessageModel msg) {
-    if (msg.expiresAt != null || msg.disappearAfterSeconds == null) {
-      return msg.expiresAt;
-    }
-    return msg.createdAt.add(
-      const Duration(seconds: kNeverReadRetentionSeconds),
-    );
   }
 
   /// True when [msg] has displayable plaintext (or decrypted media), not an
@@ -346,7 +335,7 @@ final class BoxStoredRecords implements StoredRecords {
         ? conversation.userOne
         : conversation.userTwo;
     // Its own timer (item 3), and its deadline once the countdown started;
-    // an unstarted one runs on the 1-day cap until shown (decision 41).
+    // an unstarted one waits until it is shown (decision 41).
     final storedTtl = record[PlaintextRecordCodec.disappearAfterKey];
     final ttl =
         storedTtl is int &&

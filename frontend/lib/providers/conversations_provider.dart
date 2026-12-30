@@ -1118,7 +1118,7 @@ class ConversationsProvider extends ChangeNotifier {
   bool _countStored(MessageModel message) {
     final ids = _unread[message.conversationId] ??= {};
     final before = ids.length;
-    ids[message.id] = (held: false, until: messageExpiryDeadline(message));
+    ids[message.id] = (held: false, until: message.expiresAt);
     return ids.length != before;
   }
 
