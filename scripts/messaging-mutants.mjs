@@ -2799,7 +2799,7 @@ const WITHOUT_SERVER = [
   },
   {
     id: 'WS04', pr: '456-1', file: EARLY, what: 'a refused opening counts as open',
-    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.shut);\n', replace: '    if (false) {\n', tests: EARLY_TESTS,
+    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '    if (false) {\n', tests: EARLY_TESTS,
   },
   {
     id: 'WS05', pr: '456-1', file: EARLY, what: 'a delete the app did not finish shows its message again',
@@ -2891,7 +2891,7 @@ const WITHOUT_SERVER = [
   },
   {
     id: 'WS27', pr: '456-1', file: EARLY, what: 'where the records may not be opened a chat reads nothing at all',
-    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.shut);\n', replace: '    if (!opened) {\n', tests: EARLY_TESTS,
+    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '    if (!opened) {\n', tests: EARLY_TESTS,
   },
   {
     id: 'WS28', pr: '456-1', file: EARLY, what: 'a sign-out while an unfinished delete is finished leaves the records open',
@@ -2972,6 +2972,10 @@ const WITHOUT_SERVER = [
   {
     id: 'WS47', pr: '456-1', file: EARLY, what: 'a chat opened before the opening was refused stays empty',
     find: '      unawaited(messaging.rereadOpenChat());\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS48', pr: '456-1', file: EARLY, what: 'after a refused opening a message with a timer shows by the phone\'s own clock',
+    find: '      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '      messaging.recordsEarly(EarlyRecords.shut);\n', tests: EARLY_TESTS,
   },
 ];
 

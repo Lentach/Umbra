@@ -45,7 +45,7 @@ extension ConnectionLifecycle on ConnectionProvider {
     final opened = await open(userId);
     if (!wanted()) return;
     if (!opened) {
-      messaging.recordsEarly(EarlyRecords.shut);
+      messaging.recordsEarly(EarlyRecords.refused);
       // A chat opened meanwhile read nothing: it reads what it can now.
       unawaited(messaging.rereadOpenChat());
       return;

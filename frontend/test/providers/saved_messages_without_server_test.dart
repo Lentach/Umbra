@@ -351,7 +351,14 @@ void main() {
   });
 
   test('a chat opened while they were being opened reads what it can once that '
-      'is refused, for the encryption has begun', () async {
+      'is refused, for the encryption has begun; what has a timer waits all '
+      'the same', () async {
+    encryption.stored[_me]![kFirstLocalMessageId + 2] = record(
+      'fleeting',
+      3,
+      at: DateTime.now().subtract(const Duration(minutes: 1)),
+      timer: 3600,
+    );
     connection.openRecords = (user) {
       encryption.openFor = user;
       return Completer<bool>().future;
@@ -362,6 +369,10 @@ void main() {
     await start();
     expect(shown(), ['one', 'two']);
     expect(messaging.recordsOpen, isFalse);
+    expect(messaging.timersWaitIn(_chat), isTrue);
+    await encryptionReady();
+    expect(shown(), ['one', 'two', 'fleeting']);
+    expect(messaging.timersWaitIn(_chat), isFalse);
   });
 
   test("the phone's card stays until the unread messages were counted whole", () async {

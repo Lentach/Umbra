@@ -264,10 +264,22 @@ abstract interface class OwedReceiptStore {
   Future<void> dropOwedDelivered(int own, int peer, List<String> wires);
 }
 
-/// How far the stored records were opened before the encryption (#456): not at
-/// all; readable, but a delete that the end of the app cut short may not be
-/// finished; ready to be shown.
-enum EarlyRecords { shut, opening, open }
+/// How far the stored records were opened before the encryption (#456).
+enum EarlyRecords {
+  /// Nobody asked for it (the web never does), or the account went.
+  shut,
+
+  /// They can be read, but a delete that the end of the app cut short may not
+  /// be finished: nothing of them is shown.
+  opening,
+
+  /// They may not be opened. A chat reads what an encryption that has begun
+  /// already lets it read; what has a timer waits all the same.
+  refused,
+
+  /// They may be shown.
+  open,
+}
 
 /// The account's stored message records (plan §2 rule 6), as a module writes
 /// and reads them. While the encryption layer is not wired each member does
@@ -307,9 +319,10 @@ abstract interface class MessageRows {
   /// yet, though a read finds them.
   bool get recordsOpening;
 
-  /// Whether messages with a timer are not to be shown yet: the records opened
-  /// before the encryption did (#456), so no server was asked, and this phone's
-  /// own clock, which can be turned back, would alone say that one is over.
+  /// Whether messages with a timer are not to be shown yet: a phone looked at
+  /// its records before the encryption was ready (#456), so no server was
+  /// asked, and its own clock, which can be turned back, would alone say that
+  /// one is over.
   bool get timersWait;
 
   /// Whether message [messageId]'s record is stored; null when that cannot
