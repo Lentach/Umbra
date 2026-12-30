@@ -3345,7 +3345,8 @@ that is the designed outcome).
     server asks for new words above the chat list where the old ones no longer work, and no longer
     says on the page of the words that new ones replace them.
     **Known and not repaired here:** an account never locked keeps device number 1 on the new phone;
-    its friends refuse the new address and their messages do not arrive (#522).
+    its friends refuse the new address, and what they write reaches it up to a day later, or stays
+    on the old phone where that one still runs (#522, played on Android 2026-12-30).
 
 - **Next gate:** T11 implementation review, then the T1–T11 merge decision. The T1–T8 phase
   gate itself is CLOSED 2026-08-22: three reviewers, verdicts SHIP / SHIP WITH FIXES ×2; the
