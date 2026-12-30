@@ -100,6 +100,7 @@ void main() {
   late _Connection connection;
   late ContactStore contacts;
   late List<int> asked;
+  late Future<void> contactsReady;
 
   Map<String, dynamic> record(String words, int minute) => {
     'content': words,
@@ -121,8 +122,9 @@ void main() {
     PasscodeUnlockGate.instance = PasscodeUnlockGate();
     addTearDown(() => PasscodeUnlockGate.instance = PasscodeUnlockGate());
     final kv = await PrefsContentKv.open();
+    contactsReady = Future.value();
     contacts = ContactStore(
-      open: () async => kv,
+      open: () => contactsReady.then((_) => kv),
       lock: <T>(_, action) => action(),
       accepts: (_) => true,
     );
@@ -166,6 +168,20 @@ void main() {
     await pumpEventQueue();
   }
 
+  /// A phone so slow that the start stops waiting for its contacts.
+  Future<void> startWithoutContacts() => runZoned(
+    start,
+    zoneSpecification: ZoneSpecification(
+      createTimer: (_, parent, zone, wait, done) => parent.createTimer(
+        zone,
+        wait == ConnectionProvider.kContactStoreOpenBudget
+            ? Duration.zero
+            : wait,
+        done,
+      ),
+    ),
+  );
+
   Future<List<String>> openChat() async {
     chats.openConversation(_chat);
     messaging.getMessages(_chat);
@@ -197,6 +213,19 @@ void main() {
     opened.complete(true);
     await pumpEventQueue();
     expect([for (final m in messaging.messages) m.content], ['one', 'two']);
+  });
+
+  test('contacts that open too late for the start bring the messages with '
+      'them', () async {
+    final late = Completer<void>();
+    contactsReady = late.future;
+    await startWithoutContacts();
+    expect(asked, isEmpty);
+    late.complete();
+    await pumpEventQueue();
+    expect(asked, [_me]);
+    expect(chats.lastMessages[_chat]?.content, 'two');
+    expect(await openChat(), ['one', 'two']);
   });
 
   test('the encryption is ready later: no row stands twice, and what was read '

@@ -424,6 +424,8 @@ class ConnectionProvider extends ChangeNotifier {
               if (_connectGeneration != generation) return;
               contactsArrived();
               unawaited(_settleContactBackup());
+              // The end of this connect found no contacts, so no messages.
+              unawaited(_openRecordsEarly(userId, generation));
             }),
           );
         }

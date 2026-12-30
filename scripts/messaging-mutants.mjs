@@ -2823,6 +2823,10 @@ const WITHOUT_SERVER = [
     id: 'WS10', pr: '456-1', file: MP, what: 'the next account finds the records open',
     find: '    recordsClosed();\n    notifyListeners();\n', replace: '    notifyListeners();\n', tests: EARLY_TESTS,
   },
+  {
+    id: 'WS11', pr: '456-1', file: CP, what: 'a phone whose contacts open late shows no messages without a server',
+    find: '              unawaited(_openRecordsEarly(userId, generation));\n', replace: '', tests: EARLY_TESTS,
+  },
 ];
 
 const MUTANTS = [
