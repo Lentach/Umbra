@@ -229,9 +229,12 @@ void main() {
 
   List<String> shown() => [for (final m in messaging.messages) m.content];
 
+  /// As its screen does when it comes.
   Future<List<String>> openChat() async {
     chats.openConversation(_chat);
-    messaging.getMessages(_chat);
+    messaging
+      ..loadCachedMessages(_chat)
+      ..getMessages(_chat);
     await pumpEventQueue();
     return shown();
   }
@@ -539,11 +542,14 @@ void main() {
         'was not read whole yet', () async {
       await start();
       await openChat();
+      // Again, as a return to the app does: its rows stay in memory from now on.
+      await openChat();
       leaveChat();
       await encryptionReady();
-      chats.openConversation(_chat);
-      messaging.getMessages(_chat);
+      final read = encryption.holdNextRead = Completer<void>();
+      expect(await openChat(), ['older', 'newer']);
       leaveChat();
+      read.complete();
       await pumpEventQueue();
       final fleeting = encryption.stored[_me]![kFirstLocalMessageId + 1]!;
       expect(
