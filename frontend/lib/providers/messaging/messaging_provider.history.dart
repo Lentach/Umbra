@@ -65,20 +65,18 @@ extension MessagingHistory on MessagingProvider {
   bool timersWaitIn(int conversationId) =>
       _chatRows.timersWaitIn(conversationId);
 
-  /// The records opened before any server answered (#456): the chat list and
-  /// the chat on screen read them, all but what has a timer
-  /// ([MessageRows.timersWait]). Nothing is sealed or sent for it. When E2E is
-  /// ready later, both read them again, whole.
-  void recordsOpenedEarly() {
-    _signal.openedEarly = true;
+  /// How far the records are opened before any server has answered (#456); a
+  /// sign-out and a lock that takes the stores away shut them. Once they are
+  /// open the chat list and the chat on screen read them, all but what has a
+  /// timer ([MessageRows.timersWait]). Nothing is sealed or sent for it. When
+  /// E2E is ready later, both read them again, whole.
+  void recordsEarly(EarlyRecords to) {
+    _signal.early = to;
+    if (to != EarlyRecords.open) return;
     notifyListeners();
     unawaited(applyStoredBoxLastMessages());
     unawaited(rereadOpenChat());
   }
-
-  /// The account goes, or the stores are taken away: what opened early is
-  /// open no more.
-  void recordsClosed() => _signal.openedEarly = false;
 
   /// E2E is ready (every connect): the chat on screen reads its stored
   /// messages again. A launch with no network opens its chat while the

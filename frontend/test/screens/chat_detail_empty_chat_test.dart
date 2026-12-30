@@ -15,6 +15,7 @@ import 'package:fireplace/providers/friends_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/chat_detail_screen.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
 import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
 import 'package:fireplace/utils/message_ids.dart';
@@ -228,16 +229,24 @@ void main() {
     expect(said(tester), [empty]);
   });
 
-  Map<String, dynamic> keptOf(String words, {int? timer}) => {
+  Map<String, dynamic> keptOf(
+    String words, {
+    int? timer,
+    int from = 2,
+    int minutesAgo = 5,
+    String? link,
+  }) => {
     'content': words,
-    'senderId': 2,
+    'senderId': from,
     PlaintextRecordCodec.conversationIdKey: 10,
     PlaintextRecordCodec.createdAtKey: DateTime.now()
-        .subtract(const Duration(minutes: 5))
+        .subtract(Duration(minutes: minutesAgo))
         .millisecondsSinceEpoch,
     PlaintextRecordCodec.disappearAfterKey: ?timer,
     PlaintextRecordCodec.wireIdKey: 'wire of $words',
-    PlaintextRecordCodec.wireSenderKey: 2,
+    PlaintextRecordCodec.wireSenderKey: from,
+    'linkPreviewUrl': ?link,
+    'linkPreviewTitle': ?link,
   };
   Finder row(String words) => find.textContaining(words, findRichText: true);
 
@@ -249,7 +258,7 @@ void main() {
       kFirstLocalMessageId + 1: keptOf('fleeting', timer: 3600),
     };
     connection.line(lost: true);
-    messaging.recordsOpenedEarly();
+    messaging.recordsEarly(EarlyRecords.open);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1100));
     expect(row('stays'), findsOneWidget);
@@ -278,12 +287,84 @@ void main() {
       kFirstLocalMessageId: keptOf('fleeting', timer: 3600),
     };
     connection.line(lost: true);
-    messaging.recordsOpenedEarly();
+    messaging.recordsEarly(EarlyRecords.open);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1100));
     expect(row('fleeting'), findsNothing);
     expect(said(tester), [words.chatTimersWaitOffline]);
   });
+
+  testWidgets('the line that says so takes no room before it says anything: '
+      'an ordinary start does not move the chat', (tester) async {
+    final last = <double>[];
+    for (final waiting in [false, true]) {
+      final (encryption, messaging) = await openChat(tester);
+      encryption.kept = {
+        for (var n = 0; n < 40; n++)
+          kFirstLocalMessageId + n: keptOf('row $n.', minutesAgo: 90 - n),
+        if (waiting)
+          kFirstLocalMessageId + 40: keptOf('fleeting', timer: 3600),
+      };
+      messaging.recordsEarly(EarlyRecords.open);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(messaging.timersWaitIn(10), waiting);
+      expect(said(tester), isEmpty);
+      last.add(tester.getBottomLeft(row('row 39.')).dy);
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(last.last, last.first);
+  });
+
+  for (final (what, link) in [
+    ('', null),
+    (', with a link that shows a card', 'https://example.org/'),
+  ]) {
+    testWidgets('whoever reads further up stays there when they join, and none '
+        'of them counts as new$what', (tester) async {
+      final (encryption, messaging) = await openChat(tester);
+      encryption.kept = {
+        for (var n = 0; n < 40; n++)
+          kFirstLocalMessageId + n: keptOf('row $n.', minutesAgo: 90 - n),
+        kFirstLocalMessageId + 40: keptOf(
+          'theirs fleeting',
+          timer: 7200,
+          minutesAgo: 10,
+          link: link,
+        ),
+        kFirstLocalMessageId + 41: keptOf(
+          'mine fleeting',
+          timer: 7200,
+          from: 1,
+          minutesAgo: 9,
+        ),
+      };
+      messaging.recordsEarly(EarlyRecords.open);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.drag(row('row 38.'), const Offset(0, 900));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final list = tester
+          .widget<ListView>(
+            find.byWidgetPredicate((w) => w is ListView && w.reverse),
+          )
+          .controller!;
+      final before = list.offset;
+      expect(before, greaterThan(400));
+
+      encryption.start();
+      await messaging.rereadOpenChat();
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(messaging.messages, hasLength(42));
+      expect(list.offset, before);
+      expect(find.text('1'), findsNothing);
+      expect(find.text('2'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('a chat that keeps none says so once they were read', (
     tester,

@@ -264,6 +264,11 @@ abstract interface class OwedReceiptStore {
   Future<void> dropOwedDelivered(int own, int peer, List<String> wires);
 }
 
+/// How far the stored records were opened before the encryption (#456): not at
+/// all; readable, but a delete that the end of the app cut short may not be
+/// finished; ready to be shown.
+enum EarlyRecords { shut, opening, open }
+
 /// The account's stored message records (plan §2 rule 6), as a module writes
 /// and reads them. While the encryption layer is not wired each member does
 /// nothing and answers null.
@@ -297,6 +302,10 @@ abstract interface class MessageRows {
   /// phone before it when no server answers (#456), and until then
   /// [localMessageRecords] answers "none", whatever is stored.
   bool get recordsOpen;
+
+  /// Whether the records are at [EarlyRecords.opening]: none of them is shown
+  /// yet, though a read finds them.
+  bool get recordsOpening;
 
   /// Whether messages with a timer are not to be shown yet: the records opened
   /// before the encryption did (#456), so no server was asked, and this phone's
@@ -445,23 +454,25 @@ final class EncryptionSignalPort
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
 
-  /// The records were opened ahead of the encryption (#456). It says nothing
-  /// about sealing or sending: that stays [isE2EReady].
-  bool openedEarly = false;
+  /// It says nothing about sealing or sending: that stays [isE2EReady].
+  EarlyRecords early = EarlyRecords.shut;
 
   @override
   bool get recordsOpen {
     if (isE2EReady) return true;
     final encryption = provider;
     // A page that hides the app until this install's keys are in order.
-    return openedEarly &&
+    return early == EarlyRecords.open &&
         encryption != null &&
         !encryption.needsDeviceLink &&
         !encryption.keepKeysPending;
   }
 
   @override
-  bool get timersWait => !isE2EReady && recordsOpen;
+  bool get recordsOpening => !isE2EReady && early == EarlyRecords.opening;
+
+  @override
+  bool get timersWait => !isE2EReady && early != EarlyRecords.shut;
 
   @override
   bool get hadIdentityReset => provider?.hadIdentityReset == true;

@@ -60,6 +60,7 @@ class _Encryption extends EncryptionProvider {
   int? openFor;
   bool otherLife = false;
   bool pageForKeys = false;
+  bool askedToKeepKeys = false;
   final Map<int, Map<int, Map<String, dynamic>>> stored = {};
 
   @override
@@ -67,18 +68,28 @@ class _Encryption extends EncryptionProvider {
   @override
   bool get needsDeviceLink => pageForKeys;
   @override
+  bool get keepKeysPending => askedToKeepKeys;
+  @override
   Future<bool> stillPreviousDeviceLife(int userId) async => otherLife;
   @override
   Future<Map<int, Map<String, dynamic>>> allLocalMessageRecords() async => {
     ...?stored[openFor],
   };
+
+  /// The next read of a chat gives what it found only once this completes.
+  Completer<void>? holdNextRead;
   @override
   Future<Map<int, Map<String, dynamic>>> localMessageRecords(
     int conversationId,
-  ) async => (await allLocalMessageRecords())
-    ..removeWhere(
+  ) async {
+    final hold = holdNextRead;
+    holdNextRead = null;
+    final found = await allLocalMessageRecords();
+    await hold?.future;
+    return found..removeWhere(
       (_, r) => r[PlaintextRecordCodec.conversationIdKey] != conversationId,
     );
+  }
 
   /// The newest message shown per chat, as it was marked.
   final Map<int, int> seen = {};
@@ -105,8 +116,10 @@ class _Encryption extends EncryptionProvider {
   /// A message whose delete the app did not finish before it ended.
   int? owedDelete;
   bool drainFails = false;
+  Completer<void>? holdDrain;
   @override
   Future<void> drainPurgeBacklog() async {
+    await holdDrain?.future;
     if (drainFails) throw StateError('the store does not answer');
     stored[openFor]?.remove(owedDelete);
   }
@@ -129,15 +142,16 @@ void main() {
     int minute, {
     DateTime? at,
     int? timer,
+    int from = _bob,
   }) => {
     'content': words,
-    'senderId': _bob,
+    'senderId': from,
     PlaintextRecordCodec.conversationIdKey: _chat,
     PlaintextRecordCodec.createdAtKey:
         (at ?? DateTime.utc(2026, 12, 29, 10, minute)).millisecondsSinceEpoch,
     PlaintextRecordCodec.disappearAfterKey: ?timer,
     PlaintextRecordCodec.wireIdKey: 'wire-$minute',
-    PlaintextRecordCodec.wireSenderKey: _bob,
+    PlaintextRecordCodec.wireSenderKey: from,
   };
 
   setUp(() async {
@@ -250,6 +264,27 @@ void main() {
     expect([for (final m in messaging.messages) m.content], ['one', 'two']);
   });
 
+  test('nothing shows while they are being opened, though they can be read: a '
+      'delete may not be finished', () async {
+    final opened = Completer<bool>();
+    encryption.owedDelete = kFirstLocalMessageId + 1;
+    connection.openRecords = (user) {
+      encryption.openFor = user;
+      return opened.future;
+    };
+    await start();
+    expect(await openChat(), isEmpty);
+    await messaging.applyStoredBoxLastMessages(again: true);
+    expect(chats.lastMessages, isEmpty);
+    expect(chats.unreadCounts, isEmpty);
+    expect(messaging.recordsOpen, isFalse);
+    expect(messaging.storedRead(_chat), isFalse);
+    opened.complete(true);
+    await pumpEventQueue();
+    expect(shown(), ['one']);
+    expect(chats.lastMessages[_chat]?.content, 'one');
+  });
+
   test('contacts that open too late for the start bring the messages with '
       'them', () async {
     final late = Completer<void>();
@@ -261,6 +296,40 @@ void main() {
     expect(asked, [_me]);
     expect(chats.lastMessages[_chat]?.content, 'two');
     expect(await openChat(), ['one', 'two']);
+  });
+
+  test('so do contacts that would not open and are asked for again', () async {
+    contactsReady = Future.error(const ContactStoreUnavailable('keystore'));
+    await start();
+    expect(connection.contactStoreFailed, isTrue);
+    expect(asked, isEmpty);
+    contactsReady = Future.value();
+    await connection.retryContactStore();
+    await pumpEventQueue();
+    expect(asked, [_me]);
+    expect(chats.lastMessages[_chat]?.content, 'two');
+    expect(await openChat(), ['one', 'two']);
+  });
+
+  test("the phone's card stays until the unread messages were counted whole", () async {
+    encryption.stored[_me] = {
+      kFirstLocalMessageId: record(
+        'fleeting',
+        1,
+        at: DateTime.now().subtract(const Duration(minutes: 1)),
+        timer: 3600,
+      ),
+    };
+    var taken = 0;
+    chats
+      ..boxCaughtUp = (() => true)
+      ..onAllRead = () => taken++;
+    await start();
+    expect(messaging.recordsOpen, isTrue);
+    expect(taken, 0);
+    await encryptionReady();
+    expect(chats.unreadCounts[_chat], 1);
+    expect(taken, 0);
   });
 
   test('the encryption is ready later: no row stands twice, and what was read '
@@ -308,16 +377,81 @@ void main() {
       expect(messaging.storedRead(_chat), isTrue);
     });
 
+    void onlyFleeting() => encryption.stored[_me]!
+      ..remove(kFirstLocalMessageId)
+      ..remove(kFirstLocalMessageId + 2);
+
     test('a chat with nothing else does not say that it is empty', () async {
-      encryption.stored[_me]!
-        ..remove(kFirstLocalMessageId)
-        ..remove(kFirstLocalMessageId + 2);
+      onlyFleeting();
       await start();
       expect(await openChat(), isEmpty);
       expect(messaging.timersWaitIn(_chat), isTrue);
       expect(messaging.storedRead(_chat), isFalse);
       await encryptionReady();
       expect(shown(), ['fleeting']);
+    });
+
+    test('whoever shows the chat is told that they wait, with no row to '
+        'show either', () async {
+      onlyFleeting();
+      await start();
+      var told = 0;
+      messaging.addListener(() {
+        if (messaging.timersWaitIn(_chat)) told++;
+      });
+      await openChat();
+      expect(told, 1);
+    });
+
+    test('nor does it show while the records are being opened, or under a page '
+        'that asks for the keys', () async {
+      final opened = Completer<bool>();
+      connection.openRecords = (user) {
+        encryption.openFor = user;
+        return opened.future;
+      };
+      await start();
+      expect(await openChat(), isEmpty);
+      opened.complete(true);
+      await pumpEventQueue();
+      expect(shown(), ['older', 'newer']);
+      encryption.pageForKeys = true;
+      expect(await openChat(), ['older', 'newer']);
+    });
+
+    test('none waits any more once the encryption is ready, in a chat that '
+        'was left as well', () async {
+      await start();
+      await openChat();
+      chats.openConversation(null);
+      await encryptionReady();
+      expect(messaging.timersWaitIn(_chat), isFalse);
+    });
+
+    test('a read that began before the records were open, and found none, '
+        'does not say that none waits', () async {
+      final early = encryption.holdNextRead = Completer<void>();
+      final opened = Completer<bool>();
+      connection.openRecords = (user) async {
+        final yes = await opened.future;
+        encryption.openFor = user;
+        return yes;
+      };
+      signedIn = _me;
+      unawaited(
+        connection.connect(_me, 'token', 'http://api.test', immediate: true),
+      );
+      chats.openConversation(_chat);
+      messaging.getMessages(_chat);
+      await pumpEventQueue();
+      opened.complete(true);
+      await pumpEventQueue();
+      expect(shown(), ['older', 'newer']);
+      expect(messaging.timersWaitIn(_chat), isTrue);
+      early.complete();
+      await pumpEventQueue();
+      expect(messaging.timersWaitIn(_chat), isTrue);
+      expect(messaging.storedRead(_chat), isFalse);
     });
 
     test('the list keeps the last words and the count of its chat back, but '
@@ -342,12 +476,30 @@ void main() {
       expect(chats.rowTimeOf(_chat), isNull);
     });
 
-    test('nothing of its chat counts as seen meanwhile, or it would too', () async {
+    test('what was read of its chat stays read, up to the first one that '
+        'waits, which would count as seen with a newer one', () async {
       await start();
       await openChat();
       chats.openConversation(null);
       await encryptionReady();
-      expect(chats.unreadCounts[_chat], 3);
+      expect(chats.unreadCounts[_chat], 2);
+    });
+
+    test('one of our own that waits keeps nothing unread', () async {
+      encryption.stored[_me]![kFirstLocalMessageId + 1] = record(
+        'ours',
+        2,
+        at: now.subtract(const Duration(hours: 2)),
+        timer: 3600 * 24,
+        from: _me,
+      );
+      await start();
+      expect(await openChat(), ['older', 'newer']);
+      expect(messaging.timersWaitIn(_chat), isTrue);
+      chats.openConversation(null);
+      await encryptionReady();
+      expect(chats.unreadCounts[_chat] ?? 0, 0);
+      expect(await openChat(), ['older', 'ours', 'newer']);
     });
 
     test('pinned, it does not stand at the top either', () async {
@@ -394,18 +546,22 @@ void main() {
       expect(messaging.storedRead(_chat), isTrue);
     });
 
-    test('a chat that is cleared meanwhile waits for nothing', () async {
+    test('a chat that is cleared meanwhile waits for nothing and is empty', () async {
       await start();
       await openChat();
       messaging.clearChatHistory(_chat);
+      expect(messaging.messages, isEmpty);
       expect(messaging.timersWaitIn(_chat), isFalse);
+      expect(messaging.storedRead(_chat), isTrue);
     });
 
-    test('nor does one whose messages all went with "delete all"', () async {
+    test('so does one whose messages all went with "delete all"', () async {
       await start();
       await openChat();
       messaging.onLocalHistoryWiped();
+      expect(messaging.messages, isEmpty);
       expect(messaging.timersWaitIn(_chat), isFalse);
+      expect(messaging.storedRead(_chat), isTrue);
     });
   });
 
@@ -417,11 +573,17 @@ void main() {
     expect(await openChat(), ['one']);
   });
 
-  test('owed deletes that cannot be looked at keep everything shut', () async {
+  test('owed deletes that cannot be looked at keep everything shut until the '
+      'encryption is ready', () async {
     encryption.drainFails = true;
     await start();
     expect(messaging.recordsOpen, isFalse);
     expect(chats.lastMessages, isEmpty);
+    expect(await openChat(), isEmpty);
+    expect(messaging.storedRead(_chat), isFalse);
+    await encryptionReady();
+    expect(shown(), ['one', 'two']);
+    expect(chats.lastMessages[_chat]?.content, 'two');
   });
 
   test('nothing is read while the gate of the app lock is closed', () async {
@@ -451,6 +613,16 @@ void main() {
     expect(messaging.storedRead(_chat), isFalse);
   });
 
+  test('where they may not be opened because the encryption has begun already, '
+      'a chat reads what it can, as before', () async {
+    connection.openRecords = (_) async => false;
+    encryption.openFor = _me;
+    await start();
+    expect(messaging.recordsOpen, isFalse);
+    expect(await openChat(), ['one', 'two']);
+    expect(messaging.storedRead(_chat), isFalse);
+  });
+
   test('where nobody opens them (the web) they wait for the encryption', () async {
     connection.openRecords = null;
     await start();
@@ -462,6 +634,10 @@ void main() {
     await start();
     expect(messaging.recordsOpen, isTrue);
     encryption.pageForKeys = true;
+    expect(messaging.recordsOpen, isFalse);
+    encryption
+      ..pageForKeys = false
+      ..askedToKeepKeys = true;
     expect(messaging.recordsOpen, isFalse);
   });
 
@@ -480,6 +656,18 @@ void main() {
     await start();
     connection.disconnect(isLogout: true);
     opened.complete(true);
+    await pumpEventQueue();
+    expect(messaging.recordsOpen, isFalse);
+    expect(chats.lastMessages, isEmpty);
+  });
+
+  test('signed out while an unfinished delete was being finished: nothing '
+      'opens', () async {
+    final drained = encryption.holdDrain = Completer<void>();
+    await start();
+    expect(asked, [_me]);
+    connection.disconnect(isLogout: true);
+    drained.complete();
     await pumpEventQueue();
     expect(messaging.recordsOpen, isFalse);
     expect(chats.lastMessages, isEmpty);

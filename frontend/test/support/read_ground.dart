@@ -99,6 +99,9 @@ class GroundRows extends Fake implements MessageRows {
   bool get isWired => true;
 
   @override
+  bool get recordsOpening => false;
+
+  @override
   bool get timersWait => false;
 
   @override

@@ -1043,7 +1043,7 @@ class MessagingProvider extends ChangeNotifier {
     _catchUp.reset();
     _account.userId = null;
     _account.token = null;
-    recordsClosed();
+    recordsEarly(EarlyRecords.shut);
     notifyListeners();
   }
 

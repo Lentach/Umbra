@@ -21,6 +21,7 @@ class EmptyChatNote extends StatefulWidget {
     required this.read,
     required this.offline,
     required this.color,
+    this.padding = EdgeInsets.zero,
     super.key,
   });
 
@@ -29,6 +30,9 @@ class EmptyChatNote extends StatefulWidget {
   /// What it says without a connection; null when nothing here waits for one.
   final String? offline;
   final Color color;
+
+  /// Around the words. A note that says nothing takes no room.
+  final EdgeInsets padding;
 
   @override
   State<EmptyChatNote> createState() => _EmptyChatNoteState();
@@ -97,10 +101,13 @@ class _EmptyChatNoteState extends State<EmptyChatNote> {
       _Wait.long => l10n.chatLoadingLong,
     };
     if (words == null) return const SizedBox.shrink();
-    return Text(
-      words,
-      textAlign: TextAlign.center,
-      style: RpgTheme.bodyFont(color: widget.color),
+    return Padding(
+      padding: widget.padding,
+      child: Text(
+        words,
+        textAlign: TextAlign.center,
+        style: RpgTheme.bodyFont(color: widget.color),
+      ),
     );
   }
 }

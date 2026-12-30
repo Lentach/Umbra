@@ -40,20 +40,25 @@ extension ConnectionLifecycle on ConnectionProvider {
     await PasscodeUnlockGate.instance.waitUntilOpen();
     if (!wanted() || !(_contactStore?.isOpen ?? true)) return;
     if (await encryption.stillPreviousDeviceLife(userId)) return;
-    if (!wanted() || !await open(userId) || !wanted()) return;
+    if (!wanted()) return;
+    messaging.recordsEarly(EarlyRecords.opening);
+    final opened = await open(userId);
+    if (!wanted()) return;
+    if (!opened) return messaging.recordsEarly(EarlyRecords.shut);
     try {
       // The app may have ended in the middle of a delete: what is owed goes
       // before anything is shown.
       await encryption.drainPurgeBacklog();
     } on Object catch (e) {
-      // Shown once the encryption is ready, as without this.
+      // They stay at `opening`: nothing is shown before the encryption is
+      // ready.
       E2eDiagLog.add('RECORDS_NOT_SHOWN_EARLY', {
         'error': e.runtimeType.toString(),
       });
       return;
     }
     if (!wanted()) return;
-    messaging.recordsOpenedEarly();
+    messaging.recordsEarly(EarlyRecords.open);
   }
 
   void _onSocketTransportConnect(int userId) {

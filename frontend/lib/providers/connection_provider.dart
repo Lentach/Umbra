@@ -22,6 +22,7 @@ import '../services/device_link/link_ceremony_controller.dart'
     show ProvisioningEventSink, linkPlatformLabel;
 import '../services/device_list/device_authority_engine.dart';
 import '../services/messaging/box_link_slot.dart';
+import '../services/messaging/signal_port.dart' show EarlyRecords;
 import '../services/passcode_unlock_gate.dart';
 import '../services/profile/profile_photo_cache.dart';
 import '../services/profile/profile_photos.dart';
@@ -230,7 +231,7 @@ class ConnectionProvider extends ChangeNotifier {
       // it forgets both in the same teardown and re-opens after the unlock
       // (without which every later write-through would silently return false).
       ..onPasscodeLockRevoke = () {
-        _messagingProvider?.recordsClosed();
+        _messagingProvider?.recordsEarly(EarlyRecords.shut);
         _contactStore?.close();
       }
       ..onPasscodeLockRestore = _reopenContactStore

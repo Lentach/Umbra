@@ -46,6 +46,8 @@ extension ConnectionContacts on ConnectionProvider {
     // The connect skipped 4c on the closed store: without this the backup's
     // pending restore stays latched and nothing uploads until a reconnect.
     unawaited(_settleContactBackup());
+    // Nor could it show the chats' messages.
+    unawaited(_openRecordsEarly(uid, _connectGeneration));
   }
 
   /// Contacts were written, or could be read, later than this connect looked:
