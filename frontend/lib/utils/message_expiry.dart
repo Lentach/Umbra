@@ -3,10 +3,9 @@ import '../models/message_model.dart';
 const int kDisappearingMinSeconds = 5;
 const int kDisappearingMaxSeconds = 2592000;
 
-/// Whether [message]'s countdown is over. One with a timer that has not
-/// started ([MessageModel.expiresAt] still null: a received one nobody has
-/// opened, one of ours that has not gone out) never is: it waits (decision
-/// 41 as amended 2026-12-28, #532).
+/// Whether [message]'s countdown is over. One that has not started
+/// ([MessageModel.expiresAt] still null) never is: a received message with a
+/// timer waits until it is opened (decision 176, #532).
 bool isMessageExpired(MessageModel message, [DateTime? now]) =>
     message.expiresAt?.isBefore(now ?? DateTime.now()) ?? false;
 

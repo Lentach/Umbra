@@ -1015,6 +1015,24 @@ void main() {
       expect(onBanner(), isNull);
     });
 
+    test('goes with its message: pinned before the chat was opened, its words '
+        'do not outlast the timer that starts then (#532)', () async {
+      final row = message(1, ttl: 60);
+      final other = message(2, ttl: 60);
+      showChat([row, other]);
+      await pinBy(row, const Duration(minutes: 1));
+      MessageModel? banner() =>
+          conversations.getConversationById(chat)?.pinnedMessagePreview;
+      expect(banner()?.expiresAt, isNull);
+
+      rows.startCountdowns(chat);
+
+      final end = shown(row)?.expiresAt;
+      expect(end, isNotNull);
+      expect(banner()?.id, row.id);
+      expect(banner()?.expiresAt, end);
+    });
+
     test(
       'is found among the stored messages once, when they are read',
       () async {

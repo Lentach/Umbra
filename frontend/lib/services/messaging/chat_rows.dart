@@ -1161,6 +1161,7 @@ final class BoxChatRows implements ChatRows {
       _timeline.replaceAt(i, shown);
       started = true;
       if (shown.id == lastId) last = shown;
+      _chats.pinnedRowStarted(shown);
       _rows.cacheDecryption(shown.id, shown);
       // An unsaved row's next store must not undo the start.
       _timeline.patchUnsaved(shown);

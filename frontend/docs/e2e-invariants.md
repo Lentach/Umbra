@@ -113,7 +113,8 @@
 - **A box message's countdown is kept by this device, never by the server** (metadata-privacy decisions 41 and 176, item 3 / E18b, E18d; `ChatRows.startCountdowns`, payload `ttlFrom`):
   - The sender's row and a sibling's sent copy get `expiresAt = send + ttl`.
   - A received row's record has NO `_expiresAt` until the first time its chat is open and the app visible; then it is stamped ONCE with show time + `ttl`. Until then the message waits: nothing hides it, and only the retention of every message (`retentionWindow`, 30 days from the store) destroys it. Up to 0.2.159 it was stamped send + 1 d at receipt and went unread (#532).
-  - The unchanged destruction gate (`_recordExpiryDeadlineMs`) destroys a stamped record. `isMessageExpired` (what is hidden) and the stamp (what is destroyed) follow the same rule: no start, no end.
+  - The unchanged destruction gate (`_recordExpiryDeadlineMs`) destroys a stamped record. For a received message `isMessageExpired` (what is hidden) and the stamp (what is destroyed) follow the same rule: no start, no end. A record stored by 0.2.159 or older and never opened still has its one-day stamp: it is shown as waiting and destroyed at that stamp, unless it is opened before.
+  - Whatever keeps a COPY of a row has to hear of the start, or it outlives the message: the chat list's last message, the warm cache, the unsaved row, the pinned banner (`ChatDirectory.pinnedRowStarted`).
   - A retry keeps the row's own `ttl`: the retry reuses the wire id, so devices holding it would otherwise disagree.
   - An unproven first store keeps the STARTED row among the timeline's unsaved rows (`OpenChatTimeline`), so a later store never restarts the countdown.
 - **A box quote never shows words the peer chose for a message we hold, and never keeps words of a disappearing message** (item 3 / E18a, E18d):

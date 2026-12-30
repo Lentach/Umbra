@@ -4204,6 +4204,11 @@ const MUTANTS = [
     replace: '        expiresAt: expiresAt ?? (ttl == null ? null : decrypted.createdAt.add(const Duration(days: 1))),\n', tests: SR,
   },
   {
+    id: 'EX02', pr: '#532', file: 'frontend/lib/services/messaging/chat_rows.dart', what: 'the pinned banner keeps the words of a message whose timer ran out (#532)',
+    find: '      _chats.pinnedRowStarted(shown);\n', replace: '',
+    tests: ['test/services/messaging/chat_rows_test.dart'],
+  },
+  {
     id: 'EX01', pr: '#532', file: 'frontend/lib/utils/message_expiry.dart', what: 'a message with a timer that nobody opened is hidden one day after its send (#532)',
     find: '    message.expiresAt?.isBefore(now ?? DateTime.now()) ?? false;\n',
     replace: '    (message.expiresAt ?? (message.disappearAfterSeconds == null ? null : message.createdAt.add(const Duration(days: 1))))?.isBefore(now ?? DateTime.now()) ?? false;\n',
