@@ -324,6 +324,23 @@ void main() {
       expect(ids(t.cached(chat)), [1]);
       expect(t.hasCache(other), isFalse);
     });
+
+    test('a row whose timer has not started stays for weeks: one nobody has '
+        'opened, one of ours that has not gone out (#532)', () {
+      MessageModel waits(MessageModel m) =>
+          m.copyWith(disappearAfterSeconds: 5);
+      final weeksLater = t0.add(const Duration(days: 20));
+      t
+        ..openChat(chat, [
+          waits(row(1)),
+          waits(row(-2, second: 1, senderId: me, tempId: 'temp_1')),
+        ], weeksLater)
+        ..cacheChat(chat, weeksLater);
+
+      expect(t.expire(weeksLater), isFalse);
+      expect(ids(t.rows), [1, -2]);
+      expect(ids(t.cached(chat)), [1, -2]);
+    });
   });
 
   group('a row held in several places', () {

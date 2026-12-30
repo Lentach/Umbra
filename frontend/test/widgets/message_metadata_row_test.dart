@@ -82,7 +82,7 @@ void main() {
       expect(find.text('3h'), findsOneWidget);
     });
 
-    testWidgets('never-read past retention hides ephemeral indicator',
+    testWidgets('a message unread for days still shows its timer (#532)',
         (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -96,9 +96,7 @@ void main() {
               child: MessageMetadataRow(
                 message: _message(
                   disappearAfterSeconds: 3600,
-                  createdAt: DateTime.now().subtract(
-                    const Duration(seconds: 86401),
-                  ),
+                  createdAt: DateTime.now().subtract(const Duration(days: 5)),
                 ),
                 isMine: false,
                 timeColor: Colors.grey,
@@ -108,7 +106,7 @@ void main() {
         ),
       );
 
-      expect(find.byType(HearthFadeHexIndicator), findsNothing);
+      expect(find.byType(HearthFadeHexIndicator), findsOneWidget);
     });
 
     testWidgets('plain message hides ephemeral indicator', (tester) async {
