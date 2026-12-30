@@ -1694,6 +1694,12 @@ abstract class AppLocalizations {
   /// **'Brak połączenia.\nCzat wczyta się, gdy połączenie wróci.'**
   String get chatLoadOffline;
 
+  /// While the server cannot be reached, under the messages of a chat that also has disappearing ones, or in place of them: those stay hidden until the server answers (#456).
+  ///
+  /// In pl, this message translates to:
+  /// **'Brak połączenia.\nZnikające wiadomości wczytają się, gdy połączenie wróci.'**
+  String get chatTimersWaitOffline;
+
   /// No description provided for @cantMessageThisUser.
   ///
   /// In pl, this message translates to:

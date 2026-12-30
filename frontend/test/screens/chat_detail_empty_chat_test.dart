@@ -1,7 +1,8 @@
 // What a chat with no row on the screen says (#456). "No messages yet" is a
 // statement about what this device keeps, so it may stand there only once the
 // kept messages were read. They are read when the encryption has started, which
-// waits for the server: without a line, for as long as there is none.
+// waits for the server: without a line, for as long as there is none. A chat
+// that shows a part of them says so under them.
 
 import 'dart:async';
 
@@ -14,7 +15,9 @@ import 'package:fireplace/providers/friends_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/chat_detail_screen.dart';
+import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -26,12 +29,14 @@ const _currentUserJwt =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsInVzZXJuYW1lIjoiYWxpY2UiLCJ0YWciOiIwMDAxIiwiZXhwIjo5OTk5OTk5OTl9.abc';
 
 /// The encryption layer as a chat meets it: not started, then started with
-/// nothing kept for chat 10.
+/// what is [kept] for chat 10.
 class _Encryption extends EncryptionProvider {
   bool ready = false;
 
   /// While set, a read of the kept messages waits for it.
   Completer<void>? hold;
+
+  Map<int, Map<String, dynamic>> kept = {};
 
   @override
   bool get isE2EReady => ready;
@@ -41,7 +46,7 @@ class _Encryption extends EncryptionProvider {
     int conversationId,
   ) async {
     await hold?.future;
-    return {};
+    return {...kept};
   }
 
   void start() {
@@ -75,6 +80,7 @@ void main() {
       words.chatLoading,
       words.chatLoadingLong,
       words.chatLoadOffline,
+      words.chatTimersWaitOffline,
     ])
       if (find.text(word).evaluate().isNotEmpty) word,
   ];
@@ -220,6 +226,63 @@ void main() {
     connection.line(lost: true);
     await tester.pump(const Duration(seconds: 1));
     expect(said(tester), [empty]);
+  });
+
+  Map<String, dynamic> keptOf(String words, {int? timer}) => {
+    'content': words,
+    'senderId': 2,
+    PlaintextRecordCodec.conversationIdKey: 10,
+    PlaintextRecordCodec.createdAtKey: DateTime.now()
+        .subtract(const Duration(minutes: 5))
+        .millisecondsSinceEpoch,
+    PlaintextRecordCodec.disappearAfterKey: ?timer,
+    PlaintextRecordCodec.wireIdKey: 'wire of $words',
+    PlaintextRecordCodec.wireSenderKey: 2,
+  };
+  Finder row(String words) => find.textContaining(words, findRichText: true);
+
+  testWidgets('messages with a timer wait without a connection: the chat shows '
+      'the others and says so under them, until all are there', (tester) async {
+    final (encryption, messaging) = await openChat(tester);
+    encryption.kept = {
+      kFirstLocalMessageId: keptOf('stays'),
+      kFirstLocalMessageId + 1: keptOf('fleeting', timer: 3600),
+    };
+    connection.line(lost: true);
+    messaging.recordsOpenedEarly();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(row('stays'), findsOneWidget);
+    expect(row('fleeting'), findsNothing);
+    expect(said(tester), [words.chatTimersWaitOffline]);
+    expect(
+      tester.getTopLeft(find.text(words.chatTimersWaitOffline)).dy,
+      greaterThan(tester.getBottomLeft(row('stays')).dy),
+    );
+
+    encryption.start();
+    await messaging.rereadOpenChat();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(row('stays'), findsOneWidget);
+    expect(row('fleeting'), findsOneWidget);
+    expect(said(tester), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a chat that has only such ones says the same in their place', (
+    tester,
+  ) async {
+    final (encryption, messaging) = await openChat(tester);
+    encryption.kept = {
+      kFirstLocalMessageId: keptOf('fleeting', timer: 3600),
+    };
+    connection.line(lost: true);
+    messaging.recordsOpenedEarly();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(row('fleeting'), findsNothing);
+    expect(said(tester), [words.chatTimersWaitOffline]);
   });
 
   testWidgets('a chat that keeps none says so once they were read', (

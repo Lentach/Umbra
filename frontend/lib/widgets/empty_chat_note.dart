@@ -7,24 +7,27 @@ import '../l10n/app_localizations.dart';
 import '../providers/connection_provider.dart';
 import '../theme/rpg_theme.dart';
 
-/// What stands in a chat that shows no message (#456). "No messages yet" is a
-/// statement about what this device keeps, so it is said only once that was
-/// read ([read]). Until then the note says why there is nothing to see. The
-/// messages open with the encryption, which starts when the server answers
-/// ([awaitsServer]); once it has, they are read without a connection.
+/// What stands in a chat that shows no message, and under the messages of one
+/// that waits for more of them (#456). "No messages yet" is a statement about
+/// what this device keeps, so it is said only once that was read ([read]).
+/// Until then the note says why there is nothing to see. What waits for the
+/// encryption waits for the server, which starts it ([offline]); once it has,
+/// messages are read without a connection.
 ///
 /// The first second of a wait says nothing: on an everyday line the messages
 /// are there by then, and a word that comes and goes reads like a fault.
 class EmptyChatNote extends StatefulWidget {
   const EmptyChatNote({
     required this.read,
-    required this.awaitsServer,
+    required this.offline,
     required this.color,
     super.key,
   });
 
   final bool read;
-  final bool awaitsServer;
+
+  /// What it says without a connection; null when nothing here waits for one.
+  final String? offline;
   final Color color;
 
   @override
@@ -89,7 +92,7 @@ class _EmptyChatNoteState extends State<EmptyChatNote> {
     final words = switch (_wait) {
       _ when widget.read => l10n.noMessagesYet,
       _Wait.quiet => null,
-      _ when _offline && widget.awaitsServer => l10n.chatLoadOffline,
+      _ when _offline && widget.offline != null => widget.offline,
       _Wait.loading => l10n.chatLoading,
       _Wait.long => l10n.chatLoadingLong,
     };

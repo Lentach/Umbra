@@ -1524,7 +1524,7 @@ const UNREAD = [
   un('UN08', 'a blocked person counts in a chat that is not there',
     '      if (friend?.state != ContactState.friend || chat == null) continue;\n', '      if (chat == null) continue;\n'),
   un('UN09', 'a start counts no held frame',
-    '      ..seedHeldUnread()\n', '', HELD_TESTS, `${PART}box_local_rows.dart`),
+    '\n        ..seedHeldUnread()', '', HELD_TESTS, `${PART}box_local_rows.dart`),
   un('UN10', 'a start with nothing stored forgets the held frames',
     '    final records = await enc.allLocalMessageRecords();\n', '    final records = await enc.allLocalMessageRecords();\n    if (records.isEmpty) return;\n', HELD_TESTS, `${PART}box_local_rows.dart`),
   un('UN11', 'the chat on screen gets a number at the start',
@@ -2781,6 +2781,8 @@ const NOT_LOST = [
 const EARLY = 'frontend/lib/providers/connection/connection_provider.lifecycle.dart';
 const EARLY_PORT = 'frontend/lib/services/messaging/signal_port.dart';
 const EARLY_HISTORY = `${PART}history.dart`;
+const EARLY_LIST = `${PART}box_local_rows.dart`;
+const CHAT_SCROLL = 'frontend/lib/screens/chat_detail/scroll.dart';
 const EARLY_TESTS = [`${T}saved_messages_without_server_test.dart`];
 const WITHOUT_SERVER = [
   {
@@ -2826,6 +2828,42 @@ const WITHOUT_SERVER = [
   {
     id: 'WS11', pr: '456-1', file: CP, what: 'a phone whose contacts open late shows no messages without a server',
     find: '              unawaited(_openRecordsEarly(userId, generation));\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS12', pr: '456-1', file: ROWS_FILE, what: 'a message with a timer shows by the phone\'s own clock',
+    find: '        if (!_waits(row)) row,\n', replace: '        row,\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS13', pr: '456-1', file: ROWS_FILE, what: 'the chat list shows the words and the count of a chat in part',
+    find: '        if (_waits(row)) row.conversationId,\n', replace: '        if (false) row.conversationId,\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS14', pr: '456-1', file: EARLY_LIST, what: 'the pass in part is the only one of the session',
+    find: '    final early = _signal.timersWait;\n', replace: '    const early = false;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS15', pr: '456-1', file: ROWS_FILE, what: 'a message that waits counts as seen with the newer ones shown',
+    find: '    if (conversationId != _viewing || timersWaitIn(conversationId)) return;\n', replace: '    if (conversationId != _viewing) return;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS16', pr: '456-1', file: ROWS_FILE, what: 'the pin shows a message that waits',
+    find: '    if (target == null || !same || _waits(target)) return;\n', replace: '    if (target == null || !same) return;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS17', pr: '456-1', file: ROWS_FILE, what: 'a chat whose messages all wait says that it has none',
+    find: '    final known = open && _account.userId == reader && !leftOut;\n', replace: '    final known = open && _account.userId == reader;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS18', pr: '456-1', file: ROWS_FILE, what: 'a chat cleared meanwhile still says that messages wait',
+    find: '    _leftOut.removeAll(targets);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS19', pr: '456-1', file: MP, what: 'after "delete all" a chat still says that messages wait',
+    find: '    _chatRows.reset(RowsReset.historyWiped);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS20', pr: '456-1', file: CHAT_SCROLL, what: 'a chat that shows a part does not say so',
+    find: '    final newestRows = identityRowOffset + (timersWait ? 1 : 0);\n', replace: '    final newestRows = identityRowOffset;\n', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
   },
 ];
 

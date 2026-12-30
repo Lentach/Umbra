@@ -60,10 +60,15 @@ extension MessagingHistory on MessagingProvider {
   /// ([MessageRows.recordsOpen]).
   bool get recordsOpen => _signal.recordsOpen;
 
+  /// Whether messages with a timer in [conversationId] wait for the encryption
+  /// ([ChatRows.timersWaitIn]).
+  bool timersWaitIn(int conversationId) =>
+      _chatRows.timersWaitIn(conversationId);
+
   /// The records opened before any server answered (#456): the chat list and
-  /// the chat on screen read them, as at E2E ready. Nothing is sealed or sent
-  /// for it. When E2E is ready later, the open chat is read again and the
-  /// list's one pass of the session is this one.
+  /// the chat on screen read them, all but what has a timer
+  /// ([MessageRows.timersWait]). Nothing is sealed or sent for it. When E2E is
+  /// ready later, both read them again, whole.
   void recordsOpenedEarly() {
     _signal.openedEarly = true;
     notifyListeners();

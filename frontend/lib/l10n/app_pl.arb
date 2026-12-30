@@ -380,6 +380,8 @@
   "@chatLoadingLong": {"description": "The same after 20 seconds of waiting with a connection."},
   "chatLoadOffline": "Brak połączenia.\nCzat wczyta się, gdy połączenie wróci.",
   "@chatLoadOffline": {"description": "The same while the server cannot be reached: the kept messages open only once it answers."},
+  "chatTimersWaitOffline": "Brak połączenia.\nZnikające wiadomości wczytają się, gdy połączenie wróci.",
+  "@chatTimersWaitOffline": {"description": "While the server cannot be reached, under the messages of a chat that also has disappearing ones, or in place of them: those stay hidden until the server answers (#456)."},
   "cantMessageThisUser": "Nie możesz pisać do tego użytkownika",
   "boxEndNotSynced": "Nie udało się połączyć z Twoimi innymi urządzeniami. Nic się nie zmieniło — spróbuj ponownie.",
   "@boxEndNotSynced": {"description": "Shown when removing or blocking a contact made over the box fails because this account's other devices could not be told (metadata-privacy E15j): nothing was ended, so the user retries."},

@@ -975,6 +975,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Brak połączenia.\nCzat wczyta się, gdy połączenie wróci.';
 
   @override
+  String get chatTimersWaitOffline =>
+      'Brak połączenia.\nZnikające wiadomości wczytają się, gdy połączenie wróci.';
+
+  @override
   String get cantMessageThisUser => 'Nie możesz pisać do tego użytkownika';
 
   @override

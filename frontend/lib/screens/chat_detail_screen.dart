@@ -387,6 +387,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final recordsOpen =
         context.select<EncryptionProvider, bool>((e) => e.isE2EReady) ||
         messaging.recordsOpen;
+    final timersWait = messaging.timersWaitIn(widget.conversationId);
     final contactName = _getContactName();
 
     if (messages.isNotEmpty && messages.length != _lastMessageCount) {
@@ -570,6 +571,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               messages: messages,
               storedRead: storedRead,
               recordsOpen: recordsOpen,
+              timersWait: timersWait,
               mutedColor: mutedColor,
               messagesAreaBg: messagesAreaBg,
               currentUserId: currentUserId,
@@ -602,6 +604,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                 messages: messages,
                 storedRead: storedRead,
                 recordsOpen: recordsOpen,
+                timersWait: timersWait,
                 mutedColor: mutedColor,
                 messagesAreaBg: messagesAreaBg,
                 currentUserId: currentUserId,

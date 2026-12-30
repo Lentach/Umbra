@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:fireplace/models/user_model.dart';
 import 'package:fireplace/providers/connection_provider.dart';
 import 'package:fireplace/providers/conversations_provider.dart';
 import 'package:fireplace/providers/encryption_provider.dart';
@@ -78,8 +79,28 @@ class _Encryption extends EncryptionProvider {
     ..removeWhere(
       (_, r) => r[PlaintextRecordCodec.conversationIdKey] != conversationId,
     );
+
+  /// The newest message shown per chat, as it was marked.
+  final Map<int, int> seen = {};
   @override
-  Future<BoxSeenMarks?> boxSeenMarks() async => (base: 0, chats: <int, int>{});
+  Future<BoxSeenMarks?> boxSeenMarks() async => (base: 0, chats: {...seen});
+  @override
+  Future<void> markBoxChatSeen(int conversationId, DateTime upTo) async =>
+      seen[conversationId] = upTo.millisecondsSinceEpoch;
+
+  @override
+  Future<int?> wireHolder(WireKey wire) async {
+    final records = await allLocalMessageRecords();
+    return records.keys
+        .where(
+          (id) => records[id]![PlaintextRecordCodec.wireIdKey] == wire.wireId,
+        )
+        .firstOrNull;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getDecryptedContent(int messageId) async =>
+      stored[openFor]?[messageId];
 
   /// A message whose delete the app did not finish before it ended.
   int? owedDelete;
@@ -101,18 +122,20 @@ void main() {
   late ContactStore contacts;
   late List<int> asked;
   late Future<void> contactsReady;
+  late int signedIn;
 
-  Map<String, dynamic> record(String words, int minute) => {
+  Map<String, dynamic> record(
+    String words,
+    int minute, {
+    DateTime? at,
+    int? timer,
+  }) => {
     'content': words,
     'senderId': _bob,
     PlaintextRecordCodec.conversationIdKey: _chat,
-    PlaintextRecordCodec.createdAtKey: DateTime.utc(
-      2026,
-      12,
-      29,
-      10,
-      minute,
-    ).millisecondsSinceEpoch,
+    PlaintextRecordCodec.createdAtKey:
+        (at ?? DateTime.utc(2026, 12, 29, 10, minute)).millisecondsSinceEpoch,
+    PlaintextRecordCodec.disappearAfterKey: ?timer,
     PlaintextRecordCodec.wireIdKey: 'wire-$minute',
     PlaintextRecordCodec.wireSenderKey: _bob,
   };
@@ -125,10 +148,12 @@ void main() {
     contactsReady = Future.value();
     contacts = ContactStore(
       open: () => contactsReady.then((_) => kv),
+      selfProfile: () => UserModel(id: signedIn, username: 'self', tag: '0001'),
       lock: <T>(_, action) => action(),
       accepts: (_) => true,
     );
     for (final account in [_me, 7]) {
+      signedIn = account;
       await contacts.open(account);
       await contacts.update(
         _bob,
@@ -164,6 +189,7 @@ void main() {
   });
 
   Future<void> start([int user = _me]) async {
+    signedIn = user;
     await connection.connect(user, 'token', 'http://api.test', immediate: true);
     await pumpEventQueue();
   }
@@ -182,11 +208,20 @@ void main() {
     ),
   );
 
+  List<String> shown() => [for (final m in messaging.messages) m.content];
+
   Future<List<String>> openChat() async {
     chats.openConversation(_chat);
     messaging.getMessages(_chat);
     await pumpEventQueue();
-    return [for (final m in messaging.messages) m.content];
+    return shown();
+  }
+
+  /// The server answered after all.
+  Future<void> encryptionReady() async {
+    encryption.ready = true;
+    encryption.onE2EReady!();
+    await pumpEventQueue();
   }
 
   test('no server: the chat and the chat list have what is kept, and nothing '
@@ -233,12 +268,133 @@ void main() {
     await start();
     await openChat();
     chats.openConversation(null);
-    encryption.ready = true;
-    encryption.onE2EReady!();
-    await pumpEventQueue();
-    expect(await openChat(), ['one', 'two']);
-    chats.openConversation(null);
+    await encryptionReady();
     expect(chats.unreadCounts[_chat] ?? 0, 0);
+    expect(await openChat(), ['one', 'two']);
+  });
+
+  group('a message with a timer waits for the encryption, for only this '
+      "phone's own clock could say that it is over:", () {
+    late DateTime now;
+    setUp(() {
+      now = DateTime.now();
+      encryption.stored[_me] = {
+        kFirstLocalMessageId: record(
+          'older',
+          1,
+          at: now.subtract(const Duration(hours: 3)),
+        ),
+        kFirstLocalMessageId + 1: record(
+          'fleeting',
+          2,
+          at: now.subtract(const Duration(hours: 2)),
+          timer: 3600,
+        ),
+        kFirstLocalMessageId + 2: record(
+          'newer',
+          3,
+          at: now.subtract(const Duration(hours: 1)),
+        ),
+      };
+    });
+
+    test('its chat shows the others and knows that one is missing', () async {
+      await start();
+      expect(await openChat(), ['older', 'newer']);
+      expect(messaging.timersWaitIn(_chat), isTrue);
+      await encryptionReady();
+      expect(shown(), ['older', 'fleeting', 'newer']);
+      expect(messaging.timersWaitIn(_chat), isFalse);
+      expect(messaging.storedRead(_chat), isTrue);
+    });
+
+    test('a chat with nothing else does not say that it is empty', () async {
+      encryption.stored[_me]!
+        ..remove(kFirstLocalMessageId)
+        ..remove(kFirstLocalMessageId + 2);
+      await start();
+      expect(await openChat(), isEmpty);
+      expect(messaging.timersWaitIn(_chat), isTrue);
+      expect(messaging.storedRead(_chat), isFalse);
+      await encryptionReady();
+      expect(shown(), ['fleeting']);
+    });
+
+    test('the list keeps the last words and the count of its chat back, and '
+        'then has them whole', () async {
+      await start();
+      expect(chats.lastMessages, isEmpty);
+      expect(chats.unreadCounts[_chat] ?? 0, 0);
+      await encryptionReady();
+      expect(chats.lastMessages[_chat]?.content, 'newer');
+      expect(chats.unreadCounts[_chat], 3);
+    });
+
+    test('nothing of its chat counts as seen meanwhile, or it would too', () async {
+      await start();
+      await openChat();
+      chats.openConversation(null);
+      await encryptionReady();
+      expect(chats.unreadCounts[_chat], 3);
+    });
+
+    test('pinned, it does not stand at the top either', () async {
+      signedIn = _me;
+      await contacts.open(_me);
+      await contacts.update(
+        _bob,
+        (_) => contactRecord(
+          _bob,
+          'bob',
+          ContactState.friend,
+          chatId: _chat,
+          settings: ContactSettings(
+            boxPin: BoxPin(at: now.toUtc(), senderId: _bob, wireId: 'wire-2'),
+          ),
+        ),
+      );
+      await contacts.settled;
+      contacts.close();
+      await start();
+      await openChat();
+      expect(
+        chats.getConversationById(_chat)!.pinnedMessagePreview,
+        isNull,
+      );
+      await encryptionReady();
+      expect(
+        chats.getConversationById(_chat)!.pinnedMessagePreview?.content,
+        'fleeting',
+      );
+    });
+
+    test('one that is over is not waited for', () async {
+      encryption.stored[_me]![kFirstLocalMessageId + 1] = record(
+        'fleeting',
+        2,
+        at: now.subtract(const Duration(days: 2)),
+        timer: 3600,
+      );
+      await start();
+      expect(chats.lastMessages[_chat]?.content, 'newer');
+      expect(await openChat(), ['older', 'newer']);
+      expect(messaging.timersWaitIn(_chat), isFalse);
+      expect(messaging.storedRead(_chat), isTrue);
+    });
+
+    test('a chat that is cleared meanwhile waits for nothing', () async {
+      await start();
+      await openChat();
+      messaging.clearChatHistory(_chat);
+      expect(messaging.timersWaitIn(_chat), isFalse);
+    });
+
+    test('nor does one whose messages all went with "delete all"', () async {
+      await start();
+      await openChat();
+      messaging.onLocalHistoryWiped();
+      expect(messaging.timersWaitIn(_chat), isFalse);
+    });
   });
 
   test('a delete that the end of the app cut short is finished before anything '

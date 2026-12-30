@@ -298,6 +298,11 @@ abstract interface class MessageRows {
   /// [localMessageRecords] answers "none", whatever is stored.
   bool get recordsOpen;
 
+  /// Whether messages with a timer are not to be shown yet: the records opened
+  /// before the encryption did (#456), so no server was asked, and this phone's
+  /// own clock, which can be turned back, would alone say that one is over.
+  bool get timersWait;
+
   /// Whether message [messageId]'s record is stored; null when that cannot
   /// be told.
   Future<bool?>? recordExists(int messageId);
@@ -454,6 +459,9 @@ final class EncryptionSignalPort
         !encryption.needsDeviceLink &&
         !encryption.keepKeysPending;
   }
+
+  @override
+  bool get timersWait => !isE2EReady && recordsOpen;
 
   @override
   bool get hadIdentityReset => provider?.hadIdentityReset == true;
