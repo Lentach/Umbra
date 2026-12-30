@@ -49,7 +49,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
           user != _account.userId) {
         return;
       }
-      final rows = _chatRows.showable(
+      final (:rows, :waiting) = _chatRows.showable(
         records,
         DateTime.now(),
         tombstoned,
@@ -59,6 +59,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       // no longer in the journal.
       convs
         ..applyNewerLastMessages(newestPerChat(rows))
+        ..lastMessagesWait(waiting)
         ..seedUnread([
           for (final row in rows)
             if (seen != null &&

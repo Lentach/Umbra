@@ -138,9 +138,10 @@ abstract interface class ChatRows {
   /// show or count at [now], here and at a launch: not deleted here, nor for
   /// everyone ([tombstoned], should a record outlive that), nor run out. Each
   /// as it stands by now ([latest], of [StoredRecords.reading]). While messages
-  /// with a timer wait ([MessageRows.timersWait]), none of a chat that has one:
-  /// its last words and its count would be wrong until they come.
-  List<MessageModel> showable(
+  /// with a timer wait ([MessageRows.timersWait]), none of a chat that has one,
+  /// for its last words and its count would be wrong until they come: only when
+  /// its newest one was sent, in `waiting`.
+  ({List<MessageModel> rows, Map<int, DateTime> waiting}) showable(
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
@@ -967,7 +968,7 @@ final class BoxChatRows implements ChatRows {
           !questions.containsKey(r[PlaintextRecordCodec.conversationIdKey]),
     );
     final left = newestPerChat(
-      showable(records, DateTime.now(), tombstoned, latest),
+      showable(records, DateTime.now(), tombstoned, latest).rows,
     );
     for (final MapEntry(key: chat, value: question) in questions.entries) {
       _chats.offerLastMessage(question, chat, left[chat]);
@@ -975,7 +976,7 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  List<MessageModel> showable(
+  ({List<MessageModel> rows, Map<int, DateTime> waiting}) showable(
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
@@ -998,13 +999,16 @@ final class BoxChatRows implements ChatRows {
       final row = latest(stored);
       if (lives(row)) rows.add(row);
     }
-    final waiting = {
+    final waits = {
       for (final row in rows)
         if (_waits(row)) row.conversationId,
     };
-    return waiting.isEmpty
-        ? rows
-        : (rows..removeWhere((row) => waiting.contains(row.conversationId)));
+    if (waits.isEmpty) return (rows: rows, waiting: const {});
+    final newest = newestPerChat(rows);
+    return (
+      rows: rows..removeWhere((row) => waits.contains(row.conversationId)),
+      waiting: {for (final chat in waits) chat: newest[chat]!.createdAt},
+    );
   }
 
   /// Whether [row] is not to be shown yet ([MessageRows.timersWait]).

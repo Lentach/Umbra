@@ -320,14 +320,26 @@ void main() {
       expect(shown(), ['fleeting']);
     });
 
-    test('the list keeps the last words and the count of its chat back, and '
-        'then has them whole', () async {
+    test('the list keeps the last words and the count of its chat back, but '
+        'not its place, and then has them whole', () async {
+      DateTime? place() => chats.rowTimeOf(_chat)?.toLocal();
+      final sent = now.subtract(const Duration(hours: 1));
       await start();
       expect(chats.lastMessages, isEmpty);
       expect(chats.unreadCounts[_chat] ?? 0, 0);
+      expect(place()!.difference(sent).inSeconds, 0);
       await encryptionReady();
       expect(chats.lastMessages[_chat]?.content, 'newer');
       expect(chats.unreadCounts[_chat], 3);
+      expect(place()!.difference(sent).inSeconds, 0);
+    });
+
+    test('its chat keeps no place for messages that are gone by then', () async {
+      await start();
+      expect(chats.rowTimeOf(_chat), isNotNull);
+      encryption.stored[_me]!.clear();
+      await encryptionReady();
+      expect(chats.rowTimeOf(_chat), isNull);
     });
 
     test('nothing of its chat counts as seen meanwhile, or it would too', () async {

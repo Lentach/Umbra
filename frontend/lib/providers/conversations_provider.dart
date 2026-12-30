@@ -49,8 +49,9 @@ class ConversationsProvider extends ChangeNotifier {
   final Map<int, MessageModel> _lastMessages = {};
 
   /// The open question per chat whose last message is being looked up in the
-  /// store ([seekLastMessage]). A message, a cleared chat, a wipe or a
-  /// sign-out meanwhile ends it: its answer comes too late then.
+  /// store ([seekLastMessage]), or may not be shown yet ([lastMessagesWait]). A
+  /// message, a cleared chat, a wipe or a sign-out meanwhile ends it: its
+  /// answer comes too late then.
   final Map<int, _LastSought> _lastSought = {};
 
   /// When the newest HELD frame of a chat arrived (decision 161): a friend's
@@ -572,7 +573,8 @@ class ConversationsProvider extends ChangeNotifier {
   /// When the chat's row last heard something: the later of its last message
   /// and a held frame's arrival; null when it has neither. While the newest
   /// message left is looked up, the one that went still counts: the row stays
-  /// in its place and moves once, with the answer.
+  /// in its place and moves once, with the answer. So does one that is not
+  /// shown yet ([lastMessagesWait]).
   DateTime? rowTimeOf(int conversationId) {
     final message =
         _lastMessages[conversationId]?.createdAt ??
@@ -1073,6 +1075,19 @@ class ConversationsProvider extends ChangeNotifier {
     }
   }
 
+  /// The last message of each chat of [sentAt] is stored here but not to be
+  /// shown yet (#456): the row takes the place of its time, without words. The
+  /// chats of an earlier call wait no more.
+  void lastMessagesWait(Map<int, DateTime> sentAt) {
+    final before = _lastSought.length;
+    _lastSought.removeWhere((_, sought) => sought.waits);
+    if (sentAt.isEmpty && _lastSought.length == before) return;
+    for (final MapEntry(key: chat, value: at) in sentAt.entries) {
+      _lastSought[chat] = _LastSought(at, waits: true);
+    }
+    notifyListeners();
+  }
+
   /// This device's stored plaintext was wiped: everything here that copies it
   /// goes — the last-message previews, the pinned-message previews and the
   /// unread counts of the wiped chats.
@@ -1341,9 +1356,11 @@ class ConversationsProvider extends ChangeNotifier {
 }
 
 /// The question which message is the newest one left in a chat. [at] is the
-/// time of the last message that went, null when there was none.
+/// time of the last message that went, null when there was none; or, when it
+/// [waits], of the one that is not to be shown yet.
 class _LastSought {
-  _LastSought(this.at);
+  _LastSought(this.at, {this.waits = false});
 
   final DateTime? at;
+  final bool waits;
 }

@@ -2865,6 +2865,14 @@ const WITHOUT_SERVER = [
     id: 'WS20', pr: '456-1', file: CHAT_SCROLL, what: 'a chat that shows a part does not say so',
     find: '    final newestRows = identityRowOffset + (timersWait ? 1 : 0);\n', replace: '    final newestRows = identityRowOffset;\n', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
   },
+  {
+    id: 'WS21', pr: '456-1', file: EARLY_LIST, what: 'a chat whose messages wait sinks to the end of the list',
+    find: '        ..lastMessagesWait(waiting)\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS22', pr: '456-1', file: CONVS, what: 'a chat keeps the place of a message that is gone',
+    find: '    _lastSought.removeWhere((_, sought) => sought.waits);\n', replace: '', tests: EARLY_TESTS,
+  },
 ];
 
 const MUTANTS = [
