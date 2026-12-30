@@ -9,7 +9,7 @@ into it, an issue or a commit. xtool prints the phone's name and number and puts
 | Step | State |
 |---|---|
 | Build on a GitHub Mac, sign and install from Windows, first start | done on an iPhone 14, iOS 27.3.1, 2026-12-24 |
-| Install again over the old app (the 7 days) | NOT tried after days; what is known stands in §5 |
+| Install again over the old app (the 7 days) | done 2026-12-30, after six days: 7 new days, the app opened with its passcode. With a login and chats in it: NOT tried, §5 |
 | Over Wi-Fi instead of the cable | not tried |
 
 ## 1. What a free Apple ID allows
@@ -81,8 +81,10 @@ The same steps both times. Choose a fixed day, two days before the end, so that 
      xtool install --usb <app>.ipa </dev/null
    ```
 
-   It took 13 to 16 seconds. **Only "Successfully installed!" counts:** xtool also ends with 0 when it gave up. The empty
-   input is on purpose: xtool then stops where it would otherwise ask whether to revoke a certificate.
+   It took 11 to 16 seconds, and the phone needs contact all that time: with a loose plug, hold it in place by hand.
+   **Only "Successfully installed!" counts:** xtool also ends with 0 when it gave up. The empty input is on purpose:
+   xtool then stops where it would otherwise ask whether to revoke a certificate.
+   When the new 7 days end, `xtool ds profiles list` says (it prints the team and the phone too: never into a log).
 4. The first time only: Settings > Privacy & Security > Developer Mode, at the very bottom (the iPhone restarts), then
    Settings > General > VPN & Device Management > trust the developer. **"Delete App" on that page removes the app with its keys and chats.**
 5. Open the app: still signed in, chats there?
@@ -94,12 +96,13 @@ What is known about the second time:
 
 | Question | Answer | How we know |
 |---|---|---|
-| Is a new login needed? | Not by its date: the login is dated one year ahead | the kept file, 2026-12-24 |
-| A new certificate? | Not by its date: it runs one year, and xtool uses it again while Apple still lists it | the kept file; xtool's source |
-| Where do the new 7 days come from? | xtool deletes the old permission at Apple and asks for a new one at every installation | xtool's source |
-| Does the app keep its ID? | Yes, with the same Apple ID: `XTL-<team>.` and the app's own ID. **Another Apple ID gives a second, empty app beside the old one** | xtool's source |
+| Is a new login needed? | No: Apple took the kept one after six days. It is dated one year ahead | seen, 2026-12-30 |
+| A new certificate? | No: the same one, and no question about revoking. It runs one year, and xtool uses it again while Apple still lists it | seen, 2026-12-30; xtool's source |
+| Where do the new 7 days come from? | xtool deletes the old permission at Apple and asks for a new one at every installation | xtool's source; Apple's list named new dates for both apps, 2026-12-30 |
+| Must the developer be trusted again? | No, the renewed test app opened at once | seen, 2026-12-30 |
+| Does the app keep its ID? | Yes, with the same Apple ID: `XTL-<team>.` and the app's own ID. **Another Apple ID gives a second, empty app beside the old one** | xtool's source; the renewed app still had its own data, 2026-12-30 |
 | Does Apple sign the same app twice? | Yes: the first round was signed and packed when the cable dropped, the second signed anew and installed | seen, two minutes apart |
-| Do login and chats survive? | They should: same ID, same team means an update. Other tools [report it so](https://sideloadly.org/help/app-limits/) | **not tried with Umbra** |
+| Do login and chats survive? | They should: same ID, same team means an update. The passcode (Keychain) and the chosen colours (preferences) did. Other tools [report it for the rest](https://sideloadly.org/help/app-limits/) | passcode and colours seen, 2026-12-30; **a login and chats not tried**, nobody was signed in |
 
 Try it with an empty test app first when something about the way has changed (another xtool, iOS or helper server).
 
@@ -108,6 +111,8 @@ Try it with an empty test app first when something about the way has changed (an
 | What you see | What it is | What to do |
 |---|---|---|
 | `noDevice`, the phone comes and goes | a loose plug; it holds for minutes and drops when data flows | the same command again, no new login; another cable |
+| Windows shows the phone, xtool does not see it | Apple's service lost it seconds after it was plugged in | unlock the phone, plug it out and in again. Starting "Apple Devices" anew did not help |
+| No word after "Installing", for minutes | the plug slipped at the last step; xtool waits on and names no error | end it in the Linux box (`pkill -f 'xtool install'`), plug in again, the same command. Seen once, 2026-12-30: the next try went through |
 | `opTimeout` at "Connecting" | not seen here; [others have it](https://github.com/xtool-org/xtool/issues/308) | unlock the phone, close the app, once more; then stop |
 | "The following certificates must be revoked", "Cancelled." | the signing key here and Apple's list do not fit any more | **stop, revoke nothing**; it can end every app signed with it |
 | "Please log in" | the kept login is gone or refused | stop; a new sign-in is the account owner's decision |
@@ -121,4 +126,4 @@ number: never attach it to a public issue.
 ## 7. What is different on the iPhone when you test
 
 - The passcode asks after **more than a minute** away: wait two minutes. After closing the app for good it asks at every new start, however short the absence was (since 0.2.157, `frontend/docs/passcode-lock.md`).
-- Not tried on a real iPhone: a restart of the phone, an update over the old app, "erase everything", a second device, a power cut.
+- Not tried on a real iPhone: a restart of the phone, an update over an app with a login and chats, "erase everything", a second device, a power cut.
