@@ -3,6 +3,7 @@
 - Never `gh run list`; CI = `gh api repos/Lentach/Umbra/commits/<sha>/check-runs`.
 - Never `git revert 0cbf17b`; before a composer/attachment-picker change read `frontend/docs/composer-media.md`; a behaviour change there needs a repro.
 - Prod: never `docker compose down -v`, `volume rm`, or bare `up -d`; never tell a user to clear site data.
+- Worth it? Judge first: before any fix, plan or job, the owner's own ideas too, weigh gain against risk and work and say do it / do less / drop it. A bad idea: push back with the reason and a better one BEFORE building; then the owner decides (`CLAUDE.md` §1).
 - Change only what was asked; code wins over docs — fix the doc in the same commit.
 - No hotfixes: fix the root cause where it is owned, delete what the fix obsoletes, add a check that fails if the bug class returns; bigger than asked → ask the owner (`CLAUDE.md` §1).
 - Session end: run the `umbra-session-end` skill.
