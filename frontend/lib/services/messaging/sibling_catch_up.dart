@@ -587,8 +587,9 @@ final class BoxSiblingCatchUp implements SiblingCatchUp {
     return row == null || isMessageExpired(row, now) ? null : row;
   }
 
-  /// Whether [record]'s destruction stamp (its countdown's deadline, or a
-  /// received one's 1-day unread cap, decision 41) has passed at [now].
+  /// Whether [record]'s destruction stamp (its countdown's deadline,
+  /// decision 41) has passed at [now]. One received by a version up to
+  /// 0.2.159 and not opened has a stamp too: 1 day after its send.
   bool _catchUpDead(Map<String, dynamic> record, DateTime now) {
     final deadline = record[PlaintextRecordCodec.expiresAtKey];
     return deadline is int && deadline <= now.millisecondsSinceEpoch;

@@ -156,20 +156,17 @@ void main() {
     });
 
     test(
-      'a received disappearing message not shown yet is stamped to be '
-      'destroyed 1 day after its send',
+      'a received disappearing message not shown yet is stored without a '
+      'destruction stamp: it waits until it is opened (#532)',
       () async {
         await records.persist(message(local(4), bob, wireId: 'w4', ttl: 3600));
 
+        final record = await store.getDecryptedContent(local(4));
         expect(
-          await store.getDecryptedContent(local(4)),
-          containsPair(
-            PlaintextRecordCodec.expiresAtKey,
-            sentAt
-                .add(const Duration(seconds: kNeverReadRetentionSeconds))
-                .millisecondsSinceEpoch,
-          ),
+          record,
+          containsPair(PlaintextRecordCodec.disappearAfterKey, 3600),
         );
+        expect(record, isNot(contains(PlaintextRecordCodec.expiresAtKey)));
       },
     );
   });

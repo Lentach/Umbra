@@ -324,6 +324,20 @@ void main() {
       expect(ids(t.cached(chat)), [1]);
       expect(t.hasCache(other), isFalse);
     });
+
+    test('a received row whose timer has not started stays for weeks '
+        '(#532)', () {
+      final weeksLater = t0.add(const Duration(days: 20));
+      t
+        ..openChat(chat, [
+          row(1).copyWith(disappearAfterSeconds: 5),
+        ], weeksLater)
+        ..cacheChat(chat, weeksLater);
+
+      expect(t.expire(weeksLater), isFalse);
+      expect(ids(t.rows), [1]);
+      expect(ids(t.cached(chat)), [1]);
+    });
   });
 
   group('a row held in several places', () {

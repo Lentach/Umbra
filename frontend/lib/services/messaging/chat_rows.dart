@@ -1154,14 +1154,14 @@ final class BoxChatRows implements ChatRows {
           !isLocalMessageId(m.id) ||
           m.senderId == own ||
           ttl == null ||
-          m.expiresAt != null ||
-          isMessageExpired(m, now)) {
+          m.expiresAt != null) {
         continue;
       }
       final shown = m.copyWith(expiresAt: now.add(Duration(seconds: ttl)));
       _timeline.replaceAt(i, shown);
       started = true;
       if (shown.id == lastId) last = shown;
+      _chats.pinnedRowStarted(shown);
       _rows.cacheDecryption(shown.id, shown);
       // An unsaved row's next store must not undo the start.
       _timeline.patchUnsaved(shown);

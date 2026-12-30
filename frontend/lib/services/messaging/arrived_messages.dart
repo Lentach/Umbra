@@ -115,8 +115,7 @@ final class ArrivedMessages {
   ///
   /// Decision 41: our own copy — a sibling's sent copy — counts from the
   /// send, like the sender's; a received one only from the first time this
-  /// device shows it ([ChatRows.startCountdowns]), with the 1-day unread cap
-  /// until then.
+  /// device shows it ([ChatRows.startCountdowns]), however late that is.
   Future<MessageModel> withExtras(
     MessageModel row,
     E2eEnvelopeFields parsed,
@@ -305,7 +304,7 @@ final class ArrivedMessages {
     if (_chains.stale) return false;
     // Held BEFORE it is shown: showing starts its countdown
     // ([ChatRows.startCountdowns]), which updates the held row, so the next
-    // store keeps the start instead of resetting it to the unread cap.
+    // store keeps the start instead of losing it.
     if (!stored) _timeline.holdUnsaved(msg);
     if (!alreadyShown) {
       show(msg);

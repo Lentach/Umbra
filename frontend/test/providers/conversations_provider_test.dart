@@ -292,6 +292,38 @@ void main() {
       },
     );
 
+    test('an unread message with a timer keeps its badge and its place in the '
+        'chat list until it is opened; one whose timer has run out loses both '
+        '(#532)', () {
+      final provider = buildProviderWithSampleData();
+      final now = DateTime.now();
+      final waits = MessageModel(
+        id: kFirstLocalMessageId,
+        content: 'not opened',
+        senderId: 2,
+        senderUsername: 'bob',
+        conversationId: 11,
+        createdAt: now.subtract(const Duration(days: 6)),
+        disappearAfterSeconds: 60,
+      );
+      provider
+        ..updateLastMessage(11, waits)
+        ..countUnread(waits)
+        ..messagesRanOut(now);
+      expect(provider.getUnreadCount(11), 1);
+      expect(provider.chatsWithExpiredLast(now), isEmpty);
+
+      final over = waits.copyWith(
+        expiresAt: now.subtract(const Duration(seconds: 1)),
+      );
+      provider
+        ..updateLastMessage(11, over)
+        ..countUnread(over)
+        ..messagesRanOut(now);
+      expect(provider.getUnreadCount(11), 0);
+      expect(provider.chatsWithExpiredLast(now), [11]);
+    });
+
     group('a friend from before the box (store-backed settings)', () {
       late ContactStore store;
 

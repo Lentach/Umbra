@@ -719,6 +719,21 @@ class ConversationsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The countdown of [row] started. The banner keeps a copy of the pinned
+  /// message, which has to run out with it: a friend can pin a message before
+  /// its chat was opened here (#532).
+  void pinnedRowStarted(MessageModel row) {
+    final chat = row.conversationId;
+    if (_boxPinShown[chat]?.id != row.id) return;
+    _boxPinShown[chat] = row;
+    final index = _conversations.indexWhere((c) => c.id == chat);
+    if (index == -1 || _conversations[index].pinnedMessageId != row.id) return;
+    _conversations[index] = _conversations[index].copyWith(
+      pinnedMessagePreview: row,
+    );
+    notifyListeners();
+  }
+
   ConversationModel _withBoxPinShown(ConversationModel conv) {
     final shown = _boxPinShown[conv.id];
     if (shown == null || !(_boxPins[conv.id]?.pinned ?? false)) return conv;
@@ -1118,7 +1133,7 @@ class ConversationsProvider extends ChangeNotifier {
   bool _countStored(MessageModel message) {
     final ids = _unread[message.conversationId] ??= {};
     final before = ids.length;
-    ids[message.id] = (held: false, until: messageExpiryDeadline(message));
+    ids[message.id] = (held: false, until: message.expiresAt);
     return ids.length != before;
   }
 

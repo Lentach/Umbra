@@ -60,6 +60,10 @@ abstract interface class ChatDirectory {
   /// [shown]; the caller decided that it wins ([BoxPin.supersedes]).
   void applyBoxPin(int conversationId, BoxPin pin, {MessageModel? shown});
 
+  /// The countdown of [row] started. Where a chat's pin shows this message,
+  /// what it shows runs out with it.
+  void pinnedRowStarted(MessageModel row);
+
   /// Whether the person muted chat [conversationId].
   bool isMuted(int conversationId);
 
@@ -180,6 +184,9 @@ final class ConversationsChatDirectory implements ChatDirectory {
   @override
   void applyBoxPin(int conversationId, BoxPin pin, {MessageModel? shown}) =>
       provider?.applyBoxPin(conversationId, pin, shown: shown);
+
+  @override
+  void pinnedRowStarted(MessageModel row) => provider?.pinnedRowStarted(row);
 
   @override
   bool isMuted(int conversationId) =>

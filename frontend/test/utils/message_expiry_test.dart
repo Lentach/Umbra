@@ -27,20 +27,12 @@ void main() {
       expect(isMessageExpired(m, now), isTrue);
     });
 
-    test('never-read read-mode expires after 1 day', () {
+    test('a timer that has not started never runs out, however old the '
+        'message is (#532)', () {
       final now = DateTime(2026, 5, 17, 12);
       final m = _msg(
-        disappearAfterSeconds: 3600,
-        createdAt: DateTime(2026, 5, 15, 12),
-      );
-      expect(isMessageExpired(m, now), isTrue);
-    });
-
-    test('never-read read-mode active within 1 day', () {
-      final now = DateTime(2026, 5, 17, 12);
-      final m = _msg(
-        disappearAfterSeconds: 86400,
-        createdAt: DateTime(2026, 5, 17, 10),
+        disappearAfterSeconds: 5,
+        createdAt: DateTime(2026, 4, 17, 12),
       );
       expect(isMessageExpired(m, now), isFalse);
     });
@@ -48,16 +40,6 @@ void main() {
     test('grandfathered future expiresAt is active', () {
       final now = DateTime(2026, 5, 17, 12);
       final m = _msg(expiresAt: DateTime(2026, 5, 18, 12));
-      expect(isMessageExpired(m, now), isFalse);
-    });
-
-    test('future expiresAt wins over stale retention deadline', () {
-      final now = DateTime(2026, 5, 17, 12);
-      final m = _msg(
-        expiresAt: DateTime(2026, 5, 18, 12),
-        disappearAfterSeconds: 3600,
-        createdAt: DateTime(2026, 5, 15, 12),
-      );
       expect(isMessageExpired(m, now), isFalse);
     });
 

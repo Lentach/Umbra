@@ -1754,7 +1754,7 @@ void main() {
       ),
     );
 
-    /// Received NOW: a timer's 1-day unread cap runs on the real clock.
+    /// Received NOW: the countdowns run on the real clock.
     Future<MessageModel> receive({int peer = 2, int conversationId = 10}) async {
       final e = BoxInboxEntry(
         rid: 'rid',
@@ -1876,15 +1876,14 @@ void main() {
     );
 
     test(
-      "a received message's timer starts only when it is SHOWN: until then "
-      'no deadline and a record stamped with the 1-day unread cap from its '
-      'SEND — a device offline for hours gets no fresh day; shown, it goes '
-      'at now + its timer, once — a second show never restarts it (E18b, '
-      'decision 41)',
+      "a received message's timer starts only when it is SHOWN, days after "
+      'the send too: until then no deadline, on the row or in the record; '
+      'shown, it goes at now + its timer, once — a second show never restarts '
+      'it (E18b, decision 41, #532)',
       () async {
         conversations.setClientVisible(false);
         final sentAt = DateTime.now().toUtc().subtract(
-          const Duration(hours: 20),
+          const Duration(days: 6),
         );
         inbound(text: 'vanishing', ttl: 60, sentAt: sentAt);
         final row = await receive();
@@ -1893,12 +1892,15 @@ void main() {
         expect(row.disappearAfterSeconds, 60);
         expect(row.expiresAt, isNull, reason: 'in a hidden app: not shown');
         final unread = await encryption.store.getDecryptedContent(row.id);
-        expect(
-          unread?['_expiresAt'],
-          sentAt.add(const Duration(days: 1)).millisecondsSinceEpoch,
-          reason: 'the send + 1 day, never the arrival + 1 day',
-        );
+        expect(unread, containsPair('_disappearAfter', 60));
+        expect(unread, isNot(contains('_expiresAt')));
         expect(unread, isNot(contains('ttlFrom')));
+        provider.removeExpiredMessages();
+        expect(
+          provider.messages.map((m) => m.id),
+          contains(row.id),
+          reason: "the chat list's tick leaves it alone",
+        );
 
         // The app looked at again shows it; the reload that follows is one
         // more show.
@@ -1934,43 +1936,48 @@ void main() {
     );
 
     test(
-      'an unread box message is destroyable only past its send + 1 day, by '
-      'its own stamp; a record with no server stamp (stored before the box) never is by '
-      'expiry (decision 41, `_recordExpiryDeadlineMs`)',
+      'an unread box message is never destroyed by its timer, only by the '
+      'retention of every message; opened, it is, once its time is over '
+      '(decision 41, #532, `_recordExpiryDeadlineMs`)',
       () async {
         conversations.setClientVisible(false);
-        final sentAt = DateTime.now().toUtc().subtract(
-          const Duration(hours: 20),
+        inbound(
+          text: 'unread',
+          ttl: 60,
+          sentAt: DateTime.now().toUtc().subtract(const Duration(hours: 20)),
         );
-        inbound(text: 'unread', ttl: 60, sentAt: sentAt);
         final row = await receive();
-        await encryption.store.saveDecryptedContent(
-          700,
-          {'content': 'pre-box record, read-mode'},
-          conversationId: 10,
-          createdAt: sentAt,
-          disappearAfterSeconds: 60,
-        );
 
-        Future<Set<int>> expiredAt(DateTime serverNow) async =>
-            (await encryption.store.destroyableMessageIds(
+        Future<({Set<int> expired, Set<int> retired})> at(DateTime serverNow) =>
+            encryption.store.destroyableMessageIds(
               serverNow: serverNow,
               expiryGrace: kExpiryPurgeGrace,
-            )).expired;
+            );
 
-        final cap = sentAt.add(const Duration(days: 1));
-        expect(await expiredAt(DateTime.now().toUtc()), isEmpty);
+        final kept = DateTime.now().toUtc().add(
+          EncryptionService.retentionWindow,
+        );
+        final before = await at(kept.subtract(const Duration(minutes: 1)));
+        expect(before.expired, isEmpty);
+        expect(before.retired, isEmpty);
+        final past = await at(kept.add(const Duration(minutes: 1)));
+        expect(past.expired, isEmpty);
+        expect(past.retired, {row.id});
+
+        conversations.setClientVisible(true);
+        provider.markConversationRead(10);
+        await pump();
+        final end = provider.messages
+            .singleWhere((m) => m.id == row.id)
+            .expiresAt!
+            .add(kExpiryPurgeGrace);
         expect(
-          await expiredAt(cap.add(kExpiryPurgeGrace)),
+          (await at(end.subtract(const Duration(seconds: 1)))).expired,
           isEmpty,
-          reason: 'not before the cap and its grace',
         );
         expect(
-          await expiredAt(
-            cap.add(kExpiryPurgeGrace).add(const Duration(seconds: 1)),
-          ),
+          (await at(end.add(const Duration(seconds: 1)))).expired,
           {row.id},
-          reason: 'the record has no stamp: never by expiry',
         );
       },
     );
