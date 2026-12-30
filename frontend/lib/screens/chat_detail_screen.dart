@@ -91,7 +91,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   int _lastLinkPreviewCount = 0;
 
   /// Messages with a timer are missing here, or were until the build that
-  /// first knows all that is kept ([MessagingProvider.timersWaitIn]).
+  /// first knows all that is kept (`MessagingProvider.timersWaitIn`).
   bool _timersWaited = false;
 
   /// (lxxxiv): the note instant whose durable eviction this screen already
