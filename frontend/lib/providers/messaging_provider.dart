@@ -1043,6 +1043,7 @@ class MessagingProvider extends ChangeNotifier {
     _catchUp.reset();
     _account.userId = null;
     _account.token = null;
+    recordsEarly(EarlyRecords.shut);
     notifyListeners();
   }
 
@@ -1060,6 +1061,7 @@ class MessagingProvider extends ChangeNotifier {
     // Before the rows go: what waits to be sent is a message of a chat as well.
     _outbox.dropAllKept().ignore();
     _timeline.reset(TimelineReset.historyWiped);
+    _chatRows.reset(RowsReset.historyWiped);
     _replyingToMessage = null;
     _conversationsProvider?.onLocalHistoryWiped();
     notifyListeners();

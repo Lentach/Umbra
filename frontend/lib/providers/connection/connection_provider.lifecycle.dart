@@ -21,6 +21,55 @@ extension ConnectionLifecycle on ConnectionProvider {
     connect(userId, token, AppConfig.baseUrl);
   }
 
+  /// Lets the chats show what this device keeps for [userId] without waiting
+  /// for the server (#456). It waits where the encryption waits for the app's
+  /// code; a phone that starts locked reads on behind its lock screen, as it
+  /// does with a server. Only with the contacts at hand (the list's one pass
+  /// names its chats by them), never on an install that was another device of
+  /// the account, and not for a connect that a newer one or a sign-out has
+  /// overtaken. Whether the install holds this account's keys is
+  /// [openRecords]'s to say.
+  Future<void> _openRecordsEarly(int userId, int generation) async {
+    final open = openRecords;
+    final encryption = _encryptionProvider;
+    final messaging = _messagingProvider;
+    if (open == null || encryption == null || messaging == null) return;
+    bool wanted() =>
+        _connectGeneration == generation && !messaging.recordsOpen;
+    if (!wanted()) return;
+    await PasscodeUnlockGate.instance.waitUntilOpen();
+    if (!wanted() || !(_contactStore?.isOpen ?? true)) return;
+    if (await encryption.stillPreviousDeviceLife(userId)) return;
+    if (!wanted()) return;
+    messaging.recordsEarly(EarlyRecords.opening);
+    final opened = await open(userId);
+    // An opening that outlived its sign-in named an account that is gone.
+    if (_currentUserId case final now?) {
+      encryption.encryptionService.dropOtherAccount(now);
+    }
+    if (!wanted()) return;
+    if (!opened) {
+      messaging.recordsEarly(EarlyRecords.refused);
+      // A chat opened meanwhile read nothing: it reads what it can now.
+      unawaited(messaging.rereadOpenChat());
+      return;
+    }
+    try {
+      // The app may have ended in the middle of a delete: what is owed goes
+      // before anything is shown.
+      await encryption.drainPurgeBacklog();
+    } on Object catch (e) {
+      // They stay at `opening`: nothing is shown before the encryption is
+      // ready.
+      E2eDiagLog.add('RECORDS_NOT_SHOWN_EARLY', {
+        'error': e.runtimeType.toString(),
+      });
+      return;
+    }
+    if (!wanted()) return;
+    messaging.recordsEarly(EarlyRecords.open);
+  }
+
   void _onSocketTransportConnect(int userId) {
     E2eDiagLog.add('SOCKET_CONNECT', {'userId': userId});
     _intentionalDisconnect = false;

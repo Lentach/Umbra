@@ -40,12 +40,15 @@ extension ConnectionContacts on ConnectionProvider {
     final store = _contactStore;
     if (uid == null || store == null || store.isOpen) return;
     await _openContactStore(uid);
-    if (!store.isOpen) return;
+    // A slow one may outlive its sign-in: the store is another account's then.
+    if (_currentUserId != uid || !store.isOpen) return;
     // A vault that booted locked left the box without a request queue.
     contactsArrived();
     // The connect skipped 4c on the closed store: without this the backup's
     // pending restore stays latched and nothing uploads until a reconnect.
     unawaited(_settleContactBackup());
+    // Nor could it show the chats' messages.
+    unawaited(_openRecordsEarly(uid, _connectGeneration));
   }
 
   /// Contacts were written, or could be read, later than this connect looked:

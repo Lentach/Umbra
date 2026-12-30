@@ -56,6 +56,28 @@ extension MessagingHistory on MessagingProvider {
   bool storedRead(int conversationId) =>
       _chatRows.storedRead(conversationId);
 
+  /// Whether this device's records can be read now
+  /// ([MessageRows.recordsOpen]).
+  bool get recordsOpen => _signal.recordsOpen;
+
+  /// Whether messages with a timer in [conversationId] wait for the encryption
+  /// ([ChatRows.timersWaitIn]).
+  bool timersWaitIn(int conversationId) =>
+      _chatRows.timersWaitIn(conversationId);
+
+  /// How far the records are opened before any server has answered (#456); a
+  /// sign-out and a lock that takes the stores away shut them. Once they are
+  /// open the chat list and the chat on screen read them, all but what has a
+  /// timer ([MessageRows.timersWait]). Nothing is sealed or sent for it. When
+  /// E2E is ready later, both read them again, whole.
+  void recordsEarly(EarlyRecords to) {
+    _signal.early = to;
+    if (to != EarlyRecords.open) return;
+    notifyListeners();
+    unawaited(applyStoredBoxLastMessages());
+    unawaited(rereadOpenChat());
+  }
+
   /// E2E is ready (every connect): the chat on screen reads its stored
   /// messages again. A launch with no network opens its chat while the
   /// record store has no signed-in user, which answers "none stored"

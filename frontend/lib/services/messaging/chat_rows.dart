@@ -44,9 +44,9 @@ int _deliveryStatusRank(MessageDeliveryStatus status) {
 }
 
 /// Which reset of the shell reaches the chat rows ([ChatRows.reset]): each
-/// forgets which seen marks this session wrote. A same-account reconnect, a
-/// disconnect and a dispose keep them.
-enum RowsReset { freshConnect, signOut }
+/// forgets which seen marks this session wrote, and which chats still wait for
+/// messages. A same-account reconnect, a disconnect and a dispose keep both.
+enum RowsReset { freshConnect, signOut, historyWiped }
 
 /// The box messages a chat holds on this device, as they are shown and
 /// changed (release-4 design §3 "2.4-2"): a held message found by the name
@@ -137,8 +137,12 @@ abstract interface class ChatRows {
   /// The rows of [records], every chat's box records, that the chat list may
   /// show or count at [now], here and at a launch: not deleted here, nor for
   /// everyone ([tombstoned], should a record outlive that), nor run out. Each
-  /// as it stands by now ([latest], of [StoredRecords.reading]).
-  List<MessageModel> showable(
+  /// as it stands by now ([latest], of [StoredRecords.reading]). While messages
+  /// with a timer wait ([MessageRows.timersWait]), none of a chat that has one,
+  /// for its last words and its count would be wrong until they come: only when
+  /// its newest one was sent, in `waiting`. Nothing at all while the records
+  /// are being opened ([MessageRows.recordsOpening]).
+  ({List<MessageModel> rows, Map<int, DateTime> waiting}) showable(
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
@@ -198,6 +202,11 @@ abstract interface class ChatRows {
   /// ([mergeStored]) since it was opened; until then a chat without a row is
   /// not known to be an empty one (#456).
   bool storedRead(int conversationId);
+
+  /// Whether the last [mergeStored] of [conversationId] left messages out that
+  /// wait for the encryption, because they have a timer
+  /// ([MessageRows.timersWait]).
+  bool timersWaitIn(int conversationId);
 
   /// The shell's reset of [kind].
   void reset(RowsReset kind);
@@ -415,6 +424,12 @@ final class BoxChatRows implements ChatRows {
   /// Per chat cleared this session, the end of its [purge].
   final Map<int, Future<void>> _cleared = {};
 
+  /// The chats of [timersWaitIn], as long as anything waits: each with the time
+  /// of the friend's first message among them that was never shown here (its
+  /// countdown has not begun), null without one. Kept until the chat is read
+  /// whole.
+  final Map<int, DateTime?> _leftOut = {};
+
   /// The chat on screen: the one the chat list names, else the one last
   /// opened (the list may lag it briefly).
   int get _viewing =>
@@ -469,7 +484,9 @@ final class BoxChatRows implements ChatRows {
     final updated = to(_inRam(found.id, found.conversationId) ?? found);
     if (updated == null) return null;
     _timeline.replaceEverywhere(updated);
-    _rows.cacheDecryption(updated.id, updated);
+    // An action kept from before finds a message that waits too: the words of
+    // that one must not come up in a quote of it.
+    if (!_waits(updated)) _rows.cacheDecryption(updated.id, updated);
     if (_chats.lastMessage(updated.conversationId)?.id == updated.id) {
       _chats.updateLastMessage(updated.conversationId, updated);
     }
@@ -706,7 +723,7 @@ final class BoxChatRows implements ChatRows {
         final applied = takePin(
           target.conversationId,
           BoxPin(at: at, senderId: wire.senderId, wireId: wire.wireId),
-          shown: target,
+          shown: _waits(target) ? null : target,
         );
         if (!applied) dropped('stale');
     }
@@ -794,7 +811,7 @@ final class BoxChatRows implements ChatRows {
     // what the chat of an account signed in since has.
     final current = _chats.boxPinOf(conversationId);
     final same = current?.at == pin.at && current?.wire == wire;
-    if (target == null || !same) return;
+    if (target == null || !same || _waits(target)) return;
     _chats.applyBoxPin(conversationId, pin, shown: target);
   }
 
@@ -957,7 +974,7 @@ final class BoxChatRows implements ChatRows {
           !questions.containsKey(r[PlaintextRecordCodec.conversationIdKey]),
     );
     final left = newestPerChat(
-      showable(records, DateTime.now(), tombstoned, latest),
+      showable(records, DateTime.now(), tombstoned, latest).rows,
     );
     for (final MapEntry(key: chat, value: question) in questions.entries) {
       _chats.offerLastMessage(question, chat, left[chat]);
@@ -965,12 +982,13 @@ final class BoxChatRows implements ChatRows {
   }
 
   @override
-  List<MessageModel> showable(
+  ({List<MessageModel> rows, Map<int, DateTime> waiting}) showable(
     Map<int, Map<String, dynamic>> records,
     DateTime now,
     bool Function(WireKey wire) tombstoned,
     MessageModel Function(MessageModel row) latest,
   ) {
+    if (_rows.recordsOpening) return (rows: const [], waiting: const {});
     bool lives(MessageModel row) {
       if (_timeline.isDeleted(row.id) || isMessageExpired(row, now)) {
         return false;
@@ -988,8 +1006,21 @@ final class BoxChatRows implements ChatRows {
       final row = latest(stored);
       if (lives(row)) rows.add(row);
     }
-    return rows;
+    final waits = {
+      for (final row in rows)
+        if (_waits(row)) row.conversationId,
+    };
+    if (waits.isEmpty) return (rows: rows, waiting: const {});
+    final newest = newestPerChat(rows);
+    return (
+      rows: rows..removeWhere((row) => waits.contains(row.conversationId)),
+      waiting: {for (final chat in waits) chat: newest[chat]!.createdAt},
+    );
   }
+
+  /// Whether [row] is not to be shown yet ([MessageRows.timersWait]).
+  bool _waits(MessageModel row) =>
+      _rows.timersWait && messageExpiryDeadline(row) != null;
 
   @override
   void purge(Iterable<int> chats) {
@@ -1000,6 +1031,9 @@ final class BoxChatRows implements ChatRows {
     // the crash-safe purge backlog below: a kill mid-drop can leave a copy.
     firePurge(_outbox.dropKeptOfChats(targets));
     for (final chat in targets) {
+      _leftOut.remove(chat);
+      // All that is kept of it goes: what it shows then is all there is.
+      if (_rows.recordsOpen) _timeline.noteStoredRead(chat);
       _onDeleted?.call(chat, null);
     }
     // Safe to fire and forget: it writes a durable backlog entry before it
@@ -1180,12 +1214,14 @@ final class BoxChatRows implements ChatRows {
   /// (decision 73, E73a). Never `tick: read`: that is receipt state, set
   /// only once a peer took our `rcpt r` (E61d). Written when it moves on.
   /// A frame held for this chat has no send time and carries a mark of its
-  /// own ([ChatDirectory.markHeldSeen]).
+  /// own ([ChatDirectory.markHeldSeen]). Not past the first message that waits
+  /// to be shown ([_leftOut]): it would count as seen, and nobody saw it.
   void _markSeen(int conversationId) {
     final own = _account.userId;
     if (own == null || _chats.isClientVisible == false) return;
     if (conversationId != _viewing) return;
     _chats.markHeldSeen(conversationId);
+    final end = _leftOut[conversationId];
     DateTime? upTo;
     for (final m in _timeline.rows) {
       if (m.conversationId != conversationId ||
@@ -1193,6 +1229,7 @@ final class BoxChatRows implements ChatRows {
           m.senderId == own) {
         continue;
       }
+      if (end != null && !m.createdAt.isBefore(end)) continue;
       if (upTo == null || m.createdAt.isAfter(upTo)) upTo = m.createdAt;
     }
     if (upTo == null) return;
@@ -1208,6 +1245,29 @@ final class BoxChatRows implements ChatRows {
   bool storedRead(int conversationId) =>
       _timeline.openConversationId == conversationId && _timeline.storedRead;
 
+  @override
+  bool timersWaitIn(int conversationId) =>
+      _rows.timersWait && _leftOut.containsKey(conversationId);
+
+  /// [waiting] of [conversationId] is left out of the chat for now. Whether
+  /// that is news; only an [open] read can say that nothing waits.
+  bool _leaveOut(
+    int conversationId,
+    Iterable<MessageModel> waiting, {
+    required bool open,
+  }) {
+    final before = _leftOut.containsKey(conversationId);
+    if (waiting.isNotEmpty) {
+      _leftOut[conversationId] = waiting
+          .where((m) => m.senderId != _account.userId && m.expiresAt == null)
+          .map((m) => m.createdAt)
+          .fold(null, (first, at) => first?.isBefore(at) ?? false ? first : at);
+    } else if (open) {
+      _leftOut.remove(conversationId);
+    }
+    return before != _leftOut.containsKey(conversationId);
+  }
+
   /// A separate step on purpose: the page's own merge stays the single
   /// synchronous install it is on a warm entry.
   @override
@@ -1220,14 +1280,34 @@ final class BoxChatRows implements ChatRows {
   ) async {
     final open = _rows.recordsOpen;
     final reader = _account.userId;
-    final rows = await _records.rowsOf(conversationId);
+    // Once they are open the chat is read again.
+    final rows = _rows.recordsOpening
+        ? const <MessageModel>[]
+        : await _records.rowsOf(conversationId);
     final unsent = await _outbox.unsentRows(conversationId);
     if (_account.disposed) return;
+    final now = DateTime.now();
+    final lives = [
+      for (final row in rows.map(latest))
+        if (!_timeline.isDeleted(row.id) && !isMessageExpired(row, now)) row,
+    ];
+    final live = [
+      for (final row in lives)
+        if (!_waits(row)) row,
+    ];
+    final waitMoved = _leaveOut(
+      conversationId,
+      lives.where(_waits),
+      open: open,
+    );
     // The records open with the encryption: a read begun before found none,
-    // whatever they hold. One of the account signed in before says nothing.
-    final known = open && _account.userId == reader;
+    // whatever they hold. One of the account signed in before says nothing,
+    // nor does one that left messages out.
+    final known =
+        open && _account.userId == reader && live.length == lives.length;
     if (rows.isEmpty && unsent.isEmpty) {
-      if (known && _timeline.noteStoredRead(conversationId)) changed.raise();
+      final read = known && _timeline.noteStoredRead(conversationId);
+      if (read || waitMoved) changed.raise();
       return;
     }
     if (_viewing != conversationId) return;
@@ -1246,11 +1326,6 @@ final class BoxChatRows implements ChatRows {
       sentWires: sentWires,
       heldTempIds: heldTempIds,
     );
-    final now = DateTime.now();
-    final live = [
-      for (final row in rows.map(latest))
-        if (!_timeline.isDeleted(row.id) && !isMessageExpired(row, now)) row,
-    ];
     // An attachment whose download never finished (the app closed first)
     // is fetched again (E17c); its copy's presence is checked, not read.
     final media = _box.media;
@@ -1267,14 +1342,14 @@ final class BoxChatRows implements ChatRows {
       for (final row in stillUnsent)
         if (!heldTempIds.contains(row.tempId)) row,
     ];
-    final news = known && _timeline.noteStoredRead(conversationId);
+    final read = known && _timeline.noteStoredRead(conversationId);
     if (missing.isNotEmpty) {
       _timeline
         ..merge(missing)
         ..refreshCacheIfWarm(conversationId, DateTime.now());
       reEnrichQuotes();
     }
-    if (missing.isNotEmpty || news) changed.raise();
+    if (missing.isNotEmpty || read || waitMoved) changed.raise();
     if (rows.isEmpty) return;
     // Shown now: what it holds of the peer's is read (slice (g), E61d), and
     // seen here across a restart (decision 73).
@@ -1288,10 +1363,11 @@ final class BoxChatRows implements ChatRows {
 
   @override
   void reset(RowsReset kind) {
-    switch (kind) {
-      case RowsReset.freshConnect:
-      case RowsReset.signOut:
-        _seenMarked.clear();
+    _seenMarked.clear();
+    _leftOut.clear();
+    // The open chat holds nothing any more, and that is known.
+    if (kind == RowsReset.historyWiped && _rows.recordsOpen) {
+      _timeline.noteStoredRead(_timeline.openConversationId);
     }
   }
 }

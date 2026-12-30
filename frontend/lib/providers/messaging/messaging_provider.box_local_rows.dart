@@ -25,13 +25,17 @@ extension MessagingBoxLocalRows on MessagingProvider {
   /// read is an unseal. [again]: a history file brought rows since. Read in
   /// before that first pass (a start without a network), it leaves them to it:
   /// the records open with this install's keys, so a pass now would find
-  /// nothing, and be the only one of the session.
+  /// nothing, and be the only one of the session. A pass while messages with a
+  /// timer wait ([MessageRows.timersWait]) comes before that first one and
+  /// takes nothing from it.
   Future<void> applyStoredBoxLastMessages({bool again = false}) async {
     final enc = _encryptionProvider;
     final user = _account.userId;
     final convs = _conversationsProvider;
     if (enc == null || user == null || convs == null) return;
-    if (again ? !convs.storedBoxPassClaimed : !convs.claimStoredBoxPass()) {
+    final early = _signal.timersWait;
+    if (!early &&
+        (again ? !convs.storedBoxPassClaimed : !convs.claimStoredBoxPass())) {
       return;
     }
     await _records.reading((latest) async {
@@ -45,7 +49,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
           user != _account.userId) {
         return;
       }
-      final rows = _chatRows.showable(
+      final (:rows, :waiting) = _chatRows.showable(
         records,
         DateTime.now(),
         tombstoned,
@@ -55,6 +59,7 @@ extension MessagingBoxLocalRows on MessagingProvider {
       // no longer in the journal.
       convs
         ..applyNewerLastMessages(newestPerChat(rows))
+        ..lastMessagesWait(waiting)
         ..seedUnread([
           for (final row in rows)
             if (seen != null &&
@@ -63,8 +68,8 @@ extension MessagingBoxLocalRows on MessagingProvider {
                     (seen.chats[row.conversationId] ?? seen.base))
               row,
         ])
-        ..seedHeldUnread()
-        ..unreadIsCounted();
+        ..seedHeldUnread();
+      if (!early) convs.unreadIsCounted();
     });
   }
 }

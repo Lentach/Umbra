@@ -264,6 +264,23 @@ abstract interface class OwedReceiptStore {
   Future<void> dropOwedDelivered(int own, int peer, List<String> wires);
 }
 
+/// How far the stored records were opened before the encryption (#456).
+enum EarlyRecords {
+  /// Nobody asked for it (the web never does), or the account went.
+  shut,
+
+  /// They can be read, but a delete that the end of the app cut short may not
+  /// be finished: nothing of them is shown.
+  opening,
+
+  /// They may not be opened. A chat reads what an encryption that has begun
+  /// already lets it read; what has a timer waits all the same.
+  refused,
+
+  /// They may be shown.
+  open,
+}
+
 /// The account's stored message records (plan §2 rule 6), as a module writes
 /// and reads them. While the encryption layer is not wired each member does
 /// nothing and answers null.
@@ -293,9 +310,20 @@ abstract interface class MessageRows {
   /// member does nothing and answers null.
   bool get isWired;
 
-  /// Whether the records can be read: they open with the encryption, and until
-  /// then [localMessageRecords] answers "none", whatever is stored.
+  /// Whether the records can be read: they open with the encryption, on a
+  /// phone before it when no server answers (#456), and until then
+  /// [localMessageRecords] answers "none", whatever is stored.
   bool get recordsOpen;
+
+  /// Whether the records are at [EarlyRecords.opening]: none of them is shown
+  /// yet, though a read finds them.
+  bool get recordsOpening;
+
+  /// Whether messages with a timer are not to be shown yet: a phone looked at
+  /// its records before the encryption was ready (#456), so no server was
+  /// asked, and its own clock, which can be turned back, would alone say that
+  /// one is over.
+  bool get timersWait;
 
   /// Whether message [messageId]'s record is stored; null when that cannot
   /// be told.
@@ -439,8 +467,25 @@ final class EncryptionSignalPort
   @override
   bool get isE2EReady => provider?.isE2EReady ?? false;
 
+  /// It says nothing about sealing or sending: that stays [isE2EReady].
+  EarlyRecords early = EarlyRecords.shut;
+
   @override
-  bool get recordsOpen => isE2EReady;
+  bool get recordsOpen {
+    if (isE2EReady) return true;
+    final encryption = provider;
+    // A page that hides the app until this install's keys are in order.
+    return early == EarlyRecords.open &&
+        encryption != null &&
+        !encryption.needsDeviceLink &&
+        !encryption.keepKeysPending;
+  }
+
+  @override
+  bool get recordsOpening => !isE2EReady && early == EarlyRecords.opening;
+
+  @override
+  bool get timersWait => !isE2EReady && early != EarlyRecords.shut;
 
   @override
   bool get hadIdentityReset => provider?.hadIdentityReset == true;

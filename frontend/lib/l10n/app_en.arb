@@ -381,6 +381,8 @@
   "@chatLoadingLong": {"description": "The same after 20 seconds of waiting with a connection."},
   "chatLoadOffline": "No connection.\nThe chat loads when it is back.",
   "@chatLoadOffline": {"description": "The same while the server cannot be reached: the kept messages open only once it answers."},
+  "chatTimersWaitOffline": "No connection.\nDisappearing messages load when it is back.",
+  "@chatTimersWaitOffline": {"description": "While the server cannot be reached, under the messages of a chat that also has disappearing ones, or in place of them: those stay hidden until the server answers (#456)."},
   "cantMessageThisUser": "You can't message this user",
   "boxEndNotSynced": "Couldn't reach your other devices. Nothing changed — try again.",
   "@boxEndNotSynced": {"description": "Shown when removing or blocking a contact made over the box fails because this account's other devices could not be told (metadata-privacy E15j): nothing was ended, so the user retries."},

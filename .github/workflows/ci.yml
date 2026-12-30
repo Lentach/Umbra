@@ -380,6 +380,14 @@ jobs:
       - name: Run the focus guard probe
         run: node scripts/verify-focus-guard-probe.mjs
 
+      # Saved messages without a server are for the phones alone (#456). `kIsWeb`
+      # is a constant, so only a browser can tell that the web's door stays shut:
+      # the `frontend` job runs the phones' half of this file, this one the web's.
+      - name: The web shows no saved messages before the server answered
+        working-directory: frontend
+        timeout-minutes: 6
+        run: flutter test --platform chrome test/screens/conversations_saved_messages_test.dart
+
   # The ONLY automated guard on the cross-tier wire contracts in CLAUDE.md 7:
   # the E2E envelope, WS event names/payloads, and delete semantics. Unit tests on
   # either side mock the other, and scripts/impact.mjs cannot see across the wire,

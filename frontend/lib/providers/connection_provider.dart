@@ -22,6 +22,8 @@ import '../services/device_link/link_ceremony_controller.dart'
     show ProvisioningEventSink, linkPlatformLabel;
 import '../services/device_list/device_authority_engine.dart';
 import '../services/messaging/box_link_slot.dart';
+import '../services/messaging/signal_port.dart' show EarlyRecords;
+import '../services/passcode_unlock_gate.dart';
 import '../services/profile/profile_photo_cache.dart';
 import '../services/profile/profile_photos.dart';
 import '../services/server_clock.dart';
@@ -229,6 +231,7 @@ class ConnectionProvider extends ChangeNotifier {
       // it forgets both in the same teardown and re-opens after the unlock
       // (without which every later write-through would silently return false).
       ..onPasscodeLockRevoke = () {
+        _messagingProvider?.recordsEarly(EarlyRecords.shut);
         _contactStore?.close();
       }
       ..onPasscodeLockRestore = _reopenContactStore
@@ -243,6 +246,12 @@ class ConnectionProvider extends ChangeNotifier {
   }
 
   Future<void>? _contactStoreRetry;
+
+  /// Opens an account's stored messages for reading before a server has
+  /// answered; false when this install may not (#456). Null: they wait for the
+  /// encryption, as on the web, whose locked store hands out sealed rows as
+  /// they are.
+  Future<bool> Function(int userId)? openRecords;
 
   /// True when [work] settles within [budget]; the timer is cancelled the
   /// moment it does, so a prompt open leaves no pending timer behind.
@@ -325,6 +334,11 @@ class ConnectionProvider extends ChangeNotifier {
     String baseUrl, {
     bool immediate = false,
   }) async {
+    // Whoever signs in: from here on the encryption layer works for nobody
+    // else. Ahead of the cooldown, which can put the rest off; nothing for the
+    // same account.
+    _encryptionProvider?.encryptionService.dropOtherAccount(userId);
+
     // clock.now() (package:clock), not DateTime.now(): fake_async patches the
     // former, so the cooldown is deterministic under test — else a test's
     // forced reconnect inside the window is deferred forever, unseen.
@@ -416,6 +430,8 @@ class ConnectionProvider extends ChangeNotifier {
               if (_connectGeneration != generation) return;
               contactsArrived();
               unawaited(_settleContactBackup());
+              // The end of this connect found no contacts, so no messages.
+              unawaited(_openRecordsEarly(userId, generation));
             }),
           );
         }
@@ -829,6 +845,9 @@ class ConnectionProvider extends ChangeNotifier {
       _socketReadyWatchdog?.cancel();
       _socketReadyWatchdog = null;
     });
+
+    // 11. The stored messages need no server (#456).
+    unawaited(_openRecordsEarly(userId, generation));
   }
 
   /// True while a recovery rebind is running.

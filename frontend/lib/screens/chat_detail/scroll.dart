@@ -135,7 +135,9 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     );
   }
 
-  void _onNewMessages(int currentCount, int added) {
+  /// [opening]: what was added is kept here already and joins the chat only
+  /// now, with nobody having sent it just now.
+  void _onNewMessages(int currentCount, int added, {bool opening = false}) {
     final messaging = context.read<MessagingProvider>();
     final currentUserId = context.read<AuthProvider>().currentUser?.id;
     final currentMessages = _ownRows(messaging);
@@ -166,7 +168,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     // Initial full snapshot: opening the chat. _lastMessageCount was 0 so added == currentCount.
     // Do NOT badge — this is the open render, not an incoming message.
     // pixels=0 already shows newest with reverse:true; no explicit scroll needed.
-    if (_lastMessageCount == 0 && added == currentCount) {
+    if (opening || (_lastMessageCount == 0 && added == currentCount)) {
       _lastMessageCount = currentCount;
       _lastLinkPreviewCount = currentMessages
           .where((m) => m.linkPreviewUrl != null)
@@ -306,6 +308,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
     required List<MessageModel> messages,
     required bool storedRead,
     required bool recordsOpen,
+    required bool timersWait,
     required Color mutedColor,
     required Color messagesAreaBg,
     required UserModel? peer,
@@ -345,6 +348,9 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
         (peerIdentityChanged || peerKeyChangeNoted || calmHoldState != null)
         ? 1
         : 0;
+    // Above it, that messages with a timer are missing here (#456).
+    final newestRows = identityRowOffset + (timersWait ? 1 : 0);
+    final l10n = AppLocalizations.of(context);
     // Decision 152: each key change this device accepted by itself is a
     // permanent system line at its own time, between the messages around it.
     final entries = _timelineEntries(messages, keyChangeLogMs);
@@ -394,7 +400,11 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                       child: EmptyChatNote(
                         key: ValueKey(widget.conversationId),
                         read: storedRead,
-                        awaitsServer: !recordsOpen,
+                        offline: timersWait
+                            ? l10n.chatTimersWaitOffline
+                            : recordsOpen
+                            ? null
+                            : l10n.chatLoadOffline,
                         color: mutedColor,
                       ),
                     ),
@@ -427,7 +437,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                         );
                         if (idx == -1) return null;
                         final at = entries.indexWhere((e) => e.msgIndex == idx);
-                        return entries.length - 1 - at + identityRowOffset;
+                        return entries.length - 1 - at + newestRows;
                       }
                       return null;
                     },
@@ -437,7 +447,7 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                       top: topClearance,
                       bottom: 8 + listBottomPadding,
                     ),
-                    itemCount: entries.length + identityRowOffset,
+                    itemCount: entries.length + newestRows,
                     itemBuilder: (context, index) {
                       if (peerIdentityChanged && index == 0) {
                         return PeerIdentityChangedRow(
@@ -463,8 +473,16 @@ extension _ChatDetailScroll on _ChatDetailScreenState {
                           peerName: _getContactName(),
                         );
                       }
+                      if (index < newestRows) {
+                        return EmptyChatNote(
+                          read: false,
+                          offline: l10n.chatTimersWaitOffline,
+                          color: mutedColor,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        );
+                      }
                       final entry =
-                          entries[entries.length - 1 - (index - identityRowOffset)];
+                          entries[entries.length - 1 - (index - newestRows)];
                       final noteMs = entry.noteMs;
                       if (noteMs != null) return _keyChangeLogLine(noteMs, peer!);
                       final msgIndex = entry.msgIndex!;

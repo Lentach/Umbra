@@ -1,7 +1,8 @@
 // What a chat with no row on the screen says (#456). "No messages yet" is a
 // statement about what this device keeps, so it may stand there only once the
 // kept messages were read. They are read when the encryption has started, which
-// waits for the server: without a line, for as long as there is none.
+// waits for the server: without a line, for as long as there is none. A chat
+// that shows a part of them says so under them.
 
 import 'dart:async';
 
@@ -14,7 +15,10 @@ import 'package:fireplace/providers/friends_provider.dart';
 import 'package:fireplace/providers/messaging_provider.dart';
 import 'package:fireplace/providers/settings_provider.dart';
 import 'package:fireplace/screens/chat_detail_screen.dart';
+import 'package:fireplace/services/messaging/signal_port.dart';
+import 'package:fireplace/services/plaintext_record_codec.dart';
 import 'package:fireplace/theme/rpg_theme.dart';
+import 'package:fireplace/utils/message_ids.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -26,12 +30,14 @@ const _currentUserJwt =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsInVzZXJuYW1lIjoiYWxpY2UiLCJ0YWciOiIwMDAxIiwiZXhwIjo5OTk5OTk5OTl9.abc';
 
 /// The encryption layer as a chat meets it: not started, then started with
-/// nothing kept for chat 10.
+/// what is [kept] for chat 10.
 class _Encryption extends EncryptionProvider {
   bool ready = false;
 
   /// While set, a read of the kept messages waits for it.
   Completer<void>? hold;
+
+  Map<int, Map<String, dynamic>> kept = {};
 
   @override
   bool get isE2EReady => ready;
@@ -41,7 +47,7 @@ class _Encryption extends EncryptionProvider {
     int conversationId,
   ) async {
     await hold?.future;
-    return {};
+    return {...kept};
   }
 
   void start() {
@@ -75,6 +81,7 @@ void main() {
       words.chatLoading,
       words.chatLoadingLong,
       words.chatLoadOffline,
+      words.chatTimersWaitOffline,
     ])
       if (find.text(word).evaluate().isNotEmpty) word,
   ];
@@ -221,6 +228,143 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(said(tester), [empty]);
   });
+
+  Map<String, dynamic> keptOf(
+    String words, {
+    int? timer,
+    int from = 2,
+    int minutesAgo = 5,
+    String? link,
+  }) => {
+    'content': words,
+    'senderId': from,
+    PlaintextRecordCodec.conversationIdKey: 10,
+    PlaintextRecordCodec.createdAtKey: DateTime.now()
+        .subtract(Duration(minutes: minutesAgo))
+        .millisecondsSinceEpoch,
+    PlaintextRecordCodec.disappearAfterKey: ?timer,
+    PlaintextRecordCodec.wireIdKey: 'wire of $words',
+    PlaintextRecordCodec.wireSenderKey: from,
+    'linkPreviewUrl': ?link,
+    'linkPreviewTitle': ?link,
+  };
+  Finder row(String words) => find.textContaining(words, findRichText: true);
+
+  testWidgets('messages with a timer wait without a connection: the chat shows '
+      'the others and says so under them, until all are there', (tester) async {
+    final (encryption, messaging) = await openChat(tester);
+    encryption.kept = {
+      kFirstLocalMessageId: keptOf('stays'),
+      kFirstLocalMessageId + 1: keptOf('fleeting', timer: 3600),
+    };
+    connection.line(lost: true);
+    messaging.recordsEarly(EarlyRecords.open);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(row('stays'), findsOneWidget);
+    expect(row('fleeting'), findsNothing);
+    expect(said(tester), [words.chatTimersWaitOffline]);
+    expect(
+      tester.getTopLeft(find.text(words.chatTimersWaitOffline)).dy,
+      greaterThan(tester.getBottomLeft(row('stays')).dy),
+    );
+
+    encryption.start();
+    await messaging.rereadOpenChat();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(row('stays'), findsOneWidget);
+    expect(row('fleeting'), findsOneWidget);
+    expect(said(tester), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a chat that has only such ones says the same in their place', (
+    tester,
+  ) async {
+    final (encryption, messaging) = await openChat(tester);
+    encryption.kept = {
+      kFirstLocalMessageId: keptOf('fleeting', timer: 3600),
+    };
+    connection.line(lost: true);
+    messaging.recordsEarly(EarlyRecords.open);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(row('fleeting'), findsNothing);
+    expect(said(tester), [words.chatTimersWaitOffline]);
+  });
+
+  testWidgets('the line that says so takes no room before it says anything: '
+      'an ordinary start does not move the chat', (tester) async {
+    final last = <double>[];
+    for (final waiting in [false, true]) {
+      final (encryption, messaging) = await openChat(tester);
+      encryption.kept = {
+        for (var n = 0; n < 40; n++)
+          kFirstLocalMessageId + n: keptOf('row $n.', minutesAgo: 90 - n),
+        if (waiting)
+          kFirstLocalMessageId + 40: keptOf('fleeting', timer: 3600),
+      };
+      messaging.recordsEarly(EarlyRecords.open);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(messaging.timersWaitIn(10), waiting);
+      expect(said(tester), isEmpty);
+      last.add(tester.getBottomLeft(row('row 39.')).dy);
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(last.last, last.first);
+  });
+
+  for (final (what, link) in [
+    ('', null),
+    (', with a link that shows a card', 'https://example.org/'),
+  ]) {
+    testWidgets('whoever reads further up stays there when they join, and none '
+        'of them counts as new$what', (tester) async {
+      final (encryption, messaging) = await openChat(tester);
+      encryption.kept = {
+        for (var n = 0; n < 40; n++)
+          kFirstLocalMessageId + n: keptOf('row $n.', minutesAgo: 90 - n),
+        kFirstLocalMessageId + 40: keptOf(
+          'theirs fleeting',
+          timer: 7200,
+          minutesAgo: 10,
+          link: link,
+        ),
+        kFirstLocalMessageId + 41: keptOf(
+          'mine fleeting',
+          timer: 7200,
+          from: 1,
+          minutesAgo: 9,
+        ),
+      };
+      messaging.recordsEarly(EarlyRecords.open);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.drag(row('row 38.'), const Offset(0, 900));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final list = tester
+          .widget<ListView>(
+            find.byWidgetPredicate((w) => w is ListView && w.reverse),
+          )
+          .controller!;
+      final before = list.offset;
+      expect(before, greaterThan(400));
+
+      encryption.start();
+      await messaging.rereadOpenChat();
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(messaging.messages, hasLength(42));
+      expect(list.offset, before);
+      expect(find.text('1'), findsNothing);
+      expect(find.text('2'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('a chat that keeps none says so once they were read', (
     tester,

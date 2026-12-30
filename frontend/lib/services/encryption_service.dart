@@ -685,7 +685,8 @@ class EncryptionService {
       if (decoded is! List) return;
       for (final entry in decoded) {
         if (entry case {'peerId': final int peerId, 'atMs': final int atMs}) {
-          (_keyChangeLog[peerId] ??= <int>[]).add(atMs);
+          final log = _keyChangeLog[peerId] ??= <int>[];
+          if (!log.contains(atMs)) log.add(atMs);
         }
       }
       for (final list in _keyChangeLog.values) {
@@ -2046,6 +2047,79 @@ class EncryptionService {
     _cipherSessionStore = _sessionStore;
   }
 
+  /// Whether [initialize] was called since the app was opened. From then on it
+  /// alone says whose keys and messages this service works with.
+  bool _started = false;
+
+  /// The opening that runs ([openRecords]), and whose it is.
+  ({int userId, Future<bool> done})? _opening;
+
+  /// Lets [userId]'s stored messages be read before the server has answered
+  /// (an app opened without a network, #456). No key is made or sent.
+  ///
+  /// Only until the first [initialize]: up to then no key of an account is in
+  /// memory and nothing writes one, so the account and the stores may be set.
+  /// Only on an install that holds this account's whole identity, and no
+  /// adopted one that is still unsettled. Phones only: a locked web store hands
+  /// out its sealed rows as they are.
+  Future<bool> openRecords(int userId) {
+    if (kIsWeb || _started) return Future.value(false);
+    final running = _opening;
+    if (running != null) {
+      return running.userId == userId ? running.done : Future.value(false);
+    }
+    final done = _openRecords(userId).whenComplete(() => _opening = null);
+    _opening = (userId: userId, done: done);
+    return done;
+  }
+
+  Future<bool> _openRecords(int userId) async {
+    // Whoever was opened before answers no more, whether or not this one may
+    // open: another account, or this one with its keys erased since.
+    _userId = null;
+    try {
+      if (await _storage.read(key: _linkUnsettledKey(userId)) != null) {
+        return false;
+      }
+      if (!await _holdsWholeIdentity(userId)) return false;
+      await _bindAccount(userId);
+      return _userId == userId;
+    } on Object catch (e) {
+      // Half bound is not bound: [initialize] starts from nothing.
+      _userId = null;
+      E2ePersistentDiag.record('RECORDS_NOT_OPENED', {
+        'error': e.runtimeType.toString(),
+      });
+      return false;
+    }
+  }
+
+  /// As [SecureIdentityKeyStore.loadFromStorage] says `loaded`, without
+  /// loading: neither an absent identity nor a damaged record. A damaged key
+  /// in the old two-part form is found only by the start, which refuses it.
+  Future<bool> _holdsWholeIdentity(int userId) async {
+    final p = 'e2e_${userId}_';
+    final record = await _storage.read(key: '${p}identity_record_v1');
+    if (record != null) {
+      return _identityRecordPublicKey(record) != null &&
+          (jsonDecode(record) as Map<String, dynamic>)['registrationId'] is int;
+    }
+    final id = await _storage.read(key: '${p}registration_id');
+    return await _storage.read(key: '${p}identity_key_pair') != null &&
+        int.tryParse(id ?? '') != null;
+  }
+
+  /// [userId] is signed in now: an account held from before is let go, if it
+  /// is another one. Its stores stay as they are until the next [initialize]:
+  /// what is still being written for it goes there.
+  void dropOtherAccount(int userId) {
+    if (_userId == null || _userId == userId) return;
+    _forgetAccountRam();
+    _ownIdentityReplacedAt = null;
+    _userId = null;
+    _initialized = false;
+  }
+
   /// Initialize the encryption service for the given user. Loads keys from
   /// secure storage or generates new ones if this is a fresh install.
   ///
@@ -2057,8 +2131,10 @@ class EncryptionService {
     Future<ServerIdentityGuard?> Function()? checkServerIdentity,
     bool mintWithoutWords = false,
   }) async {
+    _started = true;
     _ownAlarmLoaded = false;
     try {
+      if (_opening case final opening?) await opening.done;
       await _initialize(
         userId,
         checkServerIdentity: checkServerIdentity,
@@ -2075,45 +2151,8 @@ class EncryptionService {
     Future<ServerIdentityGuard?> Function()? checkServerIdentity,
     bool mintWithoutWords = false,
   }) async {
-    // (lxxxiv) rider: this service is a process singleton reused across
-    // logins, and the loaders below ADD to these collections. Left standing,
-    // account A's peer notes and pills render in B's chats, A's rebuild
-    // intents (A's sessions) drive B's sends, and A's device-list pins get
-    // re-persisted under B's key (B's floor must come from B's own storage;
-    // the loader below restores it). Cleared only when the account
-    // CHANGES — a same-user re-run (passcode re-lock → unlock) must keep the
-    // unpersisted refusals.
-    if (_userId != userId) {
-      _forgetAccountRam();
-      // Key material this process minted belongs to the account that minted
-      // it: uploaded under another it would publish the wrong identity.
-      _keysForUpload = null;
-      needsKeyUpload = false;
-      // Ids buffered for the previous account would be flushed under this one.
-      // Dropping them only restores the old behaviour for A (attempt decrypt).
-      _pendingLedgerIds.clear();
-      // The record-count estimate is one account's count; B re-seeds by scan.
-      _cachedContentEstimate = null;
-    }
-    _userId = userId;
+    await _bindAccount(userId);
     final p = 'e2e_${userId}_'; // per-user storage key prefix
-
-    _buildStores(p);
-    // Restore warnings the user has not acknowledged yet, before any session
-    // work can add to the set.
-    await _loadIdentityChanged(userId);
-    await _loadKeyChangeNotes(userId);
-    await _loadKeyChangeLog(userId);
-    await _loadPeerVerified(userId);
-    await _loadOwnIdentityReplaced(userId);
-    // Rebuild intents outlive the process that recorded them (clause 1): a
-    // recovery confirmed just before the app died must still repair its
-    // sessions on the next launch.
-    await _loadSessionRebuilds(userId);
-    // Rollback floors from previous launches (clause 3), before any device list
-    // can be adopted against an empty floor.
-    await _loadDeviceListPins(userId);
-    await _loadPeerDeviceLists(userId);
 
     // A3-SVC-B-1: a §5.1 adopt that never settled (the process died inside
     // it, or before the ceremony's server commit) left the account's
@@ -2243,6 +2282,47 @@ class EncryptionService {
           ? 'absent-residue-discarded-server-says-none'
           : 'absent-no-residue-server-says-none',
     );
+  }
+
+  /// Whose keys and messages this service works with from here on.
+  Future<void> _bindAccount(int userId) async {
+    // (lxxxiv) rider: this service is a process singleton reused across
+    // logins, and the loaders below ADD to these collections. Left standing,
+    // account A's peer notes and pills render in B's chats, A's rebuild
+    // intents (A's sessions) drive B's sends, and A's device-list pins get
+    // re-persisted under B's key (B's floor must come from B's own storage;
+    // the loader below restores it). Cleared only when the account
+    // CHANGES — a same-user re-run (passcode re-lock → unlock) must keep the
+    // unpersisted refusals.
+    if (_userId != userId) {
+      _forgetAccountRam();
+      // Key material this process minted belongs to the account that minted
+      // it: uploaded under another it would publish the wrong identity.
+      _keysForUpload = null;
+      needsKeyUpload = false;
+      // Ids buffered for the previous account would be flushed under this one.
+      // Dropping them only restores the old behaviour for A (attempt decrypt).
+      _pendingLedgerIds.clear();
+      // The record-count estimate is one account's count; B re-seeds by scan.
+      _cachedContentEstimate = null;
+    }
+    _userId = userId;
+    _buildStores('e2e_${userId}_');
+    // Restore warnings the user has not acknowledged yet, before any session
+    // work can add to the set.
+    await _loadIdentityChanged(userId);
+    await _loadKeyChangeNotes(userId);
+    await _loadKeyChangeLog(userId);
+    await _loadPeerVerified(userId);
+    await _loadOwnIdentityReplaced(userId);
+    // Rebuild intents outlive the process that recorded them (clause 1): a
+    // recovery confirmed just before the app died must still repair its
+    // sessions on the next launch.
+    await _loadSessionRebuilds(userId);
+    // Rollback floors from previous launches (clause 3), before any device list
+    // can be adopted against an empty floor.
+    await _loadDeviceListPins(userId);
+    await _loadPeerDeviceLists(userId);
   }
 
   /// Issue #207: the mint a completed §6.2 ceremony authorizes on a keyless
@@ -3410,7 +3490,8 @@ class EncryptionService {
   /// across tabs either.
   String _sessionLockName(int peerId, int deviceId) {
     final userId = _userId;
-    if (userId == null) {
+    // An account that was only opened ([openRecords]) is not started.
+    if (userId == null || !(_started || _initialized)) {
       throw StateError('EncryptionService is not initialized');
     }
     return deviceId == _deviceId

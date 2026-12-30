@@ -412,7 +412,7 @@ const CHAT_ROWS = [
   cr('CR09', 'an action changes the record and nothing on screen',
     '    _timeline.replaceEverywhere(updated);\n', ''),
   cr('CR10', 'the quotes of an edited message keep its old words',
-    '    _rows.cacheDecryption(updated.id, updated);\n', ''),
+    '    if (!_waits(updated)) _rows.cacheDecryption(updated.id, updated);\n', ''),
   cr('CR11', 'the chat list keeps the words from before an edit',
     '    if (_chats.lastMessage(updated.conversationId)?.id == updated.id) {\n', '    if (updated.id < 0) {\n'),
   cr('CR12', "an action on an old message makes it the chat's last one",
@@ -558,13 +558,13 @@ const CHAT_ROWS = [
   cr('CR82', 'every look at a chat writes its seen mark',
     '    if ((_seenMarked[conversationId] ?? -1) >= ms) return;\n', ''),
   cr('CR83', 'no reset forgets which seen marks were written',
-    '      case RowsReset.signOut:\n        _seenMarked.clear();\n', '      case RowsReset.signOut:\n        break;\n'),
+    '    _seenMarked.clear();\n    _leftOut.clear();\n', '    _leftOut.clear();\n'),
   cr('CR84', 'a chat being read is reported before its countdowns start',
     '    startCountdowns(conversationId);\n    _report(conversationId);\n', '    _report(conversationId);\n    startCountdowns(conversationId);\n'),
   cr('CR85', 'the stored rows start their countdowns before they are reported',
     '    _report(conversationId);\n    _markSeen(conversationId);\n    // Shown now: a disappearing one not started yet starts (decision 41).\n    startCountdowns(conversationId);\n', '    startCountdowns(conversationId);\n    _report(conversationId);\n    _markSeen(conversationId);\n'),
   cr('CR86', 'the stored rows are drawn after the shell is gone',
-    '    if (_account.disposed) return;\n    // The records open', '    // The records open'),
+    '    if (_account.disposed) return;\n    final now = DateTime.now();\n    final lives = [\n', '    final now = DateTime.now();\n    final lives = [\n'),
   cr('CR87', 'the stored rows of one chat join another opened meanwhile',
     '    if (_viewing != conversationId) return;\n', ''),
   cr('CR88', 'a message deleted here is back in its chat until the purge ends',
@@ -607,15 +607,15 @@ const CHAT_ROWS = [
     '    E2eEnvelope.typeReact => emoji is String && on is bool,\n', '    E2eEnvelope.typeReact => true,\n'),
   // An empty chat says so only once its kept messages were read (#456).
   cr('CR107', 'a read before the records open counts as one',
-    '    final known = open && _account.userId == reader;\n', '    final known = _account.userId == reader;\n'),
+    '    final known =\n        open && _account.userId == reader && live.length == lives.length;\n', '    final known = _account.userId == reader && live.length == lives.length;\n'),
   cr('CR108', 'the read of the account signed in before counts for this one',
-    '    final known = open && _account.userId == reader;\n', '    final known = open;\n'),
+    '    final known =\n        open && _account.userId == reader && live.length == lives.length;\n', '    final known = open && live.length == lives.length;\n'),
   cr('CR109', 'a chat opened after another counts as read',
     '    if (conversationId != _openConversationId) _storedRead = false;\n', '', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
   cr('CR110', 'messages a later read finds in the open chat are not told',
-    '    if (missing.isNotEmpty || news) changed.raise();\n', '    if (news) changed.raise();\n'),
+    '    if (missing.isNotEmpty || read || waitMoved) changed.raise();\n', '    if (read || waitMoved) changed.raise();\n'),
   cr('CR111', 'nobody hears that a chat was read and is empty',
-    '      if (known && _timeline.noteStoredRead(conversationId)) changed.raise();\n', '      if (known) _timeline.noteStoredRead(conversationId);\n'),
+    '      if (read || waitMoved) changed.raise();\n', '      if (waitMoved) changed.raise();\n'),
   cr('CR112', 'the read of a chat left meanwhile counts for the open one',
     '    if (_storedRead || conversationId != _openConversationId) return false;\n', '    if (_storedRead) return false;\n', CR_TESTS, 'frontend/lib/services/messaging/open_chat_timeline.dart'),
   cr('CR113', 'a chat not read yet says that it is empty',
@@ -623,7 +623,7 @@ const CHAT_ROWS = [
   cr('CR114', 'the word that it loads comes at once',
     '_quiet = Duration(seconds: 1)', '_quiet = Duration.zero', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
   cr('CR115', 'a chat read without a connection says that it waits for one',
-    '      _ when _offline && widget.awaitsServer => l10n.chatLoadOffline,\n', '      _ when _offline => l10n.chatLoadOffline,\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
+    '      _ when _offline && widget.offline != null => widget.offline,\n', '      _ when _offline => widget.offline ?? l10n.chatLoadOffline,\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
   cr('CR116', 'the line is back and the chat goes quiet again',
     '    if (_offline && !offline) _loading();\n', '    if (_offline && !offline) _begin();\n', ['test/screens/chat_detail_empty_chat_test.dart'], 'frontend/lib/widgets/empty_chat_note.dart'),
   cr('CR117', 'the first attempt that fails is taken for a wanted disconnect',
@@ -1524,7 +1524,7 @@ const UNREAD = [
   un('UN08', 'a blocked person counts in a chat that is not there',
     '      if (friend?.state != ContactState.friend || chat == null) continue;\n', '      if (chat == null) continue;\n'),
   un('UN09', 'a start counts no held frame',
-    '      ..seedHeldUnread()\n', '', HELD_TESTS, `${PART}box_local_rows.dart`),
+    '\n        ..seedHeldUnread()', '', HELD_TESTS, `${PART}box_local_rows.dart`),
   un('UN10', 'a start with nothing stored forgets the held frames',
     '    final records = await enc.allLocalMessageRecords();\n', '    final records = await enc.allLocalMessageRecords();\n    if (records.isEmpty) return;\n', HELD_TESTS, `${PART}box_local_rows.dart`),
   un('UN11', 'the chat on screen gets a number at the start',
@@ -2777,9 +2777,315 @@ const NOT_LOST = [
   ...GOES_WITH_IT,
 ];
 
+// #456: the stored messages shown before a server has answered.
+const EARLY = 'frontend/lib/providers/connection/connection_provider.lifecycle.dart';
+const EARLY_PORT = 'frontend/lib/services/messaging/signal_port.dart';
+const EARLY_HISTORY = `${PART}history.dart`;
+const EARLY_LIST = `${PART}box_local_rows.dart`;
+const CHAT_SCROLL = 'frontend/lib/screens/chat_detail/scroll.dart';
+const EARLY_TESTS = [`${T}saved_messages_without_server_test.dart`];
+const OPENING = 'frontend/lib/services/encryption_service.dart';
+const OPENING_TESTS = ['test/services/encryption_service_open_records_test.dart'];
+const WITHOUT_SERVER = [
+  {
+    id: 'WS01', pr: '456-1', file: EARLY, what: 'the messages are read before the app lock is open',
+    find: '    await PasscodeUnlockGate.instance.waitUntilOpen();\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS02', pr: '456-1', file: EARLY, what: 'an install that was another device of the account shows its messages',
+    find: '    if (await encryption.stillPreviousDeviceLife(userId)) return;\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS03', pr: '456-1', file: EARLY, what: 'messages opened during a sign-out show after it',
+    find: '        _connectGeneration == generation && !messaging.recordsOpen;\n', replace: '        !messaging.recordsOpen;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS04', pr: '456-1', file: EARLY, what: 'a refused opening counts as open',
+    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '    if (false) {\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS05', pr: '456-1', file: EARLY, what: 'a delete the app did not finish shows its message again',
+    find: '      await encryption.drainPurgeBacklog();\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS06', pr: '456-1', file: EARLY_PORT, what: 'the records stay open under the page that asks for the keys',
+    find: '        !encryption.needsDeviceLink &&\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS07', pr: '456-1', file: CP, what: 'a lock that takes the stores away leaves the records open',
+    find: '        _messagingProvider?.recordsEarly(EarlyRecords.shut);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS08', pr: '456-1', file: EARLY_HISTORY, what: 'the chat list keeps no last words without a server',
+    find: '    notifyListeners();\n    unawaited(applyStoredBoxLastMessages());\n', replace: '    notifyListeners();\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS09', pr: '456-1', file: EARLY_HISTORY, what: 'a chat opened too early stays empty',
+    find: '    unawaited(applyStoredBoxLastMessages());\n    unawaited(rereadOpenChat());\n', replace: '    unawaited(applyStoredBoxLastMessages());\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS10', pr: '456-1', file: MP, what: 'the next account finds the records open',
+    find: '    recordsEarly(EarlyRecords.shut);\n    notifyListeners();\n', replace: '    notifyListeners();\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS11', pr: '456-1', file: CP, what: 'a phone whose contacts open late shows no messages without a server',
+    find: '              unawaited(_openRecordsEarly(userId, generation));\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS12', pr: '456-1', file: ROWS_FILE, what: 'a message with a timer shows by the phone\'s own clock',
+    find: '        if (!_waits(row)) row,\n', replace: '        row,\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS13', pr: '456-1', file: ROWS_FILE, what: 'the chat list shows the words and the count of a chat in part',
+    find: '        if (_waits(row)) row.conversationId,\n', replace: '        if (false) row.conversationId,\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS14', pr: '456-1', file: EARLY_LIST, what: 'the pass in part is the only one of the session',
+    find: '    final early = _signal.timersWait;\n', replace: '    const early = false;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS15', pr: '456-1', file: ROWS_FILE, what: 'a message that waits counts as seen with the newer ones shown',
+    find: '      if (end != null && !m.createdAt.isBefore(end)) continue;\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS16', pr: '456-1', file: ROWS_FILE, what: 'the pin shows a message that waits',
+    find: '    if (target == null || !same || _waits(target)) return;\n', replace: '    if (target == null || !same) return;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS17', pr: '456-1', file: ROWS_FILE, what: 'a chat whose messages all wait says that it has none',
+    find: '    final known =\n        open && _account.userId == reader && live.length == lives.length;\n', replace: '    final known = open && _account.userId == reader;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS18', pr: '456-1', file: ROWS_FILE, what: 'a chat cleared meanwhile still says that messages wait',
+    find: '      _leftOut.remove(chat);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS19', pr: '456-1', file: MP, what: 'after "delete all" a chat still says that messages wait',
+    find: '    _chatRows.reset(RowsReset.historyWiped);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS20', pr: '456-1', file: CHAT_SCROLL, what: 'a chat that shows a part does not say so',
+    find: '    final newestRows = identityRowOffset + (timersWait ? 1 : 0);\n', replace: '    final newestRows = identityRowOffset;\n', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
+  },
+  {
+    id: 'WS21', pr: '456-1', file: EARLY_LIST, what: 'a chat whose messages wait sinks to the end of the list',
+    find: '        ..lastMessagesWait(waiting)\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS22', pr: '456-1', file: CONVS, what: 'a chat keeps the place of a message that is gone',
+    find: '    _lastSought.removeWhere((_, sought) => sought.waits);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS23', pr: '456-1', file: EARLY, what: 'nothing says that the records are only being opened',
+    find: '    messaging.recordsEarly(EarlyRecords.opening);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS24', pr: '456-1', file: ROWS_FILE, what: 'a half deleted message shows in its chat while the records are being opened',
+    find: '    final rows = _rows.recordsOpening\n        ? const <MessageModel>[]\n        : await _records.rowsOf(conversationId);\n', replace: '    final rows = await _records.rowsOf(conversationId);\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS25', pr: '456-1', file: ROWS_FILE, what: 'a half deleted message stands in the chat list while the records are being opened',
+    find: '    if (_rows.recordsOpening) return (rows: const [], waiting: const {});\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS26', pr: '456-1', file: EARLY, what: 'owed deletes that cannot be looked at open the records all the same',
+    find: '        \'error\': e.runtimeType.toString(),\n      });\n      return;\n    }\n    if (!wanted()) return;\n    messaging', replace: '        \'error\': e.runtimeType.toString(),\n      });\n    }\n    if (!wanted()) return;\n    messaging', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS27', pr: '456-1', file: EARLY, what: 'where the records may not be opened a chat reads nothing at all',
+    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '    if (!opened) {\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS28', pr: '456-1', file: EARLY, what: 'a sign-out while an unfinished delete is finished leaves the records open',
+    find: '    if (!wanted()) return;\n    messaging.recordsEarly(EarlyRecords.open);\n', replace: '    messaging.recordsEarly(EarlyRecords.open);\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS29', pr: '456-1', file: EARLY_PORT, what: 'a message with a timer shows under the page that asks for the keys',
+    find: '  bool get timersWait => !isE2EReady && early != EarlyRecords.shut;\n', replace: '  bool get timersWait => !isE2EReady && recordsOpen;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS30', pr: '456-1', file: EARLY_PORT, what: 'the records stay open under the question whether to keep the keys',
+    find: '        !encryption.needsDeviceLink &&\n        !encryption.keepKeysPending;\n', replace: '        !encryption.needsDeviceLink;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS31', pr: '456-1', file: 'frontend/lib/providers/connection/connection_provider.contacts.dart', what: 'contacts that open at the second try bring no messages',
+    find: '    unawaited(_openRecordsEarly(uid, _connectGeneration));\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS32', pr: '456-1', file: EARLY_LIST, what: 'the card of the phone goes though unread messages wait',
+    find: '      if (!early) convs.unreadIsCounted();\n', replace: '      convs.unreadIsCounted();\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS33', pr: '456-1', file: ROWS_FILE, what: 'a reaction kept from before brings the words of a message that waits into a quote',
+    find: '    if (!_waits(updated)) _rows.cacheDecryption(updated.id, updated);\n', replace: '    _rows.cacheDecryption(updated.id, updated);\n', tests: CR_TESTS,
+  },
+  {
+    id: 'WS34', pr: '456-1', file: ROWS_FILE, what: 'a pin kept from before shows a message that waits',
+    find: '          shown: _waits(target) ? null : target,\n', replace: '          shown: target,\n', tests: CR_TESTS,
+  },
+  {
+    id: 'WS35', pr: '456-1', file: ROWS_FILE, what: 'our own message that waits keeps the read ones unread',
+    find: '(m) => m.senderId != _account.userId && m.expiresAt == null)\n', replace: '(m) => m.expiresAt == null)\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS36', pr: '456-1', file: ROWS_FILE, what: 'a read that found the records shut says that no message waits',
+    find: '    } else if (open) {\n      _leftOut.remove(conversationId);\n', replace: '    } else {\n      _leftOut.remove(conversationId);\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS37', pr: '456-1', file: ROWS_FILE, what: 'a chat says that messages wait once all may be shown',
+    find: '      _rows.timersWait && _leftOut.containsKey(conversationId);\n', replace: '      _leftOut.containsKey(conversationId);\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS38', pr: '456-1', file: ROWS_FILE, what: 'nobody is told that the messages of a chat wait',
+    find: '    if (missing.isNotEmpty || read || waitMoved) changed.raise();\n', replace: '    if (missing.isNotEmpty || read) changed.raise();\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS39', pr: '456-1', file: ROWS_FILE, what: 'a chat cleared without a server says that it loads',
+    find: '      if (_rows.recordsOpen) _timeline.noteStoredRead(chat);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS40', pr: '456-1', file: ROWS_FILE, what: 'after "delete all" without a server the open chat says that it loads',
+    find: '    if (kind == RowsReset.historyWiped && _rows.recordsOpen) {\n', replace: '    if (false) {\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS41', pr: '456-1', file: 'frontend/lib/screens/chat_detail_screen.dart', what: 'messages that waited move whoever reads further up, and count as new',
+    find: '        _onNewMessages(messages.length, added, opening: joined);\n', replace: '        _onNewMessages(messages.length, added);\n', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
+  },
+  {
+    id: 'WS42', pr: '456-1', file: 'frontend/lib/screens/chat_detail_screen.dart', what: 'a link among the messages that waited moves whoever reads further up',
+    find: '        !joined &&\n', replace: '', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
+  },
+  {
+    id: 'WS43', pr: '456-1', file: 'frontend/lib/widgets/empty_chat_note.dart', what: 'the line that says that messages wait moves the chat before it speaks',
+    find: '    if (words == null) return const SizedBox.shrink();\n', replace: '    if (words == null) return Padding(padding: widget.padding);\n', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
+  },
+  {
+    id: 'WS44', pr: '456-1', file: 'frontend/lib/providers/connection/connection_provider.contacts.dart', what: 'a second try for the contacts that outlives its sign-in opens the messages of the last account',
+    find: '    if (_currentUserId != uid || !store.isOpen) return;\n', replace: '    if (!store.isOpen) return;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS45', pr: '456-1', file: ROWS_FILE, what: 'a message with a timer that was read days ago keeps the new ones unread',
+    find: '(m) => m.senderId != _account.userId && m.expiresAt == null)\n', replace: '(m) => m.senderId != _account.userId)\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS46', pr: '456-1', file: ROWS_FILE, what: 'a message that waited counts as seen before its chat was read whole',
+    find: '    final end = _leftOut[conversationId];\n', replace: '    final end = timersWaitIn(conversationId) ? _leftOut[conversationId] : null;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS47', pr: '456-1', file: EARLY, what: 'a chat opened before the opening was refused stays empty',
+    find: '      unawaited(messaging.rereadOpenChat());\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS48', pr: '456-1', file: EARLY, what: 'after a refused opening a message with a timer shows by the phone\'s own clock',
+    find: '      messaging.recordsEarly(EarlyRecords.refused);\n', replace: '      messaging.recordsEarly(EarlyRecords.shut);\n', tests: EARLY_TESTS,
+  },
+  // The encryption layer's own part: who may open, and that a start ends it.
+  {
+    id: 'WS49', pr: '456-1', file: OPENING, what: 'once an account was started another one may still be opened beside it',
+    find: '    if (kIsWeb || _started) return Future.value(false);\n', replace: '    if (kIsWeb) return Future.value(false);\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS50', pr: '456-1', file: OPENING, what: 'a start does not end the opening',
+    find: '    _started = true;\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS51', pr: '456-1', file: OPENING, what: 'who asks while another account is being opened is told that it is open',
+    find: '      return running.userId == userId ? running.done : Future.value(false);\n', replace: '      return running.done;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS52', pr: '456-1', file: OPENING, what: 'nobody knows that an opening runs',
+    find: '    _opening = (userId: userId, done: done);\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS53', pr: '456-1', file: OPENING, what: 'an opening that ended counts as running for good',
+    find: '    final done = _openRecords(userId).whenComplete(() => _opening = null);\n', replace: '    final done = _openRecords(userId);\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS54', pr: '456-1', file: OPENING, what: 'an account opened before answers on when the next one may not open',
+    find: '    // open: another account, or this one with its keys erased since.\n    _userId = null;\n', replace: '    // open: another account, or this one with its keys erased since.\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS55', pr: '456-1', file: OPENING, what: 'a link that was never settled shows the messages',
+    find: '      if (await _storage.read(key: _linkUnsettledKey(userId)) != null) {\n        return false;\n      }\n      if (!await _holdsWholeIdentity(userId)) return false;\n', replace: '      if (!await _holdsWholeIdentity(userId)) return false;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS56', pr: '456-1', file: OPENING, what: 'an install without the keys is opened',
+    find: '      if (!await _holdsWholeIdentity(userId)) return false;\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS57', pr: '456-1', file: OPENING, what: 'a damaged key counts as a whole one',
+    find: '      return _identityRecordPublicKey(record) != null &&\n          (jsonDecode', replace: '      return true ||\n          (jsonDecode', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS58', pr: '456-1', file: OPENING, what: 'keys in the old two parts keep the messages shut',
+    find: '    return await _storage.read(key: \'${p}identity_key_pair\') != null &&\n        int.tryParse(id ?? \'\') != null;\n', replace: '    return false;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS59', pr: '456-1', file: OPENING, what: 'half of the old two parts counts as the whole',
+    find: '    return await _storage.read(key: \'${p}identity_key_pair\') != null &&\n        int.tryParse(id ?? \'\') != null;\n', replace: '    return await _storage.read(key: \'${p}identity_key_pair\') != null;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS60', pr: '456-1', file: OPENING, what: 'an opening that broke off leaves its account answering',
+    find: '      // Half bound is not bound: [initialize] starts from nothing.\n      _userId = null;\n', replace: '      // Half bound is not bound: [initialize] starts from nothing.\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS61', pr: '456-1', file: OPENING, what: 'a start does not wait for the opening that runs',
+    find: '      if (_opening case final opening?) await opening.done;\n', replace: '', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS62', pr: '456-1', file: OPENING, what: 'an account that was only opened may seal and open messages',
+    find: '    if (userId == null || !(_started || _initialized)) {\n', replace: '    if (userId == null) {\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS63', pr: '456-1', file: OPENING, what: 'a second start tells every change of keys twice',
+    find: '          if (!log.contains(atMs)) log.add(atMs);\n        }\n      }\n      for (final list in', replace: '          log.add(atMs);\n        }\n      }\n      for (final list in', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS64', pr: '456-1', file: OPENING, what: 'a reconnect of the same account lets it go',
+    find: '    if (_userId == null || _userId == userId) return;\n    _forgetAccountRam();\n', replace: '    if (_userId == null) return;\n    _forgetAccountRam();\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS65', pr: '456-1', file: OPENING, what: 'a change of account keeps the lists in memory',
+    find: '    if (_userId == null || _userId == userId) return;\n    _forgetAccountRam();\n', replace: '    if (_userId == null || _userId == userId) return;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS66', pr: '456-1', file: OPENING, what: 'a change of account keeps the mark of a replaced key',
+    find: '    _forgetAccountRam();\n    _ownIdentityReplacedAt = null;\n    _userId = null;\n', replace: '    _forgetAccountRam();\n    _userId = null;\n', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS67', pr: '456-1', file: OPENING, what: 'an account that was let go stays named',
+    find: '    _userId = null;\n    _initialized = false;\n  }\n\n  /// Initialize the encryption service', replace: '    _initialized = false;\n  }\n\n  /// Initialize the encryption service', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS68', pr: '456-1', file: OPENING, what: 'an account that was let go stays started',
+    find: '    _userId = null;\n    _initialized = false;\n  }\n\n  /// Initialize the encryption service', replace: '    _userId = null;\n  }\n\n  /// Initialize the encryption service', tests: OPENING_TESTS,
+  },
+  {
+    id: 'WS69', pr: '456-1', file: CP, what: 'a sign-in does not tell the encryption layer who it is',
+    find: '    _encryptionProvider?.encryptionService.dropOtherAccount(userId);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS70', pr: '456-1', file: CP, what: 'a sign-in that is put off tells it late',
+    find: '    _encryptionProvider?.encryptionService.dropOtherAccount(userId);\n', replace: '    if (immediate) _encryptionProvider?.encryptionService.dropOtherAccount(userId);\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS71', pr: '456-1', file: EARLY, what: 'an opening that outlived its sign-in names the old account again',
+    find: '      encryption.encryptionService.dropOtherAccount(now);\n', replace: '', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS72', pr: '456-1', file: 'frontend/lib/screens/conversations_screen.dart', what: 'nobody opens the messages without a server',
+    find: '      if (!kIsWeb) conn.openRecords = enc.encryptionService.openRecords;\n', replace: '', tests: ['test/screens/conversations_saved_messages_test.dart'],
+  },
+  {
+    id: 'WS73', pr: '456-1', file: 'frontend/lib/screens/settings_screen.dart', what: 'the wipe of a deleted account is not told whose data goes',
+    find: '      await enc.clearEncryptionKeys(userId: account);\n', replace: '      await enc.clearEncryptionKeys();\n', tests: ['test/screens/settings_delete_account_test.dart'],
+  },
+];
+
 const MUTANTS = [
   ...TELL_TRUTH,
   ...NOT_LOST,
+  ...WITHOUT_SERVER,
   {
     id: 'M01', pr: 'phase 0', file: OBX,
     what: 'the duplicate-send latch never blocks',
@@ -3206,7 +3512,7 @@ const MUTANTS = [
   },
   {
     id: 'N19', pr: '2.0-4', file: ROWS_FILE, what: 'rows stored on disk merged into the opened chat do not notify',
-    find: '    if (missing.isNotEmpty || news) changed.raise();\n',
+    find: '    if (missing.isNotEmpty || read || waitMoved) changed.raise();\n',
     replace: '',
     tests: NOTIFY,
   },

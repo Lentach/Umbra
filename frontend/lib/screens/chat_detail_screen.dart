@@ -90,6 +90,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
   int _lastMessageCount = 0;
   int _lastLinkPreviewCount = 0;
 
+  /// Messages with a timer are missing here, or were until the build that
+  /// first knows all that is kept (`MessagingProvider.timersWaitIn`).
+  bool _timersWaited = false;
+
   /// (lxxxiv): the note instant whose durable eviction this screen already
   /// requested; stops repeated builds from re-requesting it.
   String? _dismissedNoteAt;
@@ -246,6 +250,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
       _lastMessageCount = 0;
       _lastLinkPreviewCount = 0;
       _newMessagesCount = 0;
+      _timersWaited = false;
       _userHasScrolledChat = false;
       _dismissedNoteAt = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -384,16 +389,20 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final auth = context.watch<AuthProvider>();
     final messages = _ownRows(messaging);
     final storedRead = messaging.storedRead(widget.conversationId);
-    final recordsOpen = context.select<EncryptionProvider, bool>(
-      (e) => e.isE2EReady,
-    );
+    final recordsOpen =
+        context.select<EncryptionProvider, bool>((e) => e.isE2EReady) ||
+        messaging.recordsOpen;
+    final timersWait = messaging.timersWaitIn(widget.conversationId);
+    // Those that waited join in the build that knows the chat whole.
+    final joined = _timersWaited && storedRead;
+    _timersWaited = timersWait || (_timersWaited && !storedRead);
     final contactName = _getContactName();
 
     if (messages.isNotEmpty && messages.length != _lastMessageCount) {
       final added = messages.length - _lastMessageCount;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _onNewMessages(messages.length, added);
+        _onNewMessages(messages.length, added, opening: joined);
       });
     }
 
@@ -402,7 +411,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
     final linkPreviewCount = messages
         .where((m) => m.linkPreviewUrl != null)
         .length;
-    if (messages.isNotEmpty && linkPreviewCount > _lastLinkPreviewCount) {
+    if (messages.isNotEmpty &&
+        !joined &&
+        linkPreviewCount > _lastLinkPreviewCount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         setState(() => _lastLinkPreviewCount = linkPreviewCount);
@@ -570,6 +581,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
               messages: messages,
               storedRead: storedRead,
               recordsOpen: recordsOpen,
+              timersWait: timersWait,
               mutedColor: mutedColor,
               messagesAreaBg: messagesAreaBg,
               currentUserId: currentUserId,
@@ -602,6 +614,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen>
                 messages: messages,
                 storedRead: storedRead,
                 recordsOpen: recordsOpen,
+                timersWait: timersWait,
                 mutedColor: mutedColor,
                 messagesAreaBg: messagesAreaBg,
                 currentUserId: currentUserId,

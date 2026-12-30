@@ -254,6 +254,7 @@ void main() {
   late Timeline timeline;
   late _PinWatcher conversations;
   late _RowsEncryption encryption;
+  late EncryptionSignalPort port;
   late StoredRecords records;
   late ShellBox box;
   late _Media media;
@@ -318,7 +319,7 @@ void main() {
     account = AccountScope()
       ..userId = own
       ..token = 'tok';
-    final signal = EncryptionSignalPort()..provider = encryption;
+    final signal = port = EncryptionSignalPort()..provider = encryption;
     final chats = ConversationsChatDirectory()..provider = conversations;
     records = BoxStoredRecords(
       account: account,
@@ -1084,6 +1085,49 @@ void main() {
       await rows.mergeStored(chat);
 
       expect(pin()?.wire, older.wire);
+    });
+  });
+
+  group('an action kept from before that finds a message whose timer waits for '
+      'the encryption (#456)', () {
+    late MessageModel fleeting;
+    setUp(() async {
+      fleeting = message(1, text: 'secret', ttl: 3600);
+      await store(fleeting);
+      encryption.ready = false;
+      port.early = EarlyRecords.open;
+    });
+
+    test('is done to its record, and its words do not come up in a reply that '
+        'quotes it', () async {
+      final reply = message(
+        2,
+        text: 'yes',
+        // A quote kept without the words, which are looked up.
+        quoting: message(1, text: 'Encrypted message', ttl: 3600),
+      );
+      showChat([reply]);
+
+      await react(fleeting, '👍', actor: own);
+
+      expect((await recordOf(fleeting))?['reactions'], isNotEmpty);
+      expect(shown(reply)?.replyTo?.content, 'Encrypted message');
+
+      // Once everything may be shown they are there for it.
+      encryption.ready = true;
+      await react(fleeting, '❤️', actor: own);
+      expect(shown(reply)?.replyTo?.content, 'secret');
+    });
+
+    test('pins it, and the banner does not show it yet', () async {
+      showChat([]);
+
+      await act(E2eEnvelope.typePin, fleeting, actor: own, on: true);
+
+      final conversation = conversations.getConversationById(chat);
+      expect(conversations.boxPinOf(chat)?.wireId, fleeting.wireId);
+      expect(conversation?.pinnedMessageId, isNull);
+      expect(conversation?.pinnedMessagePreview, isNull);
     });
   });
 
