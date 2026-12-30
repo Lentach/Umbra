@@ -44,7 +44,12 @@ extension ConnectionLifecycle on ConnectionProvider {
     messaging.recordsEarly(EarlyRecords.opening);
     final opened = await open(userId);
     if (!wanted()) return;
-    if (!opened) return messaging.recordsEarly(EarlyRecords.shut);
+    if (!opened) {
+      messaging.recordsEarly(EarlyRecords.shut);
+      // A chat opened meanwhile read nothing: it reads what it can now.
+      unawaited(messaging.rereadOpenChat());
+      return;
+    }
     try {
       // The app may have ended in the middle of a delete: what is owed goes
       // before anything is shown.

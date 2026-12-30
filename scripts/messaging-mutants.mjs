@@ -2799,7 +2799,7 @@ const WITHOUT_SERVER = [
   },
   {
     id: 'WS04', pr: '456-1', file: EARLY, what: 'a refused opening counts as open',
-    find: '    if (!opened) return messaging.recordsEarly(EarlyRecords.shut);\n', replace: '', tests: EARLY_TESTS,
+    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.shut);\n', replace: '    if (false) {\n', tests: EARLY_TESTS,
   },
   {
     id: 'WS05', pr: '456-1', file: EARLY, what: 'a delete the app did not finish shows its message again',
@@ -2891,7 +2891,7 @@ const WITHOUT_SERVER = [
   },
   {
     id: 'WS27', pr: '456-1', file: EARLY, what: 'where the records may not be opened a chat reads nothing at all',
-    find: '    if (!opened) return messaging.recordsEarly(EarlyRecords.shut);\n', replace: '    if (!opened) return;\n', tests: EARLY_TESTS,
+    find: '    if (!opened) {\n      messaging.recordsEarly(EarlyRecords.shut);\n', replace: '    if (!opened) {\n', tests: EARLY_TESTS,
   },
   {
     id: 'WS28', pr: '456-1', file: EARLY, what: 'a sign-out while an unfinished delete is finished leaves the records open',
@@ -2923,7 +2923,7 @@ const WITHOUT_SERVER = [
   },
   {
     id: 'WS35', pr: '456-1', file: ROWS_FILE, what: 'our own message that waits keeps the read ones unread',
-    find: '          .where((row) => row.senderId != _account.userId)\n          .map((row) => row.createdAt)\n', replace: '          .map((row) => row.createdAt)\n', tests: EARLY_TESTS,
+    find: '(m) => m.senderId != _account.userId && m.expiresAt == null)\n', replace: '(m) => m.expiresAt == null)\n', tests: EARLY_TESTS,
   },
   {
     id: 'WS36', pr: '456-1', file: ROWS_FILE, what: 'a read that found the records shut says that no message waits',
@@ -2956,6 +2956,22 @@ const WITHOUT_SERVER = [
   {
     id: 'WS43', pr: '456-1', file: 'frontend/lib/widgets/empty_chat_note.dart', what: 'the line that says that messages wait moves the chat before it speaks',
     find: '    if (words == null) return const SizedBox.shrink();\n', replace: '    if (words == null) return Padding(padding: widget.padding);\n', tests: ['test/screens/chat_detail_empty_chat_test.dart'],
+  },
+  {
+    id: 'WS44', pr: '456-1', file: 'frontend/lib/providers/connection/connection_provider.contacts.dart', what: 'a second try for the contacts that outlives its sign-in opens the messages of the last account',
+    find: '    if (_currentUserId != uid || !store.isOpen) return;\n', replace: '    if (!store.isOpen) return;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS45', pr: '456-1', file: ROWS_FILE, what: 'a message with a timer that was read days ago keeps the new ones unread',
+    find: '(m) => m.senderId != _account.userId && m.expiresAt == null)\n', replace: '(m) => m.senderId != _account.userId)\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS46', pr: '456-1', file: ROWS_FILE, what: 'a message that waited counts as seen before its chat was read whole',
+    find: '    final end = _leftOut[conversationId];\n', replace: '    final end = timersWaitIn(conversationId) ? _leftOut[conversationId] : null;\n', tests: EARLY_TESTS,
+  },
+  {
+    id: 'WS47', pr: '456-1', file: EARLY, what: 'a chat opened before the opening was refused stays empty',
+    find: '      unawaited(messaging.rereadOpenChat());\n', replace: '', tests: EARLY_TESTS,
   },
 ];
 

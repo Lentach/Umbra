@@ -425,7 +425,9 @@ final class BoxChatRows implements ChatRows {
   final Map<int, Future<void>> _cleared = {};
 
   /// The chats of [timersWaitIn], as long as anything waits: each with the time
-  /// of the friend's first message that does, null when only ours do.
+  /// of the friend's first message among them that was never shown here (its
+  /// countdown has not begun), null without one. Kept until the chat is read
+  /// whole.
   final Map<int, DateTime?> _leftOut = {};
 
   /// The chat on screen: the one the chat list names, else the one last
@@ -1212,14 +1214,14 @@ final class BoxChatRows implements ChatRows {
   /// (decision 73, E73a). Never `tick: read`: that is receipt state, set
   /// only once a peer took our `rcpt r` (E61d). Written when it moves on.
   /// A frame held for this chat has no send time and carries a mark of its
-  /// own ([ChatDirectory.markHeldSeen]). Not past the friend's first message
-  /// that waits ([timersWaitIn]): it would count as seen, and nobody saw it.
+  /// own ([ChatDirectory.markHeldSeen]). Not past the first message that waits
+  /// to be shown ([_leftOut]): it would count as seen, and nobody saw it.
   void _markSeen(int conversationId) {
     final own = _account.userId;
     if (own == null || _chats.isClientVisible == false) return;
     if (conversationId != _viewing) return;
     _chats.markHeldSeen(conversationId);
-    final end = timersWaitIn(conversationId) ? _leftOut[conversationId] : null;
+    final end = _leftOut[conversationId];
     DateTime? upTo;
     for (final m in _timeline.rows) {
       if (m.conversationId != conversationId ||
@@ -1257,8 +1259,8 @@ final class BoxChatRows implements ChatRows {
     final before = _leftOut.containsKey(conversationId);
     if (waiting.isNotEmpty) {
       _leftOut[conversationId] = waiting
-          .where((row) => row.senderId != _account.userId)
-          .map((row) => row.createdAt)
+          .where((m) => m.senderId != _account.userId && m.expiresAt == null)
+          .map((m) => m.createdAt)
           .fold(null, (first, at) => first?.isBefore(at) ?? false ? first : at);
     } else if (open) {
       _leftOut.remove(conversationId);
