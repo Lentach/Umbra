@@ -7,10 +7,11 @@ Root rules, production safety, shared wire contracts, version policy, and env ov
 ```powershell
 cd frontend
 flutter pub get
-flutter analyze --no-fatal-infos          # very_good_analysis 10.3.0 base; errors/warnings fatal
-node ..\scripts\dart-lint-ratchet.mjs     # CI gate: INFO count must not rise above scripts/dart-lint-baseline.json
-node ..\scripts\messaging-metrics.mjs --check     # CI gate: MessagingProvider fields all listed; S, W, M, P equal the baseline (--update after a meant change)
-node ..\scripts\verify-messaging-direction.mjs    # CI gate: modules never reach MessagingProvider; services/box never imports providers/
+flutter analyze --no-fatal-infos # very_good_analysis 10.3.0; errors/warnings fatal
+node ..\scripts\dart-lint-ratchet.mjs # CI gate: INFO count not above dart-lint-baseline.json
+node ..\scripts\messaging-metrics.mjs --check # CI gate: MessagingProvider fields all listed; S, W, M, P = baseline (meant: --update)
+node ..\scripts\growth-check.mjs # CI gate: max 1,000 lines a file, 120 a function
+node ..\scripts\verify-messaging-direction.mjs # CI gate: no module reaches MessagingProvider; services/box imports no providers/
 flutter test
 flutter run -d chrome
 ```

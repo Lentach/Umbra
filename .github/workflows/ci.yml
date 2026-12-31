@@ -218,6 +218,12 @@ jobs:
         working-directory: .
         run: node scripts/messaging-metrics.mjs --self-test && node scripts/messaging-metrics.mjs --check
 
+      # Growth (#449, point 5): no new file over 1,000 lines, no new function over 120; the ones in
+      # scripts/growth-baseline.json may shrink, not grow.
+      - name: No file or function grows too long
+        working-directory: .
+        run: node scripts/growth-check.mjs --self-test && node scripts/growth-check.mjs
+
   # WHY split: on 2026-11-16 the single `flutter test` step took 7m14s on a 4-core
   # runner — the critical path of every run (backend finished in 2.5 min). ~60% of
   # that is per-FILE compile/load (median file 2.5s regardless of its test count).
