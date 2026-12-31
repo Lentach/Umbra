@@ -83,11 +83,16 @@ needs Docker with the staging image and Chrome. What each one plays: `docs/archi
 - `backend` — impact self-test, jest, "no test got lost", the self-test of `deploy-backend.sh`, box import-graph checker
   `scripts/verify-box-imports.mjs` (I1), box integration suite against a Postgres service
   container, no-account-id log checker `scripts/verify-no-user-logs.mjs`, lint ratchet, knip.
-- `frontend` — analyze, Dart lint ratchet, and the two messaging-refactor checks:
+- `frontend` — analyze, Dart lint ratchet, the growth check, and the two messaging-refactor checks:
   `scripts/verify-messaging-direction.mjs` (no module under `lib/services/messaging/` reaches
   `MessagingProvider`; `lib/services/box` imports nothing from `lib/providers` beyond the listed
   exception) and `scripts/messaging-metrics.mjs --check` (every `MessagingProvider` field is in
   `scripts/messaging-fields.json`; S, W, M, P equal `scripts/messaging-metrics-baseline.json`).
+  **Growth, `scripts/growth-check.mjs`:** in `frontend/lib` no new file over 1,000 lines and no new
+  function over 120; what was longer on 1 January 2027 (16 files, 65 functions) stands in
+  `scripts/growth-baseline.json` and may only shrink. Red? Put the new part into a file or function of
+  its own. `--update` writes shorter lengths down and never raises one: a repair that cannot be shorter,
+  or a big file with a new name, is changed there by hand, with the reason in the pull request.
 - `frontend-tests` — `flutter test` split by DIRECTORY into 4 parallel legs (providers+root,
   services, widgets+models+theme, screens+main+utils). Not `--total-shards`: it shards test
   cases, so every leg still pays every file's compile/load. A new top-level `test/` dir must join
