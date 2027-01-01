@@ -166,7 +166,7 @@ jobs:
           ls -la out Payload/Runner.app Payload/Runner.app/Frameworks
 
       - name: Upload the app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: umbra-unsigned-ipa
           path: out/
@@ -175,7 +175,7 @@ jobs:
 
       - name: Upload what the tools changed
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-project-changes
           path: out-project/

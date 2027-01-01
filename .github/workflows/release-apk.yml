@@ -164,7 +164,7 @@ jobs:
           echo "sha256=$(cut -d' ' -f1 "umbra-$VERSION-unsigned.apk.sha256")" >> "$GITHUB_OUTPUT"
 
       - name: Upload the APK and its checksum
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: umbra-unsigned-apk
           path: out/
